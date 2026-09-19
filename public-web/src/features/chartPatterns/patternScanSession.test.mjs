@@ -66,6 +66,20 @@ test("navigation interrupts only outstanding work; return resumes missing codes"
   assert.deepEqual(requests, ["000001", "000002", "000002", "000003"]);
 });
 
+test("trailing progress is published while the last request is still pending", async () => {
+  let release;
+  const { store } = fixtures((code) => code === "000002"
+    ? new Promise((resolve) => { release = () => resolve([{ date: code }]); })
+    : Promise.resolve([{ date: code }]));
+  const job = store.get("source", ["000001", "000002"], 120);
+  const off = job.subscribe(() => {});
+  await waitFor(() => job.getSnapshot().done === 1);
+  assert.equal(job.getSnapshot().running, true);
+  release();
+  await waitFor(() => job.getSnapshot().done === 2);
+  off();
+});
+
 test("manual stop remains stopped across unmount; resume keeps successful results", async () => {
   let held = false;
   const { store, requests } = fixtures(async (code, signal) => {

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -33,6 +32,7 @@ def run(base: str, data_root: Path, audit: Path, output: Path) -> dict:
         page.set_default_timeout(30000)
         page.on("pageerror", lambda error: report["page_errors"].append(str(error)))
         requests = []
+        held = []
         page.on("request", lambda request: requests.append(request.url))
 
         def chart_requests(start=0):
@@ -59,7 +59,9 @@ def run(base: str, data_root: Path, audit: Path, output: Path) -> dict:
             # 10-second timer and refetches after returning, with identical bytes.
             page.wait_for_timeout(11000)
             before_back = len(requests)
-            page.go_back(wait_until="domcontentloaded")
+            with page.expect_response(lambda response: "/data/scan-snapshot.json" in response.url) as refreshed:
+                page.go_back(wait_until="domcontentloaded")
+            refreshed.value.finished()
             expect(progress()).to_be_visible()
             done()
             page.wait_for_timeout(1500)
@@ -77,12 +79,11 @@ def run(base: str, data_root: Path, audit: Path, output: Path) -> dict:
 
             # Hold ONE actual chart request, never replace market candles with
             # synthetic data. Completed items must survive both navigation/pause.
-            held = []
             route_pattern = f"**/data/stocks/{blocked_code}-chart.json"
             page.route(route_pattern, lambda route: held.append(route))
             page.goto(base.rstrip("/") + "/?" + urlencode({"industry": group, "shape": "double_bottom"}), wait_until="domcontentloaded")
             expect(progress()).to_have_attribute("data-total", str(len(group_codes)))
-            expect(progress()).to_have_attribute("data-done", str(len(group_codes) - 1), timeout=180000)
+            expect(progress()).to_have_attribute("data-done", str(len(group_codes) - 1), timeout=12000)
             expect(page.locator(".pattern-result:visible").first).to_be_visible()
             finished_count = progress().get_attribute("data-done")
             page.locator('.scanner-data-table a[href*="shape=double_bottom"]').first.click()
@@ -141,6 +142,11 @@ def run(base: str, data_root: Path, audit: Path, output: Path) -> dict:
             raise
         finally:
             (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+            for route in held:
+                try:
+                    route.abort()
+                except Exception:
+                    pass  # Navigation may already have cancelled that request.
             context.close()
             browser.close()
     return report

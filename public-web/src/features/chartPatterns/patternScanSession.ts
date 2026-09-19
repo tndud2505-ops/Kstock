@@ -21,7 +21,7 @@ async function loadPublicChart(code: string, signal: AbortSignal): Promise<Publi
   const timer = setTimeout(abort, 15000);
   try {
     const response = await fetch(`/data/stocks/${code}-chart.json`, {
-      headers: { Accept: "application/json" }, signal: request.signal,
+      headers: { Accept: "application/json" }, signal: request.signal, cache: "no-cache",
     });
     if (!response.ok) throw new Error(`Public chart HTTP ${response.status}`);
     const text = await response.text();
@@ -43,6 +43,7 @@ export class PatternScanSession {
   private controller: AbortController | null = null;
   private paused = false;
   private lastPublish = 0;
+  private publishTimer: ReturnType<typeof setTimeout> | null = null;
   private snapshot: PatternScanState;
 
   constructor(private codes: string[], private lookback: number,
@@ -82,7 +83,13 @@ export class PatternScanSession {
       running: this.controller !== null, paused: this.paused };
   }
   private publish(force = false) {
-    if (!force && Date.now() - this.lastPublish < 120) return;
+    const remaining = 120 - (Date.now() - this.lastPublish);
+    if (!force && remaining > 0) {
+      // Publish the trailing batch even if the final request is slow or stalled.
+      if (this.publishTimer === null) this.publishTimer = setTimeout(() => this.publish(true), remaining);
+      return;
+    }
+    if (this.publishTimer !== null) { clearTimeout(this.publishTimer); this.publishTimer = null; }
     this.lastPublish = Date.now();
     this.snapshot = this.capture();
     for (const listener of this.listeners) listener();

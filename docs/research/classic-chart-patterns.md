@@ -103,7 +103,7 @@
 - 기존에 공개된 `/data/stocks/{code}-chart.json`만 사용한다. 비공개 API·계좌·주문 호출 없음.
 - 기존 조건으로 먼저 후보 집합을 줄이고, 페이지를 나누기 전에 전체 후보를 검사한다.
 - 선택 전에는 추가 일봉 요청이 없다. 동시 요청 6개, 요청당 15초 제한, 취소·재시도,
-  실행 세대 분리, 최대 3,500개 메모리 캐시를 적용한다. 전체 종목 첫 검색은 시간이 걸릴 수 있다.
+  실행 세대 분리, 자료 세대별 최대 3,500종목 일봉 캐시를 적용한다. 전체 종목 첫 검색은 시간이 걸릴 수 있다.
 - 진행 중 결과는 **일부 결과**임을 밝힌다. 성공/봉 부족/일봉 오류/로드 실패를 따로 센다.
   없는 데이터나 실패를 조건 불일치·0 거래량·낮은 위험으로 가장하지 않는다.
 - 날짜 형식·정렬·중복, 양수 OHLC, 고저 관계를 검증한다. 주식분할·배당 등 조정의 적절성이나
@@ -116,11 +116,12 @@
 ## 소스·검사·복구
 
 - `public-web/src/features/chartPatterns/classicPatterns.ts`: 순수 형태 검사와 URL 계약.
-- 같은 폴더 `usePatternScan.ts`: 취소 가능한 읽기 전용 검사.
+- 같은 폴더 `patternScanSession.ts`, `patternScanSource.ts`, `usePatternScan.ts`: 자료 식별·완료 결과·중지 상태 유지와 읽기 전용 검사 구독.
 - `PatternControls.tsx`, `PatternInspector.tsx`, `patterns.css`: 설명·필터·관측 근거.
 - `ui-shared/components/StockPriceChart.tsx`: 선택적 범용 날짜/가격 오버레이. 검출·점수 계산 없음.
 - `classicPatterns.test.mjs`: 합성 양성/음성·시간순서·결측·URL 회귀검사.
 - `verify_browser.py`: 실제 공개 데이터와 화면 앵커·확대·기간·모바일·뒤로가기·오류/재시도 검사.
+- `patternScanSession.test.mjs`, `verify_scan_navigation.py`: 복귀 시 재다운로드 방지, 미완료 재개, 중지 유지, 자료 변경·느린 요청·진행 현황 배치 검사.
 
 실행: `node --test public-web/src/features/chartPatterns/classicPatterns.test.mjs` 및
 `.venv\Scripts\python.exe public-web/src/features/chartPatterns/verify_browser.py --base-url <검증주소>`.
