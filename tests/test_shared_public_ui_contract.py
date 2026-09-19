@@ -873,6 +873,19 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn('aria-label={`테마·산업군 ${isCategoryFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
         self.assertIn('aria-label={`세부 조건 추가 ${isConditionFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
 
+    def test_pattern_scan_retains_sessions_and_embeds_progress(self) -> None:
+        scanner = (PUBLIC_WEB / "src/pages/public/ScannerPage.tsx").read_text(encoding="utf-8")
+        controls = (PUBLIC_WEB / "src/features/chartPatterns/PatternControls.tsx").read_text(encoding="utf-8")
+        hook = (PUBLIC_WEB / "src/features/chartPatterns/usePatternScan.ts").read_text(encoding="utf-8")
+        self.assertNotIn("snapshotQuery.dataUpdatedAt", scanner)
+        self.assertNotIn("<PatternProgress", scanner)
+        self.assertIn("patternScanSource(snapshotQuery.data)", scanner)
+        self.assertIn("useSyncExternalStore", hook)
+        self.assertIn("patternScanStore.get", hook)
+        self.assertIn("pattern-summary-progress", controls)
+        picker = controls[controls.index("export function PatternFilterPanel"):controls.index("export function PatternProgress")]
+        self.assertIn("<PatternProgress scan={scan}", picker)
+
     def test_scanner_disclosures_stay_compact_without_hiding_active_filters(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         css = (PUBLIC_WEB / "src" / "styles" / "scannerFilters.css").read_text(encoding="utf-8")

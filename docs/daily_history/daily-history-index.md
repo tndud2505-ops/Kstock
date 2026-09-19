@@ -6,6 +6,11 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
+- [2026-09-19 — pattern scan navigation](2026-09-19.md#pattern-scan-navigation-and-inline-progress):
+  Keep completed results and manual pause across stock-detail navigation, key reuse
+  to actual public inputs rather than download time, and embed progress in the
+  pattern picker. Separate server-precompute and live trading work remain unchanged.
+
 - [2026-09-19 — scanner copy cleanup](2026-09-19.md#public-scanner-copy-cleanup):
   Removed repetitive theme/pattern instructions, picker help and experiment
   headline badges; tightened gaps while retaining filters, SVG cards, result

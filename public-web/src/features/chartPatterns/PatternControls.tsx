@@ -77,12 +77,17 @@ export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) 
   </details>;
 }
 
-export function PatternFilterPanel({ options, onChange }: { options: PatternOptions; onChange: (options: PatternOptions) => void }) {
+export function PatternFilterPanel({ options, onChange, scan, matchCount = 0 }: {
+  options: PatternOptions; onChange: (options: PatternOptions) => void;
+  scan?: PatternScanProgress; matchCount?: number;
+}) {
   const [open, setOpen] = useState(Boolean(options.kind));
   const group = PATTERN_GROUPS.find((entry) => options.kind && entry.kinds.includes(options.kind));
   const structure = isStructureKind(options.kind);
   return <details className="scanner-advanced-panel classic-pattern-panel" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary><span className="scanner-section-summary-title">모양으로 찾기</span><span className={`scanner-section-value${options.kind ? " is-selected" : ""}`}>{options.kind ? PATTERN_LABELS[options.kind] : "선택 없음"}</span></summary>
+    <summary><span className="scanner-section-summary-title">모양으로 찾기</span><span className={`scanner-section-value${options.kind ? " is-selected" : ""}`}>{options.kind ? PATTERN_LABELS[options.kind] : "선택 없음"}
+      {scan && <span className="pattern-summary-progress">{scan.running ? "검사 중" : scan.paused ? "중지" : scan.errors ? "일부 실패" : "완료"} {scan.done.toLocaleString()}/{scan.total.toLocaleString()} · 일치 {matchCount.toLocaleString()}</span>}
+    </span></summary>
     <div className="classic-pattern-body">
       <div className="pattern-family-grid" aria-label="차트 패턴 종류">
         {PATTERN_GROUPS.map((entry) => <button key={entry.label} type="button" aria-label={entry.label} className={entry === group ? "is-selected" : ""} aria-pressed={entry === group}
@@ -107,12 +112,13 @@ export function PatternFilterPanel({ options, onChange }: { options: PatternOpti
         </select></label>
         <label className="pattern-volume"><input type="checkbox" checked={options.volume && !structure} disabled={structure} onChange={(event) => onChange({ ...options, volume: event.target.checked, stage: event.target.checked ? "confirmed" : options.stage })} />돌파일 거래량 ≥ 1.5배</label>
       </div>}
+      {scan && <PatternProgress scan={scan} matchCount={matchCount} />}
     </div>
   </details>;
 }
 
 export function PatternProgress({ scan, matchCount }: { scan: PatternScanProgress; matchCount: number }) {
-  return <section className="pattern-progress" aria-label="패턴 검사 현황">
+  return <section className="pattern-progress" aria-label="패턴 검사 현황" data-done={scan.done} data-total={scan.total} data-running={scan.running} data-paused={scan.paused}>
     <div role="status" aria-live="polite"><strong>{scan.running ? "일봉 검사 중" : scan.paused ? "검사 일시 중지 · 일부 결과" : "일봉 검사 완료"}</strong>
       <span>{scan.done.toLocaleString()} / {scan.total.toLocaleString()}종목 · 현재 일치 {matchCount.toLocaleString()}종목</span></div>
     {scan.running && <progress value={scan.done} max={Math.max(1, scan.total)} aria-label="일봉 검사 진행률" />}

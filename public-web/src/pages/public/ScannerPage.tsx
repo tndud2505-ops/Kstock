@@ -6,7 +6,8 @@ import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, type PatternOptions } from "../../features/chartPatterns/classicPatterns";
 import { usePatternScan } from "../../features/chartPatterns/usePatternScan";
-import { PatternFilterPanel, PatternProgress, PatternResult } from "../../features/chartPatterns/PatternControls";
+import { PatternFilterPanel, PatternResult } from "../../features/chartPatterns/PatternControls";
+import { patternScanSource } from "../../features/chartPatterns/patternScanSource";
 import { DailyLeadLagDataError } from "@shared/utils/dailyLeadLagScore";
 import { Panel } from "@shared/components/Panel";
 import { PublicControlShell } from "@shared/components/PublicControlShell";
@@ -1486,7 +1487,8 @@ export function ScannerPage() {
       });
   }, [anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
-  const patternScan = usePatternScan(baseFilteredRows, classicPattern, String(snapshotQuery.dataUpdatedAt));
+  const chartSource = useMemo(() => patternScanSource(snapshotQuery.data), [snapshotQuery.data]);
+  const patternScan = usePatternScan(baseFilteredRows, classicPattern, chartSource);
   const filteredRows = useMemo(() => classicPattern.kind
     ? baseFilteredRows.filter((row) => Boolean(matchingPattern(patternScan.results.get(row.code), classicPattern)))
     : baseFilteredRows, [baseFilteredRows, classicPattern, patternScan.results]);
@@ -2067,8 +2069,8 @@ export function ScannerPage() {
             </div>
           </details>
 
-        <PatternFilterPanel options={classicPattern} onChange={setClassicPattern} />
-        {classicPattern.kind && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} matchCount={filteredRows.length} /> : null}
+        <PatternFilterPanel options={classicPattern} onChange={setClassicPattern}
+          scan={classicPattern.kind && !snapshotQuery.isLoading ? patternScan : undefined} matchCount={filteredRows.length} />
 
         <details
           className="scanner-advanced-panel scanner-chart-filter-panel"

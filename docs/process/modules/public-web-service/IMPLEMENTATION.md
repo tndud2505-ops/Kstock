@@ -34,6 +34,13 @@ introductory paragraphs, pattern-family subtitle, experiment badge or educationa
 help block. The optional educational explanation and sources remain in stock
 detail, without a headline experiment badge. No removed guide route is restored.
 
+The browser-only legacy scan now retains completed/partial jobs and explicit pause
+across stock-detail navigation. `patternScanSource.ts` uses public snapshot inputs
+and the already-fetched manifest chart hashes, not a query download timestamp.
+`patternScanSession.ts` owns bounded tab-local reuse and cancellation; the hook only
+subscribes. Progress and retry live inside the picker with a collapsed-header status.
+This does not activate the separately staged server-precompute migration.
+
 ### Existing public surfaces
 
 Core public pages should be treated as product surfaces, not operator tools:
