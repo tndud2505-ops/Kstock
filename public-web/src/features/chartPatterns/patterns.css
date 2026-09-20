@@ -84,4 +84,8 @@
 .pattern-result small { word-break: keep-all; overflow-wrap: normal; }
 .classic-pattern-body > [role="tabpanel"] { display: grid; gap: 10px; }
 .classic-pattern-body > .pattern-clear { justify-self: start; }
+@media (min-width: 901px) {
+  #chart-analysis-patterns .pattern-family-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  #chart-analysis-facts .pattern-family-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 @media (max-width: 640px) { .chart-setup-grid { grid-template-columns: 1fr; } .chart-analysis-tabs button { padding: 9px 11px; } }

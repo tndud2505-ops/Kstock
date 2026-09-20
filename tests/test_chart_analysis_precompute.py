@@ -95,3 +95,27 @@ def test_browser_no_longer_detects_and_factory_precedes_quality():
         assert "analyzeClassicPatterns" not in (root / file).read_text(encoding="utf-8")
     text = (root / "scripts/export_public_pages_static_snapshots.py").read_text(encoding="utf-8")
     assert text.index("chart_analysis = precompute_chart_analysis(") < text.index("quality = validate_public_data(")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node not installed")
+def test_late_stock_quarantine_keeps_saved_analysis_coherent(tmp_path):
+    from scripts.quarantine_public_pages_dist import quarantine_dist
+    data = tmp_path / "dist/data"
+    fixture_data(data)
+    manifest = {"stock_exports": [{"code": "000001"}, {"code": "000002"}], "artifact_hashes": {}}
+    manifest_path = data / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    result = precompute_chart_analysis(data)
+    manifest["chart_analysis"] = result
+    manifest["artifact_hashes"]["data/chart-analysis.json"] = result["descriptor"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    report = tmp_path / "quality.json"
+    report.write_text(json.dumps({"ok": True, "partial_release": {
+        "accepted_count": 1, "accepted_codes": ["000001"], "rejected_count": 1,
+    }}), encoding="utf-8")
+    assert quarantine_dist(tmp_path / "dist", report)["quarantined_codes"] == ["000002"]
+    checked = validate_chart_analysis(data)
+    assert checked["details"] == 1 and checked["unavailable"] == 2
+    index = json.loads((data / "chart-analysis.json").read_text(encoding="utf-8"))
+    assert index["rows"]["000002"]["detail"] is None
+    assert all(not item["matches"] for item in index["rows"]["000002"]["windows"].values())

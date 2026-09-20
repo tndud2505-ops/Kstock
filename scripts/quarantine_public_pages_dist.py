@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 CODE_RE = re.compile(r"\d{6}")
 
@@ -106,6 +111,33 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         for code in sorted(rejected_codes)
     )
     manifest["warnings"] = manifest_warnings
+    if manifest.get("chart_analysis") is not None:
+        # A detail rejected by the existing quality pass must not remain a
+        # searchable saved observation whose input chart was just quarantined.
+        # Re-project only its missing-input facts; never run geometry here.
+        from scripts.precompute_public_chart_analysis import project_chart_facts
+        index_path = data_root / "chart-analysis.json"
+        index = _load_object(index_path)
+        scan = _load_object(data_root / "scan-snapshot.json")
+        scan_rows = {row["code"]: row for row in scan["rows"]}
+        for code in rejected_codes:
+            index["rows"][code] = {
+                "code": code, "facts": project_chart_facts(scan_rows[code]), "detail": None,
+                "windows": {str(period): {
+                    "status": "invalid", "reason": "공개 차트 격리 · 자료 갱신 필요",
+                    "bars": 0, "asOf": None, "matches": [],
+                } for period in (60, 120, 240)},
+            }
+        raw = json.dumps(index, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        index_path.write_bytes(raw)
+        descriptor = {"path": "data/chart-analysis.json", "bytes": len(raw),
+                      "sha256": hashlib.sha256(raw).hexdigest()}
+        manifest["artifact_hashes"][descriptor["path"]] = descriptor
+        manifest["chart_analysis"]["descriptor"] = descriptor
+        manifest["chart_analysis"]["details"] = [
+            row["detail"] for row in index["rows"].values() if row.get("detail")
+        ]
+        manifest["chart_analysis"]["quarantined_after_quality"] = sorted(rejected_codes)
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",

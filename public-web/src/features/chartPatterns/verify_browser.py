@@ -165,6 +165,9 @@ def run(base: str, output: Path, audit: Path) -> dict:
             expect(page.locator(".pattern-progress [role=alert]")).to_contain_text("불러오지 못했습니다")
             assert page.locator(".pattern-result").count() == 0
             page.unroute("**/data/chart-analysis.json")
+            panel = page.locator(".classic-pattern-panel")
+            if not panel.evaluate("n => n.open"):
+                panel.locator(":scope > summary").click()
             page.get_by_role("button",name="사전 분석 다시 불러오기",exact=True).click()
             wait_scan()
             expect(page.locator(".pattern-result:visible").first).to_be_visible()

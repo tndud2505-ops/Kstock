@@ -25,6 +25,13 @@ SENSITIVE_PREFIXES = (
     "scripts/export_public_pages_static_snapshots.py",
     "scripts/export_public_pages_static_snapshots.ps1",
     "scripts/verify_public_data_quality.py",
+    "scripts/precompute_public_chart_analysis.py",
+    "scripts/precompute_public_chart_analysis.mjs",
+    "scripts/verify_chart_analysis.py",
+    "scripts/quarantine_public_pages_dist.py",
+    "shared/analysis/chart_setups.py",
+    "public-web/src/features/chartPatterns/classicPatterns.ts",
+    "public-web/scripts/verify-chart-delivery.mjs",
     "scripts/public_partial_release_policy.py",
     "scripts/export_trading_parameter_defaults.py",
 )

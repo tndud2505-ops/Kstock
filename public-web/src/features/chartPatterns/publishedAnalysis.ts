@@ -76,6 +76,12 @@ async function fetchBytes(path: string, signal?: AbortSignal, max = 24 * 1024 * 
     const bytes = await response.arrayBuffer();
     if (bytes.byteLength > max) throw new Error("분석 자료 크기 오류");
     return bytes;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (error instanceof Error && /[가-힣]/.test(error.message)) throw error;
+    throw new Error(controller.signal.aborted
+      ? "사전 분석 자료를 불러오지 못했습니다 · 응답 시간 초과"
+      : "사전 분석 자료를 불러오지 못했습니다 · 연결을 확인하고 다시 불러오세요");
   } finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); }
 }
 export const sha256 = async (bytes: ArrayBuffer) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");

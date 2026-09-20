@@ -44,6 +44,10 @@ test("valid bytes from a different scanner generation are rejected", async (t) =
   t.mock.method(globalThis, "fetch", async () => new Response(data));
   await assert.rejects(api.fetchPublishedIndex({...release, scannerSha256: "a".repeat(64)}), /세대/);
 });
+test("network errors explain failure without starting another computation path", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Failed to fetch"); });
+  await assert.rejects(api.fetchPublishedIndex(release), /사전 분석 자료를 불러오지 못했습니다/);
+});
 test("cache identity is content, not mount time, symbol selection or market date", () => {
   assert.deepEqual(publishedIndexKey(release), publishedIndexKey(structuredClone(release)));
   assert.notDeepEqual(publishedIndexKey(release), publishedIndexKey({...release,
