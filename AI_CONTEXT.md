@@ -1,5 +1,14 @@
 # KIWOM AI Context
 
+## September 21 chart static integration
+
+Chart detection is a data-export task, not a visitor-side scan. The public reader
+uses a manifest-verified summary shared by scanner/detail, caches by content hash,
+and refuses missing/mismatched saved results without re-detecting in the browser.
+Keep compact copy and all status inside the unified chart filter. Do not restore
+the unreferenced browser-job files as a fallback. Score/trade meaning is unchanged.
+Implementation and actual publication status: `docs/daily_history/2026-09-21.md`.
+
 Last updated: 2026-09-18 KST
 
 ## September 18 public scanner clarity and search flow

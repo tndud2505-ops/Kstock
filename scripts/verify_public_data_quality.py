@@ -1325,6 +1325,13 @@ def validate_public_data(
             "data/longterm-theme-map.json",
             "data/longterm-evidence.json",
         }
+        if manifest.get("chart_analysis") is not None:
+            expected_hashed_artifacts.add("data/chart-analysis.json")
+            from scripts.verify_chart_analysis import validate_chart_analysis
+            try:
+                validate_chart_analysis(data_root)
+            except (ValueError, KeyError, TypeError, OSError) as exc:
+                raise QualityError(f"Saved chart analysis contract failed: {exc}") from exc
         missing_hashed_artifacts = expected_hashed_artifacts - set(artifact_hashes)
         if hash_contract_present and missing_hashed_artifacts:
             raise QualityError(

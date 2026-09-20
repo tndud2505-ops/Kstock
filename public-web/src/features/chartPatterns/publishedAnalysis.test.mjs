@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildSync } from "esbuild";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+const here = dirname(fileURLToPath(import.meta.url));
+async function compile(name) {
+  const built = buildSync({ entryPoints: [resolve(here, name)], bundle: true, write: false, platform: "node", format: "esm" });
+  return import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+}
+const api = await compile("publishedAnalysis.ts");
+const { publishedIndexKey } = await compile("usePublishedChartIndex.ts");
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+// Synthetic metadata only, never exported as public market observations.
+const scanner = "f".repeat(64);
+const data = JSON.stringify({ schema_version: 1, scanner_sha256: scanner, scanner_as_of: "2026-09-18", rows: {} });
+const release = { descriptor: { path: "data/chart-analysis.json", bytes: Buffer.byteLength(data), sha256: digest(data) }, scannerSha256: scanner };
+
+test("publication pointer requires an explicit same-origin precomputed artifact", () => {
+  assert.throws(() => api.parseAnalysisRelease({}), /아직 배포/);
+  assert.deepEqual(api.parseAnalysisRelease({artifact_hashes: {
+    "data/chart-analysis.json": release.descriptor, "data/scan-snapshot.json": {sha256: scanner},
+  }}), release);
+  assert.throws(() => api.parseAnalysisRelease({artifact_hashes: {
+    "data/chart-analysis.json": {...release.descriptor, path: "https://wrong.example/index.json"},
+    "data/scan-snapshot.json": {sha256: scanner},
+  }}), /아직 배포/);
+});
+test("saved index reads exactly one static file and verifies source identity", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {calls.push(url); return new Response(data);});
+  const index = await api.fetchPublishedIndex(release);
+  assert.equal(index.scanner_sha256, scanner);
+  assert.deepEqual(calls, ["/data/chart-analysis.json"]);
+});
+test("corrupt index fails closed without falling back to candle scanning", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {calls.push(url); return new Response("{}");});
+  await assert.rejects(api.fetchPublishedIndex(release), /무결성/);
+  assert.deepEqual(calls, ["/data/chart-analysis.json"]);
+});
+test("valid bytes from a different scanner generation are rejected", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response(data));
+  await assert.rejects(api.fetchPublishedIndex({...release, scannerSha256: "a".repeat(64)}), /세대/);
+});
+test("cache identity is content, not mount time, symbol selection or market date", () => {
+  assert.deepEqual(publishedIndexKey(release), publishedIndexKey(structuredClone(release)));
+  assert.notDeepEqual(publishedIndexKey(release), publishedIndexKey({...release,
+    descriptor: {...release.descriptor, sha256: "a".repeat(64)}}));
+  assert.notDeepEqual(publishedIndexKey(release), publishedIndexKey({...release, scannerSha256: "b".repeat(64)}));
+});
+test("actual browser entry excludes legacy jobs and detector executable", () => {
+  const built = buildSync({ entryPoints: [resolve(here, "../../main.tsx")], bundle: true,
+    platform: "browser", format: "esm", write: false, metafile: true,
+    external: ["*.css"], nodePaths: [resolve(here, "../../../node_modules")], treeShaking: true, minify: false,
+    define: {"import.meta.env.DEV": "false", "import.meta.env.VITE_API_BASE": '""'},
+  });
+  assert.ok(!Object.keys(built.metafile.inputs).some((path) => /patternScan(Session|Source)\.ts$/.test(path)));
+  const code = built.outputFiles[0].text;
+  assert.ok(!code.includes("function analyzeClassicPatterns("));
+  assert.ok(!code.includes("function reversalMatches("));
+  assert.ok(code.includes("data/chart-analysis.json"));
+});

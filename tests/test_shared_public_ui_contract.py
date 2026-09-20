@@ -873,15 +873,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn('aria-label={`테마·산업군 ${isCategoryFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
         self.assertIn('aria-label={`세부 조건 추가 ${isConditionFilterOpen ? "접기" : "펼치기"}`}', scanner_page)
 
-    def test_pattern_scan_retains_sessions_and_embeds_progress(self) -> None:
+    def test_pattern_scan_reads_saved_index_and_embeds_status(self) -> None:
         scanner = (PUBLIC_WEB / "src/pages/public/ScannerPage.tsx").read_text(encoding="utf-8")
         controls = (PUBLIC_WEB / "src/features/chartPatterns/PatternControls.tsx").read_text(encoding="utf-8")
         hook = (PUBLIC_WEB / "src/features/chartPatterns/usePatternScan.ts").read_text(encoding="utf-8")
         self.assertNotIn("snapshotQuery.dataUpdatedAt", scanner)
         self.assertNotIn("<PatternProgress", scanner)
-        self.assertIn("patternScanSource(snapshotQuery.data)", scanner)
-        self.assertIn("useSyncExternalStore", hook)
-        self.assertIn("patternScanStore.get", hook)
+        self.assertIn("usePublishedChartIndex(enabled)", hook)
+        self.assertNotIn("patternScanStore", hook)
+        self.assertNotIn("analyzeClassicPatterns", hook)
+        index_hook = (PUBLIC_WEB / "src/features/chartPatterns/usePublishedChartIndex.ts").read_text(encoding="utf-8")
+        self.assertIn("descriptor.sha256", index_hook)
+        self.assertIn("staleTime: Infinity", index_hook)
         self.assertIn("pattern-summary-progress", controls)
         picker = controls[controls.index("export function PatternFilterPanel"):controls.index("export function PatternProgress")]
         self.assertIn("<PatternProgress scan={scan}", picker)
@@ -891,8 +894,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
         css = (PUBLIC_WEB / "src" / "styles" / "scannerFilters.css").read_text(encoding="utf-8")
         main = (PUBLIC_WEB / "src" / "main.tsx").read_text(encoding="utf-8")
 
-        for state in ("Category", "Chart", "Condition"):
+        for state in ("Category", "Condition"):
             self.assertIn(f"[is{state}FilterOpen, setIs{state}FilterOpen] = useState(false)", scanner)
+        chart = (PUBLIC_WEB / "src/features/chartPatterns/PatternControls.tsx").read_text(encoding="utf-8")
+        self.assertIn("const [open, setOpen] = useState(false)", chart)
+        self.assertIn('role="tablist" aria-label="차트 분석 범주"', chart)
+        self.assertIn("onClick={() => setTab(value)}", chart)
+        self.assertNotIn('className="scanner-advanced-panel scanner-chart-filter-panel"', scanner)
         self.assertIn("[showAllIndustries, setShowAllIndustries] = useState(false)", scanner)
         self.assertNotIn("setShowAllIndustries(true)", scanner)
         self.assertEqual(scanner.count('aria-label="적용된 검색 조건"'), 1)
@@ -921,7 +929,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for text in ("6개 기본 모양", "기존 조건과 함께 적용(AND)", "W · 삼각수렴 · 머리어깨", "pattern-experimental", "pattern-description", "<PatternHelp"):
             self.assertNotIn(text, picker)
         self.assertNotIn("pattern-experimental", inspector)
-        for token in ("PATTERN_GROUPS.map", "<PatternSchematic", "패턴 분석 범위", "패턴 최근 확인", "패턴 진행 상태", "모양 필터 해제", "scanner-section-value"):
+        for token in ("PATTERN_GROUPS.map", "<PatternSchematic", "패턴 분석 범위", "패턴 최근 확인", "패턴 진행 상태", "패턴 구조만 해제", "scanner-section-value"):
             self.assertIn(token, picker)
         for token in ("봉 수 부족", "불러오기 실패", "scan.resume", "patternStageLabel(match)"):
             self.assertIn(token, controls)

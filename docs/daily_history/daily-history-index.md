@@ -6,6 +6,10 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
+- [2026-09-21](2026-09-21.md): Integrated precomputed chart data with the compact
+  UI, hash-keyed shared reads, no browser scan fallback and static delivery gates.
+  Prior job code remains unreferenced; no score or trading-rule change.
+
 - [2026-09-19 — pattern scan navigation](2026-09-19.md#pattern-scan-navigation-and-inline-progress):
   Keep completed results and manual pause across stock-detail navigation, key reuse
   to actual public inputs rather than download time, and embed progress in the

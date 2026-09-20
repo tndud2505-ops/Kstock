@@ -3,3 +3,12 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+/data/manifest.json
+  Cache-Control: no-cache, must-revalidate
+
+/data/chart-analysis.json
+  Cache-Control: no-cache, must-revalidate
+
+/data/chart-analysis/*
+  Cache-Control: public, max-age=31536000, immutable

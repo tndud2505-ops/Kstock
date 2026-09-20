@@ -765,6 +765,11 @@ def export_bundle(
         reused_detail_count = sum(1 for export in stock_exports if export.pop("_detail_source", None) == "reused_existing")
         api_detail_count = len(stock_exports) - reused_detail_count
 
+        from scripts.precompute_public_chart_analysis import precompute_chart_analysis
+        chart_analysis = precompute_chart_analysis(
+            staging, previous_root=data_root,
+            accepted_codes=[str(export["code"]) for export in stock_exports],
+        )
         generated_at = datetime.now(timezone.utc).isoformat()
         scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
         longterm = json.loads((staging / "longterm-summary.json").read_text(encoding="utf-8"))
@@ -785,6 +790,7 @@ def export_bundle(
                 ("longterm-evidence.json", "data/longterm-evidence.json"),
             )
         }
+        artifact_hashes["data/chart-analysis.json"] = chart_analysis["descriptor"]
         manifest = {
             "schema_version": 2,
             "score_model_version": "candidate-four-factor-v1",
@@ -812,6 +818,7 @@ def export_bundle(
                 "api_refreshed": api_detail_count,
             },
             "chart_period": chart_period,
+            "chart_analysis": chart_analysis,
             "scan_snapshot_scanned_at": data_as_of["scanner"],
             "longterm_snapshot_scanned_at": data_as_of["longterm"],
             "scan_snapshot_is_stale": False,

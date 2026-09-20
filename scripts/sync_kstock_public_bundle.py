@@ -93,6 +93,15 @@ def _manifest_descriptors(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]
                 raise RuntimeError(f"duplicate bundle artifact path: {item['path']}")
             descriptors[item["path"]] = item
 
+    analysis = manifest.get("chart_analysis")
+    if analysis is not None:
+        if not isinstance(analysis, dict) or not isinstance(analysis.get("details"), list):
+            raise RuntimeError("chart analysis artifact inventory is invalid")
+        for raw in analysis["details"]:
+            item = _descriptor(raw.get("path"), raw.get("bytes"), raw.get("sha256"))
+            if not re.fullmatch(r"data/chart-analysis/[0-9]{6}-[a-f0-9]{64}\.json", item["path"]) or item["path"] in descriptors:
+                raise RuntimeError("chart analysis artifact path is invalid or duplicated")
+            descriptors[item["path"]] = item
     expected_roots = {f"data/{name}" for name in ROOT_FILES if name != "manifest.json"}
     missing_roots = expected_roots - set(descriptors)
     if missing_roots:

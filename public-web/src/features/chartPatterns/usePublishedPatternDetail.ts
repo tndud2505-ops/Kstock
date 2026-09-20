@@ -1,0 +1,35 @@
+import { useQuery } from "@tanstack/react-query";
+import type { PublicStockChart } from "@shared/types/publicStocks";
+import type { PatternOptions } from "./patternPresentation";
+import { fetchPublishedDetail, unavailableAnalysis, verifyChartWindow } from "./publishedAnalysis";
+import { usePublishedChartIndex } from "./usePublishedChartIndex";
+
+/** Saved coordinates only. A mismatched/stale chart never triggers local re-detection. */
+export function usePublishedPatternDetail(code: string, options: PatternOptions, chart: PublicStockChart | null | undefined) {
+  const enabled = Boolean(options.kind || options.facts.length);
+  const index = usePublishedChartIndex(enabled);
+  const row = index.data?.rows[code];
+  const query = useQuery({
+    queryKey: ["public", "chart-analysis-detail", code, row?.detail?.sha256],
+    queryFn: async ({ signal }) => {
+      if (!row) throw new Error("종목별 사전 분석 자료 없음");
+      return fetchPublishedDetail(row, signal);
+    }, enabled: enabled && Boolean(row?.detail), retry: false, staleTime: Infinity, gcTime: 30 * 60_000,
+  });
+  const saved = query.data?.windows[options.lookback];
+  // The query identity includes the complete displayed input, including same-day repairs.
+  const verification = useQuery({
+    queryKey: ["public", "chart-analysis-verified", code, query.data?.input_id, options.lookback, chart?.candles],
+    queryFn: async () => {
+      if (!saved) throw new Error("사전 분석 자료 없음");
+      await verifyChartWindow(saved, chart?.candles, options.lookback);
+      return saved;
+    }, enabled: enabled && Boolean(saved && chart?.candles), retry: false, staleTime: Infinity,
+  });
+  const error = index.error || query.error || verification.error;
+  const analysis = error ? unavailableAnalysis(error instanceof Error ? error.message : "종목별 사전 분석 자료 없음")
+    : enabled && index.data && !row?.detail ? unavailableAnalysis("종목별 사전 분석 자료 없음")
+    : verification.data ?? unavailableAnalysis(enabled ? "저장된 분석·차트 일치를 확인 중입니다" : "살펴볼 추세·위치 또는 패턴을 선택하세요");
+  return { analysis, facts: query.data?.facts,
+    retry: () => { void index.retry(); if (row?.detail) void query.refetch(); if (saved && chart?.candles) void verification.refetch(); } };
+}

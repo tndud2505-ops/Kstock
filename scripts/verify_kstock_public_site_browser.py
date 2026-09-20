@@ -169,11 +169,17 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     if shell.locator(".scanner-category-help, .pattern-help, .pattern-experimental").count():
         raise RuntimeError("scanner repeated instructional copy or experiment badge returned")
     pattern_panel = shell.locator(".classic-pattern-panel")
-    if pattern_panel.locator(".pattern-family-grid button svg").count() != 6:
-        raise RuntimeError("compact copy cleanup removed pattern picker drawings")
+    pattern_panel.locator(":scope > summary").click()
+    pattern_panel.get_by_role("tab", name="패턴 구조", exact=True).click()
+    if pattern_panel.locator(".pattern-family-grid button svg").count() != 5:
+        raise RuntimeError("unified picker lost a geometric pattern family")
+    pattern_panel.get_by_role("tab", name="추세·위치", exact=True).click()
+    if pattern_panel.locator(".pattern-family-grid button svg").count() != 4:
+        raise RuntimeError("unified picker lost trend/location drawings")
+    pattern_panel.locator(":scope > summary").click()
     if pattern_panel.locator(":scope > summary small").count():
         raise RuntimeError("scanner pattern subtitle returned")
-    if pattern_panel.locator(".scanner-section-value").inner_text() != "선택 없음":
+    if pattern_panel.locator(".scanner-section-value").inner_text() != "제한 없음":
         raise RuntimeError("collapsed pattern picker lost its selection summary")
 
     search = shell.locator("#scanner-search-input")

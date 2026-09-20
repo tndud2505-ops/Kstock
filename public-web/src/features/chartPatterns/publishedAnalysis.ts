@@ -1,0 +1,148 @@
+import type { PublicSignalRow } from "@shared/types/publicSignals";
+import type { PublicStockCandle } from "@shared/types/publicStocks";
+import {
+  PATTERN_LABELS, candleDateKey, matchingPattern,
+  type PatternAnalysis, type PatternMatch, type PatternObservation, type PatternOptions,
+} from "./patternPresentation";
+
+export type ChartFacts = {
+  source: Record<string, number | string | null>;
+  status: "ok" | "insufficient";
+  setups: string[]; cautions: string[]; legacy_primary: string; legacy_projection_matches: boolean;
+};
+export type AnalysisDescriptor = { path: string; bytes: number; sha256: string };
+export type PublishedAnalysisRelease = { descriptor: AnalysisDescriptor; scannerSha256: string };
+export type PublishedChartRow = {
+  code: string; facts: ChartFacts; input_id?: string; chart_sha256?: string;
+  detail: AnalysisDescriptor | null; windows: Record<string, PatternAnalysis<PatternObservation>>;
+};
+export type PublishedChartIndex = {
+  schema_version: number; scanner_as_of: string | null; scanner_sha256: string;
+  algorithm_version: string; logic_sha256: string; rows: Record<string, PublishedChartRow>;
+};
+export type PublishedChartDetail = {
+  schema_version: number; code: string; input_id: string; chart_sha256: string; facts: ChartFacts;
+  windows: Record<string, PatternAnalysis & { source_bars: number; ohlcv_sha256: string }>;
+};
+const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const digestPattern = /^[a-f0-9]{64}$/;
+export const unavailableAnalysis = (reason: string): PatternAnalysis => ({ status: "invalid", reason, bars: 0, asOf: null, matches: [] });
+
+function validObservation(value: unknown): value is PatternObservation {
+  if (!object(value)) return false;
+  return typeof value.id === "string" && typeof value.kind === "string" && Object.prototype.hasOwnProperty.call(PATTERN_LABELS, value.kind)
+    && ["structure", "forming", "confirmed", "invalidated"].includes(String(value.stage))
+    && ["up", "down", "neutral"].includes(String(value.direction))
+    && Number.isInteger(value.barsAgo) && Number(value.barsAgo) >= 0
+    && [value.asOf, value.startDate, value.knownAt, value.eventDate].every((date) => typeof date === "string" && Boolean(candleDateKey(date)))
+    && candleDateKey(String(value.eventDate)) >= candleDateKey(String(value.knownAt))
+    && (value.breakoutDate === null || (typeof value.breakoutDate === "string" && Boolean(candleDateKey(value.breakoutDate))))
+    && (value.volumeRatio === null || (typeof value.volumeRatio === "number" && Number.isFinite(value.volumeRatio) && value.volumeRatio >= 0));
+}
+function validAnalysis(value: unknown): value is PatternAnalysis<PatternObservation> {
+  return object(value) && ["ok", "insufficient", "invalid"].includes(String(value.status))
+    && typeof value.reason === "string" && Number.isInteger(value.bars) && Number(value.bars) >= 0
+    && (value.asOf === null || (typeof value.asOf === "string" && Boolean(candleDateKey(value.asOf))))
+    && Array.isArray(value.matches) && value.matches.every(validObservation)
+    && (value.status === "ok" || value.matches.length === 0);
+}
+export function parsePublishedIndex(value: unknown): PublishedChartIndex {
+  if (!object(value) || !object(value.rows) || typeof value.scanner_sha256 !== "string" || !digestPattern.test(value.scanner_sha256))
+    throw new Error("사전 분석 자료 형식 오류");
+  for (const [code, row] of Object.entries(value.rows)) {
+    if (!/^\d{6}$/.test(code) || !object(row) || row.code !== code || !object(row.facts)
+        || !object(row.facts.source) || !Array.isArray(row.facts.setups) || !Array.isArray(row.facts.cautions)
+        || !object(row.windows) || ![60, 120, 240].every((period) => validAnalysis((row.windows as Record<string, unknown>)[period])))
+      throw new Error("종목별 사전 분석 자료 형식 오류");
+    if (row.detail !== null && (!object(row.detail) || typeof row.detail.path !== "string"
+        || !new RegExp(`^data/chart-analysis/${code}-[a-f0-9]{64}\\.json$`).test(row.detail.path)
+        || !digestPattern.test(String(row.detail.sha256)) || !Number.isInteger(row.detail.bytes)))
+      throw new Error("분석 상세 자료 경로 오류");
+  }
+  return value as unknown as PublishedChartIndex;
+}
+
+async function fetchBytes(path: string, signal?: AbortSignal, max = 24 * 1024 * 1024): Promise<ArrayBuffer> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) controller.abort();
+  const timer = setTimeout(abort, 15000);
+  try {
+    const immutable = /^\/data\/chart-analysis\/\d{6}-[a-f0-9]{64}\.json$/.test(path);
+    const response = await fetch(path, { signal: controller.signal, cache: immutable ? "default" : "no-cache", headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("사전 분석 자료를 불러오지 못했습니다");
+    if (Number(response.headers.get("content-length") || 0) > max) throw new Error("분석 자료 크기 오류");
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > max) throw new Error("분석 자료 크기 오류");
+    return bytes;
+  } finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); }
+}
+export const sha256 = async (bytes: ArrayBuffer) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+const parseBytes = (bytes: ArrayBuffer): unknown => JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, ""));
+export function parseAnalysisRelease(value: unknown): PublishedAnalysisRelease {
+  const manifest = object(value) ? value : {};
+  const hashes = object(manifest.artifact_hashes) ? manifest.artifact_hashes : {};
+  const descriptor = hashes["data/chart-analysis.json"];
+  const scanner = hashes["data/scan-snapshot.json"];
+  if (!object(descriptor) || descriptor.path !== "data/chart-analysis.json"
+      || !digestPattern.test(String(descriptor.sha256)) || !Number.isInteger(descriptor.bytes)
+      || Number(descriptor.bytes) <= 0 || !object(scanner) || !digestPattern.test(String(scanner.sha256)))
+    throw new Error("사전 분석 자료가 아직 배포되지 않았습니다");
+  return { descriptor: descriptor as AnalysisDescriptor, scannerSha256: String(scanner.sha256) };
+}
+export async function fetchAnalysisRelease(signal?: AbortSignal) {
+  return parseAnalysisRelease(parseBytes(await fetchBytes("/data/manifest.json", signal)));
+}
+export async function fetchPublishedIndex(release: PublishedAnalysisRelease, signal?: AbortSignal) {
+  const bytes = await fetchBytes(`/${release.descriptor.path}`, signal);
+  if (bytes.byteLength !== release.descriptor.bytes || await sha256(bytes) !== release.descriptor.sha256)
+    throw new Error("분석 요약 무결성 불일치 · 배포 자료를 다시 확인하세요");
+  const index = parsePublishedIndex(parseBytes(bytes));
+  if (index.scanner_sha256 !== release.scannerSha256) throw new Error("검색 자료와 분석 자료의 세대가 다릅니다");
+  return index;
+}
+export async function fetchPublishedDetail(row: PublishedChartRow, signal?: AbortSignal): Promise<PublishedChartDetail> {
+  if (!row.detail) throw new Error("종목별 사전 분석 자료 없음");
+  const bytes = await fetchBytes(`/${row.detail.path}`, signal, 2 * 1024 * 1024);
+  if (bytes.byteLength !== row.detail.bytes || await sha256(bytes) !== row.detail.sha256) throw new Error("분석 상세 자료 무결성 불일치");
+  const value = parseBytes(bytes);
+  if (!object(value) || value.code !== row.code || value.input_id !== row.input_id || value.chart_sha256 !== row.chart_sha256 || !object(value.windows))
+    throw new Error("분석 자료 세대 불일치");
+  for (const window of Object.values(value.windows)) {
+    if (!validAnalysis(window) || !window.matches.every((m) => {
+      const match = m as PatternMatch;
+      const point = (p: unknown) => object(p) && typeof p.date === "string" && Boolean(candleDateKey(p.date))
+        && typeof p.price === "number" && Number.isFinite(p.price) && p.price > 0 && typeof p.label === "string";
+      return Array.isArray(match.points) && match.points.every(point) && Array.isArray(match.trace) && match.trace.every(point)
+        && Array.isArray(match.guides) && match.guides.every((g) => point(g.from) && point(g.to))
+        && (match.breakout === null || point(match.breakout));
+    })) throw new Error("분석 좌표 형식 오류");
+  }
+  return value as unknown as PublishedChartDetail;
+}
+
+/** Check same-session input repairs too; never substitute new formulas for missing facts. */
+export function factsMatchRow(facts: ChartFacts, row: PublicSignalRow): boolean {
+  return Object.entries(facts.source).every(([key, expected]) => {
+    const raw = key === "primary_chart_state" ? row.primary_chart_state || row.pattern_name || "NONE"
+      : (row as unknown as Record<string, unknown>)[key];
+    const actual = typeof raw === "number" ? Number.isFinite(raw) ? raw : null : raw ?? null;
+    return actual === expected;
+  });
+}
+export function matchesChartSelection(row: PublishedChartRow | undefined, options: PatternOptions): boolean {
+  if (!row) return false;
+  const analysis = row.windows[options.lookback];
+  if (options.setups.length && (row.facts.status !== "ok" || !options.setups.every((setup) => row.facts.setups.includes(setup)))) return false;
+  if (!options.facts.every((kind) => Boolean(matchingPattern(analysis, { ...options, kind })))) return false;
+  return !options.kind || Boolean(matchingPattern(analysis, options));
+}
+export async function verifyChartWindow(analysis: PublishedChartDetail["windows"][string], candles: PublicStockCandle[] | undefined, period: number): Promise<void> {
+  if (!Array.isArray(candles)) throw new Error("차트 일봉을 불러오는 중입니다");
+  const selected = candles.slice(-period);
+  const content = JSON.stringify(selected.map((bar) => [bar.date, bar.open ?? null, bar.high ?? null, bar.low ?? null, bar.close ?? null, bar.volume ?? null]));
+  const digest = await sha256(new TextEncoder().encode(content).buffer);
+  if (selected.length !== analysis.source_bars || digest !== analysis.ohlcv_sha256)
+    throw new Error("차트와 사전 분석의 일봉이 다릅니다. 자료 갱신 후 다시 확인하세요");
+}

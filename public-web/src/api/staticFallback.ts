@@ -3,7 +3,6 @@ import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
-import { createPatternScanSource } from "../features/chartPatterns/patternScanSource";
 
 type StaticPayload =
   | PublicAnomalySummary
@@ -312,8 +311,7 @@ async function loadStaticScannerSnapshot() {
       foreign_avg_method: row.foreign_avg_method === "gross_foreign_buy_vwap_v1" ? row.foreign_avg_method : null,
     })),
   };
-  return { ...bridgeScannerSnapshotWithLongtermGroups(versionedSnapshot, longtermBoard),
-    pattern_scan_source: createPatternScanSource(versionedSnapshot, manifest) };
+  return bridgeScannerSnapshotWithLongtermGroups(versionedSnapshot, longtermBoard);
 }
 
 async function enrichStockChartWithScannerSnapshot(code: string, chart: PublicStockChart) {

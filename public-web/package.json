@@ -7,7 +7,7 @@
     "dev": "node ./node_modules/vite/bin/vite.js",
     "build": "npm run build:release",
     "build:ui": "node ./node_modules/typescript/bin/tsc --noEmit && node ./node_modules/vite/bin/vite.js build",
-    "build:release": "npm run build:ui && node ./scripts/generate-route-shells.mjs && node ./scripts/verify-adsense-readiness.mjs --require-google-artifacts",
+    "build:release": "npm run build:ui && node ./scripts/verify-chart-delivery.mjs && node ./scripts/generate-route-shells.mjs && node ./scripts/verify-adsense-readiness.mjs --require-google-artifacts",
     "preview": "node ./node_modules/vite/bin/vite.js preview",
     "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
     "verify:adsense": "node ./scripts/verify-adsense-readiness.mjs",
