@@ -1486,7 +1486,7 @@ export function ScannerPage() {
       });
   }, [anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
-  const patternScan = usePatternScan(baseFilteredRows, classicPattern, snapshotMeta?.scanned_at || "");
+  const patternScan = usePatternScan(baseFilteredRows, classicPattern, snapshotMeta?.scanned_at || "", () => { void snapshotQuery.refetch(); });
   const filteredRows = useMemo(() => chartSelectionActive
     ? baseFilteredRows.filter((row) => patternScan.matches(row.code))
     : baseFilteredRows, [baseFilteredRows, classicPattern, chartSelectionActive, patternScan.publishedRows]);

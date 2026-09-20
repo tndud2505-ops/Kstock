@@ -101,6 +101,21 @@ def run(base: str, data_root: Path, output: Path) -> dict:
             page.get_by_role("button",name="사전 분석 다시 불러오기",exact=True).click()
             ready()
             report["checks"]["corrupt_index_blocks_without_detection_retry_recovers"] = True
+            # Fault injection changes metadata only, never OHLCV or saved files.
+            def stale_scanner(route):
+                response = route.fetch()
+                payload = response.json()
+                payload["snapshot"]["scanned_at"] = "2000-01-01T00:00:00+09:00"
+                route.fulfill(response=response, json=payload)
+            page.route("**/data/scan-snapshot.json", stale_scanner)
+            page.reload(wait_until="domcontentloaded")
+            expect(page.locator(".pattern-progress [role=alert]")).to_contain_text("검색 스냅샷과 분석 기준이 다릅니다")
+            page.unroute("**/data/scan-snapshot.json")
+            open_panel()
+            page.get_by_role("button",name="사전 분석 다시 불러오기",exact=True).click()
+            ready()
+            assert counts()["candles"] == before["candles"]
+            report["checks"]["mixed_generation_retry_refreshes_scanner_and_index"] = True
             assert not report["page_errors"]
             assert not any(re.search(r"/api/(orders?|broker|autotrade|.*analy[sz]e)", u) for u in requests)
             report["status"] = "passed"

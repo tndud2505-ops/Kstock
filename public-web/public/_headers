@@ -7,6 +7,9 @@
 /data/manifest.json
   Cache-Control: no-cache, must-revalidate
 
+/data/scan-snapshot.json
+  Cache-Control: no-cache, must-revalidate
+
 /data/chart-analysis.json
   Cache-Control: no-cache, must-revalidate
 

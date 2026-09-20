@@ -880,6 +880,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("snapshotQuery.dataUpdatedAt", scanner)
         self.assertNotIn("<PatternProgress", scanner)
         self.assertIn("usePublishedChartIndex(enabled)", hook)
+        self.assertIn("refreshScanner?.()", hook)
+        self.assertIn("snapshotQuery.refetch()", scanner)
         self.assertNotIn("patternScanStore", hook)
         self.assertNotIn("analyzeClassicPatterns", hook)
         index_hook = (PUBLIC_WEB / "src/features/chartPatterns/usePublishedChartIndex.ts").read_text(encoding="utf-8")

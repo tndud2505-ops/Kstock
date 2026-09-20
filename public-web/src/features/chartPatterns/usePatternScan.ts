@@ -5,7 +5,7 @@ import { factsMatchRow, matchesChartSelection, type PublishedChartRow } from "./
 import { usePublishedChartIndex } from "./usePublishedChartIndex";
 
 /** One saved summary request; changing filters/windows never fetches stock candles. */
-export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions, epoch: string) {
+export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions, epoch: string, refreshScanner?: () => void) {
   // A restored filter URL must not request the same index under an empty epoch
   // and then again when the scanner metadata arrives.
   const enabled = hasChartSelection(options) && Boolean(epoch);
@@ -44,7 +44,7 @@ export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions,
   return { ...current,
     total: rows.length, done: current.ready ? rows.length : 0,
     running: query.loading, paused: false,
-    resume: () => { void query.retry(); },
+    resume: () => { refreshScanner?.(); void query.retry(); },
     matches: (code: string) => matchesChartSelection(current.publishedRows.get(code), options),
   };
 }
