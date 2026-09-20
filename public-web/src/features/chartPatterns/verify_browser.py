@@ -183,6 +183,10 @@ def run(base: str, output: Path, audit: Path) -> dict:
             assert page.locator(".pattern-source-links a").count() == 2
             expect(page.locator(".pattern-help-body svg")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2")
+            # Educational SVG renders before the saved-detail fetch finishes.
+            # Finish that real read before attributing requests to the NEXT page;
+            # otherwise a slow outgoing page inflates its successor's count.
+            validate_overlay(example["code"], "double_bottom")
             capture("07-mobile-help-sources")
             report["checks"].append("mobile schematic help and two official source links rendered")
 
@@ -192,7 +196,10 @@ def run(base: str, output: Path, audit: Path) -> dict:
             request_start = len(requests)
             go("/?setup=UP_CHANNEL&shape=ascending_triangle")
             wait_scan()
-            assert sum("/data/chart-analysis.json" in url for _,url in requests[request_start:]) == 1
+            assert sum("/data/chart-analysis.json" in url for _,url in requests[request_start:]) == 1, {
+                "index_requests": [url for _,url in requests[request_start:] if "/data/chart-analysis.json" in url],
+                "document": page.url,
+            }
             assert not any("-chart.json" in url for _,url in requests[request_start:])
             assert page.locator(".pattern-result:visible").count() > 0
             panel = page.locator(".classic-pattern-panel")
