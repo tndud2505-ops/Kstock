@@ -527,7 +527,7 @@ def _verify_ui_fast_surfaces(
     page.locator(".chart-stage.rich-chart").wait_for(state="visible")
 
     def candle_button(candle: dict[str, Any]) -> Any:
-        return page.get_by_role("button", name=f"{_chart_date_label(candle.get('date'))} 캔들 선택")
+        return page.get_by_role("button", name=f"{_chart_date_label(candle.get('date'))} 가격 선택")
 
     def assert_detail_matches(index: int, candle: dict[str, Any]) -> str:
         detail.wait_for(state="visible")
