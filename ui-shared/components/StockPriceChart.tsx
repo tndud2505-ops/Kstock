@@ -336,6 +336,7 @@ export function StockPriceChart({
   const [baselinePercent, setBaselinePercent] = useState(50);
   const [showRangeLabels, setShowRangeLabels] = useState(true);
   const chartTypeMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const indicatorMenuRef = useRef<HTMLDetailsElement | null>(null);
   const chartTypeLabel = CHART_TYPES.find((item) => item.id === chartType)!.label;
   const [technicalSettings, setTechnicalSettings] = useState(readIndicatorSettings);
   const [activeOscillator, setActiveOscillator] = useState<OscillatorKind>("rsi");
@@ -369,8 +370,9 @@ export function StockPriceChart({
   }, [chartType, workspaceMode]);
   useEffect(() => {
     const closeOutside = (event: PointerEvent) => {
-      const menu = chartTypeMenuRef.current;
-      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+      for (const menu of [chartTypeMenuRef.current, indicatorMenuRef.current]) {
+        if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+      }
     };
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
@@ -822,24 +824,15 @@ export function StockPriceChart({
               </button>
             </div>
           ) : null}
-          <details className="chart-tools-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
+          <details ref={indicatorMenuRef} className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
             <summary>지표</summary>
             <div className="chart-tools-menu-body">
-          {chartDataReady ? <ChartIndicatorControls settings={technicalSettings} onChange={changeTechnicalSettings} /> : null}
-          {chartDataReady ? availableLegendItems.map((item) => (
-            <div className="chart-indicator-row" key={item.key}>
-            <button
-              type="button"
-              className={`chart-legend-button${item.active ? " is-active" : ""}`}
-              onClick={() => toggleIndicator(item.key)}
-              aria-pressed={item.active}
-            >
-              <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
-              <span>{item.label}</span>
-            </button>
-            {workspaceMode ? <input type="color" className="chart-inline-color" value={lineColors[item.key]} aria-label={`${item.label} 색상 선택`} onInput={(event) => updateLineColor(item.key, event.currentTarget.value)} /> : null}
-            </div>
-          )) : null}
+          {chartDataReady ? <ChartIndicatorControls settings={technicalSettings} onChange={changeTechnicalSettings}
+            legacyItems={availableLegendItems.map((item) => ({ ...item,
+              color: workspaceMode ? lineColors[item.key] : undefined,
+              onToggle: () => toggleIndicator(item.key),
+              onColorChange: workspaceMode ? (value: string) => updateLineColor(item.key, value) : undefined,
+            }))} /> : null}
           {chartDataReady && disclosureDateKeys.size ? (
             <span className="chart-disclosure-legend"><i>D</i> 공시</span>
           ) : null}

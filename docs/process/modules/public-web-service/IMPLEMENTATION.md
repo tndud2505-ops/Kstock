@@ -28,11 +28,16 @@ See the chart contract and September 21 history for publication evidence.
 ### Daily chart indicators (2026-09-21)
 
 The stock workspace adds optional Bollinger Bands, Bollinger BandWidth (BBW),
-Wilder RSI and MACD through `지표 추가`. Bands overlay the price pane; one lower
+Wilder RSI and MACD through the shared searchable `지표` menu. Bands overlay the
+price pane; one lower
 pane switches among the enabled RSI/MACD/BBW series. It shares the price chart's
 dates, pan/zoom and selected/hovered date, with independent value scales. The
-dialog supports add, hide/show, remove, periods and color; preferences remain
-browser-local. Existing MA/box/foreign-average lines, observed pattern geometry,
+menu combines existing MA/box/foreign-average lines and new indicators in one
+list. Name/use searches include Korean and English aliases; each row has a
+visibility check, one-line purpose and inline `설명·설정` for interpretation and
+period/color controls. There is no secondary dialog. Existing technical settings
+remain compatible: an unchecked item is hidden and retains its periods/colors.
+Preferences remain browser-local. Existing observed pattern geometry,
 disclosure markers and drawing tools keep their original ownership.
 
 `ui-shared/components/chartIndicators.ts` computes on the entire loaded daily

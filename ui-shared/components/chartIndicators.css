@@ -1,20 +1,41 @@
-.chart-indicator-trigger { white-space: nowrap; color: #254d81; font-weight: 650; }
-.chart-indicator-dialog { width: min(30rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border: 1px solid #d5dce5; border-radius: 10px; color: #243142; background: #fff; }
-.chart-indicator-dialog::backdrop { background: rgb(15 23 42 / 25%); }
-.chart-indicator-dialog-body { padding: 1.1rem; }
-.chart-indicator-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.75rem; }
-.chart-indicator-dialog button { cursor: pointer; border: 1px solid #d7dfe8; border-radius: 4px; background: #fff; padding: 0.4rem 0.55rem; color: inherit; font: inherit; }
-.chart-indicator-dialog header button { border: 0; font-size: 1.3rem; padding: 0.1rem 0.45rem; }
-.chart-indicator-list > div { display: flex; gap: 0.4rem; align-items: center; padding: 0.45rem 0; border-bottom: 1px solid #e7ebef; }
-.chart-indicator-list > div > button:first-child { flex: 1; text-align: left; border: 0; }
-.chart-indicator-list small { display: block; margin-top: 0.2rem; color: #66758a; font-size: 0.72rem; }
-.chart-indicator-list .is-editing > button:first-child { color: #2058a0; background: #f0f5fc; }
-.chart-indicator-dialog form { margin-top: 1rem; }
-.chart-indicator-fields { display: flex; flex-wrap: wrap; gap: 0.8rem; margin: 0.75rem 0; }
-.chart-indicator-fields label { display: grid; gap: 0.35rem; font-size: 0.78rem; }
-.chart-indicator-fields input { width: 6rem; min-height: 2rem; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0.2rem 0.4rem; }
-.chart-indicator-fields input[type=color] { width: 3rem; padding: 0.15rem; }
-.chart-indicator-dialog [role=alert] { color: #a12d32; font-size: 0.8rem; }
+.chart-indicators-menu > .chart-tools-menu-body { width: min(27rem, calc(100vw - 1rem)); padding: 0; gap: 0; }
+.chart-indicator-catalog { min-width: 0; color: #243142; }
+.chart-indicator-search { display: flex; align-items: center; gap: 0.3rem; margin: 0.65rem; padding: 0 0.6rem; border: 1px solid #cbd5e1; border-radius: 4px; }
+.chart-indicator-search:focus-within { outline: 2px solid #286fd9; outline-offset: 1px; }
+.chart-indicators-menu .chart-indicator-search input { flex: 1; width: 0; min-width: 0; min-height: 42px; padding: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; box-shadow: none; }
+.chart-indicator-search input::-webkit-search-cancel-button { display: none; }
+.chart-indicators-menu .chart-indicator-search button { border: 0; background: transparent; min-width: 32px; color: #66758a; font-size: 20px; }
+.chart-indicator-results { max-height: min(30rem, calc(100dvh - 18rem)); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.chart-indicator-option { border-top: 1px solid #edf0f3; }
+.chart-indicator-option-row { display: flex; align-items: stretch; gap: 0.25rem; padding: 0.15rem 0.5rem; }
+.chart-indicators-menu .chart-indicator-option-row button { border: 0; background: transparent; border-radius: 3px; color: inherit; cursor: pointer; font: inherit; }
+.chart-indicators-menu .chart-indicator-toggle { display: flex; flex: 1; align-items: center; gap: 0.65rem; padding: 0.65rem 0.3rem; min-width: 0; text-align: left; }
+.chart-indicators-menu .chart-indicator-toggle:hover, .chart-indicators-menu .chart-indicator-expand:hover { background: #f3f6f9; }
+.chart-indicators-menu button:focus-visible { outline: 2px solid #286fd9; outline-offset: -2px; }
+.chart-indicator-check { display: grid; place-items: center; width: 17px; height: 17px; flex: 0 0 17px; border: 1px solid #b7c3d0; border-radius: 3px; color: #fff; font-size: 12px; }
+.chart-indicator-toggle[aria-pressed=true] .chart-indicator-check { background: #286fd9; border-color: #286fd9; }
+.chart-indicator-copy { min-width: 0; }
+.chart-indicator-copy strong { display: flex; align-items: center; gap: 0.4rem; font-size: 14px; font-weight: 600; }
+.chart-indicator-copy i { display: inline-block; width: 13px; height: 2px; flex: 0 0 13px; }
+.chart-indicator-copy small { display: block; margin-top: 0.2rem; color: #66758a; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.chart-indicators-menu .chart-indicator-expand { align-self: center; padding: 0.4rem; white-space: nowrap; font-size: 12px; color: #526378; }
+.chart-indicator-detail { padding: 0.4rem 1rem 1rem 2.5rem; font-size: 13px; }
+.chart-indicator-location { font-size: 11px; color: #526378; }
+.chart-indicator-detail p { margin: 0.4rem 0 0.6rem; line-height: 1.65; }
+.chart-indicator-fields { display: flex; flex-wrap: wrap; gap: 0.65rem; margin: 0.75rem 0; }
+.chart-indicator-fields label { display: grid; gap: 0.35rem; font-size: 12px; }
+.chart-indicators-menu .chart-indicator-fields input { width: 5.5rem; min-height: 36px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 0.2rem 0.4rem; font-size: 13px; }
+.chart-indicators-menu .chart-indicator-fields input[type=color], .chart-indicator-legacy-color input { width: 3rem; min-height: 36px; padding: 0.15rem; border: 1px solid #cbd5e1; background: #fff; border-radius: 4px; }
+.chart-indicator-legacy-color { display: flex; gap: 0.65rem; align-items: center; }
+.chart-indicator-apply { display: flex; align-items: center; gap: 0.6rem; }
+.chart-indicators-menu .chart-indicator-apply button { padding: 0.35rem 0.65rem; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; color: #254d81; font: inherit; cursor: pointer; }
+.chart-indicator-apply [role=alert] { color: #a12d32; }
+.chart-indicator-apply [role=status] { color: #526378; font-size: 12px; }
+.chart-indicator-empty-search { padding: 1rem; color: #66758a; font-size: 13px; }
+@media (max-width: 600px) {
+  .stock-price-chart-workspace .chart-indicators-menu > .chart-tools-menu-body { width: auto; }
+  .chart-indicator-detail { padding-left: 1rem; }
+}
 .chart-stage.rich-chart { display: flex; flex-direction: column; }
 .chart-price-surface { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
 .stock-price-chart-workspace .chart-price-surface .chart-indicator-active-legend { position: static; flex: 0 0 auto; padding: 0.25rem 1rem; }

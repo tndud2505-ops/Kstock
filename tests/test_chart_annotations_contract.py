@@ -26,8 +26,8 @@ class ChartAnnotationsContractTest(unittest.TestCase):
 
         for token in (
             'const CHART_LINE_COLORS_STORAGE_KEY = "kstock.chart.line-colors.v1"',
-            'className="chart-indicator-row"',
-            'value={lineColors[item.key]}',
+            'color: workspaceMode ? lineColors[item.key] : undefined',
+            'onColorChange: workspaceMode ? (value: string) => updateLineColor(item.key, value) : undefined',
             'aria-label="그리기 색상 선택"',
             'value={lineColors.drawing}',
             "color: lineColors.drawing",
@@ -37,6 +37,9 @@ class ChartAnnotationsContractTest(unittest.TestCase):
             self.assertIn(token, chart)
 
         self.assertNotIn('id="chart-color-popover"', chart)
+        controls = (CHART.parent / "ChartIndicatorControls.tsx").read_text(encoding="utf-8")
+        self.assertIn('value={item.color}', controls)
+        self.assertIn('item.onColorChange?.(event.target.value)', controls)
         self.assertIn(".chart-inline-color", css)
 
     def test_full_chart_exposes_tools_and_coordinate_rendering(self) -> None:
