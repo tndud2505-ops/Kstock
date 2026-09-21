@@ -19,6 +19,40 @@ and Gateway processes stay outside this site.
 
 ## Site Structure
 
+### Daily chart indicators (2026-09-21)
+
+The stock workspace adds optional Bollinger Bands, Bollinger BandWidth (BBW),
+Wilder RSI and MACD through `지표 추가`. Bands overlay the price pane; one lower
+pane switches among the enabled RSI/MACD/BBW series. It shares the price chart's
+dates, pan/zoom and selected/hovered date, with independent value scales. The
+dialog supports add, hide/show, remove, periods and color; preferences remain
+browser-local. Existing MA/box/foreign-average lines, observed pattern geometry,
+disclosure markers and drawing tools keep their original ownership.
+
+`ui-shared/components/chartIndicators.ts` computes on the entire loaded daily
+history before viewport slicing, without mutating the payload. The public route
+retains at least the largest supported view (240 bars) across 60/120/240 changes;
+static fallback uses its actual retained history. No provider fetch, snapshot
+schema, scanner condition, ranking, simulation or execution formula is changed.
+
+- BB defaults to close SMA20 ± 2 population standard deviations. BBW is
+  `(upper-lower)/middle*100`, with separately configurable period/deviation.
+- RSI14 seeds average gains/losses from 14 changes, then uses Wilder smoothing.
+  An entirely flat seed is displayed as 50; loss-free rises are 100.
+- MACD defaults to EMA12 − EMA26 with EMA9 signal. Each EMA starts from an SMA
+  seed; histogram is MACD minus signal. Initial values remain unavailable until
+  their own warmup completes (default signal: 34 closes).
+- Missing/nonpositive closes restart warmup. Missing points are never replaced
+  by zero or bridged by a rendered line. EMA/RSI values depend on retained
+  history and seed conventions, so exact TradingView parity is not claimed.
+- This is a derived display change over unchanged public data. Publication
+  retains the production data hash and runs full existing data validation plus
+  browser checks. Formula checks run with
+  `node --test ui-shared/components/chartIndicators.test.mjs` (Node 24).
+
+Later indicator candidates and their data boundaries live in
+[TASKS.md](TASKS.md#chart-indicator-follow-ups).
+
 ### Experimental classic chart geometry (2026-09-19)
 
 The scanner and existing stock chart share a read-only `shape` filter. Six

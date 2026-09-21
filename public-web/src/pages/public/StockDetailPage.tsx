@@ -27,8 +27,8 @@ export function StockDetailPage() {
     setSearchParams(writePatternOptions(new URLSearchParams(searchParams), options), { replace: true });
     setPeriod(options.lookback);
   };
-  // Retain the analysis history when the user changes the visible chart window.
-  const fetchedPeriod = patternOptions.kind ? Math.max(period, patternOptions.lookback) : period;
+  // Keep the same calculation history across the supported 60/120/240-bar views.
+  const fetchedPeriod = Math.max(240, period, patternOptions.lookback);
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),
