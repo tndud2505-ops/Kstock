@@ -18,6 +18,9 @@ import {
 } from "../utils/chartAnnotations";
 import { formatNumber } from "../utils/formatters";
 import { CHART_TYPES, CHART_TYPE_STORAGE_KEY, ChartTypeIcon, readChartType, StockChartSeries, type ChartType } from "./StockChartSeries";
+import { ChartIndicatorControls } from "./ChartIndicatorControls";
+import { ChartIndicatorPane } from "./ChartIndicatorPane";
+import { calculateChartIndicators, indicatorPath, readIndicatorSettings, INDICATOR_STORAGE_KEY, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
 /** Optional public display geometry. This chart does not detect or score patterns. */
@@ -180,7 +183,7 @@ function foreignAvgLabel(key: string | null | undefined) {
   return "외국인 기간 매수평균가";
 }
 
-function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>) {
+function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>, bands?: Map<string, IndicatorValues>) {
   const complete = completeCandles(candles);
   if (complete.length < MIN_RENDERABLE_CANDLES) return null;
 
@@ -207,7 +210,8 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
     const high = numberOrNull(candle.high) ?? numberOrNull(candle.close);
     const low = numberOrNull(candle.low) ?? numberOrNull(candle.close);
     const maValues = maKeys.filter((key) => indicators[key]).map((key) => numberOrNull(candle[key])).filter((value): value is number => value !== null);
-    return [high, low, ...maValues].filter((value): value is number => value !== null);
+    const band = bands?.get(candle.date);
+    return [high, low, ...maValues, band?.upper ?? null, band?.lower ?? null].filter((value): value is number => value !== null);
   });
   const boxUpper = numberOrNull(chart?.box_upper);
   const boxLower = numberOrNull(chart?.box_lower);
@@ -333,6 +337,13 @@ export function StockPriceChart({
   const [showRangeLabels, setShowRangeLabels] = useState(true);
   const chartTypeMenuRef = useRef<HTMLDetailsElement | null>(null);
   const chartTypeLabel = CHART_TYPES.find((item) => item.id === chartType)!.label;
+  const [technicalSettings, setTechnicalSettings] = useState(readIndicatorSettings);
+  const [activeOscillator, setActiveOscillator] = useState<OscillatorKind>("rsi");
+  const [hoverDate, setHoverDate] = useState<string | null>(null);
+  const technicalValues = useMemo(() => calculateChartIndicators(candles, technicalSettings), [candles, technicalSettings]);
+  const showBands = technicalSettings.bb.added && technicalSettings.bb.visible;
+  const oscillatorKinds = (["rsi", "macd", "bbw"] as OscillatorKind[]).filter((kind) => technicalSettings[kind].added && technicalSettings[kind].visible);
+  const shownOscillator = oscillatorKinds.includes(activeOscillator) ? activeOscillator : oscillatorKinds[0];
   const [lineColors, setLineColors] = useState<Record<ChartColorTargetKey, string>>(
     () => (workspaceMode ? readChartLineColors() : { ...DEFAULT_LINE_COLORS }),
   );
@@ -351,7 +362,7 @@ export function StockPriceChart({
   const pinchRef = useRef<{ distance: number; count: number } | null>(null);
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
-  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles]);
+  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showBands ? technicalValues : undefined), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showBands, technicalValues]);
   useEffect(() => {
     if (!workspaceMode) return;
     try { window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, chartType); } catch { /* Browser storage is optional. */ }
@@ -365,7 +376,7 @@ export function StockPriceChart({
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, []);
   useEffect(() => {
-    const element = chartContainerRef.current;
+    const element = chartSvgRef.current;
     if (!element || !workspaceMode) return;
     const observer = new ResizeObserver(([entry]) => {
       const next = { width: Math.max(240, Math.round(entry.contentRect.width)), height: Math.max(220, Math.round(entry.contentRect.height)) };
@@ -374,6 +385,24 @@ export function StockPriceChart({
     observer.observe(element);
     return () => observer.disconnect();
   }, [workspaceMode]);
+  const indicatorPoints = useMemo(() => (chartView?.plotted || []).map((bar) => ({ date: bar.date, x: bar.x, values: technicalValues.get(bar.date) })), [chartView, technicalValues]);
+  const cursorDate = selectedCandleDate ?? hoverDate;
+  const cursorCandle = chartView?.plotted.find((bar) => bar.date === cursorDate);
+  const indicatorFocus = indicatorPoints.find((point) => point.date === cursorDate) ?? indicatorPoints[indicatorPoints.length - 1];
+  const bandPaths = useMemo(() => {
+    if (!chartView || !showBands) return null;
+    const y = (value: number) => chartView.priceY(value)!;
+    const path = (key: "upper" | "middle" | "lower") => indicatorPath(indicatorPoints.map((point) => ({ x: point.x, value: point.values?.[key] })), y);
+    const groups: typeof indicatorPoints[] = [];
+    let group: typeof indicatorPoints = [];
+    for (const point of indicatorPoints) {
+      if (point.values?.upper == null || point.values?.lower == null) { if (group.length) groups.push(group); group = []; }
+      else group.push(point);
+    }
+    if (group.length) groups.push(group);
+    const area = groups.map((items) => `${indicatorPath(items.map((point) => ({ x: point.x, value: point.values!.upper })), y)} ${items.slice().reverse().map((point) => `L${point.x.toFixed(2)},${y(point.values!.lower!).toFixed(2)}`).join(" ")} Z`).join(" ");
+    return { upper: path("upper"), middle: path("middle"), lower: path("lower"), area };
+  }, [chartView, indicatorPoints, showBands]);
   const observedOverlay = useMemo(() => {
     if (!patternOverlay || !chartView) return null;
     const allDates = new Map(completeCandles(candles).map((bar, index) => [disclosureDateKey(bar.date), index]));
@@ -463,6 +492,15 @@ export function StockPriceChart({
     }
   }, [lineColors, workspaceMode]);
 
+  const changeTechnicalSettings = (next: IndicatorSettings) => {
+    const added = oscillatorKinds.length === 0 ? null : activeOscillator;
+    const newlyVisible = (["rsi", "macd", "bbw"] as OscillatorKind[]).find((key) => next[key].added && next[key].visible && (!technicalSettings[key].added || !technicalSettings[key].visible));
+    if (newlyVisible) setActiveOscillator(newlyVisible);
+    else if (added) setActiveOscillator(added);
+    setTechnicalSettings(next);
+    try { window.localStorage.setItem(INDICATOR_STORAGE_KEY, JSON.stringify(next)); } catch { /* Optional browser preference. */ }
+  };
+
   useEffect(() => {
     setSelectedCandleDate((current) => {
       if (current && chartView?.plotted.some((candle) => candle.date === current)) return current;
@@ -541,6 +579,9 @@ export function StockPriceChart({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!chartView) return;
+    if (annotationTool === "navigate" && (event.target as Element).closest(".chart-indicator-svg")) {
+      pointerCandleDateRef.current = nearestDateFromPointer(event.clientX);
+    }
     if (workspaceMode && event.pointerType === "touch" && annotationTool === "navigate") {
       touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const points = [...touchPointersRef.current.values()];
@@ -569,6 +610,13 @@ export function StockPriceChart({
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
+  const nearestDateFromPointer = (clientX: number) => {
+    const rect = chartSvgRef.current?.getBoundingClientRect();
+    if (!chartView || !rect?.width) return null;
+    const x = (clientX - rect.left) / rect.width * width;
+    return chartView.plotted.reduce<PlottedCandle | null>((nearest, bar) => !nearest || Math.abs(bar.x - x) < Math.abs(nearest.x - x) ? bar : nearest, null)?.date ?? null;
+  };
+
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (touchPointersRef.current.has(event.pointerId)) {
       touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -579,6 +627,7 @@ export function StockPriceChart({
         return;
       }
     }
+    if (annotationTool === "navigate") setHoverDate(nearestDateFromPointer(event.clientX));
     if (draftLine) {
       const anchor = annotationAnchorFromPointer(event);
       if (anchor) setDraftLine((current) => current ? { ...current, end: anchor } : null);
@@ -776,6 +825,7 @@ export function StockPriceChart({
           <details className="chart-tools-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
             <summary>지표</summary>
             <div className="chart-tools-menu-body">
+          {chartDataReady ? <ChartIndicatorControls settings={technicalSettings} onChange={changeTechnicalSettings} /> : null}
           {chartDataReady ? availableLegendItems.map((item) => (
             <div className="chart-indicator-row" key={item.key}>
             <button
@@ -840,6 +890,7 @@ export function StockPriceChart({
         }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
+        onPointerLeave={() => setHoverDate(null)}
         onPointerUp={stopDrag}
         onPointerCancel={cancelDrag}
         onKeyDown={(event) => {
@@ -854,8 +905,13 @@ export function StockPriceChart({
         }}
         aria-label={chartInteractionLabel}
       >
-        {workspaceMode ? <div className="chart-active-legend" aria-label="표시 중인 지표">
+        <div className="chart-price-surface">
+        {workspaceMode ? <div className="chart-active-legend chart-indicator-active-legend" aria-label="표시 중인 지표">
           {availableLegendItems.filter((item) => item.active).map((item) => <span key={item.key}><i style={{ background: lineColors[item.key] }} />{item.label}</span>)}
+        </div> : null}
+        {showBands ? <div className="chart-band-reading" aria-live="off" style={{ color: technicalSettings.bb.color }}>
+          <strong>BB {technicalSettings.bb.period}, {technicalSettings.bb.deviation}</strong>
+          <span>{indicatorFocus?.date} · {indicatorFocus?.values?.upper == null ? "계산할 과거 봉이 부족합니다" : `상 ${formatNumber(indicatorFocus.values.upper, 0)} / 중 ${formatNumber(indicatorFocus.values.middle, 0)} / 하 ${formatNumber(indicatorFocus.values.lower, 0)}`}</span>
         </div> : null}
         {selectedCandle ? (
           <section
@@ -896,6 +952,12 @@ export function StockPriceChart({
             preserveAspectRatio={workspaceMode ? "none" : undefined}
             aria-label={`${chart?.code || "종목"} ${chartTypeLabel} 차트${patternOverlay ? ` · ${patternOverlay.label}` : ""}`}
           >
+            {bandPaths ? <g className="chart-bollinger" pointerEvents="none" stroke={technicalSettings.bb.color}>
+              <path d={bandPaths.area} fill={technicalSettings.bb.color} fillOpacity="0.08" stroke="none" />
+              <path d={bandPaths.upper} className="chart-indicator-line" />
+              <path d={bandPaths.middle} className="chart-indicator-line is-signal" />
+              <path d={bandPaths.lower} className="chart-indicator-line" />
+            </g> : null}
             <rect className="chart-volume-surface" x={PADDING.left} y={chartView.volumeTop - 20} width={width - PADDING.left - PADDING.right} height={chartView.volumeBottom - chartView.volumeTop + 20} aria-hidden="true" />
             <g className="chart-grid" aria-hidden="true">
               {chartView.priceTicks.map((tick) => <line key={tick.value} x1={PADDING.left} x2={width - PADDING.right} y1={tick.y} y2={tick.y} />)}
@@ -906,7 +968,7 @@ export function StockPriceChart({
             {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" style={workspaceMode ? { stroke: lineColors.boxUpper } : undefined} x1={PADDING.left} y1={chartView.boxUpperY} x2={width - PADDING.right} y2={chartView.boxUpperY} /> : null}
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" style={workspaceMode ? { stroke: lineColors.boxLower } : undefined} x1={PADDING.left} y1={chartView.boxLowerY} x2={width - PADDING.right} y2={chartView.boxLowerY} /> : null}
             {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" style={workspaceMode ? { stroke: lineColors.foreignAvg } : undefined} x1={PADDING.left} y1={chartForeignAvgY} x2={width - PADDING.right} y2={chartForeignAvgY} /> : null}
-            {selectedCandle ? <line className="chart-selection-guide" x1={selectedCandle.x} y1={PADDING.top} x2={selectedCandle.x} y2={chartView.volumeBottom} /> : null}
+            {cursorCandle ? <line className="chart-selection-guide" x1={cursorCandle.x} y1={PADDING.top} x2={cursorCandle.x} y2={chartView.volumeBottom} /> : null}
             {visibleDisclosureMarkers.map((marker) => {
               const markerLabel = marker.dates.length === 1
                 ? `${dateLabel(marker.dates[0])} 공시`
@@ -987,6 +1049,8 @@ export function StockPriceChart({
             </g> : null}
           </svg>
         ) : null}
+        </div>
+        {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={PADDING.left} plotRight={PADDING.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={toggleSelectedCandle} /> : null}
       </div>
       {workspaceMode && chartView ? <div className="chart-session-caption">{dateLabel(lastDataCandle?.date)} 기준</div> : null}
 

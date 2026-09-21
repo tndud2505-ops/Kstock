@@ -93,6 +93,29 @@ Move `public-web` from a technical scaffold into a usable public product:
 
 ## Next Useful Tasks
 
+### Chart indicator follow-ups
+
+Phase 1 (2026-09-21): Bollinger Bands/BBW, RSI and MACD are display indicators
+in the existing stock chart. Future candidates below are unimplemented; listing
+them does not authorize ranking, scanner, broker or automatic order changes.
+
+| Stage | Candidate | Intended display / condition |
+| --- | --- | --- |
+| Phase 2 | ADX / DMI | Lower pane: trend strength with optional +DI/−DI direction lines. Daily high/low/close suffice; Wilder warmup required. |
+| Phase 2 | CMF | Lower pane around zero. Uses daily OHLCV; label as estimated price-volume pressure, never foreign/institutional net buying. |
+| Phase 2 | Donchian channel | Price overlay for rolling highest-high / lowest-low. Keep distinct from KSTOCK's current 40-bar quantile box; define whether a breakout compares against the prior bar's channel. |
+| Later | KAMA / VWMA | Selectable adaptive / volume-weighted moving averages on price. Daily closes (plus volume for VWMA), with explicit warmup. |
+| Later | Chandelier Exit | Display-only ATR-based reference line. Requires a price-unit ATR history; the existing latest ATR percentage is not that series. |
+| Data-dependent | Volume Delta / CVD / relative volume at time / volume profile | Defer until lower-timeframe or trade data and session rules are available. Do not relabel daily-bar estimates as equivalent TradingView data. |
+
+Extend the existing indicator controls and shared date navigation; avoid separate
+menus or duplicated chart workspaces. Review formula definitions, seed/history
+needs, gap/zero handling, coexisting overlays, and desktop/mobile interactions
+before promoting each stage. Scanner conditions require a separate explicit
+product/data change after the display feature is validated.
+
+### Other queued work
+
 - Rehearse the strict `deploy_cached` contract on AWS and prove zero Kiwoom,
   KRX, scanner, long-term refresh, and public-API export calls from receipt
   verification through Cloudflare upload.

@@ -31,8 +31,8 @@ export function StockDetailPage() {
     if (options.volume) next.set("shape_volume", "1");
     setSearchParams(next, { replace: true });
   };
-  // Retain the analysis history when the user changes the visible chart window.
-  const fetchedPeriod = Math.max(period, patternOptions.lookback);
+  // Keep the same calculation history across the supported 60/120/240-bar views.
+  const fetchedPeriod = Math.max(240, period, patternOptions.lookback);
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),

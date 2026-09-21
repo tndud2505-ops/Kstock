@@ -1,10 +1,14 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-19
+Last updated: 2026-09-21
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-21 - daily chart indicators](2026-09-21.md#public-chart-indicators-phase-1):
+  Added optional Bollinger/BBW, RSI and MACD with shared date navigation and
+  browser-local settings; recorded later candidates in the public-service queue.
 
 - [2026-09-21](2026-09-21.md): Integrated precomputed chart data with the compact
   UI, hash-keyed shared reads, no browser scan fallback and static delivery gates.
