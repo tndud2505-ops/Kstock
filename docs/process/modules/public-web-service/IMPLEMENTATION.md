@@ -64,6 +64,26 @@ and the already-fetched manifest chart hashes, not a query download timestamp.
 subscribes. Progress and retry live inside the picker with a collapsed-header status.
 This does not activate the separately staged server-precompute migration.
 
+### Daily price display types (2026-09-21)
+
+The stock-chart toolbar separates the selected price display type from `지표`,
+`그리기` and saved-pattern `분석`. The selector follows TradingView's plain-price
+groups: bars/candles/hollow, line/markers/step, area/HLC area/baseline, and
+columns/high-low. All eleven use the same published daily OHLC values and date
+positions; choosing a type does not fetch, detect, score or transform prices.
+Hollow bodies compare open/close while their color compares previous close;
+columns also use previous-close color. Existing Korean-market candle colors stay
+unchanged. Baseline defaults to 50% of the visible price-pane height, adjustable
+inside the selector. High-low price labels appear when zoom leaves room.
+The display choice persists locally; indicator visibility, zoom, pattern anchors,
+drawings and original-price tooltips survive switching. Escape/outside click
+closes the scrollable picker. Volume candles remain excluded: Basic blocks direct
+reference verification and the exact width scaling is undocumented. Intrabar
+profiles/footprints/TPO and synthetic-price chart types are also not offered.
+Reference: TradingView's official chart-type guides and observed Supercharts UI.
+`node public-web/scripts/check-chart-display.mjs` checks rendering geometry and
+source immutability; browser QA verifies real interactions separately.
+
 ### Existing public surfaces
 
 Core public pages should be treated as product surfaces, not operator tools:

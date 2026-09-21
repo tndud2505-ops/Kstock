@@ -1,0 +1,22 @@
+.chart-type-menu > summary { display: flex; align-items: center; gap: 7px; }
+.chart-type-menu-body { min-width: 230px; max-height: min(650px, calc(100dvh - 160px)); overflow-y: auto; overscroll-behavior: contain; }
+.chart-type-option { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 3px; background: transparent; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.chart-type-option:hover { background: var(--surface-soft); }
+.chart-type-option.is-active { color: #fff; background: #303238; }
+.chart-type-option.starts-group { margin-top: 8px; border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
+.chart-type-option svg { flex: 0 0 20px; }
+.chart-type-check { margin-left: auto; }
+.chart-type-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chart-type-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.chart-type-setting output { margin-left: auto; }
+.chart-type-setting input[type="range"] { width: 100%; accent-color: #2962ff; }
+.chart-price-series .series-line { fill: none; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.chart-price-series line, .chart-price-series rect, .chart-price-series circle { vector-effect: non-scaling-stroke; }
+.chart-price-series .series-range-label { text-anchor: middle; fill: var(--text); font-size: 10px; font-variant-numeric: tabular-nums; }
+.candle-selectable.is-selected .candle-hit-area, .candle-selectable:focus-visible .candle-hit-area { fill: rgba(41, 98, 255, .06); }
+.candle-selectable:focus-visible .candle-hit-area { stroke: #2962ff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+@media (max-width: 640px) {
+  .stock-price-chart-workspace .chart-type-menu > summary { gap: 4px; padding-inline: 8px; }
+  .chart-type-menu-body { max-height: calc(100dvh - 180px); }
+  .chart-type-option { min-height: 44px; }
+}

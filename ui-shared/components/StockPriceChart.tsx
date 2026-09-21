@@ -17,6 +17,7 @@ import {
   type ChartLineAnnotation,
 } from "../utils/chartAnnotations";
 import { formatNumber } from "../utils/formatters";
+import { CHART_TYPES, CHART_TYPE_STORAGE_KEY, ChartTypeIcon, readChartType, StockChartSeries, type ChartType } from "./StockChartSeries";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
 /** Optional public display geometry. This chart does not detect or score patterns. */
@@ -327,6 +328,11 @@ export function StockPriceChart({
   const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE);
   const [offsetFromEnd, setOffsetFromEnd] = useState(0);
   const [indicatorToggles, setIndicatorToggles] = useState(DEFAULT_INDICATOR_TOGGLES);
+  const [chartType, setChartType] = useState<ChartType>(() => workspaceMode ? readChartType() : "candles");
+  const [baselinePercent, setBaselinePercent] = useState(50);
+  const [showRangeLabels, setShowRangeLabels] = useState(true);
+  const chartTypeMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const chartTypeLabel = CHART_TYPES.find((item) => item.id === chartType)!.label;
   const [lineColors, setLineColors] = useState<Record<ChartColorTargetKey, string>>(
     () => (workspaceMode ? readChartLineColors() : { ...DEFAULT_LINE_COLORS }),
   );
@@ -346,6 +352,18 @@ export function StockPriceChart({
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
   const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles]);
+  useEffect(() => {
+    if (!workspaceMode) return;
+    try { window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, chartType); } catch { /* Browser storage is optional. */ }
+  }, [chartType, workspaceMode]);
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const menu = chartTypeMenuRef.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
   useEffect(() => {
     const element = chartContainerRef.current;
     if (!element || !workspaceMode) return;
@@ -407,8 +425,8 @@ export function StockPriceChart({
   const chartForeignAvgY = chartView && primaryForeignAvg ? chartView.priceY(primaryForeignAvg.value) : null;
   const showForeignAvgLine = Boolean(chartView && indicatorToggles.foreignAvg && primaryForeignAvg && chartForeignAvgY != null);
   const chartInteractionLabel = annotationsEnabled
-    ? `캔들 차트. 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다. 선과 점은 차트 표시값 옆 도구로 표시할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`
-    : `캔들 차트. 캔들을 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`;
+    ? `${chartTypeLabel} 차트. 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다. 선과 점은 그리기 도구로 표시할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`
+    : `${chartTypeLabel} 차트. 차트를 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`;
   const maPaths = useMemo(
     () => ({
       ma5: chartView?.maPath("ma5") ?? "",
@@ -714,6 +732,23 @@ export function StockPriceChart({
         </div>
         <div className="chart-controls">
           {workspaceMode ? <span className="chart-view-status">일봉{chartView ? ` · ${chartView.shownCount}봉` : ""}</span> : null}
+          <details ref={chartTypeMenuRef} className="chart-tools-menu chart-type-menu" onKeyDown={(event) => {
+            if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+          }}>
+            <summary aria-label={`차트 유형: ${chartTypeLabel}`}><ChartTypeIcon type={chartType} /><span>{chartTypeLabel}</span></summary>
+            <div className="chart-tools-menu-body chart-type-menu-body">
+              <div role="group" aria-label="차트 유형">
+                {CHART_TYPES.map((item, index) => <button key={item.id} type="button" aria-pressed={chartType === item.id}
+                  className={`chart-type-option${chartType === item.id ? " is-active" : ""}${index && CHART_TYPES[index - 1].group !== item.group ? " starts-group" : ""}`}
+                  onClick={() => {
+                    setChartType(item.id);
+                    if (chartTypeMenuRef.current) { chartTypeMenuRef.current.open = false; chartTypeMenuRef.current.querySelector("summary")?.focus(); }
+                  }}><ChartTypeIcon type={item.id} /><span>{item.label}</span>{chartType === item.id ? <span className="chart-type-check" aria-hidden="true">✓</span> : null}</button>)}
+              </div>
+              {chartType === "baseline" ? <label className="chart-type-setting">기준선 높이 <output>{baselinePercent}%</output><input type="range" min="0" max="100" value={baselinePercent} aria-label="베이스라인 기준선 높이" onChange={(event) => setBaselinePercent(Number(event.currentTarget.value))} /></label> : null}
+              {chartType === "highLow" ? <label className="chart-type-setting"><input type="checkbox" checked={showRangeLabels} onChange={(event) => setShowRangeLabels(event.currentTarget.checked)} />고가·저가 표시</label> : null}
+            </div>
+          </details>
           {!workspaceMode ? <div className="segmented-control" role="tablist" aria-label="차트 구간">
             {supportedWindows.map((period) => (
               <button
@@ -859,7 +894,7 @@ export function StockPriceChart({
             ref={chartSvgRef}
             viewBox={`0 0 ${width} ${height}`}
             preserveAspectRatio={workspaceMode ? "none" : undefined}
-            aria-label={`${chart?.code || "종목"} 캔들 차트${patternOverlay ? ` · ${patternOverlay.label}` : ""}`}
+            aria-label={`${chart?.code || "종목"} ${chartTypeLabel} 차트${patternOverlay ? ` · ${patternOverlay.label}` : ""}`}
           >
             <rect className="chart-volume-surface" x={PADDING.left} y={chartView.volumeTop - 20} width={width - PADDING.left - PADDING.right} height={chartView.volumeBottom - chartView.volumeTop + 20} aria-hidden="true" />
             <g className="chart-grid" aria-hidden="true">
@@ -885,27 +920,26 @@ export function StockPriceChart({
                 </g>
               );
             })}
+            <StockChartSeries bars={chartView.plotted} type={chartType} bodyWidth={chartView.candleBodyWidth}
+              top={PADDING.top} bottom={chartView.priceBottom} left={PADDING.left} right={width - PADDING.right}
+              id={`${overlayClipId}-series`} baselinePercent={baselinePercent} showRangeLabels={showRangeLabels} />
             {chartView.plotted.map((candle) => {
               const open = numberOrNull(candle.open) ?? numberOrNull(candle.close) ?? 0;
               const close = numberOrNull(candle.close) ?? open;
               const rising = close >= open;
-              const bodyTop = Math.min(candle.openY, candle.closeY);
-              const bodyHeight = Math.max(Math.abs(candle.closeY - candle.openY), 1.5);
               return (
                 <g
                   key={candle.date}
                   className={`candle-selectable${candle.date === selectedCandle?.date ? " is-selected" : ""}`}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${dateLabel(candle.date)} 캔들 선택`}
+                  aria-label={`${dateLabel(candle.date)} 가격 선택`}
                   onPointerDown={() => {
                     if (annotationTool === "navigate") pointerCandleDateRef.current = candle.date;
                   }}
                   onKeyDown={(event) => handleCandleKeyDown(event, candle)}
                 >
                   <rect className="candle-hit-area" x={candle.x - chartView.candleHitWidth / 2} y={PADDING.top} width={chartView.candleHitWidth} height={chartView.volumeBottom - PADDING.top} />
-                  <line className={`candle-wick ${rising ? "candle-up" : "candle-down"}`} x1={candle.x} y1={candle.highY} x2={candle.x} y2={candle.lowY} />
-                  <rect className={`candle-body ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={bodyTop} width={chartView.candleBodyWidth} height={bodyHeight} />
                   <rect className={`volume-bar ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={candle.volumeY} width={chartView.candleBodyWidth} height={chartView.volumeBottom - candle.volumeY} />
                 </g>
               );
