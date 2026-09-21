@@ -636,3 +636,10 @@ query conditions remain authoritative, preserving the result the visitor opened.
 No detector, stored result or data formula changed. Pan/zoom changes only the view.
 The toolbar shows `일봉 · N봉` as text instead of period/zoom buttons. Wheel,
 keyboard +/− and two-finger pinch handle zoom. Stock information keeps its rail.
+
+### Contextual pattern explanation (2026-09-21)
+
+The compact analysis menu includes a collapsed `[pattern] 설명 보기` disclosure
+for the current verified match. It reuses the pattern definition and explains the
+saved stage in plain language. It does not restore the full tutorial, range picker
+or separate overlay checkbox. Empty/loading/error results have no explanation.

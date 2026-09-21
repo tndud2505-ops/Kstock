@@ -1,3 +1,4 @@
+import { PATTERN_EXPLANATIONS, patternStateExplanation } from "./patternExplanations";
 import type { StockChartOverlay } from "@shared/components/StockPriceChart";
 import {
   PATTERN_LABELS, displayPatternDate, patternStageLabel,
@@ -43,6 +44,14 @@ export function PatternInspector({ options, onChange, analysis, matches, match, 
               <small>{displayPatternDate(item.eventDate)} 확인{item.volumeRatio !== null ? ` · 거래량 ${item.volumeRatio.toFixed(2)}배` : ""}</small>
             </span>
           </button>) : <p role="status">해당 분석 없음</p>}
+      {!loading && analysis.status === "ok" && match && matches.some((item) => item.id === match.id) ?
+        <details key={match.id} className="pattern-menu-explanation">
+          <summary>{PATTERN_LABELS[match.kind]} 설명 보기</summary>
+          <div>
+            <p>{PATTERN_EXPLANATIONS[match.kind]}</p>
+            <p>{patternStateExplanation(match)}</p>
+          </div>
+        </details> : null}
       {matches.length ? <button className="pattern-menu-hide" type="button" aria-pressed={!visible} onClick={(event) => {
         onToggle(false); event.currentTarget.closest("details")!.open = false;
       }}>표시 안 함</button> : null}

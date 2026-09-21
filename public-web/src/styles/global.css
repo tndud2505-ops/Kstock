@@ -15787,6 +15787,11 @@ a.anomaly-hub-stock-link:hover strong {
 .pattern-menu-copy { display: grid; gap: 8px; flex: 1; min-width: 0; }
 .pattern-menu-title { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .pattern-menu-title > span, .pattern-menu-copy small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.pattern-menu-explanation { min-width: 0; }
+.pattern-menu-explanation > summary { padding: 12px 10px; color: #286fd9; cursor: pointer; font-weight: 500; }
+.pattern-menu-explanation > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pattern-menu-explanation > div { display: grid; gap: 10px; padding: 0 10px 12px; }
+.pattern-inspector .pattern-menu-explanation p { margin: 0; font-size: 13px; line-height: 1.7; color: var(--text); word-break: keep-all; overflow-wrap: anywhere; }
 .stock-price-chart-workspace .pattern-menu-hide { text-align: left; margin-top: 6px; padding: 12px 10px; border-top: 1px solid var(--line); }
 .stock-price-chart-workspace .chart-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .chart-workspace-actions { display: flex; margin-left: auto; gap: 0.25rem; }
