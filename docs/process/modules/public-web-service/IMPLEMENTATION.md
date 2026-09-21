@@ -617,10 +617,22 @@ required files, public routes, Pages config, and forbidden operator API wiring.
 
 ### Chart control feedback (2026-09-21)
 
-The stock-search back button is first on the left. Workspace tools have 44px
+The stock-search back button sits between the brand and stock name. Workspace tools have 44px
 targets and labelled drawing actions. Each indicator and the drawing menu has
 an adjacent color input, retaining the existing saved color/annotation storage.
 Detail analysis loads and verifies without a prior pattern selection. It
 preserves a matching selection, otherwise displays the first matching saved
 result without rewriting the URL; only explicit selection changes the kind.
 Analysis history is retained when the visible chart period changes.
+
+### Unified chart analysis menu (2026-09-21)
+
+The approved concept combines pattern selection and overlay visibility in one
+toolbar menu. Selecting an observed pattern shows its real saved coordinates;
+`표시 안 함` hides them. Each option contains its stage and a short dated evidence
+line. Analysis no longer opens a rail, range selector or separate checkbox.
+The existing default 120-bar/recent-10 analysis remains internal; incoming scanner
+query conditions remain authoritative, preserving the result the visitor opened.
+No detector, stored result or data formula changed. Pan/zoom changes only the view.
+The toolbar shows `일봉 · N봉` as text instead of period/zoom buttons. Wheel,
+keyboard +/− and two-finger pinch handle zoom. Stock information keeps its rail.

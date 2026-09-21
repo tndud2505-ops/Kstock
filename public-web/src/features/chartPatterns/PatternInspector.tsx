@@ -23,25 +23,29 @@ export function PatternInspector({ options, onChange, analysis, matches, match, 
   visible: boolean; onToggle: (visible: boolean) => void;
   onRetry: () => void;
 }) {
-  return <section className="stock-full-chart-section pattern-inspector" aria-label="실제 차트 패턴">
-      <label>분석 범위<select aria-label="상세 패턴 분석 범위" value={options.lookback} onChange={(event) => onChange({ ...options, lookback: Number(event.target.value) as PatternOptions["lookback"] })}>
-        <option value="60">60봉</option><option value="120">120봉</option><option value="240">240봉</option>
-      </select></label>
+  return <details className="chart-tools-menu chart-analysis-menu" onKeyDown={(event) => {
+    if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+  }}>
+    <summary>분석{visible && match ? ` · ${PATTERN_LABELS[match.kind]}` : ""}</summary>
+    <section className="chart-tools-menu-body pattern-inspector" aria-label="실제 차트 패턴">
+      <span className="pattern-menu-heading">확인된 패턴</span>
       {loading ? <p role="status">분석 불러오는 중…</p>
         : analysis.status === "insufficient" ? <p role="status">분석할 봉 수가 부족합니다.</p>
         : analysis.status !== "ok" ? <div role="status"><p>분석 자료를 확인할 수 없습니다.</p><button type="button" onClick={onRetry}>다시 불러오기</button></div>
-        : match ? <>
-          <label>확인된 모양<select aria-label="상세 차트 패턴" value={match.kind} onChange={(event) => onChange({ ...options, kind: event.target.value as PatternOptions["kind"] })}>
-            {matches.map((item) => <option value={item.kind} key={item.kind}>{PATTERN_LABELS[item.kind]}</option>)}
-          </select></label>
-          <strong className="pattern-description">{patternStageLabel(match)}</strong>
-          <label className="pattern-overlay-toggle"><input type="checkbox" checked={visible} onChange={(event) => onToggle(event.target.checked)} />차트에 표시</label>
-          <dl className="pattern-evidence">
-            <div><dt>극점 인식 가능일</dt><dd>{displayPatternDate(match.knownAt)}</dd></div>
-            <div><dt>종가 경계 통과일</dt><dd>{match.breakoutDate ? displayPatternDate(match.breakoutDate) : "아직 없음"}</dd></div>
-            <div><dt>마지막 상태 확인</dt><dd>{displayPatternDate(match.eventDate)}</dd></div>
-            <div><dt>돌파일 / 직전 20봉 거래량</dt><dd>{match.volumeRatio === null ? "미관측·돌파 전" : `${match.volumeRatio.toFixed(2)}배`}</dd></div>
-          </dl>
-        </> : <p role="status">해당 분석 없음</p>}
-  </section>;
+        : matches.length ? matches.map((item) => <button key={item.id} type="button" className="pattern-menu-option"
+            aria-pressed={visible && item.id === match?.id} onClick={(event) => {
+              onChange({ ...options, kind: item.kind }); onToggle(true);
+              event.currentTarget.closest("details")!.open = false;
+            }}>
+            <span className="pattern-menu-check" aria-hidden="true">{visible && item.id === match?.id ? "✓" : ""}</span>
+            <span className="pattern-menu-copy"><span className="pattern-menu-title"><strong>{PATTERN_LABELS[item.kind]}</strong>
+              <span>{item.stage === "confirmed" ? item.direction === "up" ? "상방 돌파" : "하방 이탈" : item.stage === "forming" ? "형성 중" : item.stage === "invalidated" ? "무효" : "형태 관찰"}</span></span>
+              <small>{displayPatternDate(item.eventDate)} 확인{item.volumeRatio !== null ? ` · 거래량 ${item.volumeRatio.toFixed(2)}배` : ""}</small>
+            </span>
+          </button>) : <p role="status">해당 분석 없음</p>}
+      {matches.length ? <button className="pattern-menu-hide" type="button" aria-pressed={!visible} onClick={(event) => {
+        onToggle(false); event.currentTarget.closest("details")!.open = false;
+      }}>표시 안 함</button> : null}
+    </section>
+  </details>;
 }

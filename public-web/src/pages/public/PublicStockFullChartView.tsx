@@ -287,7 +287,7 @@ export function PublicStockFullChartView({
   onExit: () => void;
 }) {
   const detail = normalizePublicStockDetail(detailData);
-  const [patternVisible, setPatternVisible] = useState(false);
+  const [patternVisible, setPatternVisible] = useState(() => Boolean(patternOptions.kind || patternOptions.facts.length));
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
   const patternAnalysis = publishedPattern.analysis;
   const availableMatches = useMemo(() => availablePatternMatches(patternAnalysis, patternOptions), [patternAnalysis, patternOptions]);
@@ -306,11 +306,6 @@ export function PublicStockFullChartView({
     .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
     .slice(0, 8);
   const [infoOpen, setInfoOpen] = useState(false);
-  const [activeRail, setActiveRail] = useState<"analysis" | "info">("analysis");
-  const toggleRail = (rail: "analysis" | "info") => {
-    setInfoOpen((open) => activeRail === rail ? !open : true);
-    setActiveRail(rail);
-  };
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
   const [parameterSettings, setParameterSettings] = useState(
@@ -409,11 +404,11 @@ export function PublicStockFullChartView({
     >
       <header className="stock-full-chart-header">
         <div className="stock-full-chart-identity">
+          <span className="stock-full-chart-brand"><span className="stock-full-chart-mark" aria-hidden="true">K</span><b>KSTOCK</b></span>
           <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기">
             <span aria-hidden="true">←</span>
             종목검색
           </button>
-          <span className="stock-full-chart-brand"><span className="stock-full-chart-mark" aria-hidden="true">K</span><b>KSTOCK</b></span>
           <div className="stock-full-chart-meta">
             <strong>{detail?.name || chart?.name || code}</strong>
             <span>{detail?.code || chart?.code || code}</span>
@@ -447,8 +442,8 @@ export function PublicStockFullChartView({
                 workspaceMode
                 patternOverlay={patternVisible ? observedOverlay : null}
                 toolbarActions={<>
-                  <button type="button" aria-expanded={infoOpen && activeRail === "analysis"} aria-controls="stock-full-chart-rail-body" onClick={() => toggleRail("analysis")}>분석</button>
-                  <button type="button" aria-expanded={infoOpen && activeRail === "info"} aria-controls="stock-full-chart-rail-body" onClick={() => toggleRail("info")}>종목정보</button>
+                  <PatternInspector options={patternOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} matches={availableMatches} match={matchedPattern} loading={publishedPattern.loading} visible={patternVisible} onToggle={setPatternVisible} onRetry={publishedPattern.retry} />
+                  <button type="button" aria-expanded={infoOpen} aria-controls="stock-full-chart-rail-body" onClick={() => setInfoOpen((open) => !open)}>종목정보</button>
                 </>}
               />
             </>
@@ -485,7 +480,7 @@ export function PublicStockFullChartView({
         <aside className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} aria-label="KSTOCK 점수와 객관 지표">
           <div className="stock-full-chart-rail-header">
             <div className="stock-full-chart-rail-title">
-              <strong>{activeRail === "analysis" ? "차트 분석" : "종목 정보"}</strong>
+              <strong>종목 정보</strong>
             </div>
             <button
               type="button"
@@ -503,8 +498,6 @@ export function PublicStockFullChartView({
           {infoOpen ? (
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
-          {activeRail === "analysis" ? <PatternInspector options={patternOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} matches={availableMatches} match={matchedPattern} loading={publishedPattern.loading} visible={patternVisible} onToggle={setPatternVisible} onRetry={publishedPattern.retry} /> : null}
-          {activeRail === "info" ? <>
           {scannerMatch ? (
             <section className="stock-full-chart-section">
               <div className="stock-full-chart-section-head"><h2>검색된 이유</h2></div>
@@ -638,7 +631,6 @@ export function PublicStockFullChartView({
               <p className="stock-full-chart-footnote">최근 공시 없음</p>
             )}
           </section>
-          </> : null}
               </div>
               <KakaoAdFitChartBanner stockCode={code} period={activePeriod} className="stock-full-chart-rail-ad" />
             </>

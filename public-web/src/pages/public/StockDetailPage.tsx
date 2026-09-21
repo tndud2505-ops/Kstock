@@ -30,7 +30,6 @@ export function StockDetailPage() {
     if (options.stage !== "active") next.set("shape_stage", options.stage);
     if (options.volume) next.set("shape_volume", "1");
     setSearchParams(next, { replace: true });
-    setPeriod(options.lookback);
   };
   // Retain the analysis history when the user changes the visible chart window.
   const fetchedPeriod = Math.max(period, patternOptions.lookback);

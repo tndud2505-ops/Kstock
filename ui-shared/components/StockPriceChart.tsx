@@ -341,6 +341,8 @@ export function StockPriceChart({
   const { width, height } = dimensions;
   const chartSvgRef = useRef<SVGSVGElement | null>(null);
   const dragStartRef = useRef<{ x: number; offset: number } | null>(null);
+  const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ distance: number; count: number } | null>(null);
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
   const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles]);
@@ -521,6 +523,17 @@ export function StockPriceChart({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!chartView) return;
+    if (workspaceMode && event.pointerType === "touch" && annotationTool === "navigate") {
+      touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const points = [...touchPointersRef.current.values()];
+      if (points.length === 2) {
+        pinchRef.current = { distance: Math.max(1, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y)), count: chartView.shownCount };
+        dragStartRef.current = null;
+        dragMovedRef.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        return;
+      }
+    }
     if (annotationsEnabled && annotationTool !== "navigate") {
       const anchor = annotationAnchorFromPointer(event);
       dragStartRef.current = null;
@@ -539,6 +552,15 @@ export function StockPriceChart({
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (touchPointersRef.current.has(event.pointerId)) {
+      touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const points = [...touchPointersRef.current.values()];
+      if (pinchRef.current && points.length >= 2) {
+        const distance = Math.max(1, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y));
+        setVisibleCount(clamp(Math.round(pinchRef.current.count * pinchRef.current.distance / distance), MIN_VISIBLE, maxVisible));
+        return;
+      }
+    }
     if (draftLine) {
       const anchor = annotationAnchorFromPointer(event);
       if (anchor) setDraftLine((current) => current ? { ...current, end: anchor } : null);
@@ -557,6 +579,13 @@ export function StockPriceChart({
   };
 
   const stopDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    touchPointersRef.current.delete(event.pointerId);
+    if (pinchRef.current) {
+      if (!touchPointersRef.current.size) pinchRef.current = null;
+      pointerCandleDateRef.current = null;
+      dragStartRef.current = null;
+      return;
+    }
     if (draftLine) {
       const end = annotationAnchorFromPointer(event) || draftLine.end;
       const startPoint = annotationPoint(draftLine.start);
@@ -577,6 +606,8 @@ export function StockPriceChart({
   };
 
   const cancelDrag = () => {
+    touchPointersRef.current.clear();
+    pinchRef.current = null;
     pointerCandleDateRef.current = null;
     dragMovedRef.current = false;
     dragStartRef.current = null;
@@ -682,8 +713,8 @@ export function StockPriceChart({
           {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
         </div>
         <div className="chart-controls">
-          {workspaceMode ? <span className="chart-interval-label">일봉</span> : null}
-          <div className="segmented-control" role="tablist" aria-label="차트 구간">
+          {workspaceMode ? <span className="chart-view-status">일봉{chartView ? ` · ${chartView.shownCount}봉` : ""}</span> : null}
+          {!workspaceMode ? <div className="segmented-control" role="tablist" aria-label="차트 구간">
             {supportedWindows.map((period) => (
               <button
                 key={period}
@@ -696,8 +727,8 @@ export function StockPriceChart({
                 {period}일
               </button>
             ))}
-          </div>
-          {chartView ? (
+          </div> : null}
+          {!workspaceMode && chartView ? (
             <div className="chart-quick-actions" aria-label="차트 확대 축소">
               <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("in")} disabled={visibleCount <= MIN_VISIBLE} aria-label="차트 확대" title="확대">
                 +
@@ -766,6 +797,7 @@ export function StockPriceChart({
 
       <div
         ref={chartContainerRef}
+        tabIndex={workspaceMode ? 0 : undefined}
         className={`chart-stage rich-chart${annotationsEnabled ? " has-chart-annotations" : ""}${annotationTool !== "navigate" ? " is-drawing" : ""}`}
         onPointerDownCapture={() => {
           pointerCandleDateRef.current = null;
@@ -776,6 +808,9 @@ export function StockPriceChart({
         onPointerUp={stopDrag}
         onPointerCancel={cancelDrag}
         onKeyDown={(event) => {
+          if (workspaceMode && (event.key === "+" || event.key === "=" || event.key === "-")) {
+            event.preventDefault(); zoomChart(event.key === "-" ? "out" : "in");
+          }
           if (event.key === "Escape" && annotationsEnabled) {
             event.preventDefault();
             setAnnotationTool("navigate");
@@ -919,7 +954,7 @@ export function StockPriceChart({
           </svg>
         ) : null}
       </div>
-      {workspaceMode && chartView ? <div className="chart-session-caption">일봉 · {dateLabel(lastDataCandle?.date)} 기준<span>{chartView.shownCount}봉 표시</span></div> : null}
+      {workspaceMode && chartView ? <div className="chart-session-caption">{dateLabel(lastDataCandle?.date)} 기준</div> : null}
 
       {chartView ? (
         <div className="chart-stats chart-stats-wide">
