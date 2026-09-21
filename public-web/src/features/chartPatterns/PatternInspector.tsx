@@ -1,3 +1,4 @@
+import { PatternSchematic } from "./PatternControls";
 import { PATTERN_EXPLANATIONS, patternStateExplanation } from "./patternExplanations";
 import type { StockChartOverlay } from "@shared/components/StockPriceChart";
 import {
@@ -48,6 +49,10 @@ export function PatternInspector({ options, onChange, analysis, matches, match, 
         <details key={match.id} className="pattern-menu-explanation">
           <summary>{PATTERN_LABELS[match.kind]} 설명 보기</summary>
           <div>
+            <figure className="pattern-menu-example">
+              <PatternSchematic kind={match.kind} />
+              <figcaption>모양 예시 · 실선: 가격 흐름 · 점선: 경계</figcaption>
+            </figure>
             <p>{PATTERN_EXPLANATIONS[match.kind]}</p>
             <p>{patternStateExplanation(match)}</p>
           </div>
