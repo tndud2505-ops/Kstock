@@ -6,7 +6,7 @@ import { usePublishedChartIndex } from "./usePublishedChartIndex";
 
 /** Saved coordinates only. A mismatched/stale chart never triggers local re-detection. */
 export function usePublishedPatternDetail(code: string, options: PatternOptions, chart: PublicStockChart | null | undefined) {
-  const enabled = Boolean(options.kind || options.facts.length);
+  const enabled = Boolean(code && chart?.candles?.length);
   const index = usePublishedChartIndex(enabled);
   const row = index.data?.rows[code];
   const query = useQuery({
@@ -30,6 +30,7 @@ export function usePublishedPatternDetail(code: string, options: PatternOptions,
   const analysis = error ? unavailableAnalysis(error instanceof Error ? error.message : "종목별 사전 분석 자료 없음")
     : enabled && index.data && !row?.detail ? unavailableAnalysis("종목별 사전 분석 자료 없음")
     : verification.data ?? unavailableAnalysis(enabled ? "저장된 분석·차트 일치를 확인 중입니다" : "살펴볼 추세·위치 또는 패턴을 선택하세요");
-  return { analysis, facts: query.data?.facts,
+  const loading = enabled && !error && (index.loading || Boolean(row?.detail && !query.data) || Boolean(saved && !verification.data));
+  return { analysis, loading, facts: query.data?.facts,
     retry: () => { void index.retry(); if (row?.detail) void query.refetch(); if (saved && chart?.candles) void verification.refetch(); } };
 }

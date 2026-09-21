@@ -935,7 +935,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
             self.assertIn(token, picker)
         for token in ("봉 수 부족", "불러오기 실패", "scan.resume", "patternStageLabel(match)"):
             self.assertIn(token, controls)
-        self.assertIn("<PatternHelp", inspector)
+        self.assertNotIn("<PatternHelp", inspector)
+        self.assertIn("matches.map", inspector)
+        self.assertNotIn("PATTERN_GROUPS.map", inspector)
         self.assertIn("observedPatternOverlay", inspector)
 
     def test_scanner_unifies_quick_choices_and_groups_themes_with_industries(self) -> None:

@@ -51,8 +51,11 @@ owns source attribution, heuristic tolerances, 60/120/240-bar periods,
 recent 5/10/20-bar recognition, data freshness and verification. The scanner now
 shows only the picker, selections and live loading/data-status controls: no
 introductory paragraphs, pattern-family subtitle, experiment badge or educational
-help block. The optional educational explanation and sources remain in stock
-detail, without a headline experiment badge. No removed guide route is restored.
+help block. Stock detail also omits tutorial paragraphs and schematic help.
+Its selector contains only observed matches from the verified saved window that
+pass the current recent/stage/volume conditions. Loading, unavailable data,
+insufficient history and a valid empty result remain separate states. Sources
+remain in the internal chart-pattern contract. No removed guide route is restored.
 
 The browser-only legacy scan now retains completed/partial jobs and explicit pause
 across stock-detail navigation. `patternScanSource.ts` uses public snapshot inputs
@@ -611,3 +614,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .workbench\sites\kiwom-publi
 
 This complements the broader repo tests. It checks the public site boundary,
 required files, public routes, Pages config, and forbidden operator API wiring.
+
+### Chart control feedback (2026-09-21)
+
+The stock-search back button is first on the left. Workspace tools have 44px
+targets and labelled drawing actions. Each indicator and the drawing menu has
+an adjacent color input, retaining the existing saved color/annotation storage.
+Detail analysis loads and verifies without a prior pattern selection. It
+preserves a matching selection, otherwise displays the first matching saved
+result without rewriting the URL; only explicit selection changes the kind.
+Analysis history is retained when the visible chart period changes.

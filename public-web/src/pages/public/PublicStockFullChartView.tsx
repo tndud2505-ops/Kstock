@@ -15,7 +15,7 @@ import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
-import { matchingPattern, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { availablePatternMatches, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
 import { observedPatternOverlay, PatternInspector } from "../../features/chartPatterns/PatternInspector";
 
@@ -290,8 +290,8 @@ export function PublicStockFullChartView({
   const [patternVisible, setPatternVisible] = useState(false);
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
   const patternAnalysis = publishedPattern.analysis;
-  const overlayOptions = useMemo(() => ({ ...patternOptions, kind: patternOptions.kind || patternOptions.facts[0] || "" }), [patternOptions]);
-  const matchedPattern = useMemo(() => matchingPattern(patternAnalysis, overlayOptions), [patternAnalysis, overlayOptions]);
+  const availableMatches = useMemo(() => availablePatternMatches(patternAnalysis, patternOptions), [patternAnalysis, patternOptions]);
+  const matchedPattern = availableMatches.find((match) => match.kind === (patternOptions.kind || patternOptions.facts[0])) ?? availableMatches[0] ?? null;
   const observedOverlay = useMemo(() => observedPatternOverlay(matchedPattern), [matchedPattern]);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
@@ -409,6 +409,10 @@ export function PublicStockFullChartView({
     >
       <header className="stock-full-chart-header">
         <div className="stock-full-chart-identity">
+          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기">
+            <span aria-hidden="true">←</span>
+            종목검색
+          </button>
           <span className="stock-full-chart-brand"><span className="stock-full-chart-mark" aria-hidden="true">K</span><b>KSTOCK</b></span>
           <div className="stock-full-chart-meta">
             <strong>{detail?.name || chart?.name || code}</strong>
@@ -422,10 +426,6 @@ export function PublicStockFullChartView({
               </span>
             ) : null}
           </div>
-          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기">
-            <span aria-hidden="true">←</span>
-            종목검색
-          </button>
         </div>
       </header>
 
@@ -503,7 +503,7 @@ export function PublicStockFullChartView({
           {infoOpen ? (
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
-          {activeRail === "analysis" ? <PatternInspector options={overlayOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} match={matchedPattern} visible={patternVisible} onToggle={setPatternVisible} onRetry={publishedPattern.retry} /> : null}
+          {activeRail === "analysis" ? <PatternInspector options={patternOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} matches={availableMatches} match={matchedPattern} loading={publishedPattern.loading} visible={patternVisible} onToggle={setPatternVisible} onRetry={publishedPattern.retry} /> : null}
           {activeRail === "info" ? <>
           {scannerMatch ? (
             <section className="stock-full-chart-section">

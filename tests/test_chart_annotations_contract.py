@@ -20,23 +20,24 @@ class ChartAnnotationsContractTest(unittest.TestCase):
         self.assertIn("color?: string;", content)
         self.assertIn("isAnnotationColor", content)
 
-    def test_full_chart_uses_one_color_picker_for_lines_and_new_drawings(self) -> None:
+    def test_full_chart_keeps_colors_beside_indicators_and_drawing_tools(self) -> None:
         chart = CHART.read_text(encoding="utf-8")
         css = CSS.read_text(encoding="utf-8")
 
         for token in (
             'const CHART_LINE_COLORS_STORAGE_KEY = "kstock.chart.line-colors.v1"',
-            'value: "drawing", label: "그리기 도형"',
-            'className="chart-color-picker-trigger"',
-            'id="chart-color-popover"',
+            'className="chart-indicator-row"',
+            'value={lineColors[item.key]}',
+            'aria-label="그리기 색상 선택"',
+            'value={lineColors.drawing}',
             "color: lineColors.drawing",
             "style={annotation.color ? { stroke: annotation.color } : undefined}",
             "style={annotation.color ? { fill: annotation.color } : undefined}",
         ):
             self.assertIn(token, chart)
 
-        self.assertNotIn("chart-legend-color-control", chart)
-        self.assertIn(".chart-color-popover", css)
+        self.assertNotIn('id="chart-color-popover"', chart)
+        self.assertIn(".chart-inline-color", css)
 
     def test_full_chart_exposes_tools_and_coordinate_rendering(self) -> None:
         chart = CHART.read_text(encoding="utf-8")

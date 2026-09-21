@@ -24,11 +24,16 @@ export function StockDetailPage() {
   const patternOptions = useMemo(() => readPatternOptions(searchParams), [searchParams]);
   const [period, setPeriod] = useState<number>(() => patternOptions.lookback);
   const changePatternOptions = (options: PatternOptions) => {
-    setSearchParams(writePatternOptions(new URLSearchParams(searchParams), options), { replace: true });
+    const next = writePatternOptions(new URLSearchParams(searchParams), options);
+    next.set("shape_window", String(options.lookback));
+    next.set("shape_recent", String(options.recent));
+    if (options.stage !== "active") next.set("shape_stage", options.stage);
+    if (options.volume) next.set("shape_volume", "1");
+    setSearchParams(next, { replace: true });
     setPeriod(options.lookback);
   };
   // Retain the analysis history when the user changes the visible chart window.
-  const fetchedPeriod = patternOptions.kind || patternOptions.facts.length ? Math.max(period, patternOptions.lookback) : period;
+  const fetchedPeriod = Math.max(period, patternOptions.lookback);
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),

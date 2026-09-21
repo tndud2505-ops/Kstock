@@ -10,6 +10,22 @@ async function compile(name) {
   return import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
 }
 const api = await compile("publishedAnalysis.ts");
+const presentation = await compile("patternPresentation.ts");
+
+test("detail choices contain only observed, recent matches under the current conditions", () => {
+  const match = (kind, extra = {}) => ({ kind, stage: "forming", barsAgo: 1, volumeRatio: null, ...extra });
+  const analysis = { status: "ok", matches: [
+    match("double_bottom"), match("double_bottom", { barsAgo: 2 }),
+    match("double_top", { barsAgo: 10 }), match("bear_flag", { stage: "invalidated" }),
+    match("ascending_triangle", { stage: "confirmed", volumeRatio: 1.8 }),
+    match("support", { stage: "structure" }),
+  ] };
+  const options = presentation.DEFAULT_PATTERN_OPTIONS;
+  assert.deepEqual(presentation.availablePatternMatches(analysis, options).map(m => m.kind), ["double_bottom", "ascending_triangle", "support"]);
+  assert.deepEqual(presentation.availablePatternMatches(analysis, {...options, volume:true, stage:"confirmed"}).map(m => m.kind), ["ascending_triangle", "support"]);
+  assert.deepEqual(presentation.availablePatternMatches({...analysis, status:"invalid"}, options), []);
+  assert.deepEqual(presentation.availablePatternMatches({...analysis, matches:[]}, options), []);
+});
 const { publishedIndexKey } = await compile("usePublishedChartIndex.ts");
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 // Synthetic metadata only, never exported as public market observations.

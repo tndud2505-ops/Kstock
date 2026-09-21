@@ -330,8 +330,6 @@ export function StockPriceChart({
   const [lineColors, setLineColors] = useState<Record<ChartColorTargetKey, string>>(
     () => (workspaceMode ? readChartLineColors() : { ...DEFAULT_LINE_COLORS }),
   );
-  const [colorPopoverOpen, setColorPopoverOpen] = useState(false);
-  const [colorTarget, setColorTarget] = useState<ChartColorTargetKey>("ma5");
   const [selectedCandleDate, setSelectedCandleDate] = useState<string | null>(null);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("navigate");
   const [annotations, setAnnotations] = useState<ChartAnnotation[]>(() => (
@@ -428,7 +426,6 @@ export function StockPriceChart({
   useEffect(() => {
     setAnnotationTool("navigate");
     setDraftLine(null);
-    setColorPopoverOpen(false);
     setAnnotations(annotationsEnabled && stockCode ? readChartAnnotations(stockCode) : []);
   }, [annotationsEnabled, stockCode]);
 
@@ -664,16 +661,7 @@ export function StockPriceChart({
     { key: "boxLower", label: "박스 하단", swatchClassName: "legend-swatch is-box-lower", active: indicatorToggles.boxLower, available: chartView?.boxLowerY != null },
   ];
   const availableLegendItems = legendItems.filter((item) => item.available);
-  const colorTargetOptions: Array<{ value: ChartColorTargetKey; label: string }> = [
-    { value: "ma5", label: "MA5" },
-    { value: "ma20", label: "MA20" },
-    { value: "ma60", label: "MA60" },
-    { value: "ma120", label: "MA120" },
-    { value: "foreignAvg", label: "외국인 평균선" },
-    { value: "boxUpper", label: "박스 상단" },
-    { value: "boxLower", label: "박스 하단" },
-    { value: "drawing", label: "그리기 도형" },
-  ];
+
 
   return (
     <section className={`chart-shell${workspaceMode ? " stock-price-chart-workspace" : ""}`}>
@@ -723,8 +711,8 @@ export function StockPriceChart({
             <summary>지표</summary>
             <div className="chart-tools-menu-body">
           {chartDataReady ? availableLegendItems.map((item) => (
+            <div className="chart-indicator-row" key={item.key}>
             <button
-              key={item.key}
               type="button"
               className={`chart-legend-button${item.active ? " is-active" : ""}`}
               onClick={() => toggleIndicator(item.key)}
@@ -733,20 +721,11 @@ export function StockPriceChart({
               <i className={item.swatchClassName} style={workspaceMode ? { color: lineColors[item.key] } : undefined} />
               <span>{item.label}</span>
             </button>
+            {workspaceMode ? <input type="color" className="chart-inline-color" value={lineColors[item.key]} aria-label={`${item.label} 색상 선택`} onInput={(event) => updateLineColor(item.key, event.currentTarget.value)} /> : null}
+            </div>
           )) : null}
           {chartDataReady && disclosureDateKeys.size ? (
             <span className="chart-disclosure-legend"><i>D</i> 공시</span>
-          ) : null}
-          {workspaceMode ? (
-            <button
-              type="button"
-              className="chart-color-picker-trigger"
-              aria-expanded={colorPopoverOpen}
-              aria-controls="chart-color-popover"
-              onClick={() => setColorPopoverOpen((current) => !current)}
-            >
-              색상
-            </button>
           ) : null}
             </div>
           </details>
@@ -763,57 +742,27 @@ export function StockPriceChart({
               onPointerMove={(event) => event.stopPropagation()}
               onPointerUp={(event) => event.stopPropagation()}
             >
-              <button type="button" aria-label="차트 이동" aria-pressed={annotationTool === "navigate"} title="이동" onClick={() => { setAnnotationTool("navigate"); setDraftLine(null); }}>↔</button>
+              <button type="button" aria-label="차트 이동" aria-pressed={annotationTool === "navigate"} title="이동" onClick={() => { setAnnotationTool("navigate"); setDraftLine(null); }}><span aria-hidden="true">↔</span> 이동</button>
               <button type="button" className={annotationTool === "line" ? "is-active" : ""} aria-label="직선 그리기" aria-pressed={annotationTool === "line"} title="직선 그리기" onClick={() => toggleAnnotationTool("line")}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 19 6" /><path d="M14 6h5v5" /></svg>
+                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 19 6" /><path d="M14 6h5v5" /></svg><span>직선</span>
               </button>
               <button type="button" className={annotationTool === "point" ? "is-active" : ""} aria-label="점 찍기" aria-pressed={annotationTool === "point"} title="점 찍기" onClick={() => toggleAnnotationTool("point")}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" /></svg>
+                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" /></svg><span>점</span>
               </button>
               <button type="button" aria-label="그리기 되돌리기" title="되돌리기" onClick={undoAnnotation} disabled={!annotations.length}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 5 11l4 4" /><path d="M6 11h7a5 5 0 0 1 5 5" /></svg>
+                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 5 11l4 4" /><path d="M6 11h7a5 5 0 0 1 5 5" /></svg><span>되돌리기</span>
               </button>
               <button type="button" aria-label="그리기 전체 지우기" title="전체 지우기" onClick={clearAnnotations} disabled={!annotations.length}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10l-1 11H8L7 8Z" /><path d="M9 8V5h6v3M5 8h14" /></svg>
+                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10l-1 11H8L7 8Z" /><path d="M9 8V5h6v3M5 8h14" /></svg><span>전체 지우기</span>
               </button>
             </div>
+                {workspaceMode ? <label className="chart-drawing-color">그리기 색상<input type="color" className="chart-inline-color" value={lineColors.drawing} aria-label="그리기 색상 선택" onInput={(event) => updateLineColor("drawing", event.currentTarget.value)} /></label> : null}
               </div>
             </details>
           ) : null}
           {toolbarActions ? <div className="chart-workspace-actions">{toolbarActions}</div> : null}
         </div>
       </div>
-      {workspaceMode && colorPopoverOpen ? (
-        <div
-          id="chart-color-popover"
-          className="chart-color-popover"
-          role="dialog"
-          aria-label="차트 색상 설정"
-          onPointerDown={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setColorPopoverOpen(false);
-          }}
-        >
-          <label>
-            <span>대상</span>
-            <select value={colorTarget} onChange={(event) => setColorTarget(event.target.value as ChartColorTargetKey)}>
-              {colorTargetOptions.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>색상</span>
-            <input
-              type="color"
-              value={lineColors[colorTarget]}
-              aria-label={`${colorTargetOptions.find((option) => option.value === colorTarget)?.label || "차트"} 색상 선택`}
-              onChange={(event) => updateLineColor(colorTarget, event.target.value)}
-            />
-          </label>
-          <button type="button" className="chart-color-popover-close" onClick={() => setColorPopoverOpen(false)}>닫기</button>
-        </div>
-      ) : null}
 
       <div
         ref={chartContainerRef}

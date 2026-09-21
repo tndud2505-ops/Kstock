@@ -43,7 +43,14 @@ def run(base: str, output: Path, audit: Path) -> dict:
         def capture(name: str):
             page.screenshot(path=str(output / f"{name}.png"), full_page=True)
 
+        def open_analysis():
+            button = page.get_by_role("button", name="분석", exact=True)
+            if button.get_attribute("aria-expanded") != "true":
+                button.click()
+
         def validate_overlay(code: str, kind: str):
+            open_analysis()
+            page.get_by_label("차트에 표시", exact=True).check()
             overlay = page.locator(".chart-pattern-overlay")
             expect(overlay).to_be_visible()
             assert kind in overlay.get_attribute("data-pattern-id")
@@ -86,11 +93,12 @@ def run(base: str, output: Path, audit: Path) -> dict:
             href = link.get_attribute("href")
             code = re.search(r"/stocks/(\d{6})", href).group(1)
             link.click()
+            open_analysis()
             expect(page.get_by_label("상세 차트 패턴", exact=True)).to_have_value("double_bottom")
             validate_overlay(code, "double_bottom")
             capture("03-observed-w-desktop")
 
-            checkbox = page.get_by_label("실제 차트에 극점·경계선 표시", exact=True)
+            checkbox = page.get_by_label("차트에 표시", exact=True)
             checkbox.uncheck()
             expect(page.locator(".chart-pattern-overlay")).to_have_count(0)
             checkbox.check()
@@ -99,10 +107,10 @@ def run(base: str, output: Path, audit: Path) -> dict:
             page.get_by_role("button", name="차트 확대", exact=True).click()
             expect(page.locator(".pattern-observed-path")).not_to_have_attribute("d", before)
             page.get_by_role("button", name="차트 축소", exact=True).click()
-            page.get_by_role("tab", name="60d", exact=True).click()
+            page.get_by_role("tab", name="60일", exact=True).click()
             expect(page.locator(".chart-pattern-overlay")).to_be_visible()
             expect(page.get_by_label("상세 패턴 분석 범위", exact=True)).to_have_value("120")
-            page.get_by_role("tab", name="120d", exact=True).click()
+            page.get_by_role("tab", name="120일", exact=True).click()
             page.locator(".candle-selectable").last.press("Enter")
             expect(page.locator(".candle-selectable.is-selected")).to_have_count(1)
             page.get_by_role("button",name="일봉 정보 닫기",exact=True).click()
@@ -116,6 +124,7 @@ def run(base: str, output: Path, audit: Path) -> dict:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"), "Mobile horizontal overflow"
             capture("04-observed-w-mobile")
             page.reload(wait_until="domcontentloaded")
+            open_analysis()
             expect(page.get_by_label("상세 차트 패턴", exact=True)).to_have_value("double_bottom")
             validate_overlay(code,"double_bottom")
             report["checks"].append("mobile 390px overflow check and refresh-persistent detail selection")
@@ -141,7 +150,7 @@ def run(base: str, output: Path, audit: Path) -> dict:
             assert "rule=" in page.url and "q=" in page.url
             scanner_url = page.url
             page.locator('.scanner-data-table a[href*="shape=double_bottom"]').first.click()
-            expect(page.locator(".chart-pattern-overlay")).to_be_visible()
+            validate_overlay(example["code"], "double_bottom")
             page.go_back(wait_until="domcontentloaded")
             wait_scan()
             restored = parse_qs(urlparse(page.url).query)
@@ -179,16 +188,11 @@ def run(base: str, output: Path, audit: Path) -> dict:
                 panel.locator(":scope > summary").click()
             assert page.locator(".classic-pattern-panel .pattern-help").count() == 0
             go(f"/stocks/{example['code']}?shape=double_bottom")
-            page.locator(".pattern-inspector .pattern-help > summary").click()
-            assert page.locator(".pattern-source-links a").count() == 2
-            expect(page.locator(".pattern-help-body svg")).to_be_visible()
-            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2")
-            # Educational SVG renders before the saved-detail fetch finishes.
-            # Finish that real read before attributing requests to the NEXT page;
-            # otherwise a slow outgoing page inflates its successor's count.
             validate_overlay(example["code"], "double_bottom")
-            capture("07-mobile-help-sources")
-            report["checks"].append("mobile schematic help and two official source links rendered")
+            assert page.locator(".pattern-inspector .pattern-help").count() == 0
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2")
+            capture("07-mobile-observed-analysis")
+            report["checks"].append("mobile detail shows observed analysis without tutorial boilerplate")
 
             # New condition families intersect, rather than changing the legacy
             # one-label score contract or clearing each other through tabs.
@@ -227,10 +231,11 @@ def run(base: str, output: Path, audit: Path) -> dict:
             example = examples["double_bottom"]
             page.route("**/data/chart-analysis/*.json", lambda route: route.fulfill(status=200,content_type="application/json",body="{}"))
             go(f"/stocks/{example['code']}?shape=double_bottom")
-            expect(page.locator(".pattern-inspector [role=status]")).to_contain_text("무결성 불일치")
+            open_analysis()
+            expect(page.locator(".pattern-inspector [role=status]")).to_contain_text("분석 자료를 확인할 수 없습니다")
             assert page.locator(".chart-pattern-overlay").count() == 0
             page.unroute("**/data/chart-analysis/*.json")
-            page.get_by_role("button",name="분석 자료 다시 불러오기",exact=True).click()
+            page.get_by_role("button",name="다시 불러오기",exact=True).click()
             validate_overlay(example["code"],"double_bottom")
             report["checks"].append("detail integrity mismatch hides overlay; retry recovers without browser detection")
             assert not any(re.search(r"/api/(?:orders?|autotrade|broker)(?:/|\?|$)", url) for _,url in requests)

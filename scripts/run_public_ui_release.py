@@ -27,6 +27,7 @@ from scripts.sync_kstock_public_bundle import sync_bundle
 ORIGIN = "https://www.kstockclock.com"
 ALIASES = (ORIGIN, "https://kstockclock.com")
 HARNESS_FILES = {
+    "tests/test_chart_annotations_contract.py",
     "scripts/run_public_ui_release.py",
     "scripts/run_kstock_site_harness.ps1",
     "scripts/verify_kstock_public_site_browser.py",
