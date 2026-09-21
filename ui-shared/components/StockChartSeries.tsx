@@ -112,8 +112,8 @@ export function StockChartSeries({ bars, type, bodyWidth, top, bottom, left, rig
         {showRangeLabels && (bars.length < 2 || bars[1].x - bars[0].x >= 40) ? <g className="series-range-label"><text x={bar.x} y={bar.highY - 5}>{bar.high?.toLocaleString("ko-KR")}</text><text x={bar.x} y={bar.lowY + 13}>{bar.low?.toLocaleString("ko-KR")}</text></g> : null}
       </g>;
       return <g key={bar.date}>
-        <line x1={bar.x} y1={bar.highY} x2={bar.x} y2={bar.lowY} stroke={color} />
-        <rect x={bar.x - bodyWidth / 2} y={bodyTop} width={bodyWidth} height={bodyHeight} stroke={color} fill={type === "hollow" && hollow.hollow ? "var(--surface, white)" : color} />
+        <line className="candle-wick" x1={bar.x} y1={bar.highY} x2={bar.x} y2={bar.lowY} stroke={color} />
+        <rect className={`candle-body${type === "candles" ? up ? " candle-up" : " candle-down" : ""}`} x={bar.x - bodyWidth / 2} y={bodyTop} width={bodyWidth} height={bodyHeight} stroke={color} fill={type === "hollow" && hollow.hollow ? "var(--surface, white)" : color} />
       </g>;
     })}
   </g>;
