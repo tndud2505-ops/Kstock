@@ -103,6 +103,15 @@ Core public pages should be treated as product surfaces, not operator tools:
 - The full-chart controls stay in one compact horizontal row on desktop. Do not
   restore a standalone candle-only (`봉만`/`캔들`) toggle or chart-wide `전체`
   reset control; drawing undo and drawing-clear remain separate tools.
+- The chart-first view initially shows candles, volume and MA20. Other moving
+  averages, foreign average and box levels are selected through `지표`; drawing
+  tools live in `그리기`. `분석` and `종목정보` open the initially collapsed
+  rail. Pattern overlays require the explicit display checkbox. Visible
+  indicators alone contribute to the display scale; underlying values and
+  analysis are unchanged. The chart measures its rendered canvas so price/date
+  ticks, labels and annotation coordinates remain aligned when the rail resizes.
+  The latest-close tag is shown only when the latest candle is in view; the
+  footer always identifies the actual daily-data date.
 - The workspace reuses the existing detail and daily-chart payloads and must not
   imply realtime, intraday-bar, order, broker, or execution capability.
 - The approved detail advertisement is the Kakao AdFit 300x250 unit

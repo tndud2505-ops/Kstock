@@ -9,6 +9,8 @@ Use this index before reading individual daily files.
 - [2026-09-21](2026-09-21.md): Integrated precomputed chart data with the compact
   UI, hash-keyed shared reads, no browser scan fallback and static delivery gates.
   Prior job code remains unreferenced; no score or trading-rule change.
+  Approved chart-first redesign adds readable axes, MA20-only initial display,
+  compact tool menus and on-demand analysis/information panels.
 
 - [2026-09-19 — pattern scan navigation](2026-09-19.md#pattern-scan-navigation-and-inline-progress):
   Keep completed results and manual pause across stock-detail navigation, key reuse

@@ -15743,7 +15743,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-layout.is-info-collapsed {
-  grid-template-columns: minmax(0, 1fr) 3.6rem;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .stock-full-chart-layout.is-info-rail-resizing {
@@ -15760,13 +15760,13 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace {
-  /* The toolbar may scroll, but must not size the chart beyond its grid cell. */
+  /* Disclosed tools must not size the chart beyond its grid cell. */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 0.65rem;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
   height: 100%;
   margin: 0;
-  padding: 0.8rem 0.9rem 0.9rem;
+  padding: 0;
   border: 0;
 }
 
@@ -15783,7 +15783,12 @@ a.anomaly-hub-stock-link:hover strong {
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  overflow-x: auto;
+  overflow: visible;
+  flex-wrap: wrap;
+  width: 100%;
+  gap: 0.35rem;
+  padding: 0.45rem 1rem;
+  border-bottom: 1px solid var(--line);
 }
 
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-summary,
@@ -15801,7 +15806,8 @@ a.anomaly-hub-stock-link:hover strong {
   min-height: 0;
   height: 100%;
   padding: 0;
-  border-radius: 6px;
+  border: 0;
+  border-radius: 0;
   background: #fff;
 }
 
@@ -15809,6 +15815,98 @@ a.anomaly-hub-stock-link:hover strong {
   width: 100%;
   height: 100%;
 }
+
+/* Chart-first workspace: controls disclose tools, plot coordinates stay in CSS pixels. */
+.stock-full-chart-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-right: 1rem;
+  margin-right: 0.4rem;
+  border-right: 1px solid var(--line);
+}
+.stock-full-chart-brand b { color: var(--text); font-size: 1.05rem; letter-spacing: -0.04em; }
+.stock-full-chart-identity { width: 100%; grid-template-columns: max-content max-content minmax(0, 1fr) max-content; }
+.stock-full-chart-exit { border: 0; background: transparent; font-weight: 600; }
+.stock-full-chart-rail.is-collapsed { display: none; }
+.chart-tools-menu { position: relative; }
+.chart-tools-menu > summary {
+  list-style: none;
+  padding: 0.55rem 0.65rem;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chart-tools-menu > summary::-webkit-details-marker { display: none; }
+.chart-tools-menu > summary::after { content: "⌄"; margin-left: 0.5rem; color: var(--muted); }
+.chart-tools-menu[open] > summary { background: var(--surface-soft); }
+.chart-tools-menu-body {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  left: 0;
+  z-index: 5;
+  display: grid;
+  gap: 0.2rem;
+  min-width: 13rem;
+  padding: 0.5rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(24, 33, 43, 0.08);
+}
+.chart-tools-menu-body .chart-legend-button { justify-content: flex-start; border: 0; background: transparent; }
+.chart-tools-menu-body .chart-legend-button.is-active { background: #edf5f5; }
+.chart-drawing-menu .chart-tools-menu-body { min-width: 0; }
+.chart-interval-label { padding-right: 0.8rem; margin-right: 0.25rem; border-right: 1px solid var(--line); font-size: 0.8rem; font-weight: 600; }
+.chart-workspace-actions { display: flex; margin-left: auto; gap: 0.25rem; }
+.chart-workspace-actions button {
+  padding: 0.55rem 0.65rem;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chart-workspace-actions button[aria-expanded="true"] { color: #176b63; background: #edf5f5; }
+.chart-workspace-actions button:hover, .chart-tools-menu > summary:hover { background: var(--surface-soft); }
+.stock-price-chart-workspace .segmented-control { border: 0; border-radius: 0; background: transparent; padding: 0; }
+.stock-price-chart-workspace .segmented-control button { border-radius: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; box-shadow: none; }
+.stock-price-chart-workspace .segmented-control button.is-active { border-bottom-color: #356fd4; background: transparent; box-shadow: none; color: var(--text); }
+.stock-price-chart-workspace .chart-zoom-button { border: 0; background: transparent; }
+.chart-active-legend {
+  position: absolute;
+  top: 9px;
+  left: 16px;
+  right: 82px;
+  display: flex;
+  gap: 0.8rem;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.chart-active-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.chart-active-legend i { width: 15px; height: 1.5px; }
+.chart-grid { stroke: #e7ebef; stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.chart-volume-baseline { stroke: #dce1e6; stroke-width: 1; }
+.chart-volume-label { fill: var(--muted); font-size: 11px; font-weight: 500; }
+.stock-price-chart-workspace .chart-axis-label { font-size: 12px; font-weight: 400; fill: #536171; }
+.stock-price-chart-workspace .ma-line { stroke-width: 1.25; vector-effect: non-scaling-stroke; pointer-events: none; }
+.stock-price-chart-workspace .candle-wick { stroke-width: 1; }
+.stock-price-chart-workspace.chart-shell .volume-bar { opacity: 0.25; }
+.stock-price-chart-workspace.chart-shell .chart-volume-surface { fill: #fff; }
+.chart-last-price { color: #356fd4; }
+.chart-last-price.is-up { color: #c43e4f; }
+.chart-last-price line { stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; }
+.chart-last-price rect { fill: currentColor; }
+.chart-last-price text { fill: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-session-caption { display: flex; justify-content: space-between; padding: 0.4rem 1rem; color: var(--muted); font-size: 0.68rem; border-top: 1px solid #f1f3f5; }
+.chart-tools-menu > summary:focus-visible, .chart-workspace-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .stock-full-chart-resize-handle {
   position: relative;
@@ -16420,7 +16518,7 @@ a.anomaly-hub-stock-link:hover strong {
 
 @media (max-width: 900px) {
   .stock-full-chart-view {
-    grid-template-rows: auto max-content;
+    display: block;
     overflow-y: auto;
   }
 
@@ -16439,6 +16537,7 @@ a.anomaly-hub-stock-link:hover strong {
 
   .stock-full-chart-layout.is-info-collapsed {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: calc(100dvh - 4rem);
   }
 
   .stock-full-chart-canvas {
@@ -16460,8 +16559,8 @@ a.anomaly-hub-stock-link:hover strong {
     flex-direction: row;
     align-items: center;
     justify-content: flex-start;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    overflow: visible;
   }
 
   .stock-full-chart-rail {
@@ -16538,12 +16637,14 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .stock-full-chart-canvas .stock-price-chart-workspace {
-    gap: 0.45rem;
-    padding: 0.55rem;
+    gap: 0;
+    padding: 0;
   }
 
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-controls {
     align-items: center;
+    padding: 0.3rem 0.5rem;
+    gap: 0.1rem;
   }
 
   .stock-full-chart-canvas .stock-price-chart-workspace .segmented-control {
@@ -16569,6 +16670,18 @@ a.anomaly-hub-stock-link:hover strong {
     margin: 0;
     padding: 0.95rem 0.9rem 1rem;
   }
+}
+
+@media (max-width: 600px) {
+  .stock-full-chart-brand { display: none; }
+  .stock-full-chart-identity { grid-template-columns: minmax(0, 1fr) max-content max-content; gap: 0.4rem; }
+  .stock-full-chart-identity > .stock-full-chart-meta { flex-wrap: wrap; gap: 0.15rem; }
+  .stock-full-chart-identity strong { max-width: 100%; }
+  .chart-interval-label { display: none; }
+  .chart-workspace-actions { margin-left: auto; }
+  .chart-workspace-actions button, .chart-tools-menu > summary { min-height: 40px; padding: 0.45rem; }
+  .chart-tools-menu-body { left: auto; right: 0; max-width: calc(100vw - 20px); }
+  .chart-tools-menu:not(.chart-drawing-menu) .chart-tools-menu-body { right: auto; left: -5rem; }
 }
 
 /* Four-factor lead/lag and separated short-sale metrics. */

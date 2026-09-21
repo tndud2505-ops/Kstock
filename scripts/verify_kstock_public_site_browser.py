@@ -769,6 +769,7 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
     if abs(_number_from_text(quality.inner_text()) - initial_quality) > 0.11:
         raise RuntimeError("changing only outer weight changed the quality component")
     table_row.get_by_role("link", name="상세", exact=True).click()
+    page.get_by_role("button", name="종목정보", exact=True).click()
     rail = page.locator(".stock-full-chart-section-score")
     rail.wait_for(state="visible")
     _wait_for(lambda: "사용자 비교점수" in rail.inner_text(), detail="detail shared browser settings")
@@ -817,6 +818,9 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
 
 
 def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
+    info_button = page.get_by_role("button", name="종목정보", exact=True)
+    if info_button.get_attribute("aria-expanded") != "true":
+        info_button.click()
     score = page.locator(".stock-full-chart-section-score")
     score.wait_for(state="visible")
     layout = page.evaluate("""() => {
