@@ -15,7 +15,9 @@ class PublicUiReleaseTests(unittest.TestCase):
                          "ui-shared/components/DailyLeadLagWorkspace.tsx",
                          "tests/test_public_adfit_score_cleanup_contract.py",
                          "tests/test_public_web_scaffold_contract.py",
-                         "tests/test_shared_public_ui_contract.py"])
+                         "tests/test_shared_public_ui_contract.py",
+                         "public-web/scripts/check-chart-display.mjs",
+                         "ui-shared/styles/chartSeries.css"])
 
     def test_publication_identity_includes_source_data_and_assets(self):
         base = dict(git_commit="source", data_sha256="data", asset_sha256="assets")

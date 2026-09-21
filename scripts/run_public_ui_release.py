@@ -35,13 +35,14 @@ HARNESS_FILES = {
     "tests/test_public_web_scaffold_contract.py",
     "tests/test_shared_public_ui_contract.py",
     "tests/test_public_ui_release.py",
+    "public-web/scripts/check-chart-display.mjs",
 }
 
 
 def assert_ui_paths(paths: list[str]) -> None:
     rejected = [p for p in paths if _is_sensitive(p) or not (
         p.startswith(("public-web/src/", "ui-shared/components/", "docs/", "project-communication/"))
-        or p in HARNESS_FILES | {"AGENTS.md", "AI_CONTEXT.md"}
+        or p in HARNESS_FILES | {"AGENTS.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css"}
     )]
     if rejected:
         raise RuntimeError(f"Not a UI-only release; use the owning release workflow: {rejected}")
