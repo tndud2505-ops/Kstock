@@ -15779,7 +15779,7 @@ a.anomaly-hub-stock-link:hover strong {
 .stock-price-chart-workspace .chart-annotation-icon { flex: 0 0 18px; width: 18px; height: 18px; }
 .chart-drawing-color { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 4px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .chart-view-status { padding-right: 16px; margin-right: 4px; border-right: 1px solid var(--line); font-size: 14px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.chart-analysis-menu .pattern-inspector { left: auto; right: 0; min-width: 320px; max-width: calc(100vw - 24px); max-height: 65dvh; overflow-y: auto; padding: 12px; gap: 6px; }
+.chart-analysis-menu .pattern-inspector { left: auto; right: 0; min-width: 320px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 160px); overflow-y: auto; padding: 12px; gap: 6px; }
 .pattern-menu-heading { padding: 4px 10px 8px; font-size: 12px; color: var(--muted); }
 .stock-price-chart-workspace .pattern-menu-option { display: flex; gap: 10px; width: 100%; text-align: left; padding: 12px 8px; border: 0; background: transparent; border-radius: 3px; font-weight: 400; }
 .stock-price-chart-workspace .pattern-menu-option[aria-pressed="true"] { background: #f3f7fc; }
@@ -15791,6 +15791,9 @@ a.anomaly-hub-stock-link:hover strong {
 .pattern-menu-explanation > summary { padding: 12px 10px; color: #286fd9; cursor: pointer; font-weight: 500; }
 .pattern-menu-explanation > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pattern-menu-explanation > div { display: grid; gap: 10px; padding: 0 10px 12px; }
+.pattern-menu-example { display: grid; justify-items: center; gap: 8px; margin: 0; padding: 6px 0; }
+.pattern-menu-example .pattern-schematic { max-width: 220px; }
+.pattern-menu-example figcaption { color: var(--muted); font-size: 11px; line-height: 1.5; }
 .pattern-inspector .pattern-menu-explanation p { margin: 0; font-size: 13px; line-height: 1.7; color: var(--text); word-break: keep-all; overflow-wrap: anywhere; }
 .stock-price-chart-workspace .pattern-menu-hide { text-align: left; margin-top: 6px; padding: 12px 10px; border-top: 1px solid var(--line); }
 .stock-price-chart-workspace .chart-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

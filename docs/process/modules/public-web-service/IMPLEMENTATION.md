@@ -661,5 +661,6 @@ keyboard +/− and two-finger pinch handle zoom. Stock information keeps its rai
 
 The compact analysis menu includes a collapsed `[pattern] 설명 보기` disclosure
 for the current verified match. It reuses the pattern definition and explains the
-saved stage in plain language. It does not restore the full tutorial, range picker
+saved stage in plain language, with the existing matching schematic labelled as
+a shape example (solid price path, dotted boundaries). It does not restore the full tutorial, range picker
 or separate overlay checkbox. Empty/loading/error results have no explanation.
