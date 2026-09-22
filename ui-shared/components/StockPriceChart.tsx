@@ -183,7 +183,7 @@ function foreignAvgLabel(key: string | null | undefined) {
   return "외국인 기간 매수평균가";
 }
 
-function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>, bands?: Map<string, IndicatorValues>) {
+function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>, showVolume: boolean, bands?: Map<string, IndicatorValues>) {
   const complete = completeCandles(candles);
   if (complete.length < MIN_RENDERABLE_CANDLES) return null;
 
@@ -193,9 +193,9 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const end = complete.length - offset;
   const start = Math.max(0, end - count);
   const shownCandles = complete.slice(start, end);
-  const volumeHeight = Math.min(110, Math.max(44, height * 0.17));
-  const priceHeight = height - PADDING.top - PADDING.bottom - volumeHeight - 24;
-  const volumeTop = PADDING.top + priceHeight + 20;
+  const volumeHeight = showVolume ? Math.min(110, Math.max(44, height * 0.17)) : 0;
+  const priceHeight = height - PADDING.top - PADDING.bottom - volumeHeight - (showVolume ? 24 : 4);
+  const volumeTop = PADDING.top + priceHeight + (showVolume ? 20 : 0);
   const volumeBottom = volumeTop + volumeHeight;
   const plotWidth = width - PADDING.left - PADDING.right;
   const step = plotWidth / Math.max(shownCandles.length, 1);
@@ -343,6 +343,7 @@ export function StockPriceChart({
   const [hoverDate, setHoverDate] = useState<string | null>(null);
   const technicalValues = useMemo(() => calculateChartIndicators(candles, technicalSettings), [candles, technicalSettings]);
   const showBands = technicalSettings.bb.added && technicalSettings.bb.visible;
+  const showVolume = technicalSettings.volume.added && technicalSettings.volume.visible;
   const oscillatorKinds = (["rsi", "macd", "bbw"] as OscillatorKind[]).filter((kind) => technicalSettings[kind].added && technicalSettings[kind].visible);
   const shownOscillator = oscillatorKinds.includes(activeOscillator) ? activeOscillator : oscillatorKinds[0];
   const [lineColors, setLineColors] = useState<Record<ChartColorTargetKey, string>>(
@@ -363,7 +364,7 @@ export function StockPriceChart({
   const pinchRef = useRef<{ distance: number; count: number } | null>(null);
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
-  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showBands ? technicalValues : undefined), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showBands, technicalValues]);
+  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showVolume, showBands ? technicalValues : undefined), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showVolume, showBands, technicalValues]);
   useEffect(() => {
     if (!workspaceMode) return;
     try { window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, chartType); } catch { /* Browser storage is optional. */ }
@@ -951,13 +952,15 @@ export function StockPriceChart({
               <path d={bandPaths.middle} className="chart-indicator-line is-signal" />
               <path d={bandPaths.lower} className="chart-indicator-line" />
             </g> : null}
-            <rect className="chart-volume-surface" x={PADDING.left} y={chartView.volumeTop - 20} width={width - PADDING.left - PADDING.right} height={chartView.volumeBottom - chartView.volumeTop + 20} aria-hidden="true" />
+            {showVolume ? <rect className="chart-volume-surface" x={PADDING.left} y={chartView.volumeTop - 20} width={width - PADDING.left - PADDING.right} height={chartView.volumeBottom - chartView.volumeTop + 20} aria-hidden="true" /> : null}
             <g className="chart-grid" aria-hidden="true">
               {chartView.priceTicks.map((tick) => <line key={tick.value} x1={PADDING.left} x2={width - PADDING.right} y1={tick.y} y2={tick.y} />)}
               {chartView.dateTicks.map((tick) => <line key={tick.date} x1={tick.x} x2={tick.x} y1={PADDING.top} y2={chartView.volumeBottom} />)}
             </g>
-            <line className="chart-volume-baseline" x1={PADDING.left} y1={chartView.volumeBottom} x2={width - PADDING.right} y2={chartView.volumeBottom} aria-hidden="true" />
-            <text className="chart-volume-label" x={PADDING.left} y={chartView.volumeTop - 6} aria-hidden="true">거래량</text>
+            {showVolume ? <>
+              <line className="chart-volume-baseline" x1={PADDING.left} y1={chartView.volumeBottom} x2={width - PADDING.right} y2={chartView.volumeBottom} aria-hidden="true" />
+              <text className="chart-volume-label" x={PADDING.left} y={chartView.volumeTop - 6} aria-hidden="true">거래량</text>
+            </> : null}
             {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" style={workspaceMode ? { stroke: lineColors.boxUpper } : undefined} x1={PADDING.left} y1={chartView.boxUpperY} x2={width - PADDING.right} y2={chartView.boxUpperY} /> : null}
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" style={workspaceMode ? { stroke: lineColors.boxLower } : undefined} x1={PADDING.left} y1={chartView.boxLowerY} x2={width - PADDING.right} y2={chartView.boxLowerY} /> : null}
             {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" style={workspaceMode ? { stroke: lineColors.foreignAvg } : undefined} x1={PADDING.left} y1={chartForeignAvgY} x2={width - PADDING.right} y2={chartForeignAvgY} /> : null}
@@ -995,7 +998,7 @@ export function StockPriceChart({
                   onKeyDown={(event) => handleCandleKeyDown(event, candle)}
                 >
                   <rect className="candle-hit-area" x={candle.x - chartView.candleHitWidth / 2} y={PADDING.top} width={chartView.candleHitWidth} height={chartView.volumeBottom - PADDING.top} />
-                  <rect className={`volume-bar ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={candle.volumeY} width={chartView.candleBodyWidth} height={chartView.volumeBottom - candle.volumeY} />
+                  {showVolume ? <rect className={`volume-bar ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={candle.volumeY} width={chartView.candleBodyWidth} height={chartView.volumeBottom - candle.volumeY} /> : null}
                 </g>
               );
             })}

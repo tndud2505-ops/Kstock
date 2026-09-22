@@ -40,6 +40,11 @@ remain compatible: an unchecked item is hidden and retains its periods/colors.
 Preferences remain browser-local. Existing observed pattern geometry,
 disclosure markers and drawing tools keep their original ownership.
 
+Daily volume is also a selectable item in this menu (2026-09-22). It defaults
+to visible for new and older preferences; hiding it expands the price plot into
+the freed space and persists locally. It can coexist with the lower oscillator
+pane. The source volume and numeric detail readings remain unchanged.
+
 `ui-shared/components/chartIndicators.ts` computes on the entire loaded daily
 history before viewport slicing, without mutating the payload. The public route
 retains at least the largest supported view (240 bars) across 60/120/240 changes;

@@ -93,6 +93,21 @@ Move `public-web` from a technical scaffold into a usable public product:
 
 ## Next Useful Tasks
 
+### Sequential chart usability work (2026-09-22)
+
+Proceed one step at a time with the user. Volume visibility is a stock-detail
+indicator setting; it is unrelated to scanner filters or blue highlighting.
+
+1. Implemented: daily volume is selectable in the existing detail indicator menu.
+2. Expose every applicable search-combination, trend-position and pattern-structure
+   classification in contextual help, using existing observed evidence.
+3. Agree representative-display priority with the user, including searched
+   conditions and multiple simultaneous matches, before implementing it.
+4. Agree visual search explanations (observed interval, percentage denominator,
+   diagram and actual-chart annotations) with the user before implementing them.
+
+Steps 2–4 are pending; this entry does not claim their implementation.
+
 ### Chart indicator follow-ups
 
 Phase 1 (2026-09-21): Bollinger Bands/BBW, RSI and MACD are display indicators

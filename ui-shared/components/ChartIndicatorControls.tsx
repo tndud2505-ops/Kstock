@@ -7,6 +7,7 @@ type LegacyIndicator = {
   onToggle: () => void; onColorChange?: (value: string) => void;
 };
 const HELP: Record<IndicatorKind, { summary: string; detail: string; aliases: string }> = {
+  volume: { summary: "하루 동안 거래된 주식 수", detail: "일봉별 거래량을 가격 차트 아래에 막대로 표시합니다. 끄면 가격 차트가 그 공간까지 넓어집니다.", aliases: "volume 거래수량" },
   bb: { summary: "평균 가격을 둘러싼 변동 범위", detail: "이동평균 위아래에 표준편차만큼 띄운 밴드입니다. 폭이 넓을수록 가격 변동이 크며, 배수를 높이면 밴드가 더 넓어집니다.", aliases: "BB Bollinger Bands 볼린저밴드 변동성" },
   rsi: { summary: "최근 상승·하락의 상대적인 강도", detail: "상승 폭과 하락 폭을 비교한 0~100 값입니다. 30·70은 낮고 높은 구간의 참고선이며, 강한 추세에서는 그 구간에 오래 머물 수 있습니다.", aliases: "상대강도지수 모멘텀" },
   macd: { summary: "두 이동평균의 차이로 보는 추세 변화", detail: "단기 EMA에서 장기 EMA를 뺀 선과 그 값의 평균인 신호선을 표시합니다. 막대는 MACD와 신호선의 차이입니다.", aliases: "이동평균 수렴 확산 모멘텀 추세" },
@@ -56,9 +57,9 @@ export function ChartIndicatorControls({ settings, onChange, legacyItems }: {
     ...legacyOptions.filter((item) => item.key.startsWith("ma")),
     ...INDICATOR_KINDS.map((kind) => ({
       key: kind, label: INDICATOR_NAMES[kind], ...HELP[kind], location: kind === "bb" ? "가격 위" : "아래 보조창",
-      active: settings[kind].added && settings[kind].visible, color: settings[kind].color,
+      active: settings[kind].added && settings[kind].visible, color: kind === "volume" ? undefined : settings[kind].color,
       onToggle: () => onChange({ ...settings, [kind]: { ...settings[kind], added: true, visible: !(settings[kind].added && settings[kind].visible) } }),
-      controls: <IndicatorSettingsForm kind={kind} config={settings[kind]} onApply={(config) => onChange({ ...settings, [kind]: config })} />,
+      controls: kind === "volume" ? null : <IndicatorSettingsForm kind={kind} config={settings[kind]} onApply={(config) => onChange({ ...settings, [kind]: config })} />,
     })),
     ...legacyOptions.filter((item) => !item.key.startsWith("ma")),
   ];

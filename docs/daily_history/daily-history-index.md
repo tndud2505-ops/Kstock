@@ -1,10 +1,14 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-21
+Last updated: 2026-09-22
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-22 — optional daily volume](2026-09-22.md): Made volume selectable
+  in the stock-detail indicator menu; queued subsequent classification and
+  visual-explanation work for sequential discussion with the user.
 
 - [2026-09-21 - daily chart indicators](2026-09-21.md#public-chart-indicators-phase-1):
   Added optional Bollinger/BBW, RSI and MACD with shared date navigation and

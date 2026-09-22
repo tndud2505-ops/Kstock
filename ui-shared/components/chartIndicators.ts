@@ -1,16 +1,16 @@
 import type { PublicStockCandle } from "../types/publicStocks";
 
-export type IndicatorKind = "bb" | "rsi" | "macd" | "bbw";
-export type OscillatorKind = Exclude<IndicatorKind, "bb">;
+export type IndicatorKind = "volume" | "bb" | "rsi" | "macd" | "bbw";
+export type OscillatorKind = Exclude<IndicatorKind, "bb" | "volume">;
 export type IndicatorConfig = { added: boolean; visible: boolean; period: number; deviation: number; fast: number; slow: number; signal: number; color: string };
-export type IndicatorSettings = Record<IndicatorKind, IndicatorConfig>;
+export type IndicatorSettings = Record<Exclude<IndicatorKind, "volume">, IndicatorConfig> & { volume: Pick<IndicatorConfig, "added" | "visible"> };
 export type IndicatorValues = { upper: number | null; middle: number | null; lower: number | null; bbw: number | null; rsi: number | null; macd: number | null; signal: number | null; histogram: number | null };
-export const INDICATOR_NAMES: Record<IndicatorKind, string> = { bb: "볼린저 밴드", rsi: "RSI", macd: "MACD", bbw: "밴드 폭(BBW)" };
-export const INDICATOR_KINDS: IndicatorKind[] = ["bb", "rsi", "macd", "bbw"];
+export const INDICATOR_NAMES: Record<IndicatorKind, string> = { volume: "거래량", bb: "볼린저 밴드", rsi: "RSI", macd: "MACD", bbw: "밴드 폭(BBW)" };
+export const INDICATOR_KINDS: IndicatorKind[] = ["volume", "bb", "rsi", "macd", "bbw"];
 export const INDICATOR_STORAGE_KEY = "kstock.chart.indicators.v1";
 export function defaultIndicatorSettings(): IndicatorSettings {
   const base = { added: false, visible: true, period: 20, deviation: 2, fast: 12, slow: 26, signal: 9 };
-  return { bb: { ...base, color: "#6476ba" }, rsi: { ...base, period: 14, color: "#7c4bd1" }, macd: { ...base, color: "#286fd9" }, bbw: { ...base, color: "#16825f" } };
+  return { volume: { added: true, visible: true }, bb: { ...base, color: "#6476ba" }, rsi: { ...base, period: 14, color: "#7c4bd1" }, macd: { ...base, color: "#286fd9" }, bbw: { ...base, color: "#16825f" } };
 }
 export function validIndicatorConfig(value: IndicatorConfig) {
   return Number.isInteger(value.period) && value.period >= 2 && value.period <= 200
@@ -26,7 +26,9 @@ export function readIndicatorSettings(): IndicatorSettings {
     const parsed = JSON.parse(window.localStorage.getItem(INDICATOR_STORAGE_KEY) || "null");
     for (const key of INDICATOR_KINDS) {
       const item = parsed?.[key];
-      if (item && typeof item.added === "boolean" && typeof item.visible === "boolean" && validIndicatorConfig(item)) result[key] = item;
+      if (!item || typeof item.added !== "boolean" || typeof item.visible !== "boolean") continue;
+      if (key === "volume") result.volume = { added: item.added, visible: item.visible };
+      else if (validIndicatorConfig(item)) result[key] = item;
     }
   } catch { /* Storage is optional for chart display. */ }
   return result;
