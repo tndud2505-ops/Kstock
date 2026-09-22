@@ -336,7 +336,7 @@ export function StockPriceChart({
   const [baselinePercent, setBaselinePercent] = useState(50);
   const [showRangeLabels, setShowRangeLabels] = useState(true);
   const chartTypeMenuRef = useRef<HTMLDetailsElement | null>(null);
-  const indicatorMenuRef = useRef<HTMLDetailsElement | null>(null);
+  const chartControlsRef = useRef<HTMLDivElement | null>(null);
   const chartTypeLabel = CHART_TYPES.find((item) => item.id === chartType)!.label;
   const [technicalSettings, setTechnicalSettings] = useState(readIndicatorSettings);
   const [activeOscillator, setActiveOscillator] = useState<OscillatorKind>("rsi");
@@ -370,13 +370,25 @@ export function StockPriceChart({
     try { window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, chartType); } catch { /* Browser storage is optional. */ }
   }, [chartType, workspaceMode]);
   useEffect(() => {
+    const controls = chartControlsRef.current;
+    const closeOtherMenus = (event: Event) => {
+      const opened = event.target;
+      if (!(opened instanceof HTMLDetailsElement) || !opened.open || !opened.matches(".chart-tools-menu")) return;
+      for (const menu of controls?.querySelectorAll<HTMLDetailsElement>("details.chart-tools-menu") ?? []) {
+        if (menu !== opened) menu.open = false;
+      }
+    };
     const closeOutside = (event: PointerEvent) => {
-      for (const menu of [chartTypeMenuRef.current, indicatorMenuRef.current]) {
+      for (const menu of chartControlsRef.current?.querySelectorAll<HTMLDetailsElement>("details.chart-tools-menu") ?? []) {
         if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
       }
     };
     document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
+    controls?.addEventListener("toggle", closeOtherMenus, true);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      controls?.removeEventListener("toggle", closeOtherMenus, true);
+    };
   }, []);
   useEffect(() => {
     const element = chartSvgRef.current;
@@ -782,7 +794,7 @@ export function StockPriceChart({
           ) : null}
           {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
         </div>
-        <div className="chart-controls">
+        <div className="chart-controls" ref={chartControlsRef}>
           {workspaceMode ? <span className="chart-view-status">일봉{chartView ? ` · ${chartView.shownCount}봉` : ""}</span> : null}
           <details ref={chartTypeMenuRef} className="chart-tools-menu chart-type-menu" onKeyDown={(event) => {
             if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
@@ -825,7 +837,7 @@ export function StockPriceChart({
               </button>
             </div>
           ) : null}
-          <details ref={indicatorMenuRef} className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
+          <details className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
             <summary>지표</summary>
             <div className="chart-tools-menu-body">
           {chartDataReady ? <ChartIndicatorControls settings={technicalSettings} onChange={changeTechnicalSettings}

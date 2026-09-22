@@ -40,6 +40,10 @@ remain compatible: an unchecked item is hidden and retains its periods/colors.
 Preferences remain browser-local. Existing observed pattern geometry,
 disclosure markers and drawing tools keep their original ownership.
 
+The chart-type, indicator, drawing and analysis dropdowns are mutually exclusive
+within each chart toolbar for pointer and keyboard use. Outside clicks dismiss
+them; nested analysis explanations and saved indicator settings remain intact.
+
 Daily volume is also a selectable item in this menu (2026-09-22). It defaults
 to visible for new and older preferences; hiding it expands the price plot into
 the freed space and persists locally. It can coexist with the lower oscillator
@@ -50,6 +54,14 @@ Its height ratio is browser-local and shared across RSI/MACD/BBW; double-click
 resets it. Focused separator arrows adjust the height, with Home/End selecting
 the bounded minimum/maximum. Both plots retain usable space and text sizes;
 SVG coordinates follow the actual resized viewport.
+
+Default lower-pane height is 144px on desktop and 120px on narrow screens;
+saved user ratios remain intact. Right-side ticks and the final visible bar's
+value provide scale context; the latter does not follow the historical cursor
+or claim live prices. Nearby tick labels yield to that value to avoid collisions.
+RSI retains the 0–100 scale with a neutral 30–70 reference band, while BBW/MACD
+retain their existing zero-inclusive scales. Indicator warmup remains missing
+when older source history is unavailable.
 
 `ui-shared/components/chartIndicators.ts` computes on the entire loaded daily
 history before viewport slicing, without mutating the payload. The public route

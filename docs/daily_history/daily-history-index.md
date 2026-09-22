@@ -1,10 +1,15 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-22
+Last updated: 2026-09-23
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-23 — indicator pane readability](2026-09-23.md): Reduced default
+  lower-pane height, strengthened right-side scale/value readings and shaded
+  the RSI 30–70 reference range without changing indicator scales or formulas;
+  made chart toolbar menus open one at a time.
 
 - [2026-09-22 — optional daily volume](2026-09-22.md): Made volume selectable
   in the stock-detail indicator menu and added draggable price/indicator pane

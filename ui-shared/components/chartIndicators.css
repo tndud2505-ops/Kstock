@@ -41,7 +41,7 @@
 .stock-price-chart-workspace .chart-price-surface .chart-indicator-active-legend { position: static; flex: 0 0 auto; padding: 0.25rem 1rem; }
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-price-surface > .chart-svg { display: block; flex: 1 1 0; min-height: 0; width: 100%; height: 100%; }
 .chart-band-reading { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 0.45rem; padding: 0.2rem 0.35rem; font-size: 0.68rem; background: #fff; pointer-events: none; }
-.chart-indicator-pane { position: relative; display: flex; flex-direction: column; flex: 0 0 10rem; min-height: 0; border-top: 1px solid #dbe3ec; background: #fff; }
+.chart-indicator-pane { position: relative; display: flex; flex-direction: column; flex: 0 0 144px; min-height: 0; border-top: 1px solid #dbe3ec; background: #fff; }
 .chart-pane-resizer { position: absolute; z-index: 4; top: -7px; left: 0; width: 100%; height: 14px; cursor: row-resize; touch-action: none; user-select: none; }
 .chart-pane-resizer::after { content: ""; position: absolute; top: 5px; left: calc(50% - 18px); width: 36px; height: 3px; border-radius: 2px; background: #aebdce; }
 .chart-pane-resizer:hover::after, .chart-pane-resizer:focus-visible::after { background: #286fd9; }
@@ -49,18 +49,26 @@
 .chart-indicator-pane-head { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 2rem; padding: 0.25rem 0.4rem; font-size: 0.7rem; }
 .chart-indicator-pane-head select { width: auto; max-width: 10rem; min-height: 0; border: 0; border-bottom: 1px solid #ccd5df; border-radius: 0; color: #243142; background: #fff; padding: 0.15rem; font: inherit; font-weight: 650; }
 .chart-indicator-reading { font-variant-numeric: tabular-nums; }
-.chart-indicator-svg { display: block; flex: 1 1 0; min-height: 0; width: 100%; height: 8rem; overflow: visible; }
+.chart-indicator-svg { display: block; flex: 1 1 0; min-height: 0; width: 100%; height: 112px; overflow: visible; }
 .chart-indicator-svg text { fill: #68778a; font-size: 10px; }
-.chart-indicator-line { fill: none; stroke-width: 1.4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.chart-indicator-svg .chart-indicator-axis-label { fill: #475569; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.chart-indicator-axis { stroke: #dbe3ec; vector-effect: non-scaling-stroke; }
+.chart-rsi-reference-zone { fill: #edf2f7; pointer-events: none; }
+.chart-indicator-svg .chart-rsi-level-label { fill: #64748b; font-size: 11px; paint-order: stroke; stroke: #edf2f7; stroke-width: 3px; pointer-events: none; }
+.chart-indicator-current rect { fill: #334155; }
+.chart-indicator-svg .chart-indicator-current text { fill: #fff; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-indicator-current-guide { stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.45; vector-effect: non-scaling-stroke; }
+.chart-indicator-line { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; pointer-events: none; }
 .chart-indicator-line.is-signal { stroke-dasharray: 4 3; }
 .chart-indicator-baseline { stroke: #ced7e2; stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.chart-indicator-baseline.is-zero { stroke: #94a3b8; stroke-dasharray: none; }
 .chart-indicator-hit { fill: transparent; cursor: crosshair; }
 .chart-indicator-hit:focus { outline: none; stroke: #286fd9; stroke-width: 1; }
 .indicator-positive { fill: #c35a61; pointer-events: none; }
 .indicator-negative { fill: #557bbb; pointer-events: none; }
 @media (max-width: 600px) {
-  .chart-indicator-pane { flex-basis: 8.5rem; }
-  .chart-indicator-svg { height: 6.5rem; }
+  .chart-indicator-pane { flex-basis: 120px; }
+  .chart-indicator-svg { height: 88px; }
   .chart-indicator-pane-head { gap: 0.3rem; font-size: 0.64rem; }
   .chart-band-reading { font-size: 0.59rem; }
 }

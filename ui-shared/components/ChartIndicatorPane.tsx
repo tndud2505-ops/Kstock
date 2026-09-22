@@ -22,9 +22,10 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const [stageHeight, setStageHeight] = useState(0);
   const [paneRatio, setPaneRatio] = useState(readPaneRatio);
   const resize = useRef<{ pointerId: number; startY: number; height: number; ratio: number | null } | null>(null);
+  const defaultHeight = width <= 600 ? 120 : 144;
   const minHeight = 112;
-  const maxHeight = stageHeight ? Math.max(minHeight, stageHeight - 240) : 160;
-  const paneHeight = stageHeight ? Math.min(maxHeight, Math.max(minHeight, paneRatio === null ? (width <= 600 ? 136 : 160) : stageHeight * paneRatio)) : undefined;
+  const maxHeight = stageHeight ? Math.max(minHeight, stageHeight - 240) : defaultHeight;
+  const paneHeight = stageHeight ? Math.min(maxHeight, Math.max(minHeight, paneRatio === null ? defaultHeight : stageHeight * paneRatio)) : undefined;
   function changeHeight(value: number, persist = false) {
     if (!stageHeight) return;
     const ratio = Math.min(maxHeight, Math.max(minHeight, value)) / stageHeight;
@@ -70,16 +71,26 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const cursor = points.find((point) => point.date === cursorDate);
   const focus = cursor ?? points[points.length - 1];
   const text = (value: number | null | undefined) => value == null ? "—" : formatNumber(value, 2);
+  const axisText = (value: number) => `${formatNumber(value, Math.abs(value) >= 1000 || Number.isInteger(value) ? 0 : 2)}${kind === "bbw" ? "%" : ""}`;
+  const lastPoint = points[points.length - 1];
+  const lastValue = lastPoint?.values?.[kind];
+  const lastY = lastValue == null || !Number.isFinite(lastValue) ? null : y(lastValue);
+  const axisX = x(plotWidth - plotRight);
+  const ticks = [...new Set(kind === "rsi" ? [100, 70, 50, 30, 0] : kind === "bbw" ? [max, max / 2, 0] : [max, 0, min])];
+  const labelTicks: number[] = [];
+  for (const value of ticks) {
+    if ((lastY === null || Math.abs(y(value) - lastY) >= 16) && labelTicks.every((tick) => Math.abs(y(tick) - y(value)) >= 14)) labelTicks.push(value);
+  }
   const path = (key: keyof IndicatorValues) => indicatorPath(points.map((point) => ({ x: x(point.x), value: point.values?.[key] })), y);
   return <div className="chart-indicator-pane" ref={paneRef} style={paneHeight === undefined ? undefined : { flexBasis: paneHeight }}>
     <div className="chart-pane-resizer" role="separator" tabIndex={0} aria-label="가격 차트와 보조 지표 높이 조절" aria-orientation="horizontal"
-      aria-valuemin={minHeight} aria-valuemax={Math.round(maxHeight)} aria-valuenow={Math.round(paneHeight ?? 160)} aria-valuetext={`보조 지표 높이 ${Math.round(paneHeight ?? 160)}픽셀`}
+      aria-valuemin={minHeight} aria-valuemax={Math.round(maxHeight)} aria-valuenow={Math.round(paneHeight ?? defaultHeight)} aria-valuetext={`보조 지표 높이 ${Math.round(paneHeight ?? defaultHeight)}픽셀`}
       title="위아래로 끌어 높이 조절 · 두 번 눌러 초기화"
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault(); event.stopPropagation();
         event.currentTarget.focus();
-        resize.current = { pointerId: event.pointerId, startY: event.clientY, height: paneRef.current?.getBoundingClientRect().height ?? 160, ratio: paneRatio };
+        resize.current = { pointerId: event.pointerId, startY: event.clientY, height: paneRef.current?.getBoundingClientRect().height ?? defaultHeight, ratio: paneRatio };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={(event) => {
@@ -94,7 +105,7 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
         try { window.localStorage.removeItem(PANE_SIZE_KEY); } catch { /* Optional preference. */ }
       }}
       onKeyDown={(event) => {
-        const next = event.key === "ArrowUp" ? (paneHeight ?? 160) + 20 : event.key === "ArrowDown" ? (paneHeight ?? 160) - 20 : event.key === "Home" ? minHeight : event.key === "End" ? maxHeight : null;
+        const next = event.key === "ArrowUp" ? (paneHeight ?? defaultHeight) + 20 : event.key === "ArrowDown" ? (paneHeight ?? defaultHeight) - 20 : event.key === "Home" ? minHeight : event.key === "End" ? maxHeight : null;
         if (next !== null) { event.preventDefault(); event.stopPropagation(); changeHeight(next, true); }
       }} />
     <div className="chart-indicator-pane-head" onPointerDown={(event) => event.stopPropagation()}>
@@ -110,14 +121,24 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
       if (index !== null && points[index]) { event.preventDefault(); if (points[index].date !== cursorDate) onSelect(points[index].date); }
       else if ((event.key === "Enter" || event.key === " ") && focus) { event.preventDefault(); onSelect(focus.date); }
     }}>
-      {(kind === "rsi" ? [30, 50, 70] : [0]).map((value) => <g key={value}><line className="chart-indicator-baseline" x1={x(plotLeft)} x2={x(plotWidth - plotRight)} y1={y(value)} y2={y(value)} /><text x={x(plotWidth - plotRight + 8)} y={y(value) + 4}>{value}</text></g>)}
-      {kind !== "rsi" ? <text x="3" y="11">{text(max)}{kind === "bbw" ? "%" : ""}</text> : null}
+      {kind === "rsi" ? <rect className="chart-rsi-reference-zone" x={x(plotLeft)} y={y(70)} width={axisX - x(plotLeft)} height={y(30) - y(70)} /> : null}
+      {ticks.map((value) => <line key={value} className={`chart-indicator-baseline${value === 0 && kind === "macd" ? " is-zero" : ""}`} x1={x(plotLeft)} x2={axisX} y1={y(value)} y2={y(value)} />)}
+      <line className="chart-indicator-axis" x1={axisX} x2={axisX} y1="15" y2={plotBottom} />
+      {labelTicks.map((value) => <text key={value} className="chart-indicator-axis-label" x={axisX + 8} y={y(value) + 4}>{axisText(value)}</text>)}
+      {kind === "rsi" ? [30, 70].filter((value) => !labelTicks.includes(value)).map((value) => <text key={value} className="chart-rsi-level-label" x={axisX - 6} y={y(value) + 4} textAnchor="end">{value}</text>) : null}
       {kind === "macd" ? points.map((point) => {
         const value = point.values?.histogram;
         return value == null ? null : <rect key={point.date} className={value >= 0 ? "indicator-positive" : "indicator-negative"} x={x(point.x - step * 0.35)} y={Math.min(y(value), y(0))} width={x(step * 0.7)} height={Math.max(0.5, Math.abs(y(value) - y(0)))} />;
       }) : null}
       <path className="chart-indicator-line" stroke={config.color} d={path(kind)} />
       {kind === "macd" ? <path className="chart-indicator-line is-signal" stroke="#c07716" d={path("signal")} /> : null}
+      {lastY !== null && lastValue != null ? <g className="chart-indicator-current" pointerEvents="none">
+        <title>{`${lastPoint.date} · ${INDICATOR_NAMES[kind]} ${text(lastValue)}${kind === "bbw" ? "%" : ""}`}</title>
+        <line className="chart-indicator-current-guide" stroke={config.color} x1={x(plotLeft)} x2={axisX} y1={lastY} y2={lastY} />
+        <circle cx={x(lastPoint.x)} cy={lastY} r="2.5" fill={config.color} />
+        <rect x={axisX + 3} y={lastY - 10} width={Math.max(1, width - axisX - 6)} height="20" rx="2" />
+        <text x={axisX + (width - axisX) / 2} y={lastY + 4} textAnchor="middle">{axisText(lastValue)}</text>
+      </g> : null}
       {cursor ? <line className="chart-selection-guide" x1={x(cursor.x)} x2={x(cursor.x)} y1="8" y2={plotBottom + 5} /> : null}
       {numbers.length === 0 ? <text className="chart-indicator-empty" x={width / 2} y={svgHeight / 2} textAnchor="middle">계산할 과거 봉이 부족합니다</text> : null}
       {points.map((point) => <rect key={point.date} className="chart-indicator-hit" x={x(point.x - step / 2)} y="0" width={x(step)} height={plotBottom + 6} aria-hidden="true" />)}

@@ -110,6 +110,12 @@ Steps 2–4 are pending; this entry does not claim their implementation.
 
 ### Chart indicator follow-ups
 
+- Calculation-history follow-up (2026-09-23): the deployed Samsung chart retains
+  only 120 bars, so RSI14/BBW20 warmup appears as a missing left segment. Export
+  actual earlier candles for calculation before slicing the visible interval;
+  do not interpolate missing history or crop price dates to disguise it. This is
+  a data/export change, separate from the lower-pane visual polish.
+
 Phase 1 (2026-09-21): Bollinger Bands/BBW, RSI and MACD are display indicators
 in the existing stock chart. Future candidates below are unimplemented; listing
 them does not authorize ranking, scanner, broker or automatic order changes.
