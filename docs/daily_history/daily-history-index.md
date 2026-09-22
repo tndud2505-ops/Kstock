@@ -7,7 +7,8 @@ Use this index before reading individual daily files.
 ## Recent Feature Timeline
 
 - [2026-09-22 — optional daily volume](2026-09-22.md): Made volume selectable
-  in the stock-detail indicator menu; queued subsequent classification and
+  in the stock-detail indicator menu and added draggable price/indicator pane
+  heights; queued subsequent classification and
   visual-explanation work for sequential discussion with the user.
 
 - [2026-09-21 - daily chart indicators](2026-09-21.md#public-chart-indicators-phase-1):

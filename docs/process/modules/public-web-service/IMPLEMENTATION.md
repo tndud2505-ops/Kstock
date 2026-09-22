@@ -45,6 +45,12 @@ to visible for new and older preferences; hiding it expands the price plot into
 the freed space and persists locally. It can coexist with the lower oscillator
 pane. The source volume and numeric detail readings remain unchanged.
 
+The price/lower-indicator boundary is vertically draggable by mouse or touch.
+Its height ratio is browser-local and shared across RSI/MACD/BBW; double-click
+resets it. Focused separator arrows adjust the height, with Home/End selecting
+the bounded minimum/maximum. Both plots retain usable space and text sizes;
+SVG coordinates follow the actual resized viewport.
+
 `ui-shared/components/chartIndicators.ts` computes on the entire loaded daily
 history before viewport slicing, without mutating the payload. The public route
 retains at least the largest supported view (240 bars) across 60/120/240 changes;
