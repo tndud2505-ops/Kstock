@@ -98,13 +98,16 @@ Move `public-web` from a technical scaffold into a usable public product:
 Proceed one step at a time with the user. Volume visibility is a stock-detail
 indicator setting; it is unrelated to scanner filters or blue highlighting.
 
-1. Implemented: daily volume is selectable in the existing detail indicator menu.
-2. Expose every applicable search-combination, trend-position and pattern-structure
-   classification in contextual help, using existing observed evidence.
-3. Agree representative-display priority with the user, including searched
-   conditions and multiple simultaneous matches, before implementing it.
-4. Agree visual search explanations (observed interval, percentage denominator,
-   diagram and actual-chart annotations) with the user before implementing them.
+Daily volume selection and pane resizing/readability are already delivered.
+The user's subsequent 1–4 sequence is:
+
+1. Delivered: earlier real candles for indicator warmup, with incompatible
+   histories left unavailable.
+2. Delivered: every applicable search-combination, trend-position and pattern
+   structure in contextual help.
+3. Delivered: one `차트 특징` with structure > trend/position > setup priority.
+4. Detail search evidence: individual/all/only-one overlay visibility, actual
+   price and percentage explanations, then a second verified publication.
 
 September 23 agreement supersedes the pending discussion: implement history
 warmup, all characteristics and representative priority together, push and deploy,
@@ -116,11 +119,15 @@ whose evidence/visual meaning remains ambiguous and record them for discussion.
 
 ### Chart indicator follow-ups
 
-- Calculation-history follow-up (2026-09-23): the deployed Samsung chart retains
-  only 120 bars, so RSI14/BBW20 warmup appears as a missing left segment. Export
-  actual earlier candles for calculation before slicing the visible interval;
-  do not interpolate missing history or crop price dates to disguise it. This is
-  a data/export change, separate from the lower-pane visual polish.
+- History delivered September 23: Samsung and other compatible sources retain
+  earlier calculation-only candles. Individually reconcile historical OHLCV for
+  038530, 002630, 239340 and 042940 before adding their prefixes; do not fabricate
+  or rescale an incompatible source.
+- Discuss the deferred visual language for crossing/holding events, standalone
+  regression/MA slopes, ATR/volume and score filters, and legacy quick categories.
+  These remain valid search filters; they do not yet gain a chart overlay. Setup
+  explanations show those numeric criteria without pretending they are price
+  coordinates. Industry/theme selection is not price geometry.
 
 Phase 1 (2026-09-21): Bollinger Bands/BBW, RSI and MACD are display indicators
 in the existing stock chart. Future candidates below are unimplemented; listing

@@ -14,10 +14,12 @@ import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, of
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
-import { availablePatternMatches, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { availablePatternMatches, readPatternOptions, displayPatternDate, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
 import { observedPatternOverlay, PatternInspector } from "../../features/chartPatterns/PatternInspector";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
+import { buildSearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
+import { SearchConditionControls } from "../../features/chartPatterns/SearchConditionControls";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const DEFAULT_INFO_RAIL_WIDTH = 384;
@@ -254,6 +256,7 @@ const RAIL_HELP = {
 
 export function PublicStockFullChartView({
   code,
+  searchQuery = "",
   patternOptions,
   onPatternOptionsChange,
   scannerMatch,
@@ -270,6 +273,7 @@ export function PublicStockFullChartView({
   onExit,
 }: {
   code: string;
+  searchQuery?: string;
   patternOptions: PatternOptions;
   onPatternOptionsChange: (options: PatternOptions) => void;
   scannerMatch?: ScannerMatchContext | null;
@@ -286,12 +290,19 @@ export function PublicStockFullChartView({
   onExit: () => void;
 }) {
   const detail = normalizePublicStockDetail(detailData);
-  const [patternVisible, setPatternVisible] = useState(() => Boolean(patternOptions.kind || patternOptions.facts.length));
+  const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
+  const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
+  const [hiddenSearchConditions, setHiddenSearchConditions] = useState<Set<string>>(() => new Set());
+  const [patternVisible, setPatternVisible] = useState(false);
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
   const patternAnalysis = publishedPattern.analysis;
   const availableMatches = useMemo(() => availablePatternMatches(patternAnalysis, patternOptions), [patternAnalysis, patternOptions]);
   const matchedPattern = availableMatches.find((match) => match.kind === (patternOptions.kind || patternOptions.facts[0])) ?? availableMatches[0] ?? null;
   const observedOverlay = useMemo(() => observedPatternOverlay(matchedPattern), [matchedPattern]);
+  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch),
+    [chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch]);
+  const searchOverlays = useMemo(() => searchEvidence.items.flatMap((item) => item.overlay && !hiddenSearchConditions.has(item.id) ? [item.overlay] : []),
+    [searchEvidence, hiddenSearchConditions]);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
   const latestClose = numberValue(latest?.close);
@@ -439,7 +450,9 @@ export function PublicStockFullChartView({
                 availableWindows={[60, 120, 240]}
                 workspaceMode
                 patternOverlay={patternVisible ? observedOverlay : null}
+                searchOverlays={searchOverlays}
                 toolbarActions={<>
+                  <SearchConditionControls items={searchEvidence.items} hidden={hiddenSearchConditions} onChange={setHiddenSearchConditions} loading={publishedPattern.loading} asOf={displayPatternDate(latest?.date)} />
                   <PatternInspector options={patternOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} matches={availableMatches} match={matchedPattern} loading={publishedPattern.loading} visible={patternVisible} onToggle={setPatternVisible} onRetry={publishedPattern.retry} />
                   <button type="button" aria-expanded={infoOpen} aria-controls="stock-full-chart-rail-body" onClick={() => setInfoOpen((open) => !open)}>종목정보</button>
                 </>}
@@ -537,7 +550,7 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { key: "pattern", label: "차트 특징", value: <ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={patternOptions} loading={publishedPattern.loading} /> },
+                { key: "pattern", label: "차트 특징", value: <ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={originalOptions} loading={publishedPattern.loading} /> },
                 { key: "gap20", label: helpLabel("20일선 거리", RAIL_HELP.gap20), value: displayNumber(detail?.gap20, 2) },
                 { key: "gap60", label: helpLabel("60일선 거리", RAIL_HELP.gap60), value: displayNumber(detail?.gap60, 2) },
                 ...(atr === null ? [] : [{ key: "atr14", label: helpLabel("14일 변동성(ATR)", RAIL_HELP.atr14), value: `${formatNumber(atr, 2)}%` }]),

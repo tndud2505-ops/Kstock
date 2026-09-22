@@ -111,7 +111,9 @@ export function StockDetailPage() {
         robots={detailQuery.isError ? "noindex,nofollow" : "noindex,follow"}
       />
       <PublicStockFullChartView
+        key={code}
         code={code}
+        searchQuery={scannerMatch?.query ?? location.search}
         patternOptions={patternOptions}
         onPatternOptionsChange={changePatternOptions}
         scannerMatch={scannerMatch}

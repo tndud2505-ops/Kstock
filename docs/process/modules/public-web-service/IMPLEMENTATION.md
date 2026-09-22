@@ -87,6 +87,31 @@ selected chart conditions are marked `이번 검색`. The saved summary loads ev
 without chart filters, so representation does not switch back to legacy primary
 classification. Old URL filters remain compatible; scoring semantics are intact.
 
+### Search evidence on the detail chart (2026-09-23)
+
+`검색 조건` carries the selected pattern, trend/position, setup, numeric and line
+relationship filters into the detail URL. Its independent checkboxes toggle only
+the corresponding overlays; all-on, all-off and one-condition-only controls do
+not rewrite filters or the scanner return location. It participates in the same
+single-open toolbar rule. Reload/new-tab numeric links retain their conditions;
+visibility starts enabled for available evidence on each detail visit.
+
+Pattern/position coordinates come exclusively from the verified saved analysis.
+MA distances, 20-session close-high pullback/close-low rebound, 40-session box
+distance/width and simple price/MA above-below relations use actual dated candles
+and saved box levels. Percent denominators are explicit. A mismatch with saved
+source values, missing history or unsatisfied condition disables that overlay.
+The four setup combinations show their full numeric criteria; their chart marks
+cover the price/MA components, not an invented slope/ATR/volume geometry.
+Coincident labels are deduplicated and offset; every condition remains separately
+toggleable. Manual analysis and drawing remain independently available.
+
+Deferred for the user's later discussion: drawings for crossing-event timing and
+holding duration, standalone regression/MA slope, ATR/volume and score filters,
+legacy quick classification and industry/theme conditions. These are omitted
+from the overlay menu, while existing search-time text remains in stock info.
+No search formula, match ranking, indicator definition or public data changes.
+
 - BB defaults to close SMA20 ± 2 population standard deviations. BBW is
   `(upper-lower)/middle*100`, with separately configurable period/deviation.
 - RSI14 seeds average gains/losses from 14 changes, then uses Wilder smoothing.

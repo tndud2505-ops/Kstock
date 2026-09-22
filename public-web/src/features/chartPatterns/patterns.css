@@ -95,3 +95,16 @@
 .chart-characteristics-help small { display: block; color: #b8c4d6; }
 .chart-characteristics-help p { margin: 4px 0; color: #b8c4d6; }
 .chart-search-match { color: #93c5fd; font-size: 11px; font-weight: 500; }
+.chart-search-menu .search-condition-controls { left: auto; right: 0; width: min(420px, calc(100vw - 24px)); max-height: min(580px, 70dvh); overflow-y: auto; padding: 12px; }
+.search-condition-actions { display: flex; gap: 12px; }
+.search-condition-date { margin: 9px 0; color: #64748b; font-size: 11px; }
+.search-condition-row { padding: 10px 0; border-top: 1px solid #e2e8f0; }
+.search-condition-row label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.search-condition-row input[type="checkbox"] { margin: 3px 0 0; padding: 0; width: 16px; height: 16px; min-width: 16px; min-height: 16px; flex: 0 0 16px; }
+.search-condition-copy { display: grid; gap: 5px; min-width: 0; }
+.search-condition-copy strong { font-size: 12px; line-height: 1.5; }
+.search-condition-copy small { color: #475569; font-size: 11px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.search-condition-only { margin: 6px 0 0 23px; font-size: 11px; }
+@media (max-width: 640px) {
+  .stock-price-chart-workspace .chart-search-menu .search-condition-controls { left: 8px; right: 8px; width: auto; }
+}

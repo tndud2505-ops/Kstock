@@ -27,6 +27,8 @@ type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
 export type StockChartOverlay = {
   id: string;
   label: string;
+  color?: string;
+  search?: boolean;
   paths: { points: { date: string; price: number }[]; boundary?: boolean; label?: string }[];
   marks: { date: string; price: number; label: string }[];
 };
@@ -305,6 +307,7 @@ export function StockPriceChart({
   availableWindows = DEFAULT_AVAILABLE_WINDOWS,
   workspaceMode = false,
   patternOverlay = null,
+  searchOverlays = [],
   toolbarActions,
 }: {
   chart: PublicStockChart | null | undefined;
@@ -316,6 +319,7 @@ export function StockPriceChart({
   availableWindows?: number[];
   workspaceMode?: boolean;
   patternOverlay?: StockChartOverlay | null;
+  searchOverlays?: StockChartOverlay[];
   toolbarActions?: ReactNode;
 }) {
   const overlayClipId = `pattern-clip-${useId().replace(/:/g, "")}`;
@@ -420,11 +424,11 @@ export function StockPriceChart({
     const area = groups.map((items) => `${indicatorPath(items.map((point) => ({ x: point.x, value: point.values!.upper })), y)} ${items.slice().reverse().map((point) => `L${point.x.toFixed(2)},${y(point.values!.lower!).toFixed(2)}`).join(" ")} Z`).join(" ");
     return { upper: path("upper"), middle: path("middle"), lower: path("lower"), area };
   }, [chartView, indicatorPoints, showBands]);
-  const observedOverlay = useMemo(() => {
-    if (!patternOverlay || !chartView) return null;
+  const observedOverlays = useMemo(() => {
+    if (!chartView) return [];
     const allDates = new Map(completeCandles(candles).map((bar, index) => [disclosureDateKey(bar.date), index]));
     const start = allDates.get(disclosureDateKey(chartView.firstDate));
-    if (start === undefined) return null;
+    if (start === undefined) return [];
     const project = (point: { date: string; price: number }) => {
       const index = allDates.get(disclosureDateKey(point.date));
       const y = chartView.priceY(point.price);
@@ -432,11 +436,20 @@ export function StockPriceChart({
       return { x: chartView.plotted[0].x + (index - start) * chartView.candleHitWidth, y };
     };
     // Keep offscreen endpoints and clip paths, so zoom/pan never invent new anchors.
-    return {
-      paths: patternOverlay.paths.map((path) => ({ ...path, d: buildPath(path.points.map(project).filter((point): point is { x: number; y: number } => point !== null)) })),
-      marks: patternOverlay.marks.map((mark) => ({ ...mark, point: project(mark) })).filter((mark) => mark.point !== null),
-    };
-  }, [candles, chartView, patternOverlay]);
+    const seenLabels = new Set<string>();
+    const labelsByDate = new Map<string, number>();
+    return [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays].map((overlay) => ({ ...overlay,
+      paths: overlay.paths.map((path) => ({ ...path, d: buildPath(path.points.map(project).filter((point): point is { x: number; y: number } => point !== null)) })),
+      marks: overlay.marks.flatMap((mark) => {
+        const key = `${mark.date}:${mark.price}:${mark.label}`;
+        if (seenLabels.has(key)) return [];
+        seenLabels.add(key);
+        const offset = labelsByDate.get(mark.date) || 0;
+        labelsByDate.set(mark.date, offset + 1);
+        return [{ ...mark, point: project(mark), labelOffset: offset * 14 }];
+      }).filter((mark) => mark.point !== null),
+    }));
+  }, [candles, chartView, patternOverlay, searchOverlays]);
   const disclosureDateKeys = useMemo(
     () => new Set(disclosureDates.map(disclosureDateKey).filter(Boolean)),
     [disclosureDates],
@@ -1020,17 +1033,17 @@ export function StockPriceChart({
             {indicatorToggles.ma20 && maPaths.ma20 ? <path className="ma-line ma20" style={workspaceMode ? { stroke: lineColors.ma20 } : undefined} d={maPaths.ma20} /> : null}
             {indicatorToggles.ma60 && maPaths.ma60 ? <path className="ma-line ma60" style={workspaceMode ? { stroke: lineColors.ma60 } : undefined} d={maPaths.ma60} /> : null}
             {indicatorToggles.ma120 && maPaths.ma120 ? <path className="ma-line ma120" style={workspaceMode ? { stroke: lineColors.ma120 } : undefined} d={maPaths.ma120} /> : null}
-            {observedOverlay && patternOverlay ? (
-              <g className="chart-pattern-overlay" data-pattern-id={patternOverlay.id} pointerEvents="none" clipPath={`url(#${overlayClipId})`}>
-                <title>{patternOverlay.label} · 실제 일봉의 날짜와 가격에 맞춘 보조선</title>
-                <defs><clipPath id={overlayClipId}><rect x={PADDING.left} y={PADDING.top} width={width - PADDING.left - PADDING.right} height={chartView.priceBottom - PADDING.top} /></clipPath></defs>
-                {observedOverlay.paths.map((path, index) => <path key={index} className={path.boundary ? "pattern-observed-boundary" : "pattern-observed-path"} d={path.d}><title>{path.label || "실제 극점 연결"}</title></path>)}
+            <defs><clipPath id={overlayClipId}><rect x={PADDING.left} y={PADDING.top} width={width - PADDING.left - PADDING.right} height={chartView.priceBottom - PADDING.top} /></clipPath></defs>
+            {observedOverlays.map((observedOverlay) => (
+              <g key={observedOverlay.id} className="chart-pattern-overlay" data-pattern-id={observedOverlay.id} data-search-condition={observedOverlay.search ? observedOverlay.id : undefined} pointerEvents="none" clipPath={`url(#${overlayClipId})`}>
+                <title>{observedOverlay.label} · 실제 일봉의 날짜와 가격에 맞춘 보조선</title>
+                {observedOverlay.paths.map((path, index) => <path key={index} style={{ stroke: observedOverlay.color }} className={path.boundary ? "pattern-observed-boundary" : "pattern-observed-path"} d={path.d}><title>{path.label || observedOverlay.label}</title></path>)}
                 {observedOverlay.marks.map((mark, index) => mark.point ? <g key={`${mark.date}-${index}`} data-date={mark.date} data-price={mark.price}>
-                  <circle cx={mark.point.x} cy={mark.point.y} r="3.5"><title>{`${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}`}</title></circle>
-                  <text x={mark.point.x} y={Math.max(PADDING.top + 11, Math.min(chartView.priceBottom - 4, mark.point.y - 8))} textAnchor="middle">{mark.label}</text>
+                  <circle style={{ fill: observedOverlay.color }} cx={mark.point.x} cy={mark.point.y} r="3.5"><title>{`${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}`}</title></circle>
+                  <text style={{ fill: observedOverlay.color }} x={mark.point.x} y={Math.max(PADDING.top + 11, Math.min(chartView.priceBottom - 4, mark.point.y - 8 - mark.labelOffset))} textAnchor={mark.point.x > width - PADDING.right - 130 ? "end" : mark.point.x < PADDING.left + 130 ? "start" : "middle"}>{mark.label}</text>
                 </g> : null)}
               </g>
-            ) : null}
+            ))}
             {annotations.map((annotation) => {
               if (annotation.type === "point") {
                 const point = annotationPoint(annotation.point);

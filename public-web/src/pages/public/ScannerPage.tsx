@@ -1689,6 +1689,12 @@ export function ScannerPage() {
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
+  const stockChartSearchParams = () => {
+    const params = writePatternOptions(new URLSearchParams(), classicPattern);
+    metricRules.forEach((rule) => params.append("rule", `${rule.field}:${rule.operator}:${rule.value}`));
+    comparisonRules.forEach((rule) => params.append("compare", `${rule.left}:${rule.operator}:${rule.right}:${rule.withinDays ?? ""}`));
+    return params;
+  };
   const stockDetailState = (row: PublicSignalRow) => {
     const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
     const values = metricRules.map((rule) => {
@@ -1717,11 +1723,11 @@ export function ScannerPage() {
     }
     return {
       from: stockDetailReturnLocation,
-      scannerMatch: activeChips.length ? { code: row.code, scannedAt: row.scanned_at ?? null, conditions: activeChips.map((chip) => chip.label), values } : null,
+      scannerMatch: activeChips.length ? { code: row.code, scannedAt: row.scanned_at ?? null, query: stockChartSearchParams().toString(), conditions: activeChips.map((chip) => chip.label), values } : null,
     };
   };
   const stockFullChartPath = (code: string) => {
-    const shapeQuery = writePatternOptions(new URLSearchParams(), classicPattern).toString();
+    const shapeQuery = stockChartSearchParams().toString();
     return `/stocks/${code}${shapeQuery ? `?${shapeQuery}` : ""}`;
   };
   const applyChartPreset = (preset: ChartFilterPreset) => {

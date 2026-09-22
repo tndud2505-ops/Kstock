@@ -1,6 +1,7 @@
 export type ScannerMatchContext = {
   code: string;
   scannedAt: string | null;
+  query?: string;
   conditions: string[];
   values: Array<{ label: string; value: string }>;
 };
@@ -15,6 +16,7 @@ export function readScannerMatchContext(value: unknown, code: string): ScannerMa
   return {
     code,
     scannedAt: typeof item.scannedAt === "string" ? item.scannedAt : null,
+    query: typeof item.query === "string" ? item.query : undefined,
     conditions: item.conditions,
     values: item.values,
   };
