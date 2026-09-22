@@ -341,7 +341,9 @@ export function StockPriceChart({
   const [technicalSettings, setTechnicalSettings] = useState(readIndicatorSettings);
   const [activeOscillator, setActiveOscillator] = useState<OscillatorKind>("rsi");
   const [hoverDate, setHoverDate] = useState<string | null>(null);
-  const technicalValues = useMemo(() => calculateChartIndicators(candles, technicalSettings), [candles, technicalSettings]);
+  const technicalValues = useMemo(() => calculateChartIndicators([
+    ...(chart?.indicator_history || []).filter((bar) => candles[0] && bar.date < candles[0].date), ...candles,
+  ], technicalSettings), [chart?.indicator_history, candles, technicalSettings]);
   const showBands = technicalSettings.bb.added && technicalSettings.bb.visible;
   const showVolume = technicalSettings.volume.added && technicalSettings.volume.visible;
   const oscillatorKinds = (["rsi", "macd", "bbw"] as OscillatorKind[]).filter((kind) => technicalSettings[kind].added && technicalSettings[kind].visible);

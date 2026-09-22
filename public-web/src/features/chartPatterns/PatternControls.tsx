@@ -135,7 +135,7 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
         </select></label>
         <label className="pattern-volume"><input type="checkbox" checked={options.volume && !structure} disabled={!options.kind || structure} onChange={(event) => onChange({ ...options, volume: event.target.checked, stage: event.target.checked ? "confirmed" : options.stage })} />돌파일 거래량 ≥ 1.5배</label>
       </div>}
-      {legacyName && <p className="chart-legacy-selection">이전 링크의 대표분류: <strong>{legacyName}</strong> · 기존 우선순위를 그대로 적용합니다. <button type="button" onClick={onClearLegacy}>기존 분류 해제</button></p>}
+      {legacyName && <p className="chart-legacy-selection">이전 링크의 검색 조건: <strong>{legacyName}</strong><button type="button" onClick={onClearLegacy}>이전 조건 해제</button></p>}
       <button type="button" className="pattern-clear" onClick={() => { onChange({ ...DEFAULT_PATTERN_OPTIONS }); onClearLegacy?.(); }}>차트 조건 제한 없음</button>
       {scan && <PatternProgress scan={scan} matchCount={matchCount} />}
     </div>

@@ -237,7 +237,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             "/api/longterm/theme-map",
             "/api/longterm/evidence",
             'f"/api/stocks/{code}"',
-            'f"/api/stocks/{code}/chart?period={chart_period}"',
+            'f"/api/stocks/{code}/chart?period={history_period}"',
             "_apply_runtime_profile_to_scan",
             'encoding="utf-8"',
         ):

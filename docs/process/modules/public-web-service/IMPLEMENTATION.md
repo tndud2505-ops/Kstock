@@ -66,8 +66,26 @@ when older source history is unavailable.
 `ui-shared/components/chartIndicators.ts` computes on the entire loaded daily
 history before viewport slicing, without mutating the payload. The public route
 retains at least the largest supported view (240 bars) across 60/120/240 changes;
-static fallback uses its actual retained history. No provider fetch, snapshot
-schema, scanner condition, ranking, simulation or execution formula is changed.
+static fallback uses its actual retained history. Since September 23, export
+requests up to 300 additional real bars and stores them in `indicator_history`.
+Only indicator calculation consumes that prefix; displayed candles and saved
+pattern windows are unchanged. Missing history is never invented. Existing
+published bundles can be staged with `scripts/backfill_public_chart_history.py`:
+the local trusted daily cache must agree on overlapping OHLCV before either
+snapshot's final (possibly intraday) session and must cover the join date.
+Mismatched symbols retain their original chart and receive an explicit warning.
+Data changes use full validation and regenerate the hash-bound saved analysis.
+Scanner, ranking, simulation and execution formulas are unchanged.
+
+### Chart characteristics (2026-09-23)
+
+Scanner rows and stock information use `차트 특징`: one label in the order
+pattern structure, trend/position, search combination. Within a category the
+existing picker order decides the representative, never a fabricated confidence.
+Hover, focus or tap opens all applicable items grouped by those three categories;
+selected chart conditions are marked `이번 검색`. The saved summary loads even
+without chart filters, so representation does not switch back to legacy primary
+classification. Old URL filters remain compatible; scoring semantics are intact.
 
 - BB defaults to close SMA20 ± 2 population standard deviations. BBW is
   `(upper-lower)/middle*100`, with separately configurable period/deviation.

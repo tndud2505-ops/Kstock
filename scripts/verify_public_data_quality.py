@@ -519,8 +519,11 @@ def _validate_chart(
     candles = payload.get("candles")
     if not isinstance(candles, list) or len(candles) < 20:
         raise QualityError(f"stock chart needs at least 20 candles: {path}")
+    history = payload.get("indicator_history", [])
+    if not isinstance(history, list) or len(history) > 300:
+        raise QualityError(f"invalid indicator calculation history: {path}")
     dates: list[date] = []
-    for index, candle in enumerate(candles):
+    for index, candle in enumerate(history + candles):
         if not isinstance(candle, dict):
             raise QualityError(f"chart candle is not an object: {path} index={index}")
         candle_date = _parse_candle_date(candle.get("date"), f"{path}.candles[{index}].date")

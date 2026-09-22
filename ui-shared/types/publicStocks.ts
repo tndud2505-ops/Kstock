@@ -22,6 +22,7 @@ export type PublicStockChart = {
   foreign_avg_source?: string | null;
   foreign_avg_method?: string | null;
   candles?: PublicStockCandle[];
+  indicator_history?: PublicStockCandle[];
 };
 
 export type PublicStockEventItem = {

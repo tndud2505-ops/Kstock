@@ -106,7 +106,13 @@ indicator setting; it is unrelated to scanner filters or blue highlighting.
 4. Agree visual search explanations (observed interval, percentage denominator,
    diagram and actual-chart annotations) with the user before implementing them.
 
-Steps 2–4 are pending; this entry does not claim their implementation.
+September 23 agreement supersedes the pending discussion: implement history
+warmup, all characteristics and representative priority together, push and deploy,
+then implement and publish visual search explanations. Representative priority
+is pattern structure > trend/position > search combination, existing picker order
+within a category. Detailed search overlays must toggle independently, including
+all-on/all-off, without modifying scanner conditions. Defer only explanations
+whose evidence/visual meaning remains ambiguous and record them for discussion.
 
 ### Chart indicator follow-ups
 

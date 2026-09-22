@@ -39,6 +39,28 @@ def _iso_now() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat()
 
 
+def test_indicator_history_keeps_displayed_window_and_short_sources():
+    from scripts.public_chart_history import with_indicator_history
+    bars = [{"date": str(i)} for i in range(420)]
+    chart = with_indicator_history({"candles": bars, "period": 420}, 120)
+    assert chart["candles"] == bars[-120:]
+    assert chart["indicator_history"] == bars[:300]
+    assert chart["period"] == 120
+    short = with_indicator_history({"candles": bars[:25]}, 120)
+    assert short["candles"] == bars[:25] and short["indicator_history"] == []
+
+
+def test_indicator_history_rejects_adjusted_overlap_but_keeps_latest_snapshot():
+    from scripts.backfill_public_chart_history import aligned_history
+    bars = [{"date": str(i), "open": 10, "high": 12, "low": 9, "close": 11, "volume": 100} for i in range(1, 7)]
+    published = [dict(bar) for bar in bars[3:]]
+    published[-1]["volume"] = 50  # A captured intraday final session is not reused as history.
+    assert aligned_history(published, bars) == bars[:3]
+    published[0]["close"] = 9
+    with pytest.raises(ValueError, match="OHLCV mismatch"):
+        aligned_history(published, bars)
+
+
 def _write_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")

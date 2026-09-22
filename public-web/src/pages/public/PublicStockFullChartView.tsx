@@ -11,13 +11,13 @@ import {
 } from "@shared/utils/anomalySimulationSettings";
 import { PUBLIC_PARAMETER_SETTINGS_EVENT, effectivePublicScore, readPublicParameterSettings, type PublicParameterSettings } from "@shared/utils/publicParameterSettings";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
-import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
 import { availablePatternMatches, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
 import { observedPatternOverlay, PatternInspector } from "../../features/chartPatterns/PatternInspector";
+import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const DEFAULT_INFO_RAIL_WIDTH = 384;
@@ -174,7 +174,6 @@ const RAIL_HELP = {
   trendStructure: "20·60일선 기울기와 이격, 눌림·반등 위치의 점수입니다. ATR과 거래량은 제외합니다.",
   stability: "14일 ATR과 5일/20일 평균 거래량 비율을 반영한 점수입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
   shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
-  pattern: "현재 데이터로 충족한 차트 유형입니다. 미분류는 해당 유형 조건을 충족하지 않았거나 계산 자료가 부족한 경우입니다.",
   gap20: "최근 종가가 20일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
   gap60: "최근 종가가 60일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
   atr14: "최근 14일 변동폭을 종가 대비 비율로 본 KSTOCK 내부 변동성 지표입니다.",
@@ -300,7 +299,6 @@ export function PublicStockFullChartView({
   const foreignAverage = pickForeignAverage(chart);
   const atr = detail?.atr_definition === "wilder_true_range_14_v1" ? numberValue(detail.atr) : null;
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
-  const pattern = detail?.primary_chart_state || detail?.pattern_name;
   const disclosureRows = [...(disclosures?.disclosures || [])]
     .filter((item) => Boolean(String(item?.title || "").trim()))
     .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
@@ -539,7 +537,7 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { key: "pattern", label: helpLabel("유형", RAIL_HELP.pattern), value: pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : "미분류" },
+                { key: "pattern", label: "차트 특징", value: <ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={patternOptions} loading={publishedPattern.loading} /> },
                 { key: "gap20", label: helpLabel("20일선 거리", RAIL_HELP.gap20), value: displayNumber(detail?.gap20, 2) },
                 { key: "gap60", label: helpLabel("60일선 거리", RAIL_HELP.gap60), value: displayNumber(detail?.gap60, 2) },
                 ...(atr === null ? [] : [{ key: "atr14", label: helpLabel("14일 변동성(ATR)", RAIL_HELP.atr14), value: `${formatNumber(atr, 2)}%` }]),

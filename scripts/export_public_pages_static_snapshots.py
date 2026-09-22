@@ -42,6 +42,7 @@ from scripts.verify_public_data_quality import (  # noqa: E402
 )
 from scripts.export_trading_parameter_defaults import export_parameter_defaults  # noqa: E402
 from shared.models import RecommendationWeights  # noqa: E402
+from scripts.public_chart_history import INDICATOR_HISTORY_BARS, with_indicator_history
 
 
 _PRESERVED_PUBLIC_EVENT_FIELDS = (
@@ -59,7 +60,7 @@ _KST = ZoneInfo("Asia/Seoul")
 _PUBLIC_PRICE_CHANGE_MIN_PCT = -100.0
 _PUBLIC_PRICE_CHANGE_MAX_PCT = 1000.0
 _STOCK_EXPORT_CHECKPOINT_VERSION = "public-stock-export-checkpoint-v1"
-_STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-v1"
+_STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-history-v2"
 _STOCK_EXPORT_CHECKPOINT_NAME = ".stock-export-checkpoint"
 
 _ANOMALY_SCAN_PROJECTION_FIELDS = (
@@ -682,7 +683,9 @@ def export_bundle(
                     api_detail = _fetch_json(api_base, f"/api/stocks/{code}", timeout)
                     detail = {**api_detail, **row} if isinstance(api_detail, dict) else dict(row)
                     detail_source = "api_refreshed"
-                chart = _fetch_json(api_base, f"/api/stocks/{code}/chart?period={chart_period}", timeout)
+                history_period = min(3000, chart_period + INDICATOR_HISTORY_BARS)
+                chart = with_indicator_history(
+                    _fetch_json(api_base, f"/api/stocks/{code}/chart?period={history_period}", timeout), chart_period)
                 _json_write(detail_path, detail)
                 _json_write(chart_path, chart)
                 detail_descriptor = _artifact_descriptor(

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
-import { candleDateKey, hasChartSelection, type PatternAnalysis, type PatternObservation, type PatternOptions } from "./patternPresentation";
+import { candleDateKey, type PatternAnalysis, type PatternObservation, type PatternOptions } from "./patternPresentation";
 import { factsMatchRow, matchesChartSelection, type PublishedChartRow } from "./publishedAnalysis";
 import { usePublishedChartIndex } from "./usePublishedChartIndex";
 
@@ -8,7 +8,7 @@ import { usePublishedChartIndex } from "./usePublishedChartIndex";
 export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions, epoch: string, refreshScanner?: () => void) {
   // A restored filter URL must not request the same index under an empty epoch
   // and then again when the scanner metadata arrives.
-  const enabled = hasChartSelection(options) && Boolean(epoch);
+  const enabled = Boolean(epoch);
   const query = usePublishedChartIndex(enabled);
   const current = useMemo(() => {
     const results = new Map<string, PatternAnalysis<PatternObservation>>();

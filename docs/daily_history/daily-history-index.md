@@ -10,6 +10,9 @@ Use this index before reading individual daily files.
   lower-pane height, strengthened right-side scale/value readings and shaded
   the RSI 30–70 reference range without changing indicator scales or formulas;
   made chart toolbar menus open one at a time.
+  Follow-up: real indicator calculation history, complete chart-characteristic
+  help and agreed representative priority; visual search toggles follow in the
+  second user-requested release.
 
 - [2026-09-22 — optional daily volume](2026-09-22.md): Made volume selectable
   in the stock-detail indicator menu and added draggable price/indicator pane
