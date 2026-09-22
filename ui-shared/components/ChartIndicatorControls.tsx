@@ -6,9 +6,10 @@ export function ChartIndicatorControls({ settings, onChange }: { settings: Indic
   const dialog = useRef<HTMLDialogElement>(null);
   const [editing, setEditing] = useState<IndicatorKind>("bb");
   const [error, setError] = useState("");
-  const current = settings[editing];
+  const current = editing === "volume" ? null : settings[editing];
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!current || editing === "volume") return;
     const form = new FormData(event.currentTarget);
     const next = { ...current, color: String(form.get("color")) };
     for (const field of ["period", "deviation", "fast", "slow", "signal"] as const) if (form.has(field)) next[field] = Number(form.get(field));
@@ -24,14 +25,14 @@ export function ChartIndicatorControls({ settings, onChange }: { settings: Indic
         <header><strong>차트 지표</strong><button type="button" aria-label="지표 설정 닫기" onClick={() => dialog.current?.close()}>×</button></header>
         <div className="chart-indicator-list">
           {INDICATOR_KINDS.map((key) => <div key={key} className={editing === key ? "is-editing" : ""}>
-            <button type="button" aria-pressed={editing === key} onClick={() => { setEditing(key); setError(""); }}><strong>{INDICATOR_NAMES[key]}</strong><small>{key === "bb" ? "가격 차트" : "아래 보조창"}</small></button>
+            <button type="button" aria-pressed={editing === key} onClick={() => { setEditing(key); setError(""); }}><strong>{INDICATOR_NAMES[key]}</strong><small>{key === "bb" ? "가격 차트" : key === "volume" ? "거래량 막대" : "아래 보조창"}</small></button>
             {settings[key].added ? <>
               <button type="button" aria-label={`${INDICATOR_NAMES[key]} ${settings[key].visible ? "숨김" : "표시"}`} onClick={() => onChange({ ...settings, [key]: { ...settings[key], visible: !settings[key].visible } })}>{settings[key].visible ? "숨김" : "표시"}</button>
               <button type="button" aria-label={`${INDICATOR_NAMES[key]} 제거`} onClick={() => onChange({ ...settings, [key]: { ...settings[key], added: false } })}>제거</button>
             </> : <button type="button" aria-label={`${INDICATOR_NAMES[key]} 추가`} onClick={() => { onChange({ ...settings, [key]: { ...settings[key], added: true, visible: true } }); setEditing(key); }}>추가</button>}
           </div>)}
         </div>
-        <form key={`${editing}-${current.period}-${current.deviation}-${current.fast}-${current.slow}-${current.signal}-${current.color}`} onSubmit={apply}>
+        {current ? <form key={`${editing}-${current.period}-${current.deviation}-${current.fast}-${current.slow}-${current.signal}-${current.color}`} onSubmit={apply}>
           <strong>{INDICATOR_NAMES[editing]} 설정</strong>
           <div className="chart-indicator-fields">
             {editing === "macd" ? <>
@@ -44,7 +45,7 @@ export function ChartIndicatorControls({ settings, onChange }: { settings: Indic
           </div>
           {error ? <p role="alert">{error}</p> : null}
           <button type="submit">설정 적용</button>
-        </form>
+        </form> : null}
       </div>
     </dialog>
   </>;

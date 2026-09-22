@@ -182,7 +182,7 @@ function foreignAvgLabel(key: string | null | undefined) {
   return "외국인 기간 매수평균가";
 }
 
-function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, bands?: Map<string, IndicatorValues>) {
+function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, showVolume: boolean, bands?: Map<string, IndicatorValues>) {
   const complete = completeCandles(candles);
   if (complete.length < MIN_RENDERABLE_CANDLES) return null;
 
@@ -192,9 +192,9 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const end = complete.length - offset;
   const start = Math.max(0, end - count);
   const shownCandles = complete.slice(start, end);
-  const priceHeight = HEIGHT - PADDING.top - PADDING.bottom - VOLUME_HEIGHT - 20;
-  const volumeTop = PADDING.top + priceHeight + 20;
-  const volumeBottom = volumeTop + VOLUME_HEIGHT;
+  const priceHeight = HEIGHT - PADDING.top - PADDING.bottom - (showVolume ? VOLUME_HEIGHT + 20 : 0);
+  const volumeTop = PADDING.top + priceHeight + (showVolume ? 20 : 0);
+  const volumeBottom = volumeTop + (showVolume ? VOLUME_HEIGHT : 0);
   const plotWidth = WIDTH - PADDING.left - PADDING.right;
   const step = plotWidth / Math.max(shownCandles.length, 1);
   const candleBodyWidth = Math.max(4, Math.min(13, step * 0.58));
@@ -313,6 +313,7 @@ export function StockPriceChart({
   const [hoverDate, setHoverDate] = useState<string | null>(null);
   const technicalValues = useMemo(() => calculateChartIndicators(candles, technicalSettings), [candles, technicalSettings]);
   const showBands = technicalSettings.bb.added && technicalSettings.bb.visible;
+  const showVolume = technicalSettings.volume.added && technicalSettings.volume.visible;
   const oscillatorKinds = (["rsi", "macd", "bbw"] as OscillatorKind[]).filter((kind) => technicalSettings[kind].added && technicalSettings[kind].visible);
   const shownOscillator = oscillatorKinds.includes(activeOscillator) ? activeOscillator : oscillatorKinds[0];
   const [lineColors, setLineColors] = useState<Record<ChartColorTargetKey, string>>(
@@ -331,7 +332,7 @@ export function StockPriceChart({
   const dragStartRef = useRef<{ x: number; offset: number } | null>(null);
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
-  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, showBands ? technicalValues : undefined), [candles, chart, offsetFromEnd, visibleCount, showBands, technicalValues]);
+  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, showVolume, showBands ? technicalValues : undefined), [candles, chart, offsetFromEnd, visibleCount, showVolume, showBands, technicalValues]);
   const indicatorPoints = useMemo(() => (chartView?.plotted || []).map((bar) => ({ date: bar.date, x: bar.x, values: technicalValues.get(bar.date) })), [chartView, technicalValues]);
   const cursorDate = selectedCandleDate ?? hoverDate;
   const cursorCandle = chartView?.plotted.find((bar) => bar.date === cursorDate);
@@ -886,6 +887,7 @@ export function StockPriceChart({
               <path d={bandPaths.middle} className="chart-indicator-line is-signal" />
               <path d={bandPaths.lower} className="chart-indicator-line" />
             </g> : null}
+            {showVolume ? <g>
             <rect
               className="chart-volume-surface"
               x="0"
@@ -897,6 +899,7 @@ export function StockPriceChart({
             <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={WIDTH} y2={chartView.volumeTop - 8} />
             <line className="chart-volume-baseline" x1={PADDING.left} y1={chartView.volumeBottom} x2={WIDTH - PADDING.right} y2={chartView.volumeBottom} aria-hidden="true" />
             <text className="chart-volume-label" x="8" y={chartView.volumeTop + 11} aria-hidden="true">거래량</text>
+            </g> : null}
             {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" style={workspaceMode ? { stroke: lineColors.boxUpper } : undefined} x1="0" y1={chartView.boxUpperY} x2={WIDTH} y2={chartView.boxUpperY} /> : null}
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" style={workspaceMode ? { stroke: lineColors.boxLower } : undefined} x1="0" y1={chartView.boxLowerY} x2={WIDTH} y2={chartView.boxLowerY} /> : null}
             {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" style={workspaceMode ? { stroke: lineColors.foreignAvg } : undefined} x1="0" y1={chartForeignAvgY} x2={WIDTH} y2={chartForeignAvgY} /> : null}
@@ -935,7 +938,7 @@ export function StockPriceChart({
                   <rect className="candle-hit-area" x={candle.x - chartView.candleHitWidth / 2} y={PADDING.top} width={chartView.candleHitWidth} height={chartView.volumeBottom - PADDING.top} />
                   <line className={`candle-wick ${rising ? "candle-up" : "candle-down"}`} x1={candle.x} y1={candle.highY} x2={candle.x} y2={candle.lowY} />
                   <rect className={`candle-body ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={bodyTop} width={chartView.candleBodyWidth} height={bodyHeight} rx="1.4" />
-                  <rect className={`volume-bar ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={candle.volumeY} width={chartView.candleBodyWidth} height={chartView.volumeBottom - candle.volumeY} rx="1.2" />
+                  {showVolume ? <rect className={`volume-bar ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={candle.volumeY} width={chartView.candleBodyWidth} height={chartView.volumeBottom - candle.volumeY} rx="1.2" /> : null}
                 </g>
               );
             })}
@@ -973,7 +976,7 @@ export function StockPriceChart({
             <text className="chart-axis-label" x="8" y="18">
               {formatNumber(chartView.maxPrice, 0)}
             </text>
-            <text className="chart-axis-label" x="8" y={chartView.volumeTop - 14}>
+            <text className="chart-axis-label" x="8" y={chartView.priceBottom + 6}>
               {formatNumber(chartView.minPrice, 0)}
             </text>
             <text className="chart-axis-label" x={WIDTH - 88} y={HEIGHT - 10}>
