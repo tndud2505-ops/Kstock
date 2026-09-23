@@ -250,13 +250,13 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     if "trend_pullback" in current_url():
         raise RuntimeError("quick preset replacement left old generated rules")
 
-    presets.get_by_role("button", name=re.compile(r"^최근 거래량 증가\.")).click()
+    presets.get_by_role("button", name=re.compile(r"^5일·20일 평균 거래량 비율 ≥ 1\.5배\.")).click()
     _wait_for(lambda: route_state().get("condition") == ["VOLUME_EXPANSION"], detail="merged trade quick selection")
     if not manual_rules.issubset(set(route_state().get("rule", []))) or "bullish_alignment" in current_url():
         raise RuntimeError("trade quick selection did not replace only the previous quick rules")
     if presets.locator('button[aria-pressed="true"]').count() != 1:
         raise RuntimeError("the unified quick area shows more than one active choice")
-    presets.get_by_role("button", name=re.compile(r"^최근 거래량 증가\.")).click()
+    presets.get_by_role("button", name=re.compile(r"^5일·20일 평균 거래량 비율 ≥ 1\.5배\.")).click()
     _wait_for(lambda: "condition" not in route_state(), detail="toggle merged trade selection off")
     presets.get_by_role("button", name=re.compile(r"^정배열 상승\.")).click()
     _wait_for(lambda: "bullish_alignment" in current_url(), detail="preset replaces merged trade selection")
