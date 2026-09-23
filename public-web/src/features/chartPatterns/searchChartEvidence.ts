@@ -17,6 +17,16 @@ const operators: Record<string, string> = { ">=": "이상", ">": "초과", "<=":
 const colors = ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"];
 const lineColors: Record<string, string> = { current_price: "#334155", ma5: "#b45309", ma20: "#047857", ma60: "#7c3aed", ma120: "#be185d" };
 const signedPct = (value: number) => `${value > 0 ? "+" : ""}${pct(value)}`;
+const crossingFields: Record<string, string> = {
+  "ma5:cross_up:ma20": "days_since_ma5_cross_ma20",
+  "ma20:cross_up:ma60": "days_since_ma20_cross_ma60",
+  "current_price:cross_up:ma5": "days_since_price_cross_above_ma5",
+  "current_price:cross_up:ma20": "days_since_price_cross_above_ma20",
+  "ma5:cross_down:ma20": "days_since_ma5_cross_down_ma20",
+  "ma20:cross_down:ma60": "days_since_ma20_cross_down_ma60",
+  "current_price:cross_down:ma5": "days_since_price_cross_below_ma5",
+  "current_price:cross_down:ma20": "days_since_price_cross_below_ma20",
+};
 type Geometry = { actual: number; explanation: string; paths: StockChartOverlay["paths"]; marks: StockChartOverlay["marks"]; measurements?: StockChartOverlay["measurements"]; readouts?: StockChartOverlay["readouts"] };
 export type SearchEvidenceContext = { values?: Record<string, unknown>; scannerValues?: Record<string, number | null> };
 
@@ -169,12 +179,46 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const a = fieldValue(left, last), b = fieldValue(right, last);
     const within = raw.split(":")[3];
     const label = comparisonChipLabel({ left: left as ComparisonField, operator: operator as ComparisonOperator, right: right as ComparisonField, withinDays: within ? Number(within) : null });
+    if (operator.startsWith("cross_")) {
+      const up = operator.startsWith("cross_up"), direction = up ? "상향 돌파" : "하향 이탈";
+      const eventField = crossingFields[`${left}:${up ? "cross_up" : "cross_down"}:${right}`];
+      const age = context.values?.[eventField];
+      let reason = "공개 자료에 교차일 정보가 없습니다.";
+      let value: Geometry | null = null;
+      if (aligned && number(age) && Number.isInteger(age) && age >= 0) {
+        const index = candles.length - 1 - age, event = candles[index], previous = candles[index - 1];
+        const a0 = fieldValue(left, previous), b0 = fieldValue(right, previous);
+        const a1 = fieldValue(left, event), b1 = fieldValue(right, event);
+        const inWindow = !within || Number.isFinite(Number(within)) && age <= Number(within);
+        const currentSide = operator === "cross_up_above" ? positive(a) && positive(b) && a > b
+          : operator === "cross_down_below" ? positive(a) && positive(b) && a < b : true;
+        reason = !inWindow ? "교차일이 선택한 기간 밖에 있습니다."
+          : !currentSide ? "교차 이후 현재 위치가 검색 조건과 다릅니다."
+          : !previous ? "교차일 이전 일봉이 필요합니다. 차트 기간을 늘려 주세요."
+          : "공개 교차일과 이평선 자료를 함께 확인할 수 없습니다.";
+        if (inWindow && currentSide && previous && event && positive(a0) && positive(b0) && positive(a1) && positive(b1)
+          && (up ? a0 <= b0 && a1 > b1 : a0 >= b0 && a1 < b1)) {
+          // Project the published event only; never search history for a substitute event.
+          const fraction = (b0 - a0) / ((a1 - a0) - (b1 - b0));
+          const crossingPrice = a0 + (a1 - a0) * fraction;
+          const eventLabel = `${displayPatternDate(event.date)} ${direction} · ${age === 0 ? "기준일" : `${age}거래일 전`}`;
+          const currentLabel = positive(a) && positive(b) ? `현재 ${maLabels[left]} ${a > b ? ">" : a < b ? "<" : "="} ${maLabels[right]}` : "";
+          value = { actual: age, explanation: `${eventLabel}${currentLabel ? ` · ${currentLabel}` : ""}`,
+            paths: [line(left, candles.slice(Math.max(0, Math.min(index - 5, candles.length - 60)))), line(right, candles.slice(Math.max(0, Math.min(index - 5, candles.length - 60))))],
+            marks: [{ date: event.date, price: crossingPrice, barOffset: fraction - 1, label: eventLabel, kind: "crossing", color: up ? "#be123c" : "#1d4ed8" }],
+            measurements: positive(a) && positive(b) && a !== b ? [{ from: current(b, ""), to: current(a, ""), label: currentLabel, color: lineColors[left], lineKey: maKey(left) }] : [] };
+        }
+      } else if (!aligned) reason = "검색 기준과 일봉이 일치하는 자료가 필요합니다.";
+      addGeometry(`compare:${raw}`, label, value);
+      Object.assign(items[items.length - 1], { explanation: value?.explanation || reason, help: COMPARISON_OPERATOR_HELP[operator as ComparisonOperator], presentation: value ? "교차 지점" : "자료 확인" });
+      if (!value) deferred.push(raw);
+      continue;
+    }
     const valid = [">", "<"].includes(operator) && aligned && positive(a) && positive(b) && (operator === ">" ? a > b : a < b);
     addGeometry(`compare:${raw}`, label, valid ? { actual: a! - b!, explanation: `${maLabels[left]} ${price(a as number)}원 · ${maLabels[right]} ${price(b as number)}원`,
       paths: [left, right].filter((field) => field !== "current_price").map((field) => line(field)), marks: [],
       measurements: [{ from: current(b as number, ""), to: current(a as number, ""), label, color: lineColors[right], lineKey: maKey(right) }] } : null);
     Object.assign(items[items.length - 1], { help: COMPARISON_OPERATOR_HELP[operator as ComparisonOperator], presentation: valid ? "가격 차트" : "자료 확인" });
-    if (!valid && operator.startsWith("cross_")) { items[items.length - 1].explanation = "검색 조건 유지 · 교차 시점의 차트 표시는 준비 중입니다."; deferred.push(raw); }
   }
   return { items: items.map((item, index) => ({ ...item, overlay: item.overlay ? { ...item.overlay, id: item.id, color: item.overlay.color || colors[index % colors.length], search: true } : null })), deferred };
 }

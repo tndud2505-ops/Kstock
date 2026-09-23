@@ -315,8 +315,8 @@ export function PublicStockFullChartView({
   );
   const anomalySettings = parameterSettings.anomaly;
   const scores = detail && hasCurrentCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings) : null;
-  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues }),
-    [chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
+  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues }),
+    [chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
   const analysisItems = useMemo<SearchChartEvidence[]>(() => availableMatches.map((match) => {
     const id = `pattern:${match.kind}`;
     return { id, label: PATTERN_LABELS[match.kind], explanation: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`,

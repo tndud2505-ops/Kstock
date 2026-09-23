@@ -30,7 +30,7 @@ export type StockChartOverlay = {
   color?: string;
   search?: boolean;
   paths: { points: { date: string; price: number }[]; boundary?: boolean; label?: string; color?: string; endLabel?: string; lineKey?: MaKey }[];
-  marks: { date: string; price: number; label: string; color?: string }[];
+  marks: { date: string; price: number; label: string; color?: string; barOffset?: number; kind?: "crossing" }[];
   measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey }[];
   readouts?: { label: string; value: string; context?: string; bars?: { label: string; value: number }[] }[];
 };
@@ -431,17 +431,17 @@ export function StockPriceChart({
     const allDates = new Map(completeCandles(candles).map((bar, index) => [disclosureDateKey(bar.date), index]));
     const start = allDates.get(disclosureDateKey(chartView.firstDate));
     if (start === undefined) return [];
-    const project = (point: { date: string; price: number }) => {
+    const project = (point: { date: string; price: number; barOffset?: number }) => {
       const index = allDates.get(disclosureDateKey(point.date));
       const y = chartView.priceY(point.price);
       if (index === undefined || y === null) return null;
-      return { x: chartView.plotted[0].x + (index - start) * chartView.candleHitWidth, y };
+      return { x: chartView.plotted[0].x + (index - start + (point.barOffset || 0)) * chartView.candleHitWidth, y };
     };
     // Keep offscreen endpoints and clip paths, so zoom/pan never invent new anchors.
     const seenLabels = new Set<string>(), seenPaths = new Set<string>(), seenMeasurements = new Set<string>();
     let measurementSlot = 0;
     const overlays = [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays].map((overlay) => {
-      const labels: { label: string; color?: string; point: { x: number; y: number }; labelY: number; circle: boolean; date: string; price: number }[] = [];
+      const labels: { label: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelY: number; circle: boolean; date: string; price: number }[] = [];
       const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark)) => {
         const key = `${mark.date}:${mark.price}:${mark.label}`;
         if (!anchor || anchor.x < PADDING.left || anchor.x > width - PADDING.right || anchor.y < PADDING.top || anchor.y > chartView.priceBottom || seenLabels.has(key)) return;
@@ -1084,7 +1084,7 @@ export function StockPriceChart({
                   })()} />
                 </g>)}
                 {observedOverlay.labels.map((mark, index) => <g key={`${mark.date}-${index}`} data-date={mark.date} data-price={mark.price}>
-                  {mark.circle ? <circle style={{ fill: mark.color, stroke: mark.color }} cx={mark.point.x} cy={mark.point.y} r="3"><title>{`${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}`}</title></circle> : null}
+                  {mark.circle ? <circle style={{ fill: mark.kind === "crossing" ? "white" : mark.color, stroke: mark.color, strokeWidth: mark.kind === "crossing" ? 2.5 : undefined }} cx={mark.point.x} cy={mark.point.y} r={mark.kind === "crossing" ? 6 : 3}><title>{mark.kind === "crossing" ? `${mark.label} · 일봉 사이 선 교차 위치` : `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}`}</title></circle> : null}
                   {Math.abs(mark.labelY - mark.point.y) > 14 ? <path className="measurement-leader" style={{ stroke: mark.color }} d={`M${mark.point.x},${mark.point.y} L${mark.point.x - 4},${mark.labelY + 3}`} /> : null}
                   <text style={{ fill: mark.color }} x={mark.point.x} y={mark.labelY} textAnchor={mark.point.x > width - PADDING.right - 150 ? "end" : mark.point.x < PADDING.left + 150 ? "start" : "middle"}>{mark.label}</text>
                 </g>)}

@@ -118,8 +118,12 @@ conditions, including scores and ATR, show observed values above the chart;
 scanner navigation retains the exact effective score used for that result.
 Direct entry labels score evidence as the current value with no search-time value;
 an explicitly missing scanner observation never falls back to a current value.
-Missing observations remain explicit disabled rows. Crossing-event drawings remain
-pending but their selected rows are visible. Industry/theme and legacy quick
+Missing observations remain explicit disabled rows. Crossing drawings use the
+published detail event age and matching adjacent candle values, with a ring at
+the interpolated line intersection, the event date and a current-relation arrow.
+They never scan for replacement events or imply continuous holding after a cross.
+Missing history, mismatched observations and failed current-side conditions stay
+explicit. Industry/theme and legacy quick
 categories remain scanner context rather than price geometry.
 
 `searchConditionDefinitions.ts` is the common source of numeric names, units,

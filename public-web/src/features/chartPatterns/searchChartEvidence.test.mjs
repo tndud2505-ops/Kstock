@@ -48,10 +48,49 @@ test("every selected condition remains listed; scores are readouts and missing c
   assert.match(result.items[0].explanation, /현재 값 · 검색 당시 값 없음/);
   assert.deepEqual(result.items[0].overlay.paths, []);
   assert.equal(result.items[1].overlay, null);
-  assert.match(result.items[1].explanation, /준비 중/);
+  assert.match(result.items[1].explanation, /교차일 정보가 없습니다/);
   const missing = build({candles}, facts, analysis, options, new URLSearchParams("rule=total_score:>=:60"), { values: { total_score: 65 }, scannerValues: { total_score: null } });
   assert.equal(missing.items[0].overlay, null);
   assert.equal(missing.items[0].explanation, "검색 당시 미관측");
+});
+
+test("published crossings draw the intersection and preserve event-only versus current-side meaning", () => {
+  const bars = [98, 102, 99, 103, 99].map((value, i) => ({ date: `202609${16+i}`, close: 110, ma20: value, ma60: 100 }));
+  const input = {...facts, source: {current_price:110, ma20:99, ma60:100}};
+  const context = {values: {days_since_ma20_cross_ma60:1, days_since_ma20_cross_down_ma60:0}};
+  const run = (query, ctx=context, history=bars) => build({candles:history}, input, analysis, options, new URLSearchParams(query),ctx).items[0];
+  const up = run("compare=ma20:cross_up:ma60:1");
+  assert.ok(up.overlay);
+  assert.equal(up.overlay.marks[0].date, "20260919");
+  assert.equal(up.overlay.marks[0].price, 100);
+  assert.equal(up.overlay.marks[0].barOffset, -0.75);
+  assert.equal(up.overlay.marks[0].kind, "crossing");
+  assert.match(up.explanation, /1거래일 전/);
+  assert.match(up.overlay.measurements[0].label, /20일선 < 60일선/);
+  assert.notEqual(up.overlay.paths[0].color, up.overlay.paths[1].color);
+  assert.equal(run("compare=ma20:cross_up_above:ma60:10").overlay,null);
+  const down = run("compare=ma20:cross_down_below:ma60:5");
+  assert.ok(down.overlay);
+  assert.match(down.explanation,/하향 이탈 · 기준일/);
+  assert.equal(down.overlay.marks[0].barOffset,-0.25);
+  // Do not infer a replacement from visible history when the saved event is missing or inconsistent.
+  assert.equal(run("compare=ma20:cross_up:ma60:10",{values:{}}).overlay,null);
+  assert.equal(run("compare=ma20:cross_up:ma60:10",{values:{days_since_ma20_cross_ma60:0}}).overlay,null);
+  assert.equal(run("compare=ma20:cross_up:ma60:1",{values:{days_since_ma20_cross_ma60:3}}).overlay,null);
+  assert.equal(run("compare=ma20:cross_up:ma60:10",context,bars.slice(-2)).overlay,null);
+});
+
+test("price crossings draw a close line, allow equality before crossing and reject a stale date", () => {
+  const bars = [100,100,104].map((close,i)=>({date:`202609${18+i}`,close,ma5:100}));
+  const input = {...facts,source:{current_price:104,ma5:100}};
+  const params = new URLSearchParams("compare=current_price:cross_up_above:ma5:5");
+  const context = {values:{days_since_price_cross_above_ma5:0}};
+  const result = build({candles:bars},input,analysis,options,params,context).items[0];
+  assert.ok(result.overlay);
+  assert.equal(result.overlay.paths[0].endLabel,"종가");
+  assert.equal(result.overlay.marks[0].barOffset,-1);
+  assert.equal(result.overlay.marks[0].price,100);
+  assert.equal(build({candles:bars},input,{...analysis,asOf:"20260919"},options,params,context).items[0].overlay,null);
 });
 test("six-filter evidence uses actual regression, previous MA and 5-over-20 volume; preserves scanner score", () => {
   const bars = candles.map((bar, index) => ({ ...bar, ma5: 95, ma20: 99 + index * 0.1, volume: index >= 15 ? 200 : 100 }));
