@@ -826,9 +826,9 @@ def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
     layout = page.evaluate("""() => {
         const body = document.querySelector('.stock-full-chart-rail-body').getBoundingClientRect();
         const score = document.querySelector('.stock-full-chart-section-score').getBoundingClientRect();
-        const ad = document.querySelector('.stock-full-chart-rail-ad')?.getBoundingClientRect();
+        const ad = document.querySelector('.public-chart-ad-container')?.getBoundingClientRect();
         return {bodyHeight: body.height, scoreHeight: score.height,
-            adOverlapsBody: Boolean(ad && ad.top < body.bottom - 1)};
+            adOverlapsBody: Boolean(ad && ad.height > 0 && ad.bottom > body.top + 1 && ad.top < body.bottom - 1)};
     }""")
     if layout["bodyHeight"] < layout["scoreHeight"] - 1 or layout["adOverlapsBody"]:
         raise RuntimeError(f"mobile detail score is compressed or covered by the ad: {layout}")

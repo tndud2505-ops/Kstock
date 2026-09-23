@@ -32,23 +32,26 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertNotIn("DAN-BSqyibr7MQgFxk0p", banner)
         self.assertNotIn("public-adfit-banner.is-mobile", stylesheet)
 
-    def test_stock_chart_uses_the_approved_detail_adfit_unit(self) -> None:
+    def test_stock_chart_ad_is_above_the_header_and_requires_a_thin_unit(self) -> None:
         banner = (PUBLIC_WEB / "src" / "app" / "KakaoAdFitChartBanner.tsx").read_text(encoding="utf-8")
         full_chart = (PUBLIC_WEB / "src" / "pages" / "public" / "PublicStockFullChartView.tsx").read_text(encoding="utf-8")
         stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            'id: "DAN-GTqJvgn78A4iTE9E"',
-            'width: "300"',
-            'height: "250"',
+            'VITE_PUBLIC_ADFIT_CHART_TOP_UNIT_ID',
+            'width: "320"',
+            'height: "50"',
             'data-ad-onfail="kstockAdFitChartNoAd"',
+            'if (!resolvedUnitId) return null;',
         ):
             self.assertIn(token, banner)
         self.assertIn("KakaoAdFitChartBanner", full_chart)
-        self.assertIn('className="stock-full-chart-rail-ad"', full_chart)
+        self.assertNotIn('DAN-GTqJvgn78A4iTE9E', banner)
+        self.assertLess(full_chart.index('<KakaoAdFitChartBanner'), full_chart.index('<header className="stock-full-chart-header"'))
+        self.assertNotIn('stock-full-chart-rail-ad', full_chart)
         self.assertIn(".public-chart-ad-container", stylesheet)
         self.assertIn(".public-chart-ad-container.is-empty", stylesheet)
-        self.assertIn(".stock-full-chart-rail > .stock-full-chart-rail-ad", stylesheet)
+        self.assertIn(".stock-full-chart-view:has(> .public-chart-ad-container:not(.is-empty))", stylesheet)
 
     def test_scanner_groups_filters_and_integrates_the_score_tab(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")

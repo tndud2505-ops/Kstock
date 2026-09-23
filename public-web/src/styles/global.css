@@ -10182,14 +10182,15 @@ body.is-table-column-resizing {
 }
 
 .public-chart-ad-container {
+  position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   width: 100%;
-  margin: 1.25rem 0 1rem;
-  padding: 0.5rem 0;
-  clear: both;
+  margin: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
 }
 
 .public-chart-ad-container.is-empty {
@@ -10200,8 +10201,10 @@ body.is-table-column-resizing {
 }
 
 .public-chart-ad-badge {
+  position: absolute;
+  left: 4px;
+  top: 4px;
   display: inline-block;
-  margin-bottom: 0.35rem;
   color: var(--muted);
   font-size: 0.65rem;
   font-weight: 600;
@@ -10213,12 +10216,16 @@ body.is-table-column-resizing {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 300px;
-  min-height: 250px;
-  max-width: 100%;
-  overflow: hidden;
-  border-radius: 6px;
+  width: 320px;
+  height: 50px;
+  flex: 0 0 320px;
   background: var(--surface);
+}
+
+@media (max-width: 359px) {
+  .public-chart-ad-badge {
+    display: none;
+  }
 }
 
 @media (min-width: 1360px) {
@@ -15516,6 +15523,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-view {
+  --chart-top-ad-height: 0px;
   position: fixed;
   inset: 0;
   z-index: 1000;
@@ -15526,6 +15534,11 @@ a.anomaly-hub-stock-link:hover strong {
   overflow: hidden;
   background: #f4f6f8;
   color: var(--text);
+}
+
+.stock-full-chart-view:has(> .public-chart-ad-container:not(.is-empty)) {
+  --chart-top-ad-height: 59px;
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
 .stock-full-chart-header {
@@ -15982,14 +15995,6 @@ a.anomaly-hub-stock-link:hover strong {
   overflow-y: auto;
   background: #fff;
   scrollbar-width: thin;
-}
-
-.stock-full-chart-rail > .stock-full-chart-rail-ad {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0.55rem 0;
-  border-top: 1px solid rgba(24, 33, 43, 0.09);
-  background: #f8fafb;
 }
 
 .stock-full-chart-rail-body > section {
@@ -16461,7 +16466,7 @@ a.anomaly-hub-stock-link:hover strong {
 
   .stock-full-chart-header {
     position: sticky;
-    top: 0;
+    top: var(--chart-top-ad-height);
     z-index: 2;
     min-height: 4rem;
   }
@@ -16474,7 +16479,13 @@ a.anomaly-hub-stock-link:hover strong {
 
   .stock-full-chart-layout.is-info-collapsed {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: calc(100dvh - 4rem);
+    grid-template-rows: calc(100dvh - 4rem - var(--chart-top-ad-height));
+  }
+
+  .stock-full-chart-view > .public-chart-ad-container {
+    position: sticky;
+    top: 0;
+    z-index: 3;
   }
 
   .stock-full-chart-canvas {

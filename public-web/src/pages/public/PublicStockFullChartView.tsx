@@ -418,6 +418,7 @@ export function PublicStockFullChartView({
       aria-busy={!detail && !detailError}
       data-detail-error={detailError ? "true" : undefined}
     >
+      <KakaoAdFitChartBanner stockCode={code} />
       <header className="stock-full-chart-header">
         <div className="stock-full-chart-identity">
           <span className="stock-full-chart-brand"><span className="stock-full-chart-mark" aria-hidden="true">K</span><b>KSTOCK</b></span>
@@ -649,7 +650,6 @@ export function PublicStockFullChartView({
             )}
           </section>
               </div>
-              <KakaoAdFitChartBanner stockCode={code} period={activePeriod} className="stock-full-chart-rail-ad" />
             </>
           ) : null}
         </aside>

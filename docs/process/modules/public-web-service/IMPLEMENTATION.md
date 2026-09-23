@@ -271,9 +271,13 @@ Core public pages should be treated as product surfaces, not operator tools:
   footer always identifies the actual daily-data date.
 - The workspace reuses the existing detail and daily-chart payloads and must not
   imply realtime, intraday-bar, order, broker, or execution capability.
-- The approved detail advertisement is the Kakao AdFit 300x250 unit
-  `DAN-GTqJvgn78A4iTE9E` in the information rail. Do not request a hidden
-  160x600 unit behind the chart; remove the slot when AdFit reports no fill.
+- The detail advertisement uses the existing approved Kakao AdFit 320x50 unit
+  `DAN-BSqyibr7MQgFxk0p`, verified in the KSTOCK `kstockclock.com` media account.
+  It occupies a slim strip above the stock header, independent of the information
+  rail. On mobile the strip and header remain visible while information scrolls.
+  The previous 300x250 rail placement is removed; do not request a hidden 160x600
+  unit behind the chart. Reclaim the strip when AdFit reports no fill. Changing
+  the rail or chart period must not remount or reload the advertisement.
 - Keep the chart copy concise. Do not restore repeated browser-setting, order,
   score/recommendation, return-methodology, raw ISO timestamp, or daily-session
   helper sentences when the adjacent labels already convey the information.
