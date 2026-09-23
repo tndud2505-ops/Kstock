@@ -609,7 +609,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'ma120: "120일선"',
             'ma120: (row) => row.ma120',
             'current_price: "현재가"',
-            'label: "20·60일선 간격"',
+            'label: "20일선과 60일선 간격"',
         ):
             self.assertIn(token, scanner_page + "\n" + condition_definitions)
 
@@ -1009,7 +1009,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (
             "20거래일 최고 종가 근처",
             "단기 흐름 회복 후보",
-            "최근 거래량 증가",
+            "5일·20일 평균 거래량 비율 ≥ 1.5배",
             "40일 박스 상단 근처",
             "종합 비교점수",
             "120일 평균가격",

@@ -21,6 +21,7 @@ import { observedPatternOverlay } from "../../features/chartPatterns/patternOver
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 import { buildSearchChartEvidence, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
 import { SearchConditionControls } from "../../features/chartPatterns/SearchConditionControls";
+import { NUMERIC_FIELD_CONFIG } from "../../features/chartPatterns/searchConditionDefinitions";
 
 const MIN_RENDERABLE_CANDLES = 20;
 const DEFAULT_INFO_RAIL_WIDTH = 384;
@@ -177,10 +178,10 @@ const RAIL_HELP = {
   trendStructure: "20·60일선 전일 대비 변화율과 이격, 눌림·반등 위치의 점수입니다. ATR과 거래량은 제외합니다.",
   stability: "14일 ATR과 5일/20일 평균 거래량 비율을 반영한 점수입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
   shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
-  gap20: "최근 종가가 20일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
-  gap60: "최근 종가가 60일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
-  atr14: "최근 14일 변동폭을 종가 대비 비율로 본 KSTOCK 내부 변동성 지표입니다.",
-  volumeRatio: "최근 5거래일 평균 거래량 ÷ 최근 20거래일 평균 거래량입니다.",
+  gap20: NUMERIC_FIELD_CONFIG.gap20.detail,
+  gap60: NUMERIC_FIELD_CONFIG.gap60.detail,
+  atr14: NUMERIC_FIELD_CONFIG.atr.detail,
+  volumeRatio: NUMERIC_FIELD_CONFIG.vol_ratio.detail,
   open: "선택된 최신 일봉의 시가입니다. 배당을 포함한 총수익률 값이 아닙니다.",
   highLow: "선택된 최신 일봉의 장중 고가와 저가입니다.",
   volume: "선택된 최신 일봉의 거래량입니다. 미관측 값은 0으로 바꾸지 않습니다.",
@@ -200,8 +201,8 @@ const RAIL_HELP = {
     "최대 감점이 0점이면 위험점수는 계산해도 화면에는 0.0점으로 표시됩니다.",
   ),
   shortTradeRatio: metricHelp(
-    "당일 전체 체결수량 중 공매도로 체결된 수량의 비율입니다.",
-    "당일 공매도 체결수량 ÷ 당일 전체 거래량 × 100",
+    "기준일 전체 체결수량 중 공매도로 체결된 수량의 비율입니다.",
+    "기준일 공매도 체결수량 ÷ 기준일 전체 거래량 × 100",
     "전체 10,000주 중 공매도 5,000주면 5,000÷10,000×100 = 50%입니다.",
     "남아 있는 공매도 포지션 비율이 아닙니다.",
   ),
@@ -218,32 +219,32 @@ const RAIL_HELP = {
     "20개 관측일이 부족하면 미관측으로 남깁니다.",
   ),
   shortTradeValue: metricHelp(
-    "당일 공매도로 체결된 모든 거래의 원화 금액 합계입니다.",
+    "기준일 공매도로 체결된 모든 거래의 원화 금액 합계입니다.",
     "각 공매도 체결수량 × 체결가격의 합계",
     "10,000주가 모두 20,000원에 체결됐다면 10,000×20,000 = 2억원입니다.",
     "남아 있는 공매도 잔고 금액이 아닙니다.",
   ),
   shortTradeValueRatio: metricHelp(
-    "당일 전체 거래대금 중 공매도 거래대금이 차지한 비율입니다.",
-    "당일 공매도 거래대금 ÷ 당일 전체 거래대금 × 100",
+    "기준일 전체 거래대금 중 공매도 거래대금이 차지한 비율입니다.",
+    "기준일 공매도 거래대금 ÷ 기준일 전체 거래대금 × 100",
     "공매도 2억원, 전체 100억원이면 2÷100×100 = 2%입니다.",
     "거래량 비중은 주식 수, 거래대금 비중은 원화 금액 기준입니다.",
   ),
   shortTradeValue40d: metricHelp(
-    "오늘 공매도 거래대금을 직전 40개 관측일의 평균 공매도 거래대금과 비교한 값입니다.",
-    "당일 공매도 거래대금 ÷ 직전 40관측일 평균 공매도 거래대금",
-    "오늘 2억원, 직전 평균 1억원이면 2÷1 = 2배입니다.",
+    "기준일 공매도 거래대금을 직전 40개 관측일의 평균 공매도 거래대금과 비교한 값입니다.",
+    "기준일 공매도 거래대금 ÷ 직전 40관측일 평균 공매도 거래대금",
+    "기준일 2억원, 직전 평균 1억원이면 2÷1 = 2배입니다.",
     "공식 KRX 과열 지정 수치가 아닌 KSTOCK 내부 비교값입니다.",
   ),
   shortAveragePrice: metricHelp(
-    "당일 공매도 체결 전체의 수량가중 평균가격입니다.",
-    "당일 공매도 거래대금 ÷ 당일 공매도 체결수량",
+    "기준일 공매도 체결 전체의 수량가중 평균가격입니다.",
+    "기준일 공매도 거래대금 ÷ 기준일 공매도 체결수량",
     "거래대금 2억원, 체결수량 10,000주면 20,000원입니다.",
     "현재 남아 있는 공매도 포지션의 평단가가 아닙니다.",
   ),
   loanChange5d: metricHelp(
     "기준일 대차계약 잔량이 5개 관측일 전보다 얼마나 변했는지 보여줍니다.",
-    "(현재 대차잔고 - 5일 전 대차잔고) ÷ 5일 전 대차잔고 × 100",
+    "(기준일 대차잔고 - 5관측일 전 대차잔고) ÷ 5관측일 전 대차잔고 × 100",
     "100만주에서 120만주가 되면 (120-100)÷100×100 = +20%입니다.",
     "대차잔고는 실제 공매도 잔고나 앞으로 매도될 물량이 아닙니다.",
   ),
@@ -556,10 +557,10 @@ export function PublicStockFullChartView({
             <RailRows
               rows={[
                 { key: "pattern", label: "차트 특징", value: <ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={originalOptions} loading={publishedPattern.loading} /> },
-                { key: "gap20", label: helpLabel("20일선 거리", RAIL_HELP.gap20), value: displayNumber(detail?.gap20, 2) },
-                { key: "gap60", label: helpLabel("60일선 거리", RAIL_HELP.gap60), value: displayNumber(detail?.gap60, 2) },
-                ...(atr === null ? [] : [{ key: "atr14", label: helpLabel("14일 변동성(ATR)", RAIL_HELP.atr14), value: `${formatNumber(atr, 2)}%` }]),
-                { key: "volume-ratio", label: helpLabel("거래량 비율", RAIL_HELP.volumeRatio), value: numberValue(detail?.vol_ratio) === null ? "미관측" : `${formatNumber(detail?.vol_ratio, 2)}배` },
+                { key: "gap20", label: helpLabel(NUMERIC_FIELD_CONFIG.gap20.label, RAIL_HELP.gap20), value: `${(detail?.gap20 ?? 0) > 0 ? "+" : ""}${displayNumber(detail?.gap20, 2, "%")}` },
+                { key: "gap60", label: helpLabel(NUMERIC_FIELD_CONFIG.gap60.label, RAIL_HELP.gap60), value: `${(detail?.gap60 ?? 0) > 0 ? "+" : ""}${displayNumber(detail?.gap60, 2, "%")}` },
+                ...(atr === null ? [] : [{ key: "atr14", label: helpLabel(NUMERIC_FIELD_CONFIG.atr.label, RAIL_HELP.atr14), value: `${formatNumber(atr, 2)}%` }]),
+                { key: "volume-ratio", label: helpLabel(NUMERIC_FIELD_CONFIG.vol_ratio.label, RAIL_HELP.volumeRatio), value: numberValue(detail?.vol_ratio) === null ? "미관측" : `${formatNumber(detail?.vol_ratio, 2)}배` },
               ]}
             />
           </section>
@@ -598,15 +599,15 @@ export function PublicStockFullChartView({
               rows={[
                 { key: "risk-score", label: helpLabel("KSTOCK 위험점수", RAIL_HELP.riskScore), value: displayNumber(anomalyRiskScore, 1), muted: numberValue(anomalyRiskScore) === null },
                 { key: "recommendation-penalty", label: helpLabel("추천 감점", RAIL_HELP.recommendationPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점", muted: anomalyPenalty === null },
-                { key: "short-trade-ratio", label: helpLabel("당일 거래량 비중", RAIL_HELP.shortTradeRatio), value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
+                { key: "short-trade-ratio", label: helpLabel("기준일 공매도 거래량 비중", RAIL_HELP.shortTradeRatio), value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
                 { key: "short-trade-ratio-5d", label: helpLabel("5일 평균 거래량 비중", RAIL_HELP.shortTradeRatio5d), value: displayNumber(shortTradeRatio5d, 2, "%"), muted: numberValue(shortTradeRatio5d) === null },
                 { key: "short-trade-ratio-20d", label: helpLabel("20일 평균 거래량 비중", RAIL_HELP.shortTradeRatio20d), value: displayNumber(shortTradeRatio20d, 2, "%"), muted: numberValue(shortTradeRatio20d) === null },
-                { key: "short-trade-value", label: helpLabel("당일 공매도 거래대금", RAIL_HELP.shortTradeValue), value: displayWon(shortTradeValue), muted: numberValue(shortTradeValue) === null },
-                { key: "short-trade-value-ratio", label: helpLabel("당일 거래대금 비중", RAIL_HELP.shortTradeValueRatio), value: displayNumber(shortTradeValueRatio, 2, "%"), muted: numberValue(shortTradeValueRatio) === null },
+                { key: "short-trade-value", label: helpLabel("기준일 공매도 거래대금", RAIL_HELP.shortTradeValue), value: displayWon(shortTradeValue), muted: numberValue(shortTradeValue) === null },
+                { key: "short-trade-value-ratio", label: helpLabel("기준일 공매도 거래대금 비중", RAIL_HELP.shortTradeValueRatio), value: displayNumber(shortTradeValueRatio, 2, "%"), muted: numberValue(shortTradeValueRatio) === null },
                 { key: "short-trade-value-40d", label: helpLabel("직전 40관측일 대비", RAIL_HELP.shortTradeValue40d), value: displayMultiple(shortTradeValue40dMultiple), muted: numberValue(shortTradeValue40dMultiple) === null },
-                { key: "short-average-price", label: helpLabel("당일 공매도 평균 체결가", RAIL_HELP.shortAveragePrice), value: displayPrice(shortAveragePrice), muted: numberValue(shortAveragePrice) === null },
+                { key: "short-average-price", label: helpLabel("기준일 공매도 평균 체결가", RAIL_HELP.shortAveragePrice), value: displayPrice(shortAveragePrice), muted: numberValue(shortAveragePrice) === null },
                 { key: "loan-change-5d", label: helpLabel("대차잔고 5일 변화", RAIL_HELP.loanChange5d), value: displaySignedPercent(loanChange), muted: numberValue(loanChange) === null },
-                { key: "loan-balance", label: helpLabel("현재 대차잔고", RAIL_HELP.loanBalance), value: numberValue(loanBalance) === null ? "미관측" : formatInteger(numberValue(loanBalance) as number), muted: numberValue(loanBalance) === null },
+                { key: "loan-balance", label: helpLabel("기준일 대차잔고", RAIL_HELP.loanBalance), value: numberValue(loanBalance) === null ? "미관측" : formatInteger(numberValue(loanBalance) as number), muted: numberValue(loanBalance) === null },
               ]}
             />
           </section>

@@ -81,7 +81,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 60,
     inputStep: 1,
-    detail: "TIGHT_BASE, BREAKOUT_READY, UP_CHANNEL, EARLY_TURN 등 분류된 유형 자체에 부여한 0~100점입니다.",
+    detail: "눌림·고점 근접·종가 상승 추세·흐름 회복 등 검색 조합 유형에 부여한 0~100점입니다. 캔들·선·영역 같은 차트 표시 방식의 점수가 아닙니다.",
   },
   {
     value: "trend_structure_score",
@@ -129,91 +129,91 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 10000,
     inputStep: 100,
-    detail: "최근 공개 스냅샷의 현재가입니다. 가격대 검색에 사용합니다.",
+    detail: "최근 공개 자료의 현재가입니다. 일봉 차트에서는 최신 거래일의 종가에 해당하며 실시간 호가가 아닙니다.",
   },
   {
     value: "gap5",
-    label: "5일선 거리",
+    label: "현재가와 5일선 거리",
     unit: "%",
     defaultOperator: "<=",
     defaultValue: 2,
     inputStep: 0.1,
-    detail: "현재가가 5일 이동평균선에서 떨어진 거리입니다. 선 근처는 아래·위 범위를 함께 지정합니다.",
+    detail: "(현재가−5일 이동평균선)÷5일 이동평균선×100입니다. +는 현재가가 선보다 높음, −는 낮음이며 기간 상승률이 아닙니다. 2% 이하는 선 아래 가격도 포함합니다.",
   },
   {
     value: "gap20",
-    label: "20일선 거리",
+    label: "현재가와 20일선 거리",
     unit: "%",
     defaultOperator: "<=",
     defaultValue: 3,
     inputStep: 0.1,
-    detail: "현재가가 20일 이동평균선에서 떨어진 거리입니다. +3%는 선보다 3% 위, -2%는 2% 아래이며, 근처 후보는 -2% 이상과 +3% 이하를 함께 추가합니다.",
+    detail: "(현재가−20일 이동평균선)÷20일 이동평균선×100입니다. +3%는 현재가가 선보다 3% 높음, −2%는 2% 낮음이며 20일간 상승률이 아닙니다. 선 근처는 −2% 이상과 +3% 이하처럼 아래·위 범위를 함께 지정합니다.",
   },
   {
     value: "gap60",
-    label: "60일선 거리",
+    label: "현재가와 60일선 거리",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 0,
     inputStep: 0.1,
-    detail: "현재가가 60일 이동평균선에서 떨어진 거리입니다. 0% 이상은 60일선 위, 0% 미만은 60일선 아래라는 뜻입니다.",
+    detail: "(현재가−60일 이동평균선)÷60일 이동평균선×100입니다. +는 현재가가 선보다 높음, −는 낮음이며 60일간 상승률이 아닙니다. 0% 이상은 선과 같거나 위에 있는 상태입니다.",
   },
   {
     value: "pullback20",
-    label: "20거래일 최고 종가 대비 조정폭",
+    label: "현재가의 20거래일 최고 종가 대비 하락률",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 3,
     inputStep: 0.1,
-    detail: "최신 일봉을 포함한 20거래일의 최고 종가 대비 하락률입니다. 장중 고가는 제외합니다. 3~12% 범위는 3% 이상과 12% 이하를 함께 추가합니다.",
+    detail: "(최근 20거래일 최고 종가−현재가)÷최고 종가×100입니다. 5%는 현재가가 그 최고 종가보다 5% 낮다는 뜻입니다. 최신 일봉을 포함하며 장중 고가는 제외합니다.",
   },
   {
     value: "rebound20",
-    label: "20거래일 최저 종가 대비 반등폭",
+    label: "현재가의 20거래일 최저 종가 대비 상승률",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 5,
     inputStep: 0.1,
-    detail: "최신 일봉을 포함한 20거래일의 최저 종가 대비 상승률입니다. 장중 저가는 제외합니다.",
+    detail: "(현재가−최근 20거래일 최저 종가)÷최저 종가×100입니다. 5%는 현재가가 그 최저 종가보다 5% 높다는 뜻입니다. 최신 일봉을 포함하며 장중 저가는 제외합니다.",
   },
   {
     value: "breakout_proximity_pct",
-    label: "40일 박스 상단까지 거리",
+    label: "현재가와 40일 박스 상단 거리",
     unit: "%",
     defaultOperator: "<=",
     defaultValue: 3,
     inputStep: 0.1,
-    detail: "현재가에서 40일 박스 상단까지 남은 거리입니다. 0% 부근은 상단 근처이며 음수는 이미 상단을 넘은 상태입니다.",
+    detail: "(40일 박스 상단−현재가)÷상단×100입니다. +3%는 현재가가 상단보다 3% 아래, −1%는 1% 위입니다. 현재가와 이평선 거리와는 부호 방향이 다릅니다.",
   },
   {
     value: "ma20_ma60_gap_pct",
-    label: "20·60일선 간격",
+    label: "20일선과 60일선 간격",
     unit: "%",
     defaultOperator: "<=",
     defaultValue: 2,
     inputStep: 0.1,
-    detail: "20일선이 60일선에서 떨어진 비율입니다. 0% 근처는 두 선이 모인 상태입니다.",
+    detail: "(20일선−60일선)÷60일선×100입니다. +는 20일선이 위, −는 아래입니다. 절댓값이 아니므로 2% 이하에는 −10%도 포함됩니다. 간격이 작은 후보는 −2% 이상과 +2% 이하처럼 범위를 지정합니다.",
   },
 ];
 
 export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "vol_ratio",
-    label: "최근 거래량 비율",
+    label: "5일·20일 평균 거래량 비율",
     unit: "배",
     defaultOperator: ">=",
     defaultValue: 1.2,
     inputStep: 0.1,
-    detail: "최근 5일 평균 거래량을 20일 평균으로 나눈 값입니다. 1배는 비슷함, 1.2배는 20% 증가, 1.5배는 50% 증가입니다.",
+    detail: "최근 5거래일 평균 거래량÷최근 20거래일 평균 거래량입니다. 1.2배는 5일 평균이 20일 평균보다 20% 많다는 뜻이며 전일 대비 증가율이 아닙니다. 20일 평균에는 최근 5일도 포함됩니다.",
   },
   {
     value: "atr",
-    label: "14일 평균 변동폭",
+    label: "14일 변동폭 비율(ATR)",
     unit: "%",
     defaultOperator: "<=",
     defaultValue: 4,
     inputStep: 0.1,
-    detail: "최근 14일의 하루 가격 변동폭을 현재가 대비 비율로 나타낸 ATR입니다. 낮을수록 비교적 조용하고, 5% 이상이면 흔들림이 큰 편입니다.",
+    detail: "일중 고가·저가와 전일 종가 간 차이를 반영한 14일 ATR을 최신 종가로 나눈 비율입니다. 하루 변동폭을 완화해 나타낸 값이며 14일간 상승률이나 하락률이 아닙니다.",
   },
   {
     value: "slope20",
@@ -253,7 +253,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
   },
   {
     value: "box_width_pct",
-    label: "40일 박스 폭",
+    label: "40일 박스 상·하단 폭",
     unit: "%",
     defaultOperator: "<=",
     defaultValue: 15,
@@ -262,7 +262,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
   },
   {
     value: "recent_large_drop_pct_20d",
-    label: "20거래일 종가 범위",
+    label: "20거래일 최고·최저 종가 차이",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 12,
@@ -271,7 +271,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
   },
   {
     value: "recent_large_drop_pct_60d",
-    label: "60거래일 종가 범위",
+    label: "60거래일 최고·최저 종가 차이",
     unit: "%",
     defaultOperator: ">=",
     defaultValue: 18,
@@ -341,10 +341,20 @@ export function numericRuleValueLabel(field: NumericField, value: number) {
 }
 
 export function metricChipLabel(rule: { field: NumericField; operator: RuleOperator; value: number }) {
-  return `${numericFieldLabel(rule.field)} ${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]}`;
+  if (["gap5", "gap20", "gap60"].includes(rule.field)) {
+    const line = `${rule.field.slice(3)}일선`;
+    if (rule.value > 0 && [">", ">="].includes(rule.operator)) return `현재가가 ${line}보다 ${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]} 높음`;
+    if (rule.value < 0 && ["<", "<="].includes(rule.operator)) return `현재가가 ${line}보다 ${numericRuleValueLabel(rule.field, -rule.value)} ${rule.operator === "<" ? "초과" : "이상"} 낮음`;
+  }
+  const signed = ["gap5", "gap20", "gap60", "ma20_ma60_gap_pct", "breakout_proximity_pct"].includes(rule.field) && rule.value > 0 ? "+" : "";
+  return `${numericFieldLabel(rule.field)} ${signed}${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]}`;
 }
 
 export function comparisonChipLabel(rule: { left: ComparisonField; operator: ComparisonOperator; right: ComparisonField; withinDays: number | null }) {
-  const base = `${COMPARISON_FIELD_LABELS[rule.left]} ${COMPARISON_OPERATOR_LABELS[rule.operator]} ${COMPARISON_FIELD_LABELS[rule.right]}`;
+  const left = `${COMPARISON_FIELD_LABELS[rule.left]}${rule.left === "current_price" ? "가" : "이"}`;
+  const right = COMPARISON_FIELD_LABELS[rule.right];
+  const base = rule.operator === ">" || rule.operator === "<"
+    ? `${left} ${right}보다 ${rule.operator === ">" ? "높음" : "낮음"}`
+    : `${left} ${right}${rule.right === "current_price" ? "를" : "을"} ${COMPARISON_OPERATOR_LABELS[rule.operator]}`;
   return rule.withinDays ? `${base} · 최근 ${rule.withinDays}거래일` : base;
 }

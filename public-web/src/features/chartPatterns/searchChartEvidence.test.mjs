@@ -17,6 +17,8 @@ test("combined search evidence uses observed dates and each percentage's denomin
   assert.equal(items.length, 4);
   assert.ok(items.every(item => item.overlay));
   assert.match(items[0].explanation, /19\.00%/);
+  assert.equal(items[1].label, "현재가가 20일선보다 10% 이상 높음");
+  assert.equal(items[1].overlay.measurements[0].label, "현재가 ↔ 20일선 +19.00%");
   assert.match(items[2].explanation, /4\.80% \(상단 기준\)/);
   assert.equal(items[0].overlay.marks[0].date, candles[0].date);
   assert.equal(items[0].overlay.marks[0].price, 100);
@@ -67,5 +69,5 @@ test("six-filter evidence uses actual regression, previous MA and 5-over-20 volu
   assert.match(result.items[3].label, /0.2%\/일 초과/);
   assert.equal(result.items[4].overlay.measurements[0].from.date, candles[18].date);
   assert.equal(result.items[4].overlay.measurements[0].to.price, 100.9);
-  assert.equal(result.items[5].label, "20일선 위 5일선");
+  assert.equal(result.items[5].label, "20일선이 5일선보다 높음");
 });

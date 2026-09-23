@@ -156,10 +156,10 @@ const SIGNAL_REASON_LABELS: Record<string, string> = {
   TIGHT_BASE: "눌림목 후보",
   UP_CHANNEL: "20·60거래일 종가 상승 추세",
   WEAK_MIXED: "방향성 혼조",
-  EXTENDED: "이평선에서 멀어짐",
+  EXTENDED: "현재가가 이평선보다 크게 높음",
   NONE: "차트 상태 미분류",
-  VOLUME_EXPANSION: "최근 거래량 증가",
-  VOLATILITY_EXPANSION: "최근 가격 변동폭 큼",
+  VOLUME_EXPANSION: "5일·20일 평균 거래량 비율 ≥ 1.5배",
+  VOLATILITY_EXPANSION: "14일 변동폭(ATR) 3.5% 이상",
   BOX_TOP_NEAR: "40일 박스 상단 근처",
   watch_until_official_evidence_ready: "공식 근거 확인 중",
 };
@@ -170,9 +170,9 @@ const CHART_CONDITION_LABELS: Record<string, string> = {
   TIGHT_BASE: "눌림목 후보",
   UP_CHANNEL: "20·60거래일 종가 상승 추세",
   WEAK_MIXED: "방향성 혼조",
-  EXTENDED: "이평선에서 멀어짐",
-  VOLUME_EXPANSION: "최근 거래량 증가",
-  VOLATILITY_EXPANSION: "최근 가격 변동폭 큼",
+  EXTENDED: "현재가가 이평선보다 크게 높음",
+  VOLUME_EXPANSION: "5일·20일 평균 거래량 비율 ≥ 1.5배",
+  VOLATILITY_EXPANSION: "14일 변동폭(ATR) 3.5% 이상",
   BOX_TOP_NEAR: "40일 박스 상단 근처",
   NONE: "차트 상태 미분류",
 };
@@ -242,7 +242,7 @@ export function sanitizePublicResearchText(value: string | null | undefined) {
 export function formatPublicSignalReason(value: string | null | undefined) {
   const text = String(value || "").trim();
   if (!text) return "";
-  return SIGNAL_REASON_LABELS[text] || sanitizePublicResearchText(text).replace(/\bgap20\b/g, "20일선 거리").replace(/\bATR\b/g, "ATR");
+  return SIGNAL_REASON_LABELS[text] || sanitizePublicResearchText(text).replace(/\bgap20\b/g, "현재가와 20일선 거리").replace(/\bATR\b/g, "ATR");
 }
 
 export function formatPublicChartCondition(value: string | null | undefined) {

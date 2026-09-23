@@ -131,6 +131,16 @@ drawn. The readout strip gets its own automatic grid row so the price pane retai
 the remaining viewport height on desktop and mobile.
 No search formula, match ranking, indicator definition or public data changes.
 
+Terminology review (September 23): distance names identify both values; signed
+MA gaps distinguish current position from a period return. Directional gap chips
+use explicit above/below wording only for bounds that imply that direction;
+cross-zero bounds retain signed values. Line comparisons read subject-first
+(`20일선이 5일선보다 높음`), volume names expose the 5/20-session means, and
+ATR/ranges distinguish volatility from returns. The detail metric rail reuses
+the same definitions and includes percent units. Quick-condition names describe
+their actual thresholds; a single stored crossing is not called a re-crossing.
+Historical short/loan observations use `기준일` rather than `오늘`.
+
 - BB defaults to close SMA20 ± 2 population standard deviations. BBW is
   `(upper-lower)/middle*100`, with separately configurable period/deviation.
 - RSI14 seeds average gains/losses from 14 changes, then uses Wilder smoothing.

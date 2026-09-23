@@ -138,7 +138,7 @@ const PATTERN_LABELS: Record<string, string> = {
   TIGHT_BASE: "눌림목 후보",
   UP_CHANNEL: "20·60거래일 종가 상승 추세",
   WEAK_MIXED: "방향성 혼조",
-  EXTENDED: "이평선에서 멀어짐",
+  EXTENDED: "현재가가 이평선보다 크게 높음",
   NONE: "차트 상태 미분류",
 };
 
@@ -146,7 +146,7 @@ const PATTERN_HELP: Record<string, string> = {
   BREAKOUT_READY: "최근 20거래일 최고 종가보다 0~4% 낮은 후보입니다. 고점 돌파 확정은 아닙니다.",
   EARLY_TURN: "이평선 혼조 상태에서 최근 20거래일 최저 종가 대비 5% 이상 반등하고 기울기·이격·ATR 조건을 충족한 후보입니다. 추세전환 확정은 아닙니다.",
   TIGHT_BASE: "20일선 대비 -2~+3%, 최근 20거래일 최고 종가 대비 3~12% 낮은 후보입니다. 기울기·ATR 조건도 적용하며 지지·반등 확정은 아닙니다.",
-  UP_CHANNEL: "20·60거래일 종가의 회귀 기울기가 각각 0.03%·0.01% 초과, 20일선 거리 -1.5~8%, 14일 ATR 3.8% 미만인 후보입니다. 매일 상승하거나 채널선이 확인됐다는 뜻은 아닙니다.",
+  UP_CHANNEL: "20·60거래일 종가의 회귀 기울기가 각각 0.03%/일·0.01%/일 초과, 현재가와 20일선 거리 -1.5~8%, 14일 ATR 3.8% 미만인 후보입니다. 매일 상승하거나 채널선이 확인됐다는 뜻은 아닙니다.",
   WEAK_MIXED: "이동평균선 배열이 섞여 방향이 뚜렷하지 않은 후보입니다. 실제 박스권 판정은 아닙니다.",
 };
 
@@ -253,7 +253,7 @@ const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   },
   {
     key: "support_check",
-    label: "20일선 재돌파 후 근접",
+    label: "20일선 상향 돌파 후 현재 근접",
     detail: "최근 10거래일 안에 종가가 20일선을 상향 돌파했고 지금은 20일선 -2~+2%인 후보입니다. 현재 선 아래일 수도 있으며 지지 확인 조건은 아닙니다.",
     patternName: "",
     metricRules: [
@@ -396,13 +396,13 @@ const SORT_LABELS: Record<string, string> = {
   trend_structure_score: "추세·가격 위치 점수",
   anomaly_penalty: "공매도·대차 감점",
   similarity: "리더 일간수익률 상관",
-  gap20: "20일선 거리",
-  gap60: "60일선 거리",
+  gap20: NUMERIC_FIELD_CONFIG.gap20.label,
+  gap60: NUMERIC_FIELD_CONFIG.gap60.label,
   ma120: "120일 평균가격",
-  atr: "14일 평균 변동폭",
-  vol_ratio: "최근 거래량 비율",
-  pullback20: "20거래일 최고 종가 대비 조정폭",
-  rebound20: "20거래일 최저 종가 대비 반등폭",
+  atr: NUMERIC_FIELD_CONFIG.atr.label,
+  vol_ratio: NUMERIC_FIELD_CONFIG.vol_ratio.label,
+  pullback20: NUMERIC_FIELD_CONFIG.pullback20.label,
+  rebound20: NUMERIC_FIELD_CONFIG.rebound20.label,
 };
 
 
@@ -2144,7 +2144,7 @@ export function ScannerPage() {
                   title={formatPatternLabel(primaryChartState(row))}
                   rows={[
                     { label: "차트 유형 점수", value: `${formatNumber(chartTypeScoreByCode.get(row.code), 1)}점` },
-                    { label: "20일선 거리", value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${formatNumber(row.gap20, 2)}%` : "미관측" },
+                    { label: NUMERIC_FIELD_CONFIG.gap20.label, value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${row.gap20 > 0 ? "+" : ""}${formatNumber(row.gap20, 2)}%` : "미관측" },
                     { label: "조건", value: chartConditions || "해당 없음" },
                   ]}
                 />
