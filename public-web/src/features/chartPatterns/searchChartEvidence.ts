@@ -84,6 +84,33 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       explanation = `박스 상단 ${price(upper)}원 · 하단 ${price(lower)}원 · ${NUMERIC_FIELD_CONFIG[field].label} ${pct(actual)} (${field === "box_width_pct" ? "하단" : "상단"} 기준)`;
       paths = [upper, ...(field === "box_width_pct" ? [lower] : [])].map((level) => ({ boundary: true, color: "#a16207", endLabel: level === upper ? "박스 상단" : "박스 하단", points: [point(candles[Math.max(0, candles.length - 40)], level, ""), current(level, "")] }));
       measurements = [{ from: current(field === "box_width_pct" ? lower : close, ""), to: current(upper, ""), label: field === "box_width_pct" ? `박스 상·하단 폭 ${pct(actual)}` : `현재가: 상단보다 ${pct(Math.abs(actual))} ${actual < 0 ? "위" : "아래"}`, color: "#a16207" }];
+    } else if (field === "recent_large_drop_pct_20d" || field === "recent_large_drop_pct_60d") {
+      const period = field.endsWith("20d") ? 20 : 60, bars = candles.slice(-period);
+      if (bars.length < period || bars.some((bar) => !positive(bar.close))) return null;
+      const highest = bars.reduce((best, bar) => bar.close! >= best.close! ? bar : best);
+      const lowest = bars.reduce((best, bar) => bar.close! <= best.close! ? bar : best);
+      actual = (highest.close! - lowest.close!) / highest.close! * 100;
+      explanation = `${period}거래일 최고 종가 ${price(highest.close!)}원 · 최저 종가 ${price(lowest.close!)}원 · 차이 ${pct(actual)} (최고 종가 기준)`;
+      paths = ([{ bar: highest, name: "최고", color: "#be123c" }, { bar: lowest, name: "최저", color: "#1d4ed8" }]).map(({bar, name, color}) => ({
+        label: `${period}일 ${name} 종가`, endLabel: `${period}일 ${name} 종가`, color,
+        points: [point(bars[0], bar.close!, ""), current(bar.close!, "")],
+      }));
+      marks = [point(highest, highest.close!, `${displayPatternDate(highest.date)} 최고 종가`), point(lowest, lowest.close!, `${displayPatternDate(lowest.date)} 최저 종가`)];
+      measurements = [{ from: current(lowest.close!, ""), to: current(highest.close!, ""), label: `${period}일 최고·최저 종가 차이 ${pct(actual)} (최고 종가 기준)`, color: "#475569" }];
+    } else if (field === "atr") {
+      const observed = source.atr ?? context.values?.atr;
+      if (!number(observed) || observed < 0 || (source.atr_definition ?? context.values?.atr_definition) !== "wilder_true_range_14_v1") return null;
+      const previous = candles[candles.length - 2];
+      if (!positive(previous?.close) || !positive(last.high) || !positive(last.low) || last.high < last.low) return null;
+      actual = observed;
+      const high = Math.max(last.high, previous.close), low = Math.min(last.low, previous.close);
+      const tr = high - low, atrPrice = close * actual / 100;
+      explanation = `14일 ATR ${price(atrPrice)}원 ÷ 기준 종가 ${price(close)}원 = ${pct(actual)} · 기준일 TR ${price(tr)}원`;
+      return { actual, explanation,
+        paths: [], marks: [current(high, "기준일 TR 상단"), current(low, "기준일 TR 하단")],
+        measurements: [{ from: current(low, ""), to: current(high, ""), label: `기준일 TR ${price(tr)}원`, color: "#7c3aed" }],
+        readouts: [{ label: NUMERIC_FIELD_CONFIG.atr.label, value: pct(actual), context: "TR은 당일 고가·저가와 전일 종가를 포함한 폭입니다. ATR은 이를 완화한 값이며 예상 가격 범위가 아닙니다.",
+          barUnit: "원", bars: [{ label: "14일 ATR", value: atrPrice }, { label: "기준일 TR", value: tr }] }] };
     } else if (field === "slope20" || field === "slope60") {
       const period = Number(field.slice(5)), bars = candles.slice(-period);
       if (bars.length < period || bars.some((bar) => !positive(bar.close))) return null;
@@ -117,7 +144,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       return { actual, explanation, paths: [], marks: [], readouts: [{ label: NUMERIC_FIELD_CONFIG.vol_ratio.label, value: `${actual.toFixed(2)}배`, context: explanation,
         bars: [{ label: "5일 평균", value: shortMean }, { label: "20일 평균", value: longMean }] }] };
     } else return null;
-    const expected = source[field];
+    const expected = source[field] ?? context.values?.[field];
     const tolerance = field.startsWith("slope") ? 0.0002 : field.endsWith("_slope") ? 0.001 : 0.025;
     if (number(expected) && Math.abs(actual - expected) > tolerance) return null;
     return { actual, explanation, paths, marks, measurements };
@@ -161,7 +188,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const matches = (!hasScannerValue || number(scannerValue)) && value && number(criterionValue) && ({ ">=": criterionValue >= Number(threshold), ">": criterionValue > Number(threshold), "<=": criterionValue <= Number(threshold), "<": criterionValue < Number(threshold) }[operator]);
     if (matches) {
       addGeometry(`metric:${raw}`, label, value);
-      Object.assign(items[items.length - 1], { help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : "가격 차트" });
+      Object.assign(items[items.length - 1], { help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : field === "atr" ? "변동폭 비교" : "가격 차트" });
     } else {
       const observed = hasScannerValue ? scannerValue : source[field] ?? context.values?.[field];
       const basis = hasScannerValue ? "검색 당시" : definition.unit === "점" ? "현재 값 · 검색 당시 값 없음" : "공개 자료";

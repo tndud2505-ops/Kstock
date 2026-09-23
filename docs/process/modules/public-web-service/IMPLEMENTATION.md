@@ -113,8 +113,13 @@ All selected numeric and line-relationship conditions remain in the menu. Standa
 20/60-session close slopes draw the actual fitted regression line, normalized by
 the period's mean close and labeled `%/일`; MA changes measure the latest versus
 previous trading day's MA. Volume ratios compare actual 5/20-session means in a
-separate bar readout, without changing the volume-indicator setting. Other numeric
-conditions, including scores and ATR, show observed values above the chart;
+separate bar readout, without changing the volume-indicator setting. ATR compares
+the saved Wilder ATR magnitude with the latest gap-aware true range in KRW bars;
+its price arrow explicitly measures that day's TR, never an expected price band.
+20/60-session closing ranges draw highest/lowest close levels and date marks,
+with a solid double-headed difference arrow using the highest close as denominator.
+All measurement connectors are solid. Other numeric conditions, including scores,
+show observed values above the chart;
 scanner navigation retains the exact effective score used for that result.
 Direct entry labels score evidence as the current value with no search-time value;
 an explicitly missing scanner observation never falls back to a current value.

@@ -92,6 +92,40 @@ test("price crossings draw a close line, allow equality before crossing and reje
   assert.equal(result.overlay.marks[0].price,100);
   assert.equal(build({candles:bars},input,{...analysis,asOf:"20260919"},options,params,context).items[0].overlay,null);
 });
+test("closing ranges use highest close denominator regardless of extrema order", () => {
+  for (const descending of [true,false]) {
+    const bars=Array.from({length:60},(_,i)=>({date:new Date(Date.UTC(2026,6,i+1)).toISOString().slice(0,10),close:descending?200-i:100+i,ma20:100,ma60:90}));
+    const last=bars.at(-1);
+    const input={...facts,source:{current_price:last.close,ma20:100,ma60:90}};
+    const {items}=build({candles:bars},input,{...analysis,asOf:last.date},options,new URLSearchParams("rule=recent_large_drop_pct_20d:>=:0&rule=recent_large_drop_pct_60d:>=:0"));
+    for (const [i,period] of [20,60].entries()) {
+      const values=bars.slice(-period).map(b=>b.close), high=Math.max(...values), low=Math.min(...values);
+      const overlay=items[i].overlay;
+      assert.ok(overlay);
+      assert.equal(overlay.measurements[0].from.price,low);
+      assert.equal(overlay.measurements[0].to.price,high);
+      assert.ok(overlay.measurements[0].label.includes(((high-low)/high*100).toFixed(2)));
+      assert.notEqual(overlay.paths[0].color,overlay.paths[1].color);
+    }
+  }
+});
+
+test("ATR graphic compares the saved Wilder magnitude with the actual gap-aware daily TR", () => {
+  const bars=[...candles.slice(0,-1),{...candles.at(-1),high:124,low:120,close:122}];
+  const source={...facts.source,current_price:122,atr:2,atr_definition:"wilder_true_range_14_v1"};
+  const result=build({candles:bars},{...facts,source},analysis,options,new URLSearchParams("rule=atr:<=:3&rule=ma20_ma60_gap_pct:>=:0"));
+  const atr=result.items[0].overlay;
+  assert.deepEqual(atr.readouts[0].bars.map(b=>b.value),[2.44,6]);
+  assert.equal(atr.readouts[0].barUnit,"원");
+  assert.equal(atr.measurements[0].from.price,118); // previous close below today's low
+  assert.equal(atr.measurements[0].to.price,124);
+  assert.match(atr.measurements[0].label,/기준일 TR/);
+  const gap=result.items[1].overlay;
+  assert.deepEqual(gap.paths.map(p=>p.endLabel),["60일선","20일선"]);
+  assert.notEqual(gap.paths[0].lineKey,gap.paths[1].lineKey);
+  assert.equal(gap.measurements[0].label,"20일선 ↔ 60일선 +11.11%");
+});
+
 test("six-filter evidence uses actual regression, previous MA and 5-over-20 volume; preserves scanner score", () => {
   const bars = candles.map((bar, index) => ({ ...bar, ma5: 95, ma20: 99 + index * 0.1, volume: index >= 15 ? 200 : 100 }));
   const source = { ...facts.source, ma5: 95, ma20: 100.9, slope20: 0.9132, ma20_slope: 0.0992, vol_ratio: 1.6, box_width_pct: 56.25 };

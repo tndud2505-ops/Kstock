@@ -32,7 +32,7 @@ export type StockChartOverlay = {
   paths: { points: { date: string; price: number }[]; boundary?: boolean; label?: string; color?: string; endLabel?: string; lineKey?: MaKey }[];
   marks: { date: string; price: number; label: string; color?: string; barOffset?: number; kind?: "crossing" }[];
   measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey }[];
-  readouts?: { label: string; value: string; context?: string; bars?: { label: string; value: number }[] }[];
+  readouts?: { label: string; value: string; context?: string; barUnit?: string; bars?: { label: string; value: number }[] }[];
 };
 type IndicatorToggleKey = MaKey | "foreignAvg" | "boxUpper" | "boxLower";
 type ChartColorTargetKey = IndicatorToggleKey | "drawing";
@@ -932,7 +932,7 @@ export function StockPriceChart({
         {searchOverlays.flatMap((overlay) => (overlay.readouts || []).map((reading, index) => <div key={`${overlay.id}-${index}`} className="chart-evidence-reading" data-condition-readout={overlay.id}>
           <div><strong>{reading.label} <b>{reading.value}</b></strong>{!reading.bars && reading.context ? <small>{reading.context}</small> : null}</div>
           {reading.bars ? <div className="chart-volume-comparison" aria-label={reading.context}>
-            {reading.bars.map((bar, barIndex) => <div key={bar.label}><span>{bar.label}</span><span className="volume-comparison-track"><i style={{ width: `${bar.value / Math.max(...reading.bars!.map((item) => item.value), 1) * 100}%`, background: barIndex ? "#64748b" : "#2563eb" }} /></span><span>{formatNumber(bar.value, 0)}주</span></div>)}
+            {reading.bars.map((bar, barIndex) => <div key={bar.label}><span>{bar.label}</span><span className="volume-comparison-track"><i style={{ width: `${bar.value / Math.max(...reading.bars!.map((item) => item.value), 1) * 100}%`, background: barIndex ? "#64748b" : "#2563eb" }} /></span><span>{formatNumber(bar.value, 0)}{reading.barUnit || "주"}</span></div>)}
           </div> : null}
         </div>))}
       </div> : null}

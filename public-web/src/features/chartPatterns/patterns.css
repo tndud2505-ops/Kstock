@@ -126,7 +126,7 @@
 .search-condition-controls .pattern-menu-explanation { margin-left: 25px; }
 .search-condition-controls .pattern-menu-explanation p { font-size: 12px; line-height: 1.7; }
 .chart-price-measurement path { fill: none; stroke: currentColor; vector-effect: non-scaling-stroke; }
-.chart-price-measurement .measurement-guide { stroke-dasharray: 2 4; stroke-width: 1; opacity: .6; }
+.chart-price-measurement .measurement-guide { stroke-dasharray: none; stroke-width: 1; opacity: .6; }
 .chart-price-measurement .measurement-bracket { stroke-width: 2; stroke-linejoin: round; }
 .chart-pattern-overlay .measurement-leader { fill: none; stroke-width: 1; opacity: .75; vector-effect: non-scaling-stroke; }
 @media (max-width: 640px) {
