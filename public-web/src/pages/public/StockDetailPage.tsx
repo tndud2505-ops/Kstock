@@ -14,23 +14,15 @@ import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 import { readScannerMatchContext } from "./scannerMatchContext";
-import { readPatternOptions, writePatternOptions, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { readPatternOptions } from "../../features/chartPatterns/patternPresentation";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const patternOptions = useMemo(() => readPatternOptions(searchParams), [searchParams]);
   const [period, setPeriod] = useState<number>(() => patternOptions.lookback);
-  const changePatternOptions = (options: PatternOptions) => {
-    const next = writePatternOptions(new URLSearchParams(searchParams), options);
-    next.set("shape_window", String(options.lookback));
-    next.set("shape_recent", String(options.recent));
-    if (options.stage !== "active") next.set("shape_stage", options.stage);
-    if (options.volume) next.set("shape_volume", "1");
-    setSearchParams(next, { replace: true });
-  };
   // Keep the same calculation history across the supported 60/120/240-bar views.
   const fetchedPeriod = Math.max(240, period, patternOptions.lookback);
   const detailQuery = useQuery({
@@ -115,7 +107,6 @@ export function StockDetailPage() {
         code={code}
         searchQuery={scannerMatch?.query ?? location.search}
         patternOptions={patternOptions}
-        onPatternOptionsChange={changePatternOptions}
         scannerMatch={scannerMatch}
         detailData={detailQuery.data}
         detailError={detailQuery.isError}

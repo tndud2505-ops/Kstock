@@ -14,6 +14,8 @@ Use this index before reading individual daily files.
   help and agreed representative priority. The second user-requested release
   adds actual search-condition drawings with individual/all/exclusive toggles;
   ambiguous visual forms remain deferred for discussion.
+  User feedback then unified analysis/search checkboxes and added named MA lines,
+  endpoint distance brackets and simpler setup explanations.
 
 - [2026-09-22 — optional daily volume](2026-09-22.md): Made volume selectable
   in the stock-detail indicator menu and added draggable price/indicator pane

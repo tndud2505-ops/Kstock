@@ -101,10 +101,13 @@ MA distances, 20-session close-high pullback/close-low rebound, 40-session box
 distance/width and simple price/MA above-below relations use actual dated candles
 and saved box levels. Percent denominators are explicit. A mismatch with saved
 source values, missing history or unsatisfied condition disables that overlay.
-The four setup combinations show their full numeric criteria; their chart marks
-cover the price/MA components, not an invented slope/ATR/volume geometry.
-Coincident labels are deduplicated and offset; every condition remains separately
-toggleable. Manual analysis and drawing remain independently available.
+The four setup combinations show their price measurements first and keep full
+numeric criteria in `수치와 기준`; no slope/ATR/volume geometry is invented.
+MA traces use indicator colors and direct names. Distances use capped vertical
+measurements with horizontal guides to real price anchors. Rebound/pullback use
+dated extreme-close baselines, without an extra close zigzag or diagonal return
+line. Duplicate geometry is suppressed; displaced labels retain leader lines.
+Analysis uses the same checkbox UI and shares visibility for overlapping kinds.
 
 Deferred for the user's later discussion: drawings for crossing-event timing and
 holding duration, standalone regression/MA slope, ATR/volume and score filters,
@@ -745,17 +748,18 @@ required files, public routes, Pages config, and forbidden operator API wiring.
 The stock-search back button sits between the brand and stock name. Workspace tools have 44px
 targets and labelled drawing actions. Each indicator and the drawing menu has
 an adjacent color input, retaining the existing saved color/annotation storage.
-Detail analysis loads and verifies without a prior pattern selection. It
-preserves a matching selection, otherwise displays the first matching saved
-result without rewriting the URL; only explicit selection changes the kind.
+Detail analysis loads and verifies without a prior pattern selection. Its
+checkboxes change display state only and never rewrite the original search URL.
 Analysis history is retained when the visible chart period changes.
 
 ### Unified chart analysis menu (2026-09-21)
 
-The approved concept combines pattern selection and overlay visibility in one
-toolbar menu. Selecting an observed pattern shows its real saved coordinates;
-`표시 안 함` hides them. Each option contains its stage and a short dated evidence
-line. Analysis no longer opens a rail, range selector or separate checkbox.
+The September 23 feedback replaces exclusive pattern selection / `표시 안 함`
+with the same per-item checkboxes and all/on/off/exclusive controls as search
+conditions. Multiple observed patterns can be shown together. Both menus share
+visibility by pattern kind, so a searched pattern cannot remain visibly drawn
+after being unchecked in the other menu. Each option retains its own collapsed
+explanation and stage. Toggling an item keeps its menu open.
 The existing default 120-bar/recent-10 analysis remains internal; incoming scanner
 query conditions remain authoritative, preserving the result the visitor opened.
 No detector, stored result or data formula changed. Pan/zoom changes only the view.
@@ -765,7 +769,7 @@ keyboard +/− and two-finger pinch handle zoom. Stock information keeps its rai
 ### Contextual pattern explanation (2026-09-21)
 
 The compact analysis menu includes a collapsed `[pattern] 설명 보기` disclosure
-for the current verified match. It reuses the pattern definition and explains the
+for each verified match. It reuses the pattern definition and explains the
 saved stage in plain language, with the existing matching schematic labelled as
 a shape example (solid price path, dotted boundaries). It does not restore the full tutorial, range picker
-or separate overlay checkbox. Empty/loading/error results have no explanation.
+or range picker. Empty/loading/error results have no explanation.

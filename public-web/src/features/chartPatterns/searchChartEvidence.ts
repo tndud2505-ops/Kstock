@@ -5,7 +5,7 @@ import { PATTERN_LABELS, SETUP_LABELS, matchingPattern, patternStageLabel, displ
   type PatternAnalysis, type PatternOptions } from "./patternPresentation";
 import type { ChartFacts } from "./publishedAnalysis";
 
-export type SearchChartEvidence = { id: string; label: string; explanation: string; overlay: StockChartOverlay | null };
+export type SearchChartEvidence = { id: string; label: string; explanation: string; details?: string; overlay: StockChartOverlay | null };
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const positive = (value: unknown): value is number => number(value) && value > 0;
 const price = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
@@ -16,7 +16,9 @@ const metricLabels: Record<string, string> = { current_price: "현재가", gap5:
   ma20_ma60_gap_pct: "20·60일선 간격", breakout_proximity_pct: "40일 박스 상단까지 거리", box_width_pct: "40일 박스 폭" };
 const operators: Record<string, string> = { ">=": "이상", ">": "초과", "<=": "이하", "<": "미만" };
 const colors = ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"];
-type Geometry = { actual: number; explanation: string; paths: StockChartOverlay["paths"]; marks: StockChartOverlay["marks"] };
+const lineColors: Record<string, string> = { current_price: "#334155", ma5: "#b45309", ma20: "#047857", ma60: "#7c3aed", ma120: "#be185d" };
+const signedPct = (value: number) => `${value > 0 ? "+" : ""}${pct(value)}`;
+type Geometry = { actual: number; explanation: string; paths: StockChartOverlay["paths"]; marks: StockChartOverlay["marks"]; measurements?: StockChartOverlay["measurements"] };
 
 /** Display evidence from saved observations and actual candles, never classify or rescore. */
 export function buildSearchChartEvidence(chart: PublicStockChart | null | undefined, facts: ChartFacts | undefined,
@@ -29,7 +31,8 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
   const point = (bar: PublicStockCandle, value: number, label: string) => ({ date: bar.date, price: value, label });
   const current = (value: number, label: string) => ({ date, price: value, label });
   const fieldValue = (field: string, bar: PublicStockCandle | undefined) => field === "current_price" ? bar?.close : bar?.[field as keyof PublicStockCandle];
-  const line = (field: string, bars = candles.slice(-60)) => ({ label: maLabels[field], points: bars.flatMap((bar) => {
+  const maKey = (field: string) => ["ma5", "ma20", "ma60", "ma120"].includes(field) ? field as "ma5" | "ma20" | "ma60" | "ma120" : undefined;
+  const line = (field: string, bars = candles.slice(-60)) => ({ label: maLabels[field], endLabel: maLabels[field], color: lineColors[field], lineKey: maKey(field), points: bars.flatMap((bar) => {
     const value = fieldValue(field, bar); return positive(value) ? [{ date: bar.date, price: value }] : [];
   }) });
   const aligned = positive(close) && positive(source.current_price) && Math.abs(close - source.current_price) < 0.011
@@ -39,7 +42,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
   const geometry = (field: string): Geometry | null => {
     if (!last || !positive(close) || !aligned) return null;
     let actual: number, explanation: string;
-    let paths: StockChartOverlay["paths"] = [], marks: StockChartOverlay["marks"] = [];
+    let paths: StockChartOverlay["paths"] = [], marks: StockChartOverlay["marks"] = [], measurements: StockChartOverlay["measurements"] = [];
     if (field === "current_price") {
       actual = close; explanation = `종가 ${price(close)}원`;
       marks = [current(close, explanation)];
@@ -50,8 +53,8 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       if (!positive(a) || !positive(b)) return null;
       actual = (a - b) / b * 100;
       explanation = `${maLabels[left]} ${price(a)}원 · ${maLabels[right]} ${price(b)}원 · (${price(a)} − ${price(b)}) ÷ ${price(b)} = ${pct(actual)}`;
-      paths = [line(right), ...(left !== "current_price" ? [line(left)] : []), { points: [current(a, ""), current(b, "")], boundary: true }];
-      marks = [current(a, `${metricLabels[field]} ${pct(actual)}`)];
+      paths = [line(right), ...(left !== "current_price" ? [line(left)] : [])];
+      measurements = [{ from: current(b, ""), to: current(a, ""), label: `${left === "current_price" ? maLabels[right] + " 대비" : "20·60일선 간격"} ${signedPct(actual)}`, color: lineColors[right], lineKey: maKey(right) }];
     } else if (field === "pullback20" || field === "rebound20") {
       const bars = candles.slice(-20);
       if (bars.length < 20 || bars.some((bar) => !positive(bar.close))) return null;
@@ -59,23 +62,26 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       const extreme = bars.reduce((best, bar) => (high ? bar.close! >= best.close! : bar.close! <= best.close!) ? bar : best);
       actual = (high ? extreme.close! - close : close - extreme.close!) / extreme.close! * 100;
       explanation = `${displayPatternDate(bars[0].date)}~${displayPatternDate(date)} · ${high ? "최고" : "최저"} 종가 ${price(extreme.close!)}원 → 종가 ${price(close)}원 · ${high ? "조정" : "반등"} ${pct(actual)} (${high ? "최고" : "최저"} 종가 기준)`;
-      paths = [line("current_price", bars), { points: [point(extreme, extreme.close!, ""), current(close, "")], boundary: true }];
-      marks = [point(extreme, extreme.close!, high ? "20일 최고 종가" : "20일 최저 종가"), current(close, `${high ? "조정" : "반등"} ${pct(actual)}`)];
+      const color = high ? "#b45309" : "#2563eb";
+      const reference = high ? "20일 최고 종가" : "20일 최저 종가";
+      paths = [{ label: reference, color, boundary: true, points: [point(extreme, extreme.close!, ""), current(extreme.close!, "")] }];
+      marks = [{ ...point(extreme, extreme.close!, reference), color }];
+      measurements = [{ from: point(extreme, extreme.close!, ""), to: current(close, ""), label: `${high ? "고점 대비 조정" : "저점 대비 반등"} ${pct(actual)}`, color }];
     } else if (field === "breakout_proximity_pct" || field === "box_width_pct") {
       const upper = source.box_upper, lower = source.box_lower;
       if (!positive(upper) || !positive(lower)) return null;
       actual = field === "box_width_pct" ? (upper - lower) / lower * 100 : (upper - close) / upper * 100;
       explanation = `박스 상단 ${price(upper)}원 · 하단 ${price(lower)}원 · ${metricLabels[field]} ${pct(actual)} (${field === "box_width_pct" ? "하단" : "상단"} 기준)`;
-      paths = [upper, ...(field === "box_width_pct" ? [lower] : [])].map((level) => ({ boundary: true, points: [point(candles[Math.max(0, candles.length - 40)], level, ""), current(level, "")] }));
-      marks = [current(field === "box_width_pct" ? upper : close, `${metricLabels[field]} ${pct(actual)}`)];
+      paths = [upper, ...(field === "box_width_pct" ? [lower] : [])].map((level) => ({ boundary: true, color: "#a16207", endLabel: level === upper ? "박스 상단" : "박스 하단", points: [point(candles[Math.max(0, candles.length - 40)], level, ""), current(level, "")] }));
+      measurements = [{ from: current(field === "box_width_pct" ? lower : close, ""), to: current(upper, ""), label: `${field === "box_width_pct" ? "박스 폭" : "상단까지"} ${pct(actual)}`, color: "#a16207" }];
     } else return null;
     const expected = source[field];
     if (number(expected) && Math.abs(actual - expected) > 0.025) return null;
-    return { actual, explanation, paths, marks };
+    return { actual, explanation, paths, marks, measurements };
   };
   const addGeometry = (id: string, label: string, value: Geometry | null) => items.push({ id, label,
     explanation: value?.explanation || "검색 기준과 일봉이 일치하는 자료가 필요합니다.",
-    overlay: value ? { id, label, paths: value.paths, marks: value.marks } : null });
+    overlay: value ? { id, label, paths: value.paths, marks: value.marks, measurements: value.measurements } : null });
 
   for (const kind of [...new Set([options.kind, ...options.facts])].filter(Boolean) as Array<Exclude<PatternOptions["kind"], "">>) {
     const match = matchingPattern(analysis, { ...options, kind });
@@ -95,9 +101,10 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const components = (setupFields[setup] || []).map(geometry);
     const available = facts?.status === "ok" && facts.setups.includes(setup) && components.length && components.every(Boolean);
     const label = SETUP_LABELS[setup], id = `setup:${setup}`;
-    const proof = (setupProof[setup] || []).map(([field, name, criterion]) => `${name} ${number(source[field]) ? source[field].toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : "미관측"}${field === "vol_ratio" ? "배" : "%"} (${criterion})`).join(" · ");
-    items.push({ id, label, explanation: available ? `${setup === "EARLY_TURN" ? "이평선 혼조 · " : ""}${proof}\n차트: 이동평균선과 가격 위치` : "검색 기준과 일봉이 일치하는 자료가 필요합니다.",
-      overlay: available ? { id, label, paths: components.flatMap((item) => item!.paths), marks: components.flatMap((item) => item!.marks) } : null });
+    const proof = (setupProof[setup] || []).map(([field, name, criterion]) => `${name} ${number(source[field]) ? source[field].toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : "미관측"}${field === "vol_ratio" ? "배" : "%"} · 기준 ${criterion}`).join("\n");
+    items.push({ id, label, explanation: available ? components.flatMap((item) => item!.measurements?.map((measurement) => measurement.label) || []).join("\n") : "검색 기준과 일봉이 일치하는 자료가 필요합니다.",
+      details: available ? `${setup === "EARLY_TURN" ? "이평선 혼조\n" : ""}${proof}` : undefined,
+      overlay: available ? { id, label, paths: components.flatMap((item) => item!.paths), marks: components.flatMap((item) => item!.marks), measurements: components.flatMap((item) => item!.measurements || []) } : null });
   }
   for (const raw of [...new Set(params.getAll("rule"))]) {
     const [field, operator, threshold] = raw.split(":");
@@ -116,7 +123,8 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const label = `${maLabels[left]} ${operator === ">" ? "＞" : "＜"} ${maLabels[right]}`;
     const valid = aligned && positive(a) && positive(b) && (operator === ">" ? a > b : a < b);
     addGeometry(`compare:${raw}`, label, valid ? { actual: a! - b!, explanation: `${maLabels[left]} ${price(a as number)}원 · ${maLabels[right]} ${price(b as number)}원`,
-      paths: [line(left), line(right)], marks: [current(a as number, label)] } : null);
+      paths: [left, right].filter((field) => field !== "current_price").map((field) => line(field)), marks: [],
+      measurements: [{ from: current(b as number, ""), to: current(a as number, ""), label, color: lineColors[right], lineKey: maKey(right) }] } : null);
   }
-  return { items: items.map((item, index) => ({ ...item, overlay: item.overlay ? { ...item.overlay, id: item.id, color: colors[index % colors.length], search: true } : null })), deferred };
+  return { items: items.map((item, index) => ({ ...item, overlay: item.overlay ? { ...item.overlay, id: item.id, color: item.overlay.color || colors[index % colors.length], search: true } : null })), deferred };
 }

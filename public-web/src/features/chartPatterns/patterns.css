@@ -51,7 +51,7 @@
 .chart-pattern-overlay .pattern-observed-path { fill: none; stroke: var(--info); stroke-width: 2.4; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .chart-pattern-overlay .pattern-observed-boundary { fill: none; stroke: var(--info); stroke-width: 1.7; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
 .chart-pattern-overlay circle { fill: var(--surface); stroke: var(--info); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.chart-pattern-overlay text { fill: var(--info); stroke: var(--surface); stroke-width: 3px; paint-order: stroke; font-size: 10px; font-weight: 700; }
+.chart-pattern-overlay text { fill: var(--info); stroke: var(--surface); stroke-width: 3px; paint-order: stroke; font-size: 11px; font-weight: 700; }
 .classic-pattern-panel button:focus-visible, .pattern-inspector button:focus-visible, .pattern-option-row select:focus-visible { outline: 2px solid var(--info); outline-offset: 3px; }
 @media (max-width: 900px) {
   .pattern-family-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -95,7 +95,7 @@
 .chart-characteristics-help small { display: block; color: #b8c4d6; }
 .chart-characteristics-help p { margin: 4px 0; color: #b8c4d6; }
 .chart-search-match { color: #93c5fd; font-size: 11px; font-weight: 500; }
-.chart-search-menu .search-condition-controls { left: auto; right: 0; width: min(420px, calc(100vw - 24px)); max-height: min(580px, 70dvh); overflow-y: auto; padding: 12px; }
+.chart-tools-menu .search-condition-controls { left: auto; right: 0; width: min(420px, calc(100vw - 24px)); max-height: min(580px, 70dvh); overflow-y: auto; padding: 12px; }
 .search-condition-actions { display: flex; gap: 12px; }
 .search-condition-date { margin: 9px 0; color: #64748b; font-size: 11px; }
 .search-condition-row { padding: 10px 0; border-top: 1px solid #e2e8f0; }
@@ -105,6 +105,15 @@
 .search-condition-copy strong { font-size: 12px; line-height: 1.5; }
 .search-condition-copy small { color: #475569; font-size: 11px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
 .search-condition-only { margin: 6px 0 0 23px; font-size: 11px; }
+.search-condition-details { margin: 8px 0 0 25px; font-size: 12px; }
+.search-condition-details summary { cursor: pointer; }
+.search-condition-details p { white-space: pre-line; font-size: 11px; line-height: 1.9; color: #475569; }
+.search-condition-controls .pattern-menu-explanation { margin-left: 25px; }
+.search-condition-controls .pattern-menu-explanation p { font-size: 12px; line-height: 1.7; }
+.chart-price-measurement path { fill: none; stroke: currentColor; vector-effect: non-scaling-stroke; }
+.chart-price-measurement .measurement-guide { stroke-dasharray: 2 4; stroke-width: 1; opacity: .6; }
+.chart-price-measurement .measurement-bracket { stroke-width: 1.6; }
+.chart-pattern-overlay .measurement-leader { fill: none; stroke-width: 1; opacity: .75; vector-effect: non-scaling-stroke; }
 @media (max-width: 640px) {
-  .stock-price-chart-workspace .chart-search-menu .search-condition-controls { left: 8px; right: 8px; width: auto; }
+  .stock-price-chart-workspace .chart-tools-menu .search-condition-controls { left: 8px; right: 8px; width: auto; }
 }

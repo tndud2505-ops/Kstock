@@ -20,7 +20,11 @@ test("combined search evidence uses observed dates and each percentage's denomin
   assert.match(items[2].explanation, /4\.80% \(상단 기준\)/);
   assert.equal(items[0].overlay.marks[0].date, candles[0].date);
   assert.equal(items[0].overlay.marks[0].price, 100);
-  assert.equal(items[0].overlay.marks[1].price, 119);
+  assert.equal(items[0].overlay.measurements[0].to.price, 119);
+  assert.equal(items[1].overlay.measurements[0].from.price, 100);
+  assert.equal(items[1].overlay.measurements[0].to.price, 119);
+  assert.equal(items[1].overlay.paths[0].endLabel, "20일선");
+  assert.notEqual(items[0].overlay.measurements[0].color, items[1].overlay.measurements[0].color);
 });
 test("changed input, missing history and failed criteria never fabricate evidence", () => {
   const params = new URLSearchParams("rule=rebound20:>=:10");

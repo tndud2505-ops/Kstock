@@ -14,11 +14,12 @@ import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, of
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
-import { availablePatternMatches, readPatternOptions, displayPatternDate, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { availablePatternMatches, readPatternOptions, displayPatternDate, PATTERN_LABELS, patternStageLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
-import { observedPatternOverlay, PatternInspector } from "../../features/chartPatterns/PatternInspector";
+import { PatternInspector } from "../../features/chartPatterns/PatternInspector";
+import { observedPatternOverlay } from "../../features/chartPatterns/patternOverlay";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
-import { buildSearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
+import { buildSearchChartEvidence, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
 import { SearchConditionControls } from "../../features/chartPatterns/SearchConditionControls";
 
 const MIN_RENDERABLE_CANDLES = 20;
@@ -258,7 +259,6 @@ export function PublicStockFullChartView({
   code,
   searchQuery = "",
   patternOptions,
-  onPatternOptionsChange,
   scannerMatch,
   detailData,
   detailError,
@@ -275,7 +275,6 @@ export function PublicStockFullChartView({
   code: string;
   searchQuery?: string;
   patternOptions: PatternOptions;
-  onPatternOptionsChange: (options: PatternOptions) => void;
   scannerMatch?: ScannerMatchContext | null;
   detailData: PublicStockDetail | null | undefined;
   detailError: boolean;
@@ -292,17 +291,24 @@ export function PublicStockFullChartView({
   const detail = normalizePublicStockDetail(detailData);
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
-  const [hiddenSearchConditions, setHiddenSearchConditions] = useState<Set<string>>(() => new Set());
-  const [patternVisible, setPatternVisible] = useState(false);
+  const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
   const patternAnalysis = publishedPattern.analysis;
   const availableMatches = useMemo(() => availablePatternMatches(patternAnalysis, patternOptions), [patternAnalysis, patternOptions]);
-  const matchedPattern = availableMatches.find((match) => match.kind === (patternOptions.kind || patternOptions.facts[0])) ?? availableMatches[0] ?? null;
-  const observedOverlay = useMemo(() => observedPatternOverlay(matchedPattern), [matchedPattern]);
   const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch),
     [chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch]);
-  const searchOverlays = useMemo(() => searchEvidence.items.flatMap((item) => item.overlay && !hiddenSearchConditions.has(item.id) ? [item.overlay] : []),
-    [searchEvidence, hiddenSearchConditions]);
+  const analysisItems = useMemo<SearchChartEvidence[]>(() => availableMatches.map((match) => {
+    const id = `pattern:${match.kind}`;
+    return { id, label: PATTERN_LABELS[match.kind], explanation: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`,
+      overlay: { ...observedPatternOverlay(match)!, id } };
+  }), [availableMatches]);
+  const isOverlayVisible = (id: string) => overlayVisibility[id] ?? searchEvidence.items.some((item) => item.id === id && item.overlay);
+  const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
+  const changeVisibility = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => ({
+    ...previous, ...Object.fromEntries(items.map((item) => [item.id, !hidden.has(item.id)])),
+  }));
+  const searchOverlays = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => search.id === item.id))]
+    .flatMap((item) => item.overlay && isOverlayVisible(item.id) ? [item.overlay] : []);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
   const latestClose = numberValue(latest?.close);
@@ -449,11 +455,10 @@ export function PublicStockFullChartView({
                 onPeriodChange={onPeriodChange}
                 availableWindows={[60, 120, 240]}
                 workspaceMode
-                patternOverlay={patternVisible ? observedOverlay : null}
                 searchOverlays={searchOverlays}
                 toolbarActions={<>
-                  <SearchConditionControls items={searchEvidence.items} hidden={hiddenSearchConditions} onChange={setHiddenSearchConditions} loading={publishedPattern.loading} asOf={displayPatternDate(latest?.date)} />
-                  <PatternInspector options={patternOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} matches={availableMatches} match={matchedPattern} loading={publishedPattern.loading} visible={patternVisible} onToggle={setPatternVisible} onRetry={publishedPattern.retry} />
+                  <SearchConditionControls items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => changeVisibility(searchEvidence.items, hidden)} loading={publishedPattern.loading} asOf={displayPatternDate(latest?.date)} />
+                  <PatternInspector analysis={patternAnalysis} matches={availableMatches} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={(hidden) => changeVisibility(analysisItems, hidden)} loading={publishedPattern.loading} onRetry={publishedPattern.retry} />
                   <button type="button" aria-expanded={infoOpen} aria-controls="stock-full-chart-rail-body" onClick={() => setInfoOpen((open) => !open)}>종목정보</button>
                 </>}
               />

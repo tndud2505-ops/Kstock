@@ -936,9 +936,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in ("봉 수 부족", "불러오기 실패", "scan.resume", "patternStageLabel(match)"):
             self.assertIn(token, controls)
         self.assertNotIn("<PatternHelp", inspector)
-        self.assertIn("matches.map", inspector)
+        self.assertIn("SearchConditionControls", inspector)
         self.assertNotIn("PATTERN_GROUPS.map", inspector)
-        self.assertIn("observedPatternOverlay", inspector)
+        full_chart = (PUBLIC_WEB / "src" / "pages" / "public" / "PublicStockFullChartView.tsx").read_text(encoding="utf-8")
+        self.assertIn("observedPatternOverlay(match)", full_chart)
 
     def test_scanner_unifies_quick_choices_and_groups_themes_with_industries(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")

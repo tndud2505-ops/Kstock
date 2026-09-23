@@ -29,8 +29,9 @@ export type StockChartOverlay = {
   label: string;
   color?: string;
   search?: boolean;
-  paths: { points: { date: string; price: number }[]; boundary?: boolean; label?: string }[];
-  marks: { date: string; price: number; label: string }[];
+  paths: { points: { date: string; price: number }[]; boundary?: boolean; label?: string; color?: string; endLabel?: string; lineKey?: MaKey }[];
+  marks: { date: string; price: number; label: string; color?: string }[];
+  measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey }[];
 };
 type IndicatorToggleKey = MaKey | "foreignAvg" | "boxUpper" | "boxLower";
 type ChartColorTargetKey = IndicatorToggleKey | "drawing";
@@ -436,20 +437,45 @@ export function StockPriceChart({
       return { x: chartView.plotted[0].x + (index - start) * chartView.candleHitWidth, y };
     };
     // Keep offscreen endpoints and clip paths, so zoom/pan never invent new anchors.
-    const seenLabels = new Set<string>();
-    const labelsByDate = new Map<string, number>();
-    return [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays].map((overlay) => ({ ...overlay,
-      paths: overlay.paths.map((path) => ({ ...path, d: buildPath(path.points.map(project).filter((point): point is { x: number; y: number } => point !== null)) })),
-      marks: overlay.marks.flatMap((mark) => {
+    const seenLabels = new Set<string>(), seenPaths = new Set<string>(), seenMeasurements = new Set<string>();
+    let measurementSlot = 0;
+    const overlays = [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays].map((overlay) => {
+      const labels: { label: string; color?: string; point: { x: number; y: number }; labelY: number; circle: boolean; date: string; price: number }[] = [];
+      const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark)) => {
         const key = `${mark.date}:${mark.price}:${mark.label}`;
-        if (seenLabels.has(key)) return [];
+        if (!anchor || anchor.x < PADDING.left || anchor.x > width - PADDING.right || anchor.y < PADDING.top || anchor.y > chartView.priceBottom || seenLabels.has(key)) return;
         seenLabels.add(key);
-        const offset = labelsByDate.get(mark.date) || 0;
-        labelsByDate.set(mark.date, offset + 1);
-        return [{ ...mark, point: project(mark), labelOffset: offset * 14 }];
-      }).filter((mark) => mark.point !== null),
-    }));
-  }, [candles, chartView, patternOverlay, searchOverlays]);
+        labels.push({ ...mark, color: mark.color || overlay.color, point: anchor, labelY: anchor.y - 9, circle });
+      };
+      const paths = overlay.paths.flatMap((path) => {
+        path = { ...path, color: path.lineKey ? lineColors[path.lineKey] : path.color };
+        const key = JSON.stringify([path.points, path.color || overlay.color, path.boundary]);
+        if (seenPaths.has(key)) return [];
+        seenPaths.add(key);
+        const end = path.points[path.points.length - 1];
+        if (end && path.endLabel) addLabel({ ...end, label: path.endLabel, color: path.color }, false);
+        return [{ ...path, d: buildPath(path.points.map(project).filter((point): point is { x: number; y: number } => point !== null)) }];
+      });
+      overlay.marks.forEach((mark) => addLabel(mark, true));
+      const measurements = (overlay.measurements || []).flatMap((measurement) => {
+        measurement = { ...measurement, color: measurement.lineKey ? lineColors[measurement.lineKey] : measurement.color };
+        const key = JSON.stringify(measurement);
+        const from = project(measurement.from), to = project(measurement.to);
+        if (!from || !to || to.x < PADDING.left || to.x > width - PADDING.right || seenMeasurements.has(key)) return [];
+        seenMeasurements.add(key);
+        const x = Math.max(PADDING.left + 110, to.x - 18 - measurementSlot++ * 20);
+        addLabel({ ...measurement.to, label: measurement.label, color: measurement.color }, false, { x: x - 7, y: (from.y + to.y) / 2 });
+        return [{ ...measurement, from: { ...from, price: measurement.from.price }, to: { ...to, price: measurement.to.price }, x }];
+      });
+      return { ...overlay, paths, labels, measurements };
+    });
+    // Labels move, price anchors do not. Leaders keep close MA levels identifiable.
+    const labels = overlays.flatMap((overlay) => overlay.labels).sort((a, b) => a.labelY - b.labelY);
+    const spacing = Math.min(19, (chartView.priceBottom - PADDING.top - 24) / Math.max(1, labels.length));
+    labels.forEach((label, index) => { label.labelY = Math.max(PADDING.top + 12, label.labelY, index ? labels[index - 1].labelY + spacing : 0); });
+    for (let index = labels.length - 1; index >= 0; index--) labels[index].labelY = Math.min(labels[index].labelY, index === labels.length - 1 ? chartView.priceBottom - 5 : labels[index + 1].labelY - spacing);
+    return overlays;
+  }, [candles, chartView, patternOverlay, searchOverlays, lineColors]);
   const disclosureDateKeys = useMemo(
     () => new Set(disclosureDates.map(disclosureDateKey).filter(Boolean)),
     [disclosureDates],
@@ -1037,11 +1063,17 @@ export function StockPriceChart({
             {observedOverlays.map((observedOverlay) => (
               <g key={observedOverlay.id} className="chart-pattern-overlay" data-pattern-id={observedOverlay.id} data-search-condition={observedOverlay.search ? observedOverlay.id : undefined} pointerEvents="none" clipPath={`url(#${overlayClipId})`}>
                 <title>{observedOverlay.label} · 실제 일봉의 날짜와 가격에 맞춘 보조선</title>
-                {observedOverlay.paths.map((path, index) => <path key={index} style={{ stroke: observedOverlay.color }} className={path.boundary ? "pattern-observed-boundary" : "pattern-observed-path"} d={path.d}><title>{path.label || observedOverlay.label}</title></path>)}
-                {observedOverlay.marks.map((mark, index) => mark.point ? <g key={`${mark.date}-${index}`} data-date={mark.date} data-price={mark.price}>
-                  <circle style={{ fill: observedOverlay.color }} cx={mark.point.x} cy={mark.point.y} r="3.5"><title>{`${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}`}</title></circle>
-                  <text style={{ fill: observedOverlay.color }} x={mark.point.x} y={Math.max(PADDING.top + 11, Math.min(chartView.priceBottom - 4, mark.point.y - 8 - mark.labelOffset))} textAnchor={mark.point.x > width - PADDING.right - 130 ? "end" : mark.point.x < PADDING.left + 130 ? "start" : "middle"}>{mark.label}</text>
-                </g> : null)}
+                {observedOverlay.paths.map((path, index) => <path key={index} style={{ stroke: path.color || observedOverlay.color }} className={path.boundary ? "pattern-observed-boundary" : "pattern-observed-path"} d={path.d}><title>{path.label || observedOverlay.label}</title></path>)}
+                {observedOverlay.measurements.map((measurement, index) => <g key={index} className="chart-price-measurement" style={{ color: measurement.color }}>
+                  <title>{measurement.label} · {formatNumber(measurement.from.price, 0)} → {formatNumber(measurement.to.price, 0)}</title>
+                  <path className="measurement-guide" d={`M${measurement.from.x},${measurement.from.y} H${measurement.x} M${measurement.to.x},${measurement.to.y} H${measurement.x}`} />
+                  <path className="measurement-bracket" d={`M${measurement.x - 4},${measurement.from.y} h8 M${measurement.x},${measurement.from.y} V${measurement.to.y} M${measurement.x - 4},${measurement.to.y} h8`} />
+                </g>)}
+                {observedOverlay.labels.map((mark, index) => <g key={`${mark.date}-${index}`} data-date={mark.date} data-price={mark.price}>
+                  {mark.circle ? <circle style={{ fill: mark.color, stroke: mark.color }} cx={mark.point.x} cy={mark.point.y} r="3"><title>{`${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}`}</title></circle> : null}
+                  {Math.abs(mark.labelY - mark.point.y) > 14 ? <path className="measurement-leader" style={{ stroke: mark.color }} d={`M${mark.point.x},${mark.point.y} L${mark.point.x - 4},${mark.labelY + 3}`} /> : null}
+                  <text style={{ fill: mark.color }} x={mark.point.x} y={mark.labelY} textAnchor={mark.point.x > width - PADDING.right - 150 ? "end" : mark.point.x < PADDING.left + 150 ? "start" : "middle"}>{mark.label}</text>
+                </g>)}
               </g>
             ))}
             {annotations.map((annotation) => {

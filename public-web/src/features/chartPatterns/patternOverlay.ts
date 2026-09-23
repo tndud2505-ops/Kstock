@@ -5,6 +5,7 @@ export function observedPatternOverlay(match: PatternMatch | null): StockChartOv
   if (!match) return null;
   return {
     id: match.id,
+    color: ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"][Object.keys(PATTERN_LABELS).indexOf(match.kind) % 6],
     label: `${PATTERN_LABELS[match.kind]} · ${patternStageLabel(match)} · ${displayPatternDate(match.asOf)} 기준`,
     paths: [
       { points: match.trace, label: "실제 극점과 관측 종가 연결" },
