@@ -4,8 +4,10 @@ import { observedPatternOverlay } from "./patternOverlay";
 import { PATTERN_LABELS, SETUP_LABELS, matchingPattern, patternStageLabel, displayPatternDate, candleDateKey,
   type PatternAnalysis, type PatternOptions } from "./patternPresentation";
 import type { ChartFacts } from "./publishedAnalysis";
+import { NUMERIC_FIELD_CONFIG, metricChipLabel, comparisonChipLabel, COMPARISON_OPERATOR_HELP, type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator } from "./searchConditionDefinitions";
+import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
 
-export type SearchChartEvidence = { id: string; label: string; explanation: string; details?: string; overlay: StockChartOverlay | null };
+export type SearchChartEvidence = { id: string; label: string; explanation: string; details?: string; help?: string; presentation?: string; overlay: StockChartOverlay | null };
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const positive = (value: unknown): value is number => number(value) && value > 0;
 const price = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
@@ -18,11 +20,12 @@ const operators: Record<string, string> = { ">=": "이상", ">": "초과", "<=":
 const colors = ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"];
 const lineColors: Record<string, string> = { current_price: "#334155", ma5: "#b45309", ma20: "#047857", ma60: "#7c3aed", ma120: "#be185d" };
 const signedPct = (value: number) => `${value > 0 ? "+" : ""}${pct(value)}`;
-type Geometry = { actual: number; explanation: string; paths: StockChartOverlay["paths"]; marks: StockChartOverlay["marks"]; measurements?: StockChartOverlay["measurements"] };
+type Geometry = { actual: number; explanation: string; paths: StockChartOverlay["paths"]; marks: StockChartOverlay["marks"]; measurements?: StockChartOverlay["measurements"]; readouts?: StockChartOverlay["readouts"] };
+export type SearchEvidenceContext = { values?: Record<string, unknown>; scannerValues?: Record<string, number | null> };
 
 /** Display evidence from saved observations and actual candles, never classify or rescore. */
 export function buildSearchChartEvidence(chart: PublicStockChart | null | undefined, facts: ChartFacts | undefined,
-  analysis: PatternAnalysis, options: PatternOptions, params: URLSearchParams) {
+  analysis: PatternAnalysis, options: PatternOptions, params: URLSearchParams, context: SearchEvidenceContext = {}) {
   const items: SearchChartEvidence[] = [], deferred: string[] = [];
   const candles = chart?.candles || [], last = candles[candles.length - 1];
   const source = facts?.source || {};
@@ -74,19 +77,52 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       explanation = `박스 상단 ${price(upper)}원 · 하단 ${price(lower)}원 · ${metricLabels[field]} ${pct(actual)} (${field === "box_width_pct" ? "하단" : "상단"} 기준)`;
       paths = [upper, ...(field === "box_width_pct" ? [lower] : [])].map((level) => ({ boundary: true, color: "#a16207", endLabel: level === upper ? "박스 상단" : "박스 하단", points: [point(candles[Math.max(0, candles.length - 40)], level, ""), current(level, "")] }));
       measurements = [{ from: current(field === "box_width_pct" ? lower : close, ""), to: current(upper, ""), label: `${field === "box_width_pct" ? "박스 폭" : "상단까지"} ${pct(actual)}`, color: "#a16207" }];
+    } else if (field === "slope20" || field === "slope60") {
+      const period = Number(field.slice(5)), bars = candles.slice(-period);
+      if (bars.length < period || bars.some((bar) => !positive(bar.close))) return null;
+      const xMean = (period - 1) / 2, yMean = bars.reduce((sum, bar) => sum + bar.close!, 0) / period;
+      const slope = bars.reduce((sum, bar, index) => sum + (index - xMean) * (bar.close! - yMean), 0)
+        / bars.reduce((sum, _, index) => sum + (index - xMean) ** 2, 0);
+      actual = slope / Math.abs(yMean) * 100;
+      const start = yMean - slope * xMean, end = yMean + slope * xMean;
+      const label = `${period}일 종가 회귀선 ${signedPct(actual)}/일`, color = period === 20 ? "#b45309" : "#7c3aed";
+      paths = [{ points: [point(bars[0], start, ""), current(end, "")], color, endLabel: label, label }];
+      marks = [];
+      explanation = `${displayPatternDate(bars[0].date)}~${displayPatternDate(date)} · 하루 ${price(slope)}원 ÷ 평균 종가 ${price(yMean)}원 = ${signedPct(actual)}/일`;
+    } else if (field === "ma20_slope" || field === "ma60_slope") {
+      const key = field.replace("_slope", ""), previous = candles[candles.length - 2];
+      const before = fieldValue(key, previous), after = fieldValue(key, last);
+      if (!previous || !positive(before) || !positive(after)) return null;
+      actual = (after / before - 1) * 100;
+      paths = [line(key)];
+      marks = [{ ...point(previous, before, `직전 ${maLabels[key]}`), color: lineColors[key] }];
+      measurements = [{ from: point(previous, before, ""), to: current(after, ""), label: `${maLabels[key]} 전일 대비 ${signedPct(actual)}`, color: lineColors[key], lineKey: maKey(key) }];
+      explanation = `${displayPatternDate(previous.date)} ${price(before)}원 → ${displayPatternDate(date)} ${price(after)}원 · ${signedPct(actual)}`;
+    } else if (field === "vol_ratio") {
+      const bars = candles.slice(-20);
+      if (bars.length < 20 || bars.some((bar) => !number(bar.volume) || bar.volume! < 0)) return null;
+      const longMean = bars.reduce((sum, bar) => sum + bar.volume!, 0) / 20;
+      const shortMean = bars.slice(-5).reduce((sum, bar) => sum + bar.volume!, 0) / 5;
+      if (!positive(longMean)) return null;
+      actual = shortMean / longMean;
+      if (number(source.vol_ratio) && Math.abs(actual - source.vol_ratio) > 0.005) return null;
+      explanation = `5일 평균 ${price(shortMean)}주 ÷ 20일 평균 ${price(longMean)}주 = ${actual.toFixed(2)}배`;
+      return { actual, explanation, paths: [], marks: [], readouts: [{ label: NUMERIC_FIELD_CONFIG.vol_ratio.label, value: `${actual.toFixed(2)}배`, context: explanation,
+        bars: [{ label: "5일 평균", value: shortMean }, { label: "20일 평균", value: longMean }] }] };
     } else return null;
     const expected = source[field];
-    if (number(expected) && Math.abs(actual - expected) > 0.025) return null;
+    const tolerance = field.startsWith("slope") ? 0.0002 : field.endsWith("_slope") ? 0.001 : 0.025;
+    if (number(expected) && Math.abs(actual - expected) > tolerance) return null;
     return { actual, explanation, paths, marks, measurements };
   };
   const addGeometry = (id: string, label: string, value: Geometry | null) => items.push({ id, label,
     explanation: value?.explanation || "검색 기준과 일봉이 일치하는 자료가 필요합니다.",
-    overlay: value ? { id, label, paths: value.paths, marks: value.marks, measurements: value.measurements } : null });
+    overlay: value ? { id, label, paths: value.paths, marks: value.marks, measurements: value.measurements, readouts: value.readouts } : null });
 
   for (const kind of [...new Set([options.kind, ...options.facts])].filter(Boolean) as Array<Exclude<PatternOptions["kind"], "">>) {
     const match = matchingPattern(analysis, { ...options, kind });
     const label = PATTERN_LABELS[kind], overlay = observedPatternOverlay(match);
-    items.push({ id: `pattern:${kind}`, label, overlay,
+    items.push({ id: `pattern:${kind}`, label, overlay, help: PATTERN_EXPLANATIONS[kind],
       explanation: match ? `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인${match.volumeRatio !== null ? ` · 돌파일 거래량 ${match.volumeRatio.toFixed(2)}배` : ""}`
         : "검색에 해당한 패턴 좌표를 확인할 수 없습니다." });
   }
@@ -101,30 +137,47 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const components = (setupFields[setup] || []).map(geometry);
     const available = facts?.status === "ok" && facts.setups.includes(setup) && components.length && components.every(Boolean);
     const label = SETUP_LABELS[setup], id = `setup:${setup}`;
-    const proof = (setupProof[setup] || []).map(([field, name, criterion]) => `${name} ${number(source[field]) ? source[field].toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : "미관측"}${field === "vol_ratio" ? "배" : "%"} · 기준 ${criterion}`).join("\n");
+    const proof = (setupProof[setup] || []).map(([field, name, criterion]) => `${name} ${number(source[field]) ? source[field].toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : "미관측"}${field === "vol_ratio" ? "배" : field.startsWith("slope") ? "%/일" : "%"} · 기준 ${criterion}${field.startsWith("slope") ? "/일" : ""}`).join("\n");
     items.push({ id, label, explanation: available ? components.flatMap((item) => item!.measurements?.map((measurement) => measurement.label) || []).join("\n") : "검색 기준과 일봉이 일치하는 자료가 필요합니다.",
-      details: available ? `${setup === "EARLY_TURN" ? "이평선 혼조\n" : ""}${proof}` : undefined,
+      help: SETUP_DETAILS[setup], details: available ? `${setup === "EARLY_TURN" ? "이평선 혼조\n" : ""}${proof}` : undefined,
       overlay: available ? { id, label, paths: components.flatMap((item) => item!.paths), marks: components.flatMap((item) => item!.marks), measurements: components.flatMap((item) => item!.measurements || []) } : null });
   }
   for (const raw of [...new Set(params.getAll("rule"))]) {
     const [field, operator, threshold] = raw.split(":");
-    if (!(field in metricLabels) || !(operator in operators) || !Number.isFinite(Number(threshold))) { deferred.push(raw); continue; }
-    const unit = field === "current_price" ? "원" : "%";
-    const label = `${metricLabels[field]} ${threshold}${unit} ${operators[operator]}`;
+    const definition = NUMERIC_FIELD_CONFIG[field as NumericField];
+    if (!definition || !(operator in operators) || !Number.isFinite(Number(threshold))) { deferred.push(raw); items.push({ id: `metric:${raw}`, label: `${field} ${threshold} ${operators[operator] || operator}`, explanation: "조건 자료 확인 필요", presentation: "자료 확인", overlay: null }); continue; }
+    const label = metricChipLabel({ field: field as NumericField, operator: operator as RuleOperator, value: Number(threshold) });
+    const hasScannerValue = Object.prototype.hasOwnProperty.call(context.scannerValues || {}, field);
+    const scannerValue = context.scannerValues?.[field];
     const value = geometry(field);
     const criterionValue = number(source[field]) ? source[field] : value?.actual;
-    const matches = value && number(criterionValue) && ({ ">=": criterionValue >= Number(threshold), ">": criterionValue > Number(threshold), "<=": criterionValue <= Number(threshold), "<": criterionValue < Number(threshold) }[operator]);
-    addGeometry(`metric:${raw}`, label, matches ? value : null);
+    const matches = (!hasScannerValue || number(scannerValue)) && value && number(criterionValue) && ({ ">=": criterionValue >= Number(threshold), ">": criterionValue > Number(threshold), "<=": criterionValue <= Number(threshold), "<": criterionValue < Number(threshold) }[operator]);
+    if (matches) {
+      addGeometry(`metric:${raw}`, label, value);
+      Object.assign(items[items.length - 1], { help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : "가격 차트" });
+    } else {
+      const observed = hasScannerValue ? scannerValue : source[field] ?? context.values?.[field];
+      const basis = hasScannerValue ? "검색 당시" : definition.unit === "점" ? "현재 값 · 검색 당시 값 없음" : "공개 자료";
+      const valueText = number(observed) ? `${observed.toLocaleString("ko-KR", { maximumFractionDigits: field.includes("slope") ? 4 : 2 })}${definition.unit}` : hasScannerValue ? "미관측" : "자료 확인 필요";
+      const id = `metric:${raw}`;
+      const note = definition.unit === "점" ? "점수는 가격 좌표가 아닌 수치로 표시합니다." : "가격선 대신 공개 수치를 표시합니다.";
+      const fulfills = number(observed) && ({ ">=": observed >= Number(threshold), ">": observed > Number(threshold), "<=": observed <= Number(threshold), "<": observed < Number(threshold) }[operator]);
+      items.push({ id, label, help: definition.detail, explanation: `${basis} ${valueText}${number(observed) && !fulfills ? " · 기준 불충족" : ""}`, details: note, presentation: number(observed) ? "수치" : "자료 확인",
+        overlay: number(observed) ? { id, label, paths: [], marks: [], readouts: [{ label: definition.label, value: valueText, context: `${basis} · 기준 ${threshold}${definition.unit} ${operators[operator]}` }] } : null });
+    }
   }
   for (const raw of [...new Set(params.getAll("compare"))]) {
     const [left, operator, right] = raw.split(":");
-    if (!(left in maLabels) || !(right in maLabels) || ![">", "<"].includes(operator)) { deferred.push(raw); continue; }
+    if (!(left in maLabels) || !(right in maLabels) || !(operator in COMPARISON_OPERATOR_HELP)) { deferred.push(raw); continue; }
     const a = fieldValue(left, last), b = fieldValue(right, last);
-    const label = `${maLabels[left]} ${operator === ">" ? "＞" : "＜"} ${maLabels[right]}`;
-    const valid = aligned && positive(a) && positive(b) && (operator === ">" ? a > b : a < b);
+    const within = raw.split(":")[3];
+    const label = comparisonChipLabel({ left: left as ComparisonField, operator: operator as ComparisonOperator, right: right as ComparisonField, withinDays: within ? Number(within) : null });
+    const valid = [">", "<"].includes(operator) && aligned && positive(a) && positive(b) && (operator === ">" ? a > b : a < b);
     addGeometry(`compare:${raw}`, label, valid ? { actual: a! - b!, explanation: `${maLabels[left]} ${price(a as number)}원 · ${maLabels[right]} ${price(b as number)}원`,
       paths: [left, right].filter((field) => field !== "current_price").map((field) => line(field)), marks: [],
       measurements: [{ from: current(b as number, ""), to: current(a as number, ""), label, color: lineColors[right], lineKey: maKey(right) }] } : null);
+    Object.assign(items[items.length - 1], { help: COMPARISON_OPERATOR_HELP[operator as ComparisonOperator], presentation: valid ? "가격 차트" : "자료 확인" });
+    if (!valid && operator.startsWith("cross_")) { items[items.length - 1].explanation = "검색 조건 유지 · 교차 시점의 차트 표시는 준비 중입니다."; deferred.push(raw); }
   }
   return { items: items.map((item, index) => ({ ...item, overlay: item.overlay ? { ...item.overlay, id: item.id, color: item.overlay.color || colors[index % colors.length], search: true } : null })), deferred };
 }

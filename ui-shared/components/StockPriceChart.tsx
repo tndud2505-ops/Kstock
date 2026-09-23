@@ -32,6 +32,7 @@ export type StockChartOverlay = {
   paths: { points: { date: string; price: number }[]; boundary?: boolean; label?: string; color?: string; endLabel?: string; lineKey?: MaKey }[];
   marks: { date: string; price: number; label: string; color?: string }[];
   measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey }[];
+  readouts?: { label: string; value: string; context?: string; bars?: { label: string; value: number }[] }[];
 };
 type IndicatorToggleKey = MaKey | "foreignAvg" | "boxUpper" | "boxLower";
 type ChartColorTargetKey = IndicatorToggleKey | "drawing";
@@ -927,6 +928,15 @@ export function StockPriceChart({
         </div>
       </div>
 
+      {searchOverlays.some((overlay) => overlay.readouts?.length) ? <div className="chart-evidence-readings" aria-label="검색 조건 수치 근거">
+        {searchOverlays.flatMap((overlay) => (overlay.readouts || []).map((reading, index) => <div key={`${overlay.id}-${index}`} className="chart-evidence-reading" data-condition-readout={overlay.id}>
+          <div><strong>{reading.label} <b>{reading.value}</b></strong>{!reading.bars && reading.context ? <small>{reading.context}</small> : null}</div>
+          {reading.bars ? <div className="chart-volume-comparison" aria-label={reading.context}>
+            {reading.bars.map((bar, barIndex) => <div key={bar.label}><span>{bar.label}</span><span className="volume-comparison-track"><i style={{ width: `${bar.value / Math.max(...reading.bars!.map((item) => item.value), 1) * 100}%`, background: barIndex ? "#64748b" : "#2563eb" }} /></span><span>{formatNumber(bar.value, 0)}주</span></div>)}
+          </div> : null}
+        </div>))}
+      </div> : null}
+
       <div
         ref={chartContainerRef}
         tabIndex={workspaceMode ? 0 : undefined}
@@ -1062,12 +1072,16 @@ export function StockPriceChart({
             <defs><clipPath id={overlayClipId}><rect x={PADDING.left} y={PADDING.top} width={width - PADDING.left - PADDING.right} height={chartView.priceBottom - PADDING.top} /></clipPath></defs>
             {observedOverlays.map((observedOverlay) => (
               <g key={observedOverlay.id} className="chart-pattern-overlay" data-pattern-id={observedOverlay.id} data-search-condition={observedOverlay.search ? observedOverlay.id : undefined} pointerEvents="none" clipPath={`url(#${overlayClipId})`}>
-                <title>{observedOverlay.label} · 실제 일봉의 날짜와 가격에 맞춘 보조선</title>
+                <title>{observedOverlay.label}{observedOverlay.paths.length || observedOverlay.measurements.length ? " · 실제 일봉의 날짜와 가격에 맞춘 보조선" : ""}</title>
                 {observedOverlay.paths.map((path, index) => <path key={index} style={{ stroke: path.color || observedOverlay.color }} className={path.boundary ? "pattern-observed-boundary" : "pattern-observed-path"} d={path.d}><title>{path.label || observedOverlay.label}</title></path>)}
                 {observedOverlay.measurements.map((measurement, index) => <g key={index} className="chart-price-measurement" style={{ color: measurement.color }}>
                   <title>{measurement.label} · {formatNumber(measurement.from.price, 0)} → {formatNumber(measurement.to.price, 0)}</title>
                   <path className="measurement-guide" d={`M${measurement.from.x},${measurement.from.y} H${measurement.x} M${measurement.to.x},${measurement.to.y} H${measurement.x}`} />
-                  <path className="measurement-bracket" d={`M${measurement.x - 4},${measurement.from.y} h8 M${measurement.x},${measurement.from.y} V${measurement.to.y} M${measurement.x - 4},${measurement.to.y} h8`} />
+                  <path className="measurement-bracket" d={(() => {
+                    const top = Math.min(measurement.from.y, measurement.to.y), bottom = Math.max(measurement.from.y, measurement.to.y);
+                    const head = Math.min(6, (bottom - top) / 3);
+                    return `M${measurement.x},${top} V${bottom} M${measurement.x - head / 1.5},${top + head} L${measurement.x},${top} L${measurement.x + head / 1.5},${top + head} M${measurement.x - head / 1.5},${bottom - head} L${measurement.x},${bottom} L${measurement.x + head / 1.5},${bottom - head}`;
+                  })()} />
                 </g>)}
                 {observedOverlay.labels.map((mark, index) => <g key={`${mark.date}-${index}`} data-date={mark.date} data-price={mark.price}>
                   {mark.circle ? <circle style={{ fill: mark.color, stroke: mark.color }} cx={mark.point.x} cy={mark.point.y} r="3"><title>{`${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}`}</title></circle> : null}

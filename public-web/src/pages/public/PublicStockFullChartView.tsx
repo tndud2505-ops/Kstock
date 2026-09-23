@@ -174,7 +174,7 @@ const RAIL_HELP = {
     </>
   ),
   chartType: "분류된 차트 유형에 부여한 점수입니다. 이동평균·ATR·거래량을 다시 합산하지 않습니다.",
-  trendStructure: "20·60일선 기울기와 이격, 눌림·반등 위치의 점수입니다. ATR과 거래량은 제외합니다.",
+  trendStructure: "20·60일선 전일 대비 변화율과 이격, 눌림·반등 위치의 점수입니다. ATR과 거래량은 제외합니다.",
   stability: "14일 ATR과 5일/20일 평균 거래량 비율을 반영한 점수입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
   shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
   gap20: "최근 종가가 20일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
@@ -295,20 +295,6 @@ export function PublicStockFullChartView({
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
   const patternAnalysis = publishedPattern.analysis;
   const availableMatches = useMemo(() => availablePatternMatches(patternAnalysis, patternOptions), [patternAnalysis, patternOptions]);
-  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch),
-    [chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch]);
-  const analysisItems = useMemo<SearchChartEvidence[]>(() => availableMatches.map((match) => {
-    const id = `pattern:${match.kind}`;
-    return { id, label: PATTERN_LABELS[match.kind], explanation: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`,
-      overlay: { ...observedPatternOverlay(match)!, id } };
-  }), [availableMatches]);
-  const isOverlayVisible = (id: string) => overlayVisibility[id] ?? searchEvidence.items.some((item) => item.id === id && item.overlay);
-  const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
-  const changeVisibility = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => ({
-    ...previous, ...Object.fromEntries(items.map((item) => [item.id, !hidden.has(item.id)])),
-  }));
-  const searchOverlays = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => search.id === item.id))]
-    .flatMap((item) => item.overlay && isOverlayVisible(item.id) ? [item.overlay] : []);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
   const latestClose = numberValue(latest?.close);
@@ -328,6 +314,20 @@ export function PublicStockFullChartView({
   );
   const anomalySettings = parameterSettings.anomaly;
   const scores = detail && hasCurrentCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings) : null;
+  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues }),
+    [chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
+  const analysisItems = useMemo<SearchChartEvidence[]>(() => availableMatches.map((match) => {
+    const id = `pattern:${match.kind}`;
+    return { id, label: PATTERN_LABELS[match.kind], explanation: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`,
+      overlay: { ...observedPatternOverlay(match)!, id } };
+  }), [availableMatches]);
+  const isOverlayVisible = (id: string) => overlayVisibility[id] ?? searchEvidence.items.some((item) => item.id === id && item.overlay);
+  const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
+  const changeVisibility = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => ({
+    ...previous, ...Object.fromEntries(items.map((item) => [item.id, !hidden.has(item.id)])),
+  }));
+  const searchOverlays = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => search.id === item.id))]
+    .flatMap((item) => item.overlay && isOverlayVisible(item.id) ? [item.overlay] : []);
   const score = scores?.totalScore ?? null;
   const weights = parameterSettings.mainWeights;
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);

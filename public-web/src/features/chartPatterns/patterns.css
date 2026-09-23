@@ -48,8 +48,8 @@
 .pattern-evidence > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .pattern-evidence dt { color: var(--muted); }
 .pattern-evidence dd { margin: 0; font-weight: 600; }
-.chart-pattern-overlay .pattern-observed-path { fill: none; stroke: var(--info); stroke-width: 2.4; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.chart-pattern-overlay .pattern-observed-boundary { fill: none; stroke: var(--info); stroke-width: 1.7; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.chart-pattern-overlay .pattern-observed-path { fill: none; stroke: var(--info); stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.chart-pattern-overlay .pattern-observed-boundary { fill: none; stroke: var(--info); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .chart-pattern-overlay circle { fill: var(--surface); stroke: var(--info); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .chart-pattern-overlay text { fill: var(--info); stroke: var(--surface); stroke-width: 3px; paint-order: stroke; font-size: 11px; font-weight: 700; }
 .classic-pattern-panel button:focus-visible, .pattern-inspector button:focus-visible, .pattern-option-row select:focus-visible { outline: 2px solid var(--info); outline-offset: 3px; }
@@ -108,11 +108,26 @@
 .search-condition-details { margin: 8px 0 0 25px; font-size: 12px; }
 .search-condition-details summary { cursor: pointer; }
 .search-condition-details p { white-space: pre-line; font-size: 11px; line-height: 1.9; color: #475569; }
+.search-condition-help { margin: 8px 0 0 25px; font-size: 12px; }
+.search-condition-help summary { cursor: pointer; }
+.search-condition-help p { font-size: 12px; line-height: 1.7; color: #475569; }
+.search-visible-count { margin-left: auto; align-self: center; font-size: 11px; color: #64748b; }
+.search-evidence-kind { font-size: 11px; color: #64748b; }
+.stock-full-chart-canvas .stock-price-chart-workspace:has(> .chart-evidence-readings) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.chart-evidence-readings { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: 8px 28px; padding: 8px 16px; max-height: 146px; overflow-y: auto; border-bottom: 1px solid #e2e8f0; font-size: 12px; }
+.chart-evidence-reading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.chart-evidence-reading strong { font-weight: 500; }
+.chart-evidence-reading b { font-weight: 700; }
+.chart-evidence-reading small { display: block; margin-top: 4px; color: #64748b; font-size: 11px; }
+.chart-volume-comparison { display: grid; gap: 4px; font-size: 11px; }
+.chart-volume-comparison > div { display: grid; grid-template-columns: 54px 80px auto; align-items: center; gap: 6px; }
+.volume-comparison-track { height: 7px; }
+.volume-comparison-track i { display: block; height: 100%; }
 .search-condition-controls .pattern-menu-explanation { margin-left: 25px; }
 .search-condition-controls .pattern-menu-explanation p { font-size: 12px; line-height: 1.7; }
 .chart-price-measurement path { fill: none; stroke: currentColor; vector-effect: non-scaling-stroke; }
 .chart-price-measurement .measurement-guide { stroke-dasharray: 2 4; stroke-width: 1; opacity: .6; }
-.chart-price-measurement .measurement-bracket { stroke-width: 1.6; }
+.chart-price-measurement .measurement-bracket { stroke-width: 2; stroke-linejoin: round; }
 .chart-pattern-overlay .measurement-leader { fill: none; stroke-width: 1; opacity: .75; vector-effect: non-scaling-stroke; }
 @media (max-width: 640px) {
   .stock-price-chart-workspace .chart-tools-menu .search-condition-controls { left: 8px; right: 8px; width: auto; }

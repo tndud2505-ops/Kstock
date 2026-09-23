@@ -123,11 +123,13 @@ whose evidence/visual meaning remains ambiguous and record them for discussion.
   earlier calculation-only candles. Individually reconcile historical OHLCV for
   038530, 002630, 239340 and 042940 before adding their prefixes; do not fabricate
   or rescale an incompatible source.
-- Discuss the deferred visual language for crossing/holding events, standalone
-  regression/MA slopes, ATR/volume and score filters, and legacy quick categories.
-  These remain valid search filters; they do not yet gain a chart overlay. Setup
-  explanations show those numeric criteria without pretending they are price
-  coordinates. Industry/theme selection is not price geometry.
+- Standalone regression/MA slopes, volume comparison and numeric score/ATR
+  evidence delivered September 23. Every selected numeric condition remains
+  listed, including explicit missing observations; outside/detail help is shared.
+- Discuss the deferred visual language for crossing/holding event timing and
+  legacy quick categories. Selected crossing rules remain visible with an explicit
+  unavailable drawing. Compound setups expose full numeric criteria and grounded
+  price components. Industry/theme selection is not price geometry.
 
 Phase 1 (2026-09-21): Bollinger Bands/BBW, RSI and MACD are display indicators
 in the existing stock chart. Future candidates below are unimplemented; listing

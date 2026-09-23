@@ -100,19 +100,35 @@ Pattern/position coordinates come exclusively from the verified saved analysis.
 MA distances, 20-session close-high pullback/close-low rebound, 40-session box
 distance/width and simple price/MA above-below relations use actual dated candles
 and saved box levels. Percent denominators are explicit. A mismatch with saved
-source values, missing history or unsatisfied condition disables that overlay.
+source values, missing history or unsatisfied condition prevents guessed geometry.
 The four setup combinations show their price measurements first and keep full
 numeric criteria in `수치와 기준`; no slope/ATR/volume geometry is invented.
-MA traces use indicator colors and direct names. Distances use capped vertical
-measurements with horizontal guides to real price anchors. Rebound/pullback use
+MA traces use indicator colors, stronger strokes and direct names. Distances use
+solid double-headed vertical arrows with guides to real price anchors. Rebound/pullback use
 dated extreme-close baselines, without an extra close zigzag or diagonal return
 line. Duplicate geometry is suppressed; displaced labels retain leader lines.
 Analysis uses the same checkbox UI and shares visibility for overlapping kinds.
 
-Deferred for the user's later discussion: drawings for crossing-event timing and
-holding duration, standalone regression/MA slope, ATR/volume and score filters,
-legacy quick classification and industry/theme conditions. These are omitted
-from the overlay menu, while existing search-time text remains in stock info.
+All selected numeric and line-relationship conditions remain in the menu. Standalone
+20/60-session close slopes draw the actual fitted regression line, normalized by
+the period's mean close and labeled `%/일`; MA changes measure the latest versus
+previous trading day's MA. Volume ratios compare actual 5/20-session means in a
+separate bar readout, without changing the volume-indicator setting. Other numeric
+conditions, including scores and ATR, show observed values above the chart;
+scanner navigation retains the exact effective score used for that result.
+Direct entry labels score evidence as the current value with no search-time value;
+an explicitly missing scanner observation never falls back to a current value.
+Missing observations remain explicit disabled rows. Crossing-event drawings remain
+pending but their selected rows are visible. Industry/theme and legacy quick
+categories remain scanner context rather than price geometry.
+
+`searchConditionDefinitions.ts` is the common source of numeric names, units,
+threshold labels and help for ScannerPage and detail evidence. Setup/pattern help
+is shared through `patternExplanations.ts`. Threshold labels preserve small values
+such as 0.03 instead of rounding them to zero. Compound setups retain their full
+numeric criteria in the disclosure; only their grounded price/MA components are
+drawn. The readout strip gets its own automatic grid row so the price pane retains
+the remaining viewport height on desktop and mobile.
 No search formula, match ranking, indicator definition or public data changes.
 
 - BB defaults to close SMA20 ± 2 population standard deviations. BBW is

@@ -595,6 +595,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
     def test_public_scanner_and_chart_contracts_expose_ma120_and_foreign_avg(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
+        condition_definitions = (PUBLIC_WEB / "src" / "features" / "chartPatterns" / "searchConditionDefinitions.ts").read_text(encoding="utf-8")
         shared_price_chart = (UI_SHARED / "components" / "StockPriceChart.tsx").read_text(encoding="utf-8")
         public_stock_page = (PUBLIC_WEB / "src" / "pages" / "public" / "StockDetailPage.tsx").read_text(encoding="utf-8")
         shared_stock_workspace = (UI_SHARED / "components" / "PublicStockDetailWorkspace.tsx").read_text(encoding="utf-8")
@@ -610,7 +611,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'current_price: "현재가"',
             'label: "20·60일선 간격"',
         ):
-            self.assertIn(token, scanner_page)
+            self.assertIn(token, scanner_page + "\n" + condition_definitions)
 
         self.assertIn("MA120", shared_price_chart)
 
@@ -1003,6 +1004,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
     def test_public_scanner_restores_filter_labels_help_and_display_units(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         public_labels = (UI_SHARED / "utils" / "publicLabels.ts").read_text(encoding="utf-8")
+        condition_definitions = (PUBLIC_WEB / "src" / "features" / "chartPatterns" / "searchConditionDefinitions.ts").read_text(encoding="utf-8")
 
         for token in (
             "20거래일 최고 종가 근처",
@@ -1016,7 +1018,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "numericRuleInternalValue",
             "기준값 (${metricDraftConfig.unit})",
         ):
-            self.assertIn(token, scanner_page + "\n" + public_labels)
+            self.assertIn(token, scanner_page + "\n" + public_labels + "\n" + condition_definitions)
 
         self.assertIn(
             "value: numericRuleInternalValue(prev.field, Number(event.target.value || 0))",

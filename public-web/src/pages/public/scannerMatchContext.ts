@@ -2,6 +2,7 @@ export type ScannerMatchContext = {
   code: string;
   scannedAt: string | null;
   query?: string;
+  metricValues?: Record<string, number | null>;
   conditions: string[];
   values: Array<{ label: string; value: string }>;
 };
@@ -17,6 +18,8 @@ export function readScannerMatchContext(value: unknown, code: string): ScannerMa
     code,
     scannedAt: typeof item.scannedAt === "string" ? item.scannedAt : null,
     query: typeof item.query === "string" ? item.query : undefined,
+    metricValues: item.metricValues && typeof item.metricValues === "object" && !Array.isArray(item.metricValues)
+      ? Object.fromEntries(Object.entries(item.metricValues).filter(([, value]) => value === null || typeof value === "number" && Number.isFinite(value))) : undefined,
     conditions: item.conditions,
     values: item.values,
   };

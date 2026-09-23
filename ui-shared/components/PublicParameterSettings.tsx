@@ -25,7 +25,7 @@ const PARAMETER_APPLY_DEBOUNCE_MS = 500;
 const MAIN_WEIGHT_CONTROLS: Array<[MainWeightKey, string, string]> = [
   ["lead_lag", "선행·후행", "업종 안에서 선행주와 후행주의 시차 관계점수 비중입니다."],
   ["chart_type", "차트 유형", "분류된 차트 유형 자체의 점수 비중입니다."],
-  ["trend_structure", "추세·가격 위치", "20·60일선 기울기와 이격, 눌림·반등 위치의 점수 비중입니다."],
+  ["trend_structure", "추세·가격 위치", "20·60일선 전일 대비 변화율과 이격, 눌림·반등 위치의 점수 비중입니다."],
   ["quality", "거래 품질", "ATR과 거래량 안정성 점수의 비중입니다."],
 ];
 

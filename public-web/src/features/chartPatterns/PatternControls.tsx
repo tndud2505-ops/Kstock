@@ -4,7 +4,7 @@ import {
   patternStageLabel, SETUP_LABELS, hasChartSelection, type PatternKind, type PatternObservation, type PatternOptions,
 } from "./patternPresentation";
 import type { PatternScanProgress } from "./usePatternScan";
-import { PATTERN_EXPLANATIONS } from "./patternExplanations";
+import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
 import "./patterns.css";
 
 /** Original schematic paths; never rendered as observed stock prices. */
@@ -58,13 +58,6 @@ export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) 
     </div>
   </details>;
 }
-
-const SETUP_DETAILS: Record<string, string> = {
-  TIGHT_BASE: "20일선 -2~+3%, 20일 최고 종가 대비 조정 3~12%, 종가 기울기 20일 >0.02·60일 ≥0, ATR <1.8%를 함께 검사합니다. 깃발 모양은 필수가 아닙니다.",
-  BREAKOUT_READY: "20일 최고 종가 대비 조정 0~4%, 종가 기울기 20·60일 ≥0, 20일선 거리 ≥-1%, 평균 거래량 5일/20일 ≥0.9 조건입니다. 실제 경계 돌파와 다릅니다.",
-  EARLY_TURN: "이평선 혼조, 종가 기울기 20일 >0.03·60일 ≥0, 20일선 -2.5~+4%, 60일선 ≥-3%, 저점 대비 반등 ≥5%, ATR <3% 조건입니다. W 모양은 필수가 아닙니다.",
-  UP_CHANNEL: "종가 회귀 기울기 20일 >0.03·60일 >0.01, 20일선 -1.5~+8%, ATR <3.8% 조건입니다. 고점·저점 상승과는 별도로 확인합니다.",
-};
 
 export function PatternFilterPanel({ options, onChange, legacyName, onClearLegacy, scan, matchCount = 0 }: {
   options: PatternOptions; onChange: (options: PatternOptions) => void;
