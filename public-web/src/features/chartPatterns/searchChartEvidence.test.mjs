@@ -23,7 +23,11 @@ test("dated search evidence switches between actual matching sessions", () => {
   assert.equal(initial.overlay.measurements[0].to.date, "20260919");
   const changed = build({ candles }, facts, analysis, options, params, { history, selectedDates: { [initial.id]: "20260916" } }).items[0];
   assert.equal(changed.overlay.measurements[0].to.date, "20260916");
-  assert.match(changed.explanation, /15%/);
+  assert.match(changed.explanation, /2026.09.16/);
+  assert.match(changed.observations[0].value, /15%/);
+  assert.equal(changed.overlay.bands[0].points.at(-1).date, "20260916");
+  assert.equal(changed.overlay.bands[0].points.at(-1).lower, 114.99999999999999);
+  assert.equal(changed.overlay.bands[0].points.at(-1).upper, 118);
   assert.equal(build({ candles }, facts, analysis, options, params).items[0].overlay, null);
 });
 

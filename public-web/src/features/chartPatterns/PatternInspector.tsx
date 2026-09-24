@@ -4,11 +4,12 @@ import { PATTERN_LABELS, displayPatternDate, type PatternAnalysis, type PatternM
 import { SearchConditionControls } from "./SearchConditionControls";
 import type { SearchChartEvidence } from "./searchChartEvidence";
 
-export function PatternInspector({ analysis, matches, items, hidden, onChange, loading, onRetry }: {
+export function PatternInspector({ analysis, matches, items, hidden, onChange, loading, onRetry, inline = false }: {
   analysis: PatternAnalysis; matches: PatternMatch[]; items: SearchChartEvidence[];
   hidden: Set<string>; onChange: (hidden: Set<string>) => void; loading: boolean; onRetry: () => void;
+  inline?: boolean;
 }) {
-  return <SearchConditionControls analysis items={items} hidden={hidden} onChange={onChange} loading={loading}
+  return <SearchConditionControls analysis inline={inline} items={items} hidden={hidden} onChange={onChange} loading={loading}
     asOf={displayPatternDate(analysis.asOf)}
     empty={analysis.status === "ok" ? <p role="status">해당 분석 없음</p>
       : analysis.status === "insufficient" ? <p role="status">분석할 봉 수가 부족합니다.</p>

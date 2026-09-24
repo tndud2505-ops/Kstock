@@ -32,6 +32,7 @@ export type StockChartOverlay = {
   search?: boolean;
   slope?: RegressionSlope;
   paths: { points: { date: string; price: number }[]; boundary?: boolean; label?: string; color?: string; endLabel?: string; lineKey?: MaKey }[];
+  bands?: { points: { date: string; lower: number; upper: number }[]; label: string; color: string }[];
   marks: { date: string; price: number; label: string; color?: string; barOffset?: number; kind?: "crossing" }[];
   measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey }[];
   readouts?: { label: string; value: string; context?: string; barUnit?: string; bars?: { label: string; value: number }[] }[];
@@ -497,6 +498,12 @@ export function StockPriceChart({
         }
         return [{ ...path, d: buildPath(projected) }];
       });
+      const bands = (overlay.bands || []).flatMap((band) => {
+        const lower = band.points.map((p) => project({ date: p.date, price: p.lower }));
+        const upper = band.points.map((p) => project({ date: p.date, price: p.upper }));
+        if (lower.some((p) => !p) || upper.some((p) => !p)) return [];
+        return [{ ...band, d: `${buildPath([...lower, ...upper.reverse()] as { x: number; y: number }[])} Z` }];
+      });
       overlay.marks.forEach((mark) => addLabel(mark, true));
       const measurements = (overlay.measurements || []).flatMap((measurement) => {
         measurement = { ...measurement, color: measurement.lineKey ? lineColors[measurement.lineKey] : measurement.color };
@@ -527,7 +534,7 @@ export function StockPriceChart({
           }
         }
       }
-      return { ...overlay, paths, labels, measurements, slopeTriangle };
+      return { ...overlay, paths, bands, labels, measurements, slopeTriangle };
     });
     // Place explanations in two dimensions; leaders preserve the real price anchors.
     const occupied: { x: number; y: number; w: number; h: number }[] = [];
@@ -1151,6 +1158,7 @@ export function StockPriceChart({
             {observedOverlays.map((observedOverlay) => (
               <g key={observedOverlay.id} className="chart-pattern-overlay" data-pattern-id={observedOverlay.id} data-search-condition={observedOverlay.search ? observedOverlay.id : undefined} pointerEvents="none" clipPath={`url(#${overlayClipId})`}>
                 <title>{observedOverlay.label}{observedOverlay.paths.length || observedOverlay.measurements.length ? " · 실제 일봉의 날짜와 가격에 맞춘 보조선" : ""}</title>
+                {observedOverlay.bands.map((band, index) => <path key={`band-${index}`} className="chart-search-range-band" d={band.d} fill={band.color} fillOpacity={0.09} stroke="none"><title>{band.label}</title></path>)}
                 {observedOverlay.paths.map((path, index) => <path key={index} style={{ stroke: path.color || observedOverlay.color }} className={path.boundary ? "pattern-observed-boundary" : "pattern-observed-path"} d={path.d}><title>{path.label || observedOverlay.label}</title></path>)}
                 {observedOverlay.measurements.map((measurement, index) => <g key={index} className="chart-price-measurement" style={{ color: measurement.color }}>
                   <title>{measurement.label} · {formatNumber(measurement.from.price, 0)} → {formatNumber(measurement.to.price, 0)}</title>

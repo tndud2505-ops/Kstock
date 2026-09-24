@@ -1,8 +1,11 @@
+import { validSearchHistory, type SearchHistory } from "../../features/chartPatterns/searchRuleHistory";
+
 export type ScannerMatchContext = {
   code: string;
   scannedAt: string | null;
   query?: string;
   metricValues?: Record<string, number | null>;
+  history?: SearchHistory;
   conditions: string[];
   values: Array<{ label: string; value: string }>;
 };
@@ -22,5 +25,33 @@ export function readScannerMatchContext(value: unknown, code: string): ScannerMa
       ? Object.fromEntries(Object.entries(item.metricValues).filter(([, value]) => value === null || typeof value === "number" && Number.isFinite(value))) : undefined,
     conditions: item.conditions,
     values: item.values,
+    history: validSearchHistory(item.history) ? item.history : undefined,
   };
+}
+
+const SNAPSHOTS_KEY = "kstock.search-result-snapshots.v1";
+type StoredMatch = { context: ScannerMatchContext; from: string; savedAt: number };
+const canonicalQuery = (query: string) => new URLSearchParams(query).toString();
+const validFrom = (value: unknown): value is string => typeof value === "string" && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\");
+
+/** Public observations only, bounded to eight selected stocks. No writes during React rendering. */
+export function rememberScannerMatchContext(context: ScannerMatchContext, from: string): void {
+  try {
+    const saved = readScannerMatchContext(context, context.code);
+    if (!saved || !validFrom(from)) return;
+    const key = `${context.code}\n${canonicalQuery(context.query || "")}`;
+    const raw = JSON.parse(window.localStorage.getItem(SNAPSHOTS_KEY) || "[]");
+    const entries = Array.isArray(raw) ? raw.filter((item) => item && item.key !== key && typeof item.key === "string" && Date.now() - Number(item.savedAt) < 7 * 86400000) : [];
+    window.localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify([{ key, context: saved, from, savedAt: Date.now() }, ...entries].slice(0, 8)));
+  } catch { /* Quota/private mode must not prevent navigation. History state still carries this selection. */ }
+}
+
+export function restoreScannerMatchContext(code: string, query: string): StoredMatch | null {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(SNAPSHOTS_KEY) || "[]");
+    if (!Array.isArray(raw)) return null;
+    const item = raw.find((entry) => entry?.key === `${code}\n${canonicalQuery(query)}` && Date.now() - Number(entry.savedAt) < 7 * 86400000);
+    const context = readScannerMatchContext(item?.context, code);
+    return context && canonicalQuery(context.query || "") === canonicalQuery(query) && validFrom(item.from) ? { context, from: item.from, savedAt: item.savedAt } : null;
+  } catch { return null; }
 }

@@ -544,13 +544,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "scanner-workbench-tabs",
             "activeWorkbenchTab",
             "scanner-score-panel",
-            "onContextMenu",
             "scanner-help-context-menu",
             "scanner-help-dialog",
         ):
             self.assertNotIn(removed_token, scanner_page)
         for token in ("pattern: {", "score: {"):
             self.assertIn(token, shared_help)
+        # Result links may retain public observations before opening a native new tab.
+        # This is not the removed custom help/context menu and must not suppress it.
+        selection_handlers = scanner_page.split("const stockSelectionHandlers =", 1)[1].split("const renderEventEvidence", 1)[0]
+        self.assertIn("onContextMenu: remember", selection_handlers)
+        self.assertNotIn("preventDefault", selection_handlers)
+        self.assertIn("rememberScannerMatchContext", selection_handlers)
 
         public_info_hint = (UI_SHARED / "components" / "PublicInfoHint.tsx").read_text(encoding="utf-8")
         self.assertIn("onMouseEnter", public_info_hint)
@@ -916,9 +921,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in (".public-shell .scanner-public-control-shell", "min-height: 44px", "@media (max-width: 720px)", "prefers-reduced-motion", ":focus-visible"):
             self.assertIn(token, css)
         self.assertGreater(main.index('"./styles/scannerFilters.css"'), main.index('"./styles/global.css"'))
-        for tab in ("metric", "comparison", "score"):
-            self.assertIn(f'id="scanner-tab-{tab}"', scanner)
+        for tab in ("general", "events", "score"):
+            self.assertIn(f'key: "{tab}"', scanner)
             self.assertIn(f'aria-labelledby="scanner-tab-{tab}"', scanner)
+        self.assertIn('id={`scanner-tab-${tab.key}`}', scanner)
+        self.assertIn('aria-controls={`scanner-${tab.key}-builder`}', scanner)
         self.assertIn('["ArrowLeft", "ArrowRight", "Home", "End"]', scanner)
 
     def test_scanner_removes_repeated_copy_without_removing_pattern_controls(self) -> None:

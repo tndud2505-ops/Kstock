@@ -1,19 +1,16 @@
 import type { ReactNode } from "react";
 import type { SearchChartEvidence } from "./searchChartEvidence";
 
-export function SearchConditionControls({ items, hidden, onChange, loading, asOf, analysis = false, empty, renderHelp, onSelectDate }: {
+export function SearchConditionControls({ items, hidden, onChange, loading, asOf, analysis = false, empty, renderHelp, onSelectDate, inline = false }: {
   items: SearchChartEvidence[]; hidden: Set<string>; onChange: (hidden: Set<string>) => void; loading: boolean; asOf: string;
   analysis?: boolean; empty?: ReactNode; renderHelp?: (id: string) => ReactNode;
   onSelectDate?: (id: string, date: string) => void;
+  inline?: boolean;
 }) {
   const available = items.filter((item) => item.overlay);
   const count = available.filter((item) => !hidden.has(item.id)).length;
   if (!items.length && !analysis) return null;
-  return <details className={`chart-tools-menu ${analysis ? "chart-analysis-menu" : "chart-search-menu"}`} onKeyDown={(event) => {
-    if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
-  }}>
-    <summary>{analysis ? "분석" : "검색 조건"}{items.length ? ` · ${items.length}` : ""}</summary>
-    <section className="chart-tools-menu-body search-condition-controls" aria-label={analysis ? "실제 차트 패턴" : "검색 조건 표시"}>
+  const content = <section className="chart-tools-menu-body search-condition-controls" aria-label={analysis ? "실제 차트 패턴" : "검색 조건 표시"}>
       <div className="search-condition-actions">
         <button type="button" disabled={!available.length} onClick={() => onChange(new Set())}>전체 켜기</button>
         <button type="button" disabled={!available.length} onClick={() => onChange(new Set(items.map((item) => item.id)))}>전체 끄기</button>
@@ -35,6 +32,8 @@ export function SearchConditionControls({ items, hidden, onChange, loading, asOf
         {item.help ? <details className="search-condition-help"><summary>조건 설명</summary><p>{item.help}</p></details> : null}
         {renderHelp?.(item.id)}
       </div>)}
-    </section>
-  </details>;
+    </section>;
+  return inline ? <div className="chart-pattern-inline">{content}</div> : <details className={`chart-tools-menu ${analysis ? "chart-analysis-menu" : "chart-search-menu"}`} onKeyDown={(event) => {
+    if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+  }}><summary>{analysis ? "차트 패턴" : "검색 조건"}{items.length ? ` · ${items.length}` : ""}</summary>{content}</details>;
 }

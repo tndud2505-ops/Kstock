@@ -1,0 +1,63 @@
+.search-results-panel { min-width: 0; color: #172b4d; }
+.search-results-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .9rem 1rem .35rem; }
+.search-results-actions button, .search-result-display-actions button, .search-legacy-drafts button { min-height: 34px; padding: .35rem .6rem; border: 1px solid #d5e0ef; border-radius: 5px; background: #fff; color: #245c98; font: inherit; font-size: 12px; cursor: pointer; }
+.search-results-actions button:disabled, .search-legacy-drafts button:disabled { opacity: .5; cursor: default; }
+.search-results-actions > span { margin-left: auto; color: #596b81; font-size: 12px; }
+.search-results-basis, .search-results-status { margin: 0; padding: .35rem 1rem .8rem; color: #596b81; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.search-results-group { min-width: 0; padding: .45rem 1rem .9rem; }
+.search-results-group > h2 { display: flex; align-items: center; gap: .5rem; margin: 0 0 .6rem; padding-bottom: .5rem; border-bottom: 1px solid #dbe4ef; color: #173858; font-size: 16px; line-height: 1.4; }
+.search-results-group > h2 > span { color: #6c8199; font-size: 12px; font-weight: 500; }
+.search-result-card { min-width: 0; margin: 0 0 .65rem; padding: .85rem; border: 1px solid #dce6f2; border-radius: 7px; background: #fff; }
+.search-result-card-heading { display: flex; align-items: flex-start; gap: .4rem; }
+.search-result-card h3 { min-width: 0; margin: 0; flex: 1; font-size: 14px; line-height: 1.65; font-weight: 650; word-break: keep-all; overflow-wrap: anywhere; }
+.search-result-card-heading .search-rule-info { min-height: 28px; min-width: 28px; }
+.search-result-display-actions { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-top: .4rem; }
+.search-result-display-actions label { display: flex; align-items: center; gap: .4rem; min-height: 36px; font-size: 12px; cursor: pointer; }
+.search-result-display-actions input { width: 16px; height: 16px; accent-color: #2563eb; }
+.search-result-numeric-only { font-size: 12px; color: #677b91; }
+.search-result-summary { margin: .5rem 0; color: #335777; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.search-result-date { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: .5rem; font-size: 12px; white-space: nowrap; }
+.search-result-date select { flex: 1; width: 0; min-width: 0; min-height: 36px; padding: .4rem .55rem; border: 1px solid #c8d8ec; border-radius: 4px; color: #1d4f88; background: #fff; font: inherit; font-size: 13px; }
+.search-result-observations { margin: .5rem 0 0; font-size: 12px; line-height: 1.65; }
+.search-result-observations > div { display: grid; grid-template-columns: minmax(80px, .8fr) minmax(0, 1.2fr); gap: .65rem; padding: .35rem 0; border-bottom: 1px solid #edf2f8; }
+.search-result-observations dt { color: #61758e; }
+.search-result-observations dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+.search-result-bars { margin: .8rem 0 .2rem; padding: .65rem; border-radius: 5px; background: #f5f8fc; }
+.search-result-bars figcaption { font-size: 11px; color: #61758e; margin-bottom: .65rem; }
+.search-result-bar { display: grid; grid-template-columns: 1fr auto; gap: .25rem .5rem; margin-top: .6rem; font-size: 12px; }
+.search-result-bar strong { font-weight: 600; }
+.search-result-bar-track { grid-column: 1 / -1; display: block; height: 9px; overflow: hidden; border-radius: 3px; background: #e1e9f3; }
+.search-result-bar-track i { display: block; height: 100%; background: #648bbd; }
+.search-result-bar:nth-of-type(2) .search-result-bar-track i { background: #91a8c9; }
+.search-result-bars p, .search-result-details p, .search-result-list-filters p { margin: .6rem 0 0; font-size: 12px; line-height: 1.65; color: #5b6e85; white-space: pre-line; overflow-wrap: anywhere; }
+.search-result-details { margin-top: .6rem; font-size: 12px; }
+.search-result-details > summary { min-height: 32px; display: list-item; align-content: center; color: #44668c; cursor: pointer; }
+.stock-full-chart-rail-tabs { display: flex; flex: 1; align-self: stretch; min-width: 0; }
+.stock-full-chart-rail-tabs button { min-width: 0; flex: 1; padding: .65rem .4rem; min-height: 44px; background: transparent; border: 0; border-bottom: 3px solid transparent; color: #61758e; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.stock-full-chart-rail-tabs button[aria-selected="true"] { color: #1f64b2; border-bottom-color: #2c75c8; }
+.stock-full-chart-rail-body > [hidden] { display: none !important; }
+.stock-full-chart-rail-body .chart-pattern-inline .search-condition-controls { position: static; box-shadow: none; border: 0; min-width: 0; width: auto; max-width: 100%; max-height: none; padding: 0; }
+.search-legacy-drafts { margin: .75rem 0 0; border: 1px solid #dfd7c4; border-radius: 5px; padding: .65rem; color: #766147; font-size: 12px; }
+.search-legacy-drafts summary { cursor: pointer; min-height: 24px; }
+.search-legacy-drafts p { line-height: 1.65; }
+.search-legacy-drafts > div { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
+.search-legacy-drafts > div > span { flex-basis: 100%; }
+.search-event-transition { border-top: 1px solid #e4ebf5; padding-top: .8rem; }
+.search-rule-submit > .search-fixed-period { margin-right: auto; color: #62748b; font-size: 12px; }
+.search-event-evidence { display: grid; gap: .6rem; min-width: 0; }
+.search-event-evidence > div { display: grid; gap: .15rem; white-space: normal; min-width: 0; }
+.search-event-evidence small { font-size: 11px; color: #526983; overflow-wrap: anywhere; }
+.search-event-evidence strong { font-size: 12px; color: #235a91; }
+.search-event-evidence span { font-size: 11px; color: #61758e; }
+@media (max-width: 600px) {
+  .search-rule-calculation .field-block { flex-basis: calc(50% - .65rem); }
+  .search-rule-calculation .search-rule-family, .search-rule-calculation .search-event-change { flex-basis: 100%; }
+  .search-rule-submit { flex-wrap: wrap; }
+  .search-rule-submit .scanner-rule-apply { min-height: 44px; }
+  .search-results-actions button, .search-result-display-actions button, .search-result-date select { min-height: 44px; }
+  .search-result-display-actions label { min-height: 44px; }
+  .search-result-card-heading .search-rule-info { min-width: 36px; min-height: 36px; }
+  .search-result-card h3 { font-size: 15px; }
+  .search-result-observations { font-size: 13px; }
+  .search-event-evidence small, .search-event-evidence span { font-size: 12px; }
+}

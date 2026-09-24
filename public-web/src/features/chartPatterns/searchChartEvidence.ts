@@ -5,10 +5,13 @@ import { PATTERN_LABELS, SETUP_LABELS, matchingPattern, patternStageLabel, displ
   type PatternAnalysis, type PatternOptions } from "./patternPresentation";
 import type { ChartFacts } from "./publishedAnalysis";
 import { NUMERIC_FIELD_CONFIG, metricParameters, metricChipLabel, numericRuleValueLabel, comparisonChipLabel, COMPARISON_OPERATOR_HELP, HISTORICAL_PRICE_HELP, type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator } from "./searchConditionDefinitions";
-import { evaluateHistory, tokenTiming, satisfies, type SearchHistory, type NumericSearchRule, type LineSearchRule, type RuleMatch } from "./searchRuleHistory";
+import { evaluateHistory, tokenTiming, numericRuleToken, satisfies, type SearchHistory, type NumericSearchRule, type LineSearchRule, type RuleMatch } from "./searchRuleHistory";
+import { buildEventEvidence, priceRangeBand } from "./searchEventEvidence";
 import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
 
-export type SearchChartEvidence = { id: string; label: string; explanation: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string; overlay: StockChartOverlay | null };
+export type SearchChartEvidence = { id: string; group?: "general" | "events" | "scores"; label: string; explanation: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string;
+  observations?: { label: string; value: string }[]; overlay: StockChartOverlay | null };
+export const hasPriceGeometry = (item: SearchChartEvidence) => Boolean(item.overlay && (item.overlay.paths.some((path) => path.points.length) || item.overlay.marks.length || item.overlay.measurements?.length || item.overlay.bands?.length));
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const positive = (value: unknown): value is number => number(value) && value > 0;
 const price = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
@@ -29,7 +32,7 @@ const crossingFields: Record<string, string> = {
   "current_price:cross_down:ma20": "days_since_price_cross_below_ma20",
 };
 type Geometry = { actual: number; explanation: string; paths: StockChartOverlay["paths"]; marks: StockChartOverlay["marks"]; measurements?: StockChartOverlay["measurements"]; readouts?: StockChartOverlay["readouts"]; slope?: StockChartOverlay["slope"] };
-export type SearchEvidenceContext = { values?: Record<string, unknown>; scannerValues?: Record<string, number | null>; history?: SearchHistory; selectedDates?: Record<string, string>; resolvedDate?: boolean; crossingAge?: number };
+export type SearchEvidenceContext = { values?: Record<string, unknown>; scannerValues?: Record<string, number | null>; history?: SearchHistory; currentHistory?: SearchHistory; selectedDates?: Record<string, string>; resolvedDate?: boolean; crossingAge?: number };
 
 /** Display evidence from saved observations and actual candles, never classify or rescore. */
 export function buildSearchChartEvidence(chart: PublicStockChart | null | undefined, facts: ChartFacts | undefined,
@@ -164,7 +167,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const label = numeric ? metricChipLabel(rule) : comparisonChipLabel(rule);
     const evaluation = evaluateHistory(context.history, rule);
     const selected = evaluation.matches.find((m) => m.date === context.selectedDates?.[id]) ?? evaluation.matches[0];
-    const help = `${numeric ? NUMERIC_FIELD_CONFIG[rule.field].detail : COMPARISON_OPERATOR_HELP[rule.operator]} ${HISTORICAL_PRICE_HELP}`;
+    const help = `${numeric ? NUMERIC_FIELD_CONFIG[rule.field].detail : COMPARISON_OPERATOR_HELP[rule.operator]} ${rule.recentDays || !numeric && rule.operator.startsWith("cross_") ? HISTORICAL_PRICE_HELP : "최신 확정 일봉 기준입니다. 범위는 하한과 상한을 모두 포함합니다."}`;
     if (!selected || !context.history || !chart) {
       items.push({ id, label, help, explanation: evaluation.insufficient ? "자료 부족 · 선택한 기간의 계산 자료가 없습니다." : "선택한 기간에 충족한 날짜가 없습니다.", overlay: null });
       return;
@@ -180,9 +183,10 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const item = resolved.items[0];
     const valueText = numeric ? numericRuleValueLabel(rule.field, selected.value) : `${maLabels[rule.left]} ${price(selected.value)}원 · ${maLabels[rule.right]} ${price(selected.right!)}원`;
     items.push({ ...(item || { overlay: null }), id, label, help, matchedDates: evaluation.matches, selectedDate: selected.date,
-      explanation: `${displayPatternDate(selected.date)} 충족 · ${valueText}${rule.requireCurrent ? ` · 현재 ${evaluation.current ? "충족" : "미충족"}` : ""}${evaluation.insufficient ? " · 일부 날짜 자료 부족" : ""}`,
+      explanation: `${displayPatternDate(selected.date)} 기준${rule.requireCurrent ? ` · 현재 ${evaluation.current ? "충족" : "미충족"}` : ""}${evaluation.insufficient ? " · 일부 날짜 자료 부족" : ""}`,
+      observations: [{ label: rule.recentDays || !numeric && rule.operator.startsWith("cross_") ? "충족 당시 수치" : "최신 수치", value: valueText }],
       details: item?.explanation,
-      overlay: item?.overlay ? { ...item.overlay, id, label } : { id, label, paths: [], marks: [], readouts: [{ label, value: valueText, context: `${displayPatternDate(selected.date)} 충족` }] },
+      overlay: item?.overlay ? { ...item.overlay, id, label, ...(numeric && rule.operator === "between" ? { bands: priceRangeBand(chart, rule.field, rule.value, rule.upper!, selected.date) } : {}) } : { id, label, paths: [], marks: [], readouts: [{ label, value: valueText, context: `${displayPatternDate(selected.date)} 충족` }] },
     });
   };
 
@@ -284,5 +288,18 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       measurements: [{ from: current(b as number, ""), to: current(a as number, ""), label, color: lineColors[right], lineKey: maKey(right) }] } : null);
     Object.assign(items[items.length - 1], { help: COMPARISON_OPERATOR_HELP[operator as ComparisonOperator], presentation: valid ? "가격 차트" : "자료 확인" });
   }
-  return { items: items.map((item, index) => ({ ...item, overlay: item.overlay ? { ...item.overlay, id: item.id, color: item.overlay.color || colors[index % colors.length], search: true } : null })), deferred };
+  if (!context.resolvedDate) items.push(...buildEventEvidence(chart, params, context, (field, selectedDate, observed) => {
+    if (!chart || !context.history) return null;
+    const index = context.history.dates.indexOf(selectedDate);
+    if (index < 0) return null;
+    const atrDefinition = source.atr_definition ?? context.values?.atr_definition;
+    const historicalSource = { ...Object.fromEntries(Object.entries(context.history.columns).map(([k, v]) => [k, v[index]])), atr_definition: typeof atrDefinition === "string" ? atrDefinition : null };
+    const single = new URLSearchParams({ rule: numericRuleToken({ field, operator: ">=", value: observed }) });
+    return buildSearchChartEvidence({ ...chart, candles: candles.filter((bar) => candleDateKey(bar.date) <= selectedDate) },
+      { ...facts!, source: historicalSource }, { ...analysis, asOf: selectedDate }, { ...options, kind: "", facts: [], setups: [] }, single,
+      { values: historicalSource, resolvedDate: true }).items[0] || null;
+  }));
+  return { items: items.map((item, index) => ({ ...item,
+    group: item.group || (item.id.startsWith("metric:") && NUMERIC_FIELD_CONFIG[item.id.split(":")[1] as NumericField]?.unit === "점" ? "scores" : item.id.startsWith("compare:") && item.id.includes(":cross_") ? "events" : "general"),
+    overlay: item.overlay ? { ...item.overlay, id: item.id, color: item.overlay.color || colors[index % colors.length], search: true } : null })), deferred };
 }

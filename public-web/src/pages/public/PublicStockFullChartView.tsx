@@ -19,8 +19,8 @@ import { usePublishedPatternDetail } from "../../features/chartPatterns/usePubli
 import { PatternInspector } from "../../features/chartPatterns/PatternInspector";
 import { observedPatternOverlay } from "../../features/chartPatterns/patternOverlay";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
-import { buildSearchChartEvidence, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
-import { SearchConditionControls } from "../../features/chartPatterns/SearchConditionControls";
+import { buildSearchChartEvidence, hasPriceGeometry, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
+import { SearchResultsPanel } from "../../features/chartPatterns/SearchResultsPanel";
 import { NUMERIC_FIELD_CONFIG } from "../../features/chartPatterns/searchConditionDefinitions";
 
 const MIN_RENDERABLE_CANDLES = 20;
@@ -307,7 +307,10 @@ export function PublicStockFullChartView({
     .filter((item) => Boolean(String(item?.title || "").trim()))
     .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
     .slice(0, 8);
-  const [infoOpen, setInfoOpen] = useState(false);
+  const fromSearch = Boolean(scannerMatch) || ["rule", "compare", "event"].some((key) => originalSearch.has(key)) || Boolean(originalOptions.kind || originalOptions.facts.length || originalOptions.setups.length);
+  const [infoOpen, setInfoOpen] = useState(true);
+  const [infoTab, setInfoTab] = useState<"info" | "results">(fromSearch ? "results" : "info");
+  const railRef = useRef<HTMLElement>(null);
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
   const [parameterSettings, setParameterSettings] = useState(
@@ -316,8 +319,10 @@ export function PublicStockFullChartView({
   const anomalySettings = parameterSettings.anomaly;
   const scores = detail && hasCurrentCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings) : null;
   const [searchMatchDates, setSearchMatchDates] = useState<Record<string, string>>({});
-  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
-    [chart, publishedPattern.facts, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
+  const searchHistory = scannerMatch?.history || publishedPattern.searchHistory;
+  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
+    [chart, publishedPattern.facts, searchHistory, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
+  const otherConditions = scannerMatch?.conditions.filter((condition) => !searchEvidence.items.some((item) => item.label === condition)) || [];
   const analysisItems = useMemo<SearchChartEvidence[]>(() => availableMatches.map((match) => {
     const id = `pattern:${match.kind}`;
     return { id, label: PATTERN_LABELS[match.kind], explanation: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`,
@@ -329,10 +334,15 @@ export function PublicStockFullChartView({
     ...previous, ...Object.fromEntries(items.map((item) => [item.id, !hidden.has(item.id)])),
   }));
   const searchOverlays = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => search.id === item.id))]
-    .flatMap((item) => item.overlay && isOverlayVisible(item.id) ? [item.overlay] : []);
+    .flatMap((item) => item.overlay && hasPriceGeometry(item) && isOverlayVisible(item.id) ? [{ ...item.overlay, readouts: undefined }] : []);
   const score = scores?.totalScore ?? null;
   const weights = parameterSettings.mainWeights;
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
+  const openRail = (tab: "info" | "results") => {
+    document.querySelectorAll<HTMLDetailsElement>(".stock-full-chart-canvas details.chart-tools-menu[open]").forEach((menu) => { menu.open = false; });
+    setInfoTab(tab); setInfoOpen(true);
+    if (window.innerWidth <= 900) requestAnimationFrame(() => railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   const clampInfoRailWidth = (value: number) => Math.min(MAX_INFO_RAIL_WIDTH, Math.max(MIN_INFO_RAIL_WIDTH, Math.round(value)));
   const handleInfoRailPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -460,9 +470,8 @@ export function PublicStockFullChartView({
                 workspaceMode
                 searchOverlays={searchOverlays}
                 toolbarActions={<>
-                  <SearchConditionControls items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => changeVisibility(searchEvidence.items, hidden)} loading={publishedPattern.loading} asOf={displayPatternDate(latest?.date)} onSelectDate={(id, date) => setSearchMatchDates((prev) => ({ ...prev, [id]: date }))} />
-                  <PatternInspector analysis={patternAnalysis} matches={availableMatches} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={(hidden) => changeVisibility(analysisItems, hidden)} loading={publishedPattern.loading} onRetry={publishedPattern.retry} />
-                  <button type="button" aria-expanded={infoOpen} aria-controls="stock-full-chart-rail-body" onClick={() => setInfoOpen((open) => !open)}>종목정보</button>
+                  <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과 · {searchEvidence.items.length + otherConditions.length}</button>
+                  <button type="button" aria-expanded={infoOpen && infoTab === "info"} aria-controls="stock-full-chart-info-panel" onClick={() => openRail("info")}>종목정보</button>
                 </>}
               />
             </>
@@ -496,10 +505,16 @@ export function PublicStockFullChartView({
           </div>
         ) : null}
 
-        <aside className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} aria-label="KSTOCK 점수와 객관 지표">
+        <aside ref={railRef} className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} aria-label="종목정보와 검색결과">
           <div className="stock-full-chart-rail-header">
-            <div className="stock-full-chart-rail-title">
-              <strong>종목 정보</strong>
+            <div className="stock-full-chart-rail-tabs" role="tablist" aria-label="종목 상세 패널" onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "Home" ? "info" : event.key === "End" ? "results" : infoTab === "info" ? "results" : "info";
+              setInfoTab(next); setInfoOpen(true); event.currentTarget.querySelector<HTMLButtonElement>(`#stock-full-chart-${next}-tab`)?.focus();
+            }}>
+              <button type="button" id="stock-full-chart-info-tab" role="tab" aria-selected={infoTab === "info"} aria-controls="stock-full-chart-info-panel" tabIndex={infoTab === "info" ? 0 : -1} onClick={() => { setInfoTab("info"); setInfoOpen(true); }}>종목정보</button>
+              <button type="button" id="stock-full-chart-results-tab" role="tab" aria-selected={infoTab === "results"} aria-controls="stock-full-chart-results-panel" tabIndex={infoTab === "results" ? 0 : -1} onClick={() => { setInfoTab("results"); setInfoOpen(true); }}>검색결과</button>
             </div>
             <button
               type="button"
@@ -517,16 +532,12 @@ export function PublicStockFullChartView({
           {infoOpen ? (
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
-          {scannerMatch ? (
-            <section className="stock-full-chart-section">
-              <div className="stock-full-chart-section-head"><h2>검색된 이유</h2></div>
-              <details>
-                <summary>{scannerMatch.conditions.join(" · ")}</summary>
-                <p>검색 당시 수치{scannerMatch.scannedAt ? ` · ${scannerMatch.scannedAt}` : ""}. 현재 상세 데이터와 기준 시점이 다를 수 있습니다.</p>
-                <RailRows rows={scannerMatch.values} />
-              </details>
-            </section>
-          ) : null}
+                <div id="stock-full-chart-results-panel" role="tabpanel" aria-labelledby="stock-full-chart-results-tab" hidden={infoTab !== "results"}>
+                  <SearchResultsPanel items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => changeVisibility(searchEvidence.items, hidden)}
+                    onSelectDate={(id, date) => setSearchMatchDates((previous) => ({ ...previous, [id]: date }))}
+                    asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} saved={Boolean(scannerMatch)} loading={publishedPattern.loading} otherConditions={otherConditions} />
+                </div>
+                <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
           <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
             <div className="stock-full-chart-section-head">
               <div>
@@ -587,6 +598,10 @@ export function PublicStockFullChartView({
             />
           </section>
 
+          <section className="stock-full-chart-section">
+            <div className="stock-full-chart-section-head"><h2>차트 패턴</h2></div>
+            <PatternInspector inline analysis={patternAnalysis} matches={availableMatches} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={(hidden) => changeVisibility(analysisItems, hidden)} loading={publishedPattern.loading} onRetry={publishedPattern.retry} />
+          </section>
           <StockIndustryPerformance performance={industryPerformance} />
 
           <section className="stock-full-chart-section stock-full-chart-section-risk">
@@ -650,6 +665,7 @@ export function PublicStockFullChartView({
               <p className="stock-full-chart-footnote">최근 공시 없음</p>
             )}
           </section>
+                </div>
               </div>
             </>
           ) : null}

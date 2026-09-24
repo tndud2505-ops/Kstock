@@ -410,7 +410,7 @@ export function numericRuleValueLabel(field: NumericField, value: number) {
 export function metricChipLabel(rule: { field: NumericField; operator: RuleOperator; value: number; upper?: number; recentDays?: number; requireCurrent?: boolean; version?: 2 }) {
   if (rule.operator === "between" || rule.recentDays || rule.version === 2) {
     const criterion = rule.operator === "between" ? `${numericRuleValueLabel(rule.field, rule.value)}~${numericRuleValueLabel(rule.field, rule.upper ?? rule.value)}` : `${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]}`;
-    return `${numericFieldLabel(rule.field)} ${criterion}${rule.recentDays ? ` · 최근 ${rule.recentDays}거래일 내 충족${rule.requireCurrent ? " · 현재도 충족" : ""}` : NUMERIC_FIELD_CONFIG[rule.field].unit === "점" ? " · 최신 자료 기준" : " · 최신 일봉 기준"}`;
+    return `${rule.recentDays ? "기존 조건 · " : ""}${numericFieldLabel(rule.field)} ${criterion}${rule.recentDays ? ` · 최근 ${rule.recentDays}거래일 내 충족${rule.requireCurrent ? " · 현재도 충족" : ""}` : NUMERIC_FIELD_CONFIG[rule.field].unit === "점" ? " · 최신 자료 기준" : " · 최신 일봉 기준"}`;
   }
   if (["gap5", "gap20", "gap60"].includes(rule.field)) {
     const line = `${rule.field.slice(3)}일선`;
@@ -428,5 +428,7 @@ export function comparisonChipLabel(rule: { left: ComparisonField; operator: Com
     ? `${left} ${right}보다 ${rule.operator === ">" ? "높음" : "낮음"}`
     : `${left} ${right}${rule.right === "current_price" ? "를" : "을"} ${COMPARISON_OPERATOR_LABELS[rule.operator]}`;
   const days = rule.withinDays || rule.recentDays;
-  return `${base}${days ? ` · 최근 ${days}거래일${rule.operator.startsWith("cross_") ? " 내 발생" : " 내 충족"}` : rule.version === 2 ? " · 최신 일봉 기준" : ""}${rule.requireCurrent ? ` · 현재도 ${rule.operator.includes("down") || rule.operator === "<" ? "아래" : "위"}` : ""}`;
+  const cross = rule.operator.startsWith("cross_");
+  const when = days ? cross && rule.version !== 2 ? ` · 0~${days}거래일 전 발생` : ` · 최근 ${days}거래일${cross ? " 내 발생" : " 내 충족"}` : rule.version === 2 ? " · 최신 일봉 기준" : "";
+  return `${cross || rule.recentDays ? "기존 조건 · " : ""}${base}${when}${rule.requireCurrent ? ` · 현재도 ${rule.operator.includes("down") || rule.operator === "<" ? "아래" : "위"}` : ""}`;
 }

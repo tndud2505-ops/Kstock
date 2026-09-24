@@ -235,9 +235,9 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         raise RuntimeError("the retired quick-selection tab still duplicates the quick area")
     shell.locator("#scanner-tab-score").focus()
     page.keyboard.press("Home")
-    metric = shell.locator("#scanner-metric-builder")
+    metric = shell.locator("#scanner-general-builder")
     metric.wait_for(state="visible")
-    if page.locator(":focus").get_attribute("id") != "scanner-tab-metric":
+    if page.locator(":focus").get_attribute("id") != "scanner-tab-general":
         raise RuntimeError("condition tab keyboard focus was not retained")
     metric.locator('input[type="number"]').fill("99")
     metric.get_by_role("button", name="조건 추가", exact=True).click()
@@ -321,7 +321,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
             gap = panel.evaluate("el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom") if panel == themes else None
             if gap is not None and not 0 <= gap <= 10:
                 raise RuntimeError(f"category panel retained an empty instruction gap at {width}px: {gap}")
-        for tab in ("metric", "comparison", "score"):
+        for tab in ("general", "events", "score"):
             shell.locator(f"#scanner-tab-{tab}").click()
             shell.locator(f'[role="tabpanel"][aria-labelledby="scanner-tab-{tab}"]').wait_for(state="visible")
             if not no_overflow():

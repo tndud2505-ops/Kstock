@@ -8,7 +8,7 @@ export type SearchHistory = { dates: string[]; columns: Record<string, Array<num
 export type RuleMatch = { date: string; value: number; right?: number };
 export type RuleEvaluation = { matches: RuleMatch[]; current: boolean; included: boolean; insufficient: boolean };
 export const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-export function satisfies(value: unknown, rule: NumericSearchRule): boolean {
+export function satisfies(value: unknown, rule: Pick<NumericSearchRule, "operator" | "value" | "upper">): boolean {
   if (!finite(value)) return false;
   switch (rule.operator) {
     case ">=": return value >= rule.value;

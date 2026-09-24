@@ -13,7 +13,7 @@ import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi
 import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
-import { readScannerMatchContext } from "./scannerMatchContext";
+import { readScannerMatchContext, restoreScannerMatchContext } from "./scannerMatchContext";
 import { readPatternOptions } from "../../features/chartPatterns/patternPresentation";
 
 export function StockDetailPage() {
@@ -82,9 +82,11 @@ export function StockDetailPage() {
     });
   }, [code, longTermBoardQuery.data, longTermTaxonomyQuery.data]);
   const routeState = location.state as { from?: unknown; scannerMatch?: unknown } | null;
-  const scannerMatch = readScannerMatchContext(routeState?.scannerMatch, code);
+  const storedMatch = useMemo(() => restoreScannerMatchContext(code, location.search), [code, location.key, location.search]);
+  const routedMatch = readScannerMatchContext(routeState?.scannerMatch, code);
+  const scannerMatch = routedMatch && new URLSearchParams(routedMatch.query || "").toString() === searchParams.toString() ? routedMatch : storedMatch?.context ?? null;
   const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
-  const returnTo = hasReturnLocation ? routeState.from as string : "/";
+  const returnTo = hasReturnLocation ? routeState.from as string : storedMatch?.from || `/${location.search}`;
 
   const exitFullChart = () => {
     navigate(returnTo, { replace: true });
@@ -103,7 +105,7 @@ export function StockDetailPage() {
         robots={detailQuery.isError ? "noindex,nofollow" : "noindex,follow"}
       />
       <PublicStockFullChartView
-        key={code}
+        key={`${code}:${location.search}`}
         code={code}
         searchQuery={scannerMatch?.query ?? location.search}
         patternOptions={patternOptions}

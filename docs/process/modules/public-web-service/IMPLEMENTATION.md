@@ -829,9 +829,9 @@ saved stage in plain language, with the existing matching schematic labelled as
 a shape example (solid price path, dotted boundaries). It does not restore the full tutorial, range picker
 or range picker. Empty/loading/error results have no explanation.
 
-### Parameterized search and observation dates (2026-09-24)
+### Parameterized search and observation dates (2026-09-24, v2 compatibility)
 
-The existing three tabs remain: 수치·위치 / 선 관계·교차 / 점수. Numeric
+The earlier v2 editor used 수치·위치 / 선 관계·교차 / 점수. Numeric
 families select MA/window/lag parameters beside the field, with calculation and
 observation timing on separate rows. Latest daily close is the default. Recent
 3/5/10/20-session windows include the latest bar; current-state checks default
@@ -861,3 +861,63 @@ No filler values or future bars are used.
 The data-release lane validates index/detail history parity and quarantines
 unusable stocks without affecting coherent peers. Trading scores and orders
 are unchanged. Rollback uses the previous sealed Pages artifact.
+
+### General, event and score search; one results rail (2026-09-24)
+
+The replacement follows the four reviewed mockups in `output/search-remake-20260924`.
+`SearchConditionBuilders.tsx` owns 일반 / 이벤트 / 점수. General predicates use
+the latest confirmed daily close, including the eleven existing metric families
+and current/MA or distinct-MA above/below relationships. Inclusive between must
+hold on one date. The eight scores retain their existing authority and weights.
+
+`searchEvents.ts` owns explicit `event=3:...` tokens over the already verified
+22-date public columns. It never downloads individual stock candles to discover
+candidates. Recent 3/5/10/20 means exactly N sessions including the latest, with
+a predecessor for simple transitions. Entry is false→true; range exit true→false.
+Equality follows the selected operator. Continuous truth and jumping across a
+range without landing inside are not entry. Missing values do not become zero.
+Crossings use previous ≤ and current >, or previous ≥ and current <. Independent
+events may occur on different dates. Current restrictions are separate general rules.
+
+Composite stages are ordered and all inside the selected window: highest close
+before a subsequent low and threshold rebound; initial then reverse crossing;
+breakout then re-exit of the frozen preceding-day published box upper. Help text
+states anchors, inequalities, missing-data behavior and limited windows. Legacy
+v1/v2 rule/compare links retain any-day/current-side and inclusive-age semantics
+and are labelled 기존 조건, not silently reinterpreted as new events.
+
+`searchConditionDrafts.ts` stores each editor separately from applied URL filters.
+Migration preserves parameters and retains incompatible old timing as explicit
+legacy drafts requiring a user click to apply. Incomplete ranges remain editable;
+storage denial/corruption fails safely. Restoring a draft never applies a filter.
+
+`PublicStockFullChartView` has one resizeable rail with 종목정보 / 검색결과.
+Search navigation defaults to results; direct no-condition navigation to stock
+information. Toolbar actions open this rail and close other chart menus. Existing
+scores, metrics, industry, short/loan observations and disclosures remain.
+Pattern controls and explanations live under 종목정보 → 차트 패턴, not another popup.
+
+`SearchResultsPanel` groups general/events/scores without inner tabs. It exposes
+the exact criterion, recorded dates, prior/event/current observations and
+per-condition/all/exclusive visibility. Date selection rebuilds actual candle
+geometry. Bands are only price-dimensional (price/MA distance/MA spread). Cross
+markers denote closing-value confirmation, not invented intraday intersections.
+ATR/TR and equal-unit volume bars live in the rail; scores and volume-only
+evidence do not create price coordinates or extra chart-top blocks. Indicators,
+volume pane, colors, drawing, pan/zoom, touch behavior and ad slots remain.
+
+`scannerMatchContext.ts` captures explicitly selected public results only. Its
+bounded local cache (eight selections, seven days) keys exact code/query, keeping
+search-time scores, history and return URL across reload/new tabs. Fresh direct
+visitors are labelled current-public rather than given invented historical
+provenance. Newer public history can update separately dated current values while
+occurrence dates remain those found in the original search.
+
+Focused JS tests cover boundaries, missing data, ordered/frozen anchors, legacy
+tokens, drafts, snapshots and date-specific geometry. The canonical full browser
+test retains prior score/filter/mobile/chart contracts with updated tab IDs.
+`public-web/src/features/chartPatterns/verify_search_remake.py` independently
+computes event counts in Python from actual published data and checks rendered
+dates, grouping, navigation, controls and mobile widths. Release uses full sealed
+build/browser/publication gates with verified production data; no AWS/runtime
+handoff or order/engine change is implied.
