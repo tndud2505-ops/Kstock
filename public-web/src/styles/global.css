@@ -2886,8 +2886,8 @@ a:focus-visible {
 .scanner-comparison-builder.search-line-builder { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .search-line-builder .search-rule-timing { grid-column: 1 / -1; }
 .search-line-builder > .scanner-rule-apply { grid-column: 1 / -1; justify-self: end; }
-.search-match-date { display: flex; align-items: center; gap: .6rem; font-size: .8rem; margin: .5rem 0 .5rem 1.4rem; }
-.search-match-date select { min-height: 36px; }
+.search-match-date { display: flex; align-items: center; gap: .6rem; font-size: .8rem; margin: .5rem 0 .5rem 1.4rem; white-space: nowrap; }
+.search-match-date select { min-height: 36px; flex: 1; min-width: 0; width: auto; }
 @media (max-width: 600px) {
   .search-rule-calculation .search-rule-family { flex-basis: 100%; }
   .search-rule-timing .field-block { flex: 1 1 8rem; min-width: 0; }
