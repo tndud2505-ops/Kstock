@@ -557,6 +557,37 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
             f"production Pages deploy requires the checked-out branch to be {expected_branch!r}; observed={branch or 'detached/unknown'}"
         )
 
+    remote_ref = f"refs/remotes/origin/{expected_branch}"
+    remote_result = subprocess.run(
+        ["git", "rev-parse", "--verify", remote_ref],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    remote_commit = remote_result.stdout.strip().lower() if remote_result.returncode == 0 else ""
+    if not re.fullmatch(r"[0-9a-f]{40}", remote_commit):
+        raise RuntimeError(
+            f"production Pages deploy requires {remote_ref} to resolve to an exact commit"
+        )
+    head_result = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD"],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    head_commit = head_result.stdout.strip().lower() if head_result.returncode == 0 else ""
+    if head_commit != remote_commit:
+        raise RuntimeError(
+            "production Pages deploy refuses a stale checkout: "
+            f"HEAD={head_commit or 'unknown'} origin/{expected_branch}={remote_commit}"
+        )
+
     status_result = subprocess.run(
         [
             "git",

@@ -47,6 +47,30 @@ def test_search_history_uses_dated_prefixes_and_canonical_atr(tmp_path):
         assert future["columns"][key][-2] == absent["columns"][key][-1]
 
 
+def test_search_history_keeps_atr_history_when_latest_public_atr_differs(tmp_path):
+    import pandas as pd
+    from shared.analysis.price_features import ATR_DEFINITION
+
+    bars = [{
+        "date": (date(2025, 1, 1) + timedelta(days=i)).strftime("%Y%m%d"),
+        "open": 100 + i / 10,
+        "close": 101 + i / 10,
+        "high": 104 + i / 10 + (i % 3),
+        "low": 98 + i / 10,
+        "volume": 1000 + i,
+    } for i in range(220)]
+    cache = tmp_path / "000001.pkl"
+    pd.DataFrame(bars).to_pickle(cache)
+    chart = {"candles": bars[-120:], "indicator_history": bars[-180:-120]}
+    history = build_search_history(
+        chart,
+        {"atr": 999.0, "atr_definition": ATR_DEFINITION},
+        daily_cache=cache,
+    )
+    assert history["atr_history_status"] == "canonical"
+    assert all(value is not None for value in history["columns"]["atr"])
+
+
 def frozen_legacy_reference(**v):
     # Frozen pre-migration rules; independent from the extracted predicates.
     if any(v[k] != v[k] for k in ("cur", "slope20", "slope60", "gap_ma20_pct", "gap_ma60_pct", "atr", "pullback_from_20d_high_pct", "rebound_from_20d_low_pct")):

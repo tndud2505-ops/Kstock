@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 import pandas as pd
-from shared.analysis.price_features import compute_box_levels, _linreg_slope_pct, _wilder_atr_pct
+from shared.analysis.price_features import ATR_DEFINITION, compute_box_levels, _linreg_slope_pct, _wilder_atr_pct
 from scripts.market_data_lifecycle import assess_daily_frame
 
 
@@ -35,14 +35,18 @@ def build_search_history(chart: dict, source: dict, *, daily_cache: Path | None 
                 for k in ("close", "high", "low", "volume")
             ):
                 candidate = candidate[candidate["date"] <= df["date"].iloc[-1]]
-                expected_atr = source.get("atr")
                 healthy = assess_daily_frame(candidate, target_as_of=str(df["date"].iloc[-1]), min_rows=20).state == "reused"
                 if healthy:
                     # Preserve enough warmup for MA120 compared with 60 sessions ago.
                     df = candidate.reset_index(drop=True)
                     for key in ("close", "high", "low", "volume"):
                         df[key] = pd.to_numeric(df[key], errors="coerce")
-                if healthy and source.get("atr_definition") == "wilder_true_range_14_v1" and isinstance(expected_atr, (int, float)) and round(_wilder_atr_pct(candidate), 4) == round(expected_atr, 4):
+                # Exact OHLCV overlap with the healthy canonical cache is the
+                # provenance check. The published row can lag that cache by one
+                # completed session, so equality with only its latest ATR must
+                # not erase every historical ATR. Each dated value is still
+                # recomputed from the canonical prefix below; no fill-forward.
+                if healthy and source.get("atr_definition") == ATR_DEFINITION:
                     full = candidate
     except Exception:
         # An unreadable optional local cache must not remove valid chart-based values.

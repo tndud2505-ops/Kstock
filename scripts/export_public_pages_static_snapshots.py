@@ -772,6 +772,7 @@ def export_bundle(
         chart_analysis = precompute_chart_analysis(
             staging, previous_root=data_root,
             accepted_codes=[str(export["code"]) for export in stock_exports],
+            daily_cache_root=project_root / "cache" / "daily",
         )
         generated_at = datetime.now(timezone.utc).isoformat()
         scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}

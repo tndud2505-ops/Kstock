@@ -61,6 +61,13 @@ def test_indicator_history_rejects_adjusted_overlap_but_keeps_latest_snapshot():
         aligned_history(published, bars)
 
 
+def test_static_export_passes_project_daily_cache_to_chart_precompute() -> None:
+    text = PYTHON_EXPORT_SCRIPT.read_text(encoding="utf-8")
+    start = text.index("chart_analysis = precompute_chart_analysis(")
+    end = text.index("generated_at =", start)
+    assert 'daily_cache_root=project_root / "cache" / "daily"' in text[start:end]
+
+
 def _write_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
