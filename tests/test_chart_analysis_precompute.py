@@ -12,6 +12,39 @@ from domains.scan.analysis_logic_domain import classify_pattern
 from scripts.precompute_public_chart_analysis import precompute_chart_analysis, project_chart_facts
 from scripts.verify_chart_analysis import validate_chart_analysis
 from shared.analysis.chart_setups import evaluate_chart_setups
+from scripts.public_search_history import build_search_history
+
+
+def test_search_history_uses_dated_prefixes_and_canonical_atr(tmp_path):
+    import pandas as pd
+    from shared.analysis.price_features import compute_feature_bundle
+    bars = [{"date": (date(2025, 1, 1) + timedelta(days=i)).strftime("%Y%m%d"),
+             "open": 100 + i / 10, "close": 100 + i / 10 + (i % 7), "high": 108 + i / 10, "low": 95 + i / 10,
+             "volume": 100 + i} for i in range(220)]
+    cache = tmp_path / "000001.pkl"
+    full = pd.DataFrame(bars)
+    full.to_pickle(cache)
+    chart = {"candles": bars[-120:], "indicator_history": bars[-180:-120]}
+    source = {"atr": compute_feature_bundle(full)["atr_pct"], "atr_definition": "wilder_true_range_14_v1"}
+    history = build_search_history(chart, source, daily_cache=cache)
+    assert len(history["dates"]) == 22
+    assert all(v is not None for v in history["columns"]["ma120_change_60"])
+    for offset in (-1, -7, -22):
+        end = len(bars) + offset + 1
+        expected = compute_feature_bundle(full.iloc[:end])
+        i = history["dates"].index(bars[end-1]["date"])
+        for public, canonical in (("atr", "atr_pct"), ("slope20", "slope_ma20_pct"), ("gap20", "gap_ma20_pct"), ("vol_ratio", "vol_ratio_5_20"), ("ma20_slope", "ma20_slope_pct")):
+            assert history["columns"][public][i] == pytest.approx(expected[canonical], abs=1e-6)
+    absent = build_search_history(chart, {})
+    assert all(v is None for v in absent["columns"]["atr"])
+    assert absent["columns"]["ma120_change_60"][0] is None
+    assert build_search_history(chart, source, scanner_date="20250101")["dates"] == []
+    cache.write_bytes(b"broken")
+    assert build_search_history(chart, source, daily_cache=cache)["columns"]["gap20"] == absent["columns"]["gap20"]
+    later = {"candles": bars[-120:] + [{**bars[-1], "date": "20270101", "close": 9999}], "indicator_history": bars[-180:-120]}
+    future = build_search_history(later, {})
+    for key in ("gap20", "slope60", "box_width_pct", "volume5_60"):
+        assert future["columns"][key][-2] == absent["columns"][key][-1]
 
 
 def frozen_legacy_reference(**v):

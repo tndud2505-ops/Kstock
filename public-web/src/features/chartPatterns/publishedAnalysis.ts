@@ -1,5 +1,6 @@
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockCandle } from "@shared/types/publicStocks";
+import { validSearchHistory, type SearchHistory } from "./searchRuleHistory";
 import {
   PATTERN_LABELS, candleDateKey, matchingPattern,
   type PatternAnalysis, type PatternMatch, type PatternObservation, type PatternOptions,
@@ -13,6 +14,7 @@ export type ChartFacts = {
 export type AnalysisDescriptor = { path: string; bytes: number; sha256: string };
 export type PublishedAnalysisRelease = { descriptor: AnalysisDescriptor; scannerSha256: string };
 export type PublishedChartRow = {
+  search_history?: SearchHistory;
   code: string; facts: ChartFacts; input_id?: string; chart_sha256?: string;
   detail: AnalysisDescriptor | null; windows: Record<string, PatternAnalysis<PatternObservation>>;
 };
@@ -21,6 +23,7 @@ export type PublishedChartIndex = {
   algorithm_version: string; logic_sha256: string; rows: Record<string, PublishedChartRow>;
 };
 export type PublishedChartDetail = {
+  search_history?: SearchHistory;
   schema_version: number; code: string; input_id: string; chart_sha256: string; facts: ChartFacts;
   windows: Record<string, PatternAnalysis & { source_bars: number; ohlcv_sha256: string }>;
 };
@@ -50,6 +53,7 @@ export function parsePublishedIndex(value: unknown): PublishedChartIndex {
   if (!object(value) || !object(value.rows) || typeof value.scanner_sha256 !== "string" || !digestPattern.test(value.scanner_sha256))
     throw new Error("사전 분석 자료 형식 오류");
   for (const [code, row] of Object.entries(value.rows)) {
+    if (object(row) && row.search_history !== undefined && !validSearchHistory(row.search_history)) throw new Error("검색 이력 자료 형식 오류");
     if (!/^\d{6}$/.test(code) || !object(row) || row.code !== code || !object(row.facts)
         || !object(row.facts.source) || !Array.isArray(row.facts.setups) || !Array.isArray(row.facts.cautions)
         || !object(row.windows) || ![60, 120, 240].every((period) => validAnalysis((row.windows as Record<string, unknown>)[period])))
@@ -62,7 +66,7 @@ export function parsePublishedIndex(value: unknown): PublishedChartIndex {
   return value as unknown as PublishedChartIndex;
 }
 
-async function fetchBytes(path: string, signal?: AbortSignal, max = 24 * 1024 * 1024): Promise<ArrayBuffer> {
+async function fetchBytes(path: string, signal?: AbortSignal, max = 64 * 1024 * 1024): Promise<ArrayBuffer> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
@@ -104,8 +108,31 @@ export async function fetchPublishedIndex(release: PublishedAnalysisRelease, sig
   const bytes = await fetchBytes(`/${release.descriptor.path}`, signal);
   if (bytes.byteLength !== release.descriptor.bytes || await sha256(bytes) !== release.descriptor.sha256)
     throw new Error("분석 요약 무결성 불일치 · 배포 자료를 다시 확인하세요");
-  const index = parsePublishedIndex(parseBytes(bytes));
+  const payload = parseBytes(bytes);
+  const index = parsePublishedIndex(payload);
   if (index.scanner_sha256 !== release.scannerSha256) throw new Error("검색 자료와 분석 자료의 세대가 다릅니다");
+  if (object(payload) && typeof payload.search_history_payload === "string") {
+    const compressed = Uint8Array.from(atob(payload.search_history_payload), (c) => c.charCodeAt(0));
+    const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+    const chunks: Uint8Array[] = []; let length = 0;
+    try {
+      for (;;) {
+        const chunk = await reader.read(); if (chunk.done) break;
+        length += chunk.value.byteLength;
+        if (length > 64 * 1024 * 1024) throw new Error("검색 이력 자료 크기 오류");
+        chunks.push(chunk.value);
+      }
+    } finally { await reader.cancel(); }
+    const raw = new Uint8Array(length); let offset = 0;
+    for (const chunk of chunks) { raw.set(chunk, offset); offset += chunk.byteLength; }
+    const histories = JSON.parse(new TextDecoder().decode(raw));
+    if (!object(histories)) throw new Error("검색 이력 자료 형식 오류");
+    for (const [code, history] of Object.entries(histories)) {
+      if (!index.rows[code] || !validSearchHistory(history)) throw new Error("검색 이력 자료 형식 오류");
+      index.rows[code].search_history = history;
+    }
+    delete payload.search_history_payload;
+  }
   return index;
 }
 export async function fetchPublishedDetail(row: PublishedChartRow, signal?: AbortSignal): Promise<PublishedChartDetail> {
@@ -115,6 +142,7 @@ export async function fetchPublishedDetail(row: PublishedChartRow, signal?: Abor
   const value = parseBytes(bytes);
   if (!object(value) || value.code !== row.code || value.input_id !== row.input_id || value.chart_sha256 !== row.chart_sha256 || !object(value.windows))
     throw new Error("분석 자료 세대 불일치");
+  if (value.search_history !== undefined && !validSearchHistory(value.search_history)) throw new Error("검색 이력 자료 형식 오류");
   for (const window of Object.values(value.windows)) {
     if (!validAnalysis(window) || !window.matches.every((m) => {
       const match = m as PatternMatch;

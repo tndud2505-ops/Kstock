@@ -1,6 +1,9 @@
 import { formatNumber } from "@shared/utils/formatters";
 
 export type NumericField =
+  | `gap${number}` | `pullback${number}` | `rebound${number}` | `slope${number}`
+  | `ma${number}_change_${number}` | `ma${number}_ma${number}_gap_pct`
+  | `box${number}_distance` | `box${number}_width` | `range${number}` | `volume${number}_${number}`
   | "chart_type_score"
   | "trend_structure_score"
   | "current_price"
@@ -29,7 +32,7 @@ export type NumericField =
   | "bearish_score"
   | "breakdown_score";
 
-export type RuleOperator = ">=" | ">" | "<=" | "<";
+export type RuleOperator = ">=" | ">" | "<=" | "<" | "between";
 
 export type NumericFieldOption = {
   value: NumericField;
@@ -286,6 +289,69 @@ export const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
   ...SCORE_FIELD_OPTIONS,
 ];
 
+export const MA_PERIODS = [5, 20, 60, 120] as const;
+export const RECENT_PERIODS = [3, 5, 10, 20] as const;
+export const HISTORICAL_PRICE_HELP = "최근 기간은 최신 일봉을 포함합니다. 과거 검색의 현재가는 검사하는 해당 거래일의 종가입니다. 여러 조건은 서로 다른 날짜에 충족해도 포함됩니다.";
+export type MetricFamily = "price" | "gap" | "extreme" | "boxDistance" | "spread" | "maChange" | "regression" | "volume" | "atr" | "boxWidth" | "range";
+export const METRIC_FAMILIES: Array<{ value: MetricFamily; label: string; group: string; defaultField: NumericField }> = [
+  { value: "price", label: "현재가", group: "가격·위치", defaultField: "current_price" },
+  { value: "gap", label: "현재가와 이평선 거리", group: "가격·위치", defaultField: "gap20" },
+  { value: "extreme", label: "고점·저점 대비 현재 위치", group: "가격·위치", defaultField: "pullback20" },
+  { value: "boxDistance", label: "현재가와 박스 상단 거리", group: "가격·위치", defaultField: "breakout_proximity_pct" },
+  { value: "spread", label: "이평선 간격", group: "가격·위치", defaultField: "ma20_ma60_gap_pct" },
+  { value: "maChange", label: "이평선 변화율", group: "추세·변화", defaultField: "ma20_slope" },
+  { value: "regression", label: "종가 회귀선 기울기", group: "추세·변화", defaultField: "slope20" },
+  { value: "volume", label: "평균 거래량 비율", group: "거래량·변동폭", defaultField: "vol_ratio" },
+  { value: "atr", label: "변동폭 비율(ATR)", group: "거래량·변동폭", defaultField: "atr" },
+  { value: "boxWidth", label: "박스 상·하단 폭", group: "거래량·변동폭", defaultField: "box_width_pct" },
+  { value: "range", label: "최고·최저 종가 차이", group: "거래량·변동폭", defaultField: "recent_large_drop_pct_20d" },
+];
+export function metricParameters(field: NumericField): { family: MetricFamily; period: number; second: number; lag: number; extreme: "pullback" | "rebound" } {
+  const numbers = field.match(/\d+/g)?.map(Number) || [];
+  const family: MetricFamily = field.startsWith("gap") ? "gap" : /^(pullback|rebound)/.test(field) ? "extreme"
+    : field === "breakout_proximity_pct" || /^box\d+_distance/.test(field) ? "boxDistance"
+    : field === "box_width_pct" || /^box\d+_width/.test(field) ? "boxWidth"
+    : field.includes("_gap_pct") ? "spread" : /_(slope|change_)/.test(field) ? "maChange"
+    : field.startsWith("slope") ? "regression" : field === "vol_ratio" || field.startsWith("volume") ? "volume"
+    : field.startsWith("range") || field.startsWith("recent_large_drop") ? "range" : field === "atr" ? "atr" : "price";
+  return { family, period: numbers[0] ?? (family.startsWith("box") ? 40 : family === "volume" ? 5 : 20), second: numbers[1] ?? (family === "volume" ? 20 : 60), lag: numbers[1] ?? 1, extreme: field.startsWith("rebound") ? "rebound" : "pullback" };
+}
+export function metricField(p: ReturnType<typeof metricParameters>): NumericField {
+  const { family, period: n, second: b, lag, extreme } = p;
+  switch (family) {
+    case "price": return "current_price";
+    case "gap": return `gap${n}`;
+    case "extreme": return `${extreme}${n}`;
+    case "boxDistance": return n === 40 ? "breakout_proximity_pct" : `box${n}_distance`;
+    case "boxWidth": return n === 40 ? "box_width_pct" : `box${n}_width`;
+    case "spread": return `ma${n}_ma${b}_gap_pct`;
+    case "maChange": return lag === 1 && (n === 20 || n === 60) ? `ma${n}_slope` as NumericField : `ma${n}_change_${lag}`;
+    case "regression": return `slope${n}`;
+    case "volume": return n === 5 && b === 20 ? "vol_ratio" : `volume${n}_${b}`;
+    case "atr": return "atr";
+    case "range": return n === 20 || n === 60 ? `recent_large_drop_pct_${n}d` : `range${n}`;
+  }
+}
+const addField = (value: NumericField, base: NumericField, label: string, detail: string) => {
+  if (!NUMERIC_FIELD_OPTIONS.some((item) => item.value === value)) NUMERIC_FIELD_OPTIONS.push({ ...NUMERIC_FIELD_OPTIONS.find((item) => item.value === base)!, value, label, detail });
+};
+for (const n of MA_PERIODS) {
+  addField(`gap${n}`, "gap20", `현재가와 ${n}일선 거리`, `(해당일 종가−${n}일선)÷${n}일선×100입니다. +는 선 위, −는 선 아래입니다.`);
+  for (const lag of [1, 5, 20, 60]) addField(metricField({ ...metricParameters("ma20_slope"), period: n, lag }), "ma20_slope", `${n}일선 ${lag}거래일 전 대비 변화율`, `(해당일 ${n}일선÷${lag}거래일 전 ${n}일선−1)×100입니다. 이평선 계산 기간과 비교 기간은 서로 다릅니다.`);
+  for (const b of MA_PERIODS) if (n !== b) addField(`ma${n}_ma${b}_gap_pct`, "ma20_ma60_gap_pct", `${n}일선과 ${b}일선 간격`, `(${n}일선−${b}일선)÷${b}일선×100입니다. +는 첫 번째 선이 위, −는 아래입니다.`);
+}
+for (const n of [5, 20, 60]) {
+  addField(`pullback${n}`, "pullback20", `현재가의 ${n}거래일 최고 종가 대비 하락률`, `(최근 ${n}거래일 최고 종가−해당일 종가)÷최고 종가×100입니다. 검사하는 거래일을 포함합니다.`);
+  addField(`rebound${n}`, "rebound20", `현재가의 ${n}거래일 최저 종가 대비 상승률`, `(해당일 종가−최근 ${n}거래일 최저 종가)÷최저 종가×100입니다. 검사하는 거래일을 포함합니다.`);
+  addField(`slope${n}`, "slope20", `${n}일 종가 회귀선 기울기`, `${n}거래일 종가에 가장 잘 맞는 직선의 하루 변화액÷기간 평균 종가×100입니다. 단위는 %/일이며 화면 각도나 기간 수익률이 아닙니다.`);
+  addField(metricField({ ...metricParameters("range5"), period: n }), "recent_large_drop_pct_20d", `${n}거래일 최고·최저 종가 차이`, `최근 ${n}거래일 (최고 종가−최저 종가)÷최고 종가×100입니다. 발생 순서와 무관하며 최대 낙폭(MDD)이 아닙니다.`);
+}
+for (const n of [20, 40, 60]) {
+  addField(`box${n}_distance`, "breakout_proximity_pct", `현재가와 ${n}일 박스 상단 거리`, `(${n}일 박스 상단−해당일 종가)÷상단×100입니다. +는 상단 아래, −는 상단 위입니다.`);
+  addField(`box${n}_width`, "box_width_pct", `${n}일 박스 상·하단 폭`, `${n}거래일 고가 82백분위와 저가 18백분위의 유효 박스입니다. (상단−하단)÷하단×100으로 계산합니다.`);
+}
+for (const [a, b] of [[5, 60], [20, 60]]) addField(`volume${a}_${b}`, "vol_ratio", `${a}일·${b}일 평균 거래량 비율`, `최근 ${a}거래일 평균 거래량÷최근 ${b}거래일 평균 거래량입니다. 긴 기간에 짧은 기간도 포함됩니다.`);
+
 export const NUMERIC_FIELD_CONFIG = Object.fromEntries(
   NUMERIC_FIELD_OPTIONS.map((option) => [option.value, option]),
 ) as Record<NumericField, NumericFieldOption>;
@@ -309,8 +375,8 @@ export const COMPARISON_OPERATOR_LABELS: Record<ComparisonOperator, string> = {
 };
 
 export const COMPARISON_OPERATOR_HELP: Record<ComparisonOperator, string> = {
-  ">": "현재 시점에 왼쪽 값이 오른쪽 값보다 높은 종목을 찾습니다.",
-  "<": "현재 시점에 왼쪽 값이 오른쪽 값보다 낮은 종목을 찾습니다.",
+  ">": "검사하는 거래일에 비교 대상이 기준선보다 높은 종목을 찾습니다.",
+  "<": "검사하는 거래일에 비교 대상이 기준선보다 낮은 종목을 찾습니다.",
   cross_up: "왼쪽 값이 오른쪽 값을 아래에서 위로 지난 종목을 찾습니다.",
   cross_down: "왼쪽 값이 오른쪽 값을 위에서 아래로 지난 종목을 찾습니다.",
   cross_up_above: "지정 기간 안에 상향 돌파했고 최신 값도 기준선 위인 종목입니다. 기간 내내 위에 있었다는 뜻은 아닙니다.",
@@ -322,6 +388,7 @@ export const OPERATOR_LABELS: Record<RuleOperator, string> = {
   ">": "초과",
   "<=": "이하",
   "<": "미만",
+  between: "사이",
 };
 
 export function numericFieldLabel(value: NumericField) {
@@ -340,7 +407,11 @@ export function numericRuleValueLabel(field: NumericField, value: number) {
   return `${formatNumber(displayValue === 0 ? 0 : displayValue, digits)}${config.unit}`;
 }
 
-export function metricChipLabel(rule: { field: NumericField; operator: RuleOperator; value: number }) {
+export function metricChipLabel(rule: { field: NumericField; operator: RuleOperator; value: number; upper?: number; recentDays?: number; requireCurrent?: boolean; version?: 2 }) {
+  if (rule.operator === "between" || rule.recentDays || rule.version === 2) {
+    const criterion = rule.operator === "between" ? `${numericRuleValueLabel(rule.field, rule.value)}~${numericRuleValueLabel(rule.field, rule.upper ?? rule.value)}` : `${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]}`;
+    return `${numericFieldLabel(rule.field)} ${criterion}${rule.recentDays ? ` · 최근 ${rule.recentDays}거래일 내 충족${rule.requireCurrent ? " · 현재도 충족" : ""}` : NUMERIC_FIELD_CONFIG[rule.field].unit === "점" ? " · 최신 자료 기준" : " · 최신 일봉 기준"}`;
+  }
   if (["gap5", "gap20", "gap60"].includes(rule.field)) {
     const line = `${rule.field.slice(3)}일선`;
     if (rule.value > 0 && [">", ">="].includes(rule.operator)) return `현재가가 ${line}보다 ${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]} 높음`;
@@ -350,11 +421,12 @@ export function metricChipLabel(rule: { field: NumericField; operator: RuleOpera
   return `${numericFieldLabel(rule.field)} ${signed}${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]}`;
 }
 
-export function comparisonChipLabel(rule: { left: ComparisonField; operator: ComparisonOperator; right: ComparisonField; withinDays: number | null }) {
+export function comparisonChipLabel(rule: { left: ComparisonField; operator: ComparisonOperator; right: ComparisonField; withinDays: number | null; recentDays?: number; requireCurrent?: boolean; version?: 2 }) {
   const left = `${COMPARISON_FIELD_LABELS[rule.left]}${rule.left === "current_price" ? "가" : "이"}`;
   const right = COMPARISON_FIELD_LABELS[rule.right];
   const base = rule.operator === ">" || rule.operator === "<"
     ? `${left} ${right}보다 ${rule.operator === ">" ? "높음" : "낮음"}`
     : `${left} ${right}${rule.right === "current_price" ? "를" : "을"} ${COMPARISON_OPERATOR_LABELS[rule.operator]}`;
-  return rule.withinDays ? `${base} · 최근 ${rule.withinDays}거래일` : base;
+  const days = rule.withinDays || rule.recentDays;
+  return `${base}${days ? ` · 최근 ${days}거래일${rule.operator.startsWith("cross_") ? " 내 발생" : " 내 충족"}` : rule.version === 2 ? " · 최신 일봉 기준" : ""}${rule.requireCurrent ? ` · 현재도 ${rule.operator.includes("down") || rule.operator === "<" ? "아래" : "위"}` : ""}`;
 }

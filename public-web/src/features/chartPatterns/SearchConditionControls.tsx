@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import type { SearchChartEvidence } from "./searchChartEvidence";
 
-export function SearchConditionControls({ items, hidden, onChange, loading, asOf, analysis = false, empty, renderHelp }: {
+export function SearchConditionControls({ items, hidden, onChange, loading, asOf, analysis = false, empty, renderHelp, onSelectDate }: {
   items: SearchChartEvidence[]; hidden: Set<string>; onChange: (hidden: Set<string>) => void; loading: boolean; asOf: string;
   analysis?: boolean; empty?: ReactNode; renderHelp?: (id: string) => ReactNode;
+  onSelectDate?: (id: string, date: string) => void;
 }) {
   const available = items.filter((item) => item.overlay);
   const count = available.filter((item) => !hidden.has(item.id)).length;
@@ -26,6 +27,9 @@ export function SearchConditionControls({ items, hidden, onChange, loading, asOf
           }} />
           <span className="search-condition-copy"><strong style={{ color: item.overlay?.color }}>{item.label}</strong>{item.presentation ? <span className="search-evidence-kind">{item.presentation}</span> : null}<small>{item.explanation}</small></span>
         </label>
+        {item.matchedDates && item.matchedDates.length > 1 && <label className="search-match-date">충족일 <select aria-label={`${item.label} 충족일`} value={item.selectedDate} onChange={(e) => onSelectDate?.(item.id, e.target.value)}>
+          {item.matchedDates.map((match) => <option key={match.date} value={match.date}>{`${match.date.slice(0, 4)}.${match.date.slice(4, 6)}.${match.date.slice(6, 8)}`}</option>)}
+        </select></label>}
         {item.overlay && available.length > 1 && <button className="search-condition-only" type="button" aria-label={`${item.label}만 표시`} onClick={() => onChange(new Set(items.filter((other) => other.id !== item.id).map((other) => other.id)))}>이 조건만</button>}
         {item.details ? <details className="search-condition-details"><summary>수치와 기준</summary><p>{item.details}</p></details> : null}
         {item.help ? <details className="search-condition-help"><summary>조건 설명</summary><p>{item.help}</p></details> : null}

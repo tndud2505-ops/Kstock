@@ -1,4 +1,6 @@
-import { type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, POSITION_FIELD_OPTIONS, ACTIVITY_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, OPERATOR_LABELS, numericFieldLabel, numericRuleDisplayValue, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
+import { NumericRuleBuilder, SearchTiming } from "../../features/chartPatterns/SearchRuleBuilder";
+import { evaluateHistory, satisfies, numericRuleToken, lineRuleToken, tokenTiming, type NumericSearchRule, type LineSearchRule } from "../../features/chartPatterns/searchRuleHistory";
+import { type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -64,7 +66,7 @@ function parameterEvidenceLabel(status?: string | null) {
 
 type ConditionOrigin = "quick" | "metric" | "comparison" | "score";
 
-type NumericRule = {
+type NumericRule = NumericSearchRule & {
   field: NumericField;
   operator: RuleOperator;
   value: number;
@@ -73,7 +75,7 @@ type NumericRule = {
 };
 
 
-type ComparisonRule = {
+type ComparisonRule = LineSearchRule & {
   left: ComparisonField;
   operator: ComparisonOperator;
   right: Exclude<ComparisonField, "current_price">;
@@ -173,19 +175,10 @@ const COMPARISON_FIELDS: ComparisonField[] = ["current_price", "ma5", "ma20", "m
 const COMPARISON_RIGHT_FIELDS: Array<Exclude<ComparisonField, "current_price">> = ["ma5", "ma20", "ma60", "ma120"];
 const RECENT_DAY_OPTIONS: Array<3 | 5 | 10 | 20> = [3, 5, 10, 20];
 
-function comparisonOperatorOptions(left: ComparisonField): ComparisonOperator[] {
-  return left === "current_price" || left === "ma5" || left === "ma20"
-    ? [">", "<", "cross_up", "cross_down", "cross_up_above", "cross_down_below"]
-    : [">", "<"];
+function comparisonOperatorOptions(_left: ComparisonField): ComparisonOperator[] {
+  return [">", "<", "cross_up", "cross_down"];
 }
-
-function comparisonRightOptions(left: ComparisonField, operator: ComparisonOperator) {
-  if (operator.startsWith("cross_")) {
-    if (left === "current_price") return ["ma5", "ma20"] as Array<Exclude<ComparisonField, "current_price">>;
-    if (left === "ma5") return ["ma20"] as Array<Exclude<ComparisonField, "current_price">>;
-    if (left === "ma20") return ["ma60"] as Array<Exclude<ComparisonField, "current_price">>;
-    return [];
-  }
+function comparisonRightOptions(left: ComparisonField, _operator: ComparisonOperator) {
   return COMPARISON_RIGHT_FIELDS.filter((field) => field !== left);
 }
 
@@ -406,7 +399,7 @@ const SORT_LABELS: Record<string, string> = {
 };
 
 
-const RULE_OPERATORS = new Set<RuleOperator>([">=", ">", "<=", "<"]);
+const RULE_OPERATORS = new Set<RuleOperator>([">=", ">", "<=", "<", "between"]);
 const CONDITION_ORIGINS = new Set<ConditionOrigin>(["quick", "metric", "comparison", "score"]);
 const ROUTE_SORT_KEYS = new Set<SortKey>([
   "chart_type_score",
@@ -439,7 +432,8 @@ function parseRouteRule(value: string): NumericRule | null {
   if (!RULE_OPERATORS.has(operator) || !Number.isFinite(numeric)) return null;
   const fallbackOrigin: ConditionOrigin = SCORE_FIELD_OPTIONS.some((option) => option.value === field) ? "score" : "metric";
   const origin = CONDITION_ORIGINS.has(originValue as ConditionOrigin) ? originValue as ConditionOrigin : fallbackOrigin;
-  return { field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
+  if (operator === "between" && (!Number.isFinite(tokenTiming(value.split(":"), true).upper) || numeric > tokenTiming(value.split(":"), true).upper!)) return null;
+  return { ...tokenTiming(value.split(":"), true), ...(fallbackOrigin === "score" ? { recentDays: undefined, requireCurrent: false } : {}), field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
 }
 
 function parseComparisonRule(value: string): ComparisonRule | null {
@@ -456,6 +450,7 @@ function parseComparisonRule(value: string): ComparisonRule | null {
   if (!COMPARISON_RIGHT_FIELDS.includes(right) || left === right) return null;
   const origin = CONDITION_ORIGINS.has(originValue as ConditionOrigin) ? originValue as ConditionOrigin : "comparison";
   return {
+    ...tokenTiming(value.split(":"), false),
     left,
     operator,
     right,
@@ -515,8 +510,8 @@ function writeScannerRouteState(state: ScannerRouteState) {
   if (state.patternName) nextParams.set("pattern", state.patternName);
   state.quickPatternRules.forEach((rule) => nextParams.append("quick_pattern", `${rule.sourceKey}:${rule.patternName}`));
   state.selectedChartConditions.forEach((condition) => nextParams.append("condition", condition));
-  state.metricRules.forEach((rule) => nextParams.append("rule", `${rule.field}:${rule.operator}:${rule.value}:${rule.origin ?? "metric"}:${rule.sourceKey ?? ""}`));
-  state.comparisonRules.forEach((rule) => nextParams.append("compare", `${rule.left}:${rule.operator}:${rule.right}:${rule.withinDays ?? ""}:${rule.origin ?? "comparison"}:${rule.sourceKey ?? ""}`));
+  state.metricRules.forEach((rule) => nextParams.append("rule", numericRuleToken(rule)));
+  state.comparisonRules.forEach((rule) => nextParams.append("compare", lineRuleToken(rule)));
   if (state.sortBy !== "total_score") nextParams.set("sort", state.sortBy);
   if (state.sortDirection === "asc") nextParams.set("order", "asc");
   if (state.currentPage > 1) nextParams.set("page", String(state.currentPage));
@@ -589,12 +584,7 @@ function formatSortLabel(value: string, fallback?: string | null) {
 
 function defaultNumericRule(field: NumericField): NumericRule {
   const config = NUMERIC_FIELD_CONFIG[field];
-  return { field, operator: config.defaultOperator, value: config.defaultValue };
-}
-
-
-function numericRuleInternalValue(field: NumericField, value: number) {
-  return value / (NUMERIC_FIELD_CONFIG[field].inputScale ?? 1);
+  return { field, operator: config.defaultOperator, value: config.defaultValue, version: 2 };
 }
 
 
@@ -645,7 +635,7 @@ function numericValue(row: PublicSignalRow, field: NumericField, displayScores?:
     if (typeof row.ma20 !== "number" || typeof row.ma60 !== "number" || row.ma60 === 0) return null;
     return (row.ma20 - row.ma60) / row.ma60 * 100;
   }
-  const value = row[field];
+  const value = (row as unknown as Record<string, unknown>)[field];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
@@ -708,17 +698,13 @@ function ScannerHoverHint({ label, detail, children }: { label: string; detail: 
 function evaluateNumericRule(row: PublicSignalRow, rule: NumericRule | null, displayScores?: DisplayScoreContext) {
   if (!rule) return true;
   const left = numericValue(row, rule.field, displayScores);
-  if (left === null) return false;
-  if (rule.operator === ">=") return left >= rule.value;
-  if (rule.operator === ">") return left > rule.value;
-  if (rule.operator === "<=") return left <= rule.value;
-  return left < rule.value;
+  return satisfies(left, rule);
 }
 
 
 function comparisonFieldValue(row: PublicSignalRow, field: ComparisonField) {
   if (field === "current_price") return numericValue(row, "current_price");
-  const value = row[field];
+  const value = (row as unknown as Record<string, unknown>)[field];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
@@ -862,9 +848,7 @@ export function ScannerPage() {
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
   const [conditionBuilderTab, setConditionBuilderTab] = useState<"metric" | "comparison" | "score">("metric");
   const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("gap20"));
-  const metricDraftConfig = NUMERIC_FIELD_CONFIG[metricDraft.field];
   const [scoreDraft, setScoreDraft] = useState<NumericRule>(() => defaultNumericRule("total_score"));
-  const scoreDraftConfig = NUMERIC_FIELD_CONFIG[scoreDraft.field];
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
   const [comparisonDraft, setComparisonDraft] = useState<ComparisonRule>({
     left: "current_price",
@@ -873,6 +857,7 @@ export function ScannerPage() {
     withinDays: null,
   });
   const [comparisonRules, setComparisonRules] = useState<ComparisonRule[]>(initialRouteState.comparisonRules);
+  const historySearchActive = metricRules.some((r) => r.recentDays || r.version === 2 && !SCORE_FIELD_OPTIONS.some((f) => f.value === r.field)) || comparisonRules.some((r) => r.version === 2 || r.recentDays);
   const initialParameterSettingsRef = useRef(readPublicParameterSettings());
   const [userScore, setUserScore] = useState<PublicUserScoreState>(
     () => userScoreStateFromPublicSettings(initialParameterSettingsRef.current),
@@ -1091,6 +1076,12 @@ export function ScannerPage() {
       : current);
   }, [patternName]);
 
+  const patternScan = usePatternScan(rows, classicPattern, snapshotMeta?.scanned_at || "", () => { void snapshotQuery.refetch(); });
+  const missingHistoryCount = useMemo(() => !historySearchActive || !patternScan.ready ? 0 : rows.filter((row) => {
+    const history = patternScan.publishedRows.get(row.code)?.search_history;
+    return metricRules.some((rule) => (rule.recentDays || rule.version === 2 && !SCORE_FIELD_OPTIONS.some((f) => f.value === rule.field)) && evaluateHistory(history, rule).insufficient)
+      || comparisonRules.some((rule) => (rule.version === 2 || rule.recentDays) && evaluateHistory(history, rule).insufficient);
+  }).length, [historySearchActive, patternScan.ready, patternScan.publishedRows, rows, metricRules, comparisonRules]);
   const baseFilteredRows = useMemo(() => {
     return [...rows]
       .filter((row) => {
@@ -1102,13 +1093,15 @@ export function ScannerPage() {
           if (!selectedChartConditions.every((condition) => rowConditions.includes(condition))) return false;
         }
         if (!rowMatchesSearch(row, deferredQuery, compactQuery, queryVariants)) return false;
-        if (!metricRules.every((rule) => evaluateNumericRule(row, rule, {
+        if (!metricRules.every((rule) => rule.version === 2 && !SCORE_FIELD_OPTIONS.some((f) => f.value === rule.field) || rule.recentDays
+          ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).included
+          : evaluateNumericRule(row, rule, {
           rsScoreByCode: rsDisplayScoreByCode,
           chartTypeScoreByCode,
           totalScoreByCode: displayTotalScoreByCode,
           qualityScoreByCode,
         }))) return false;
-        if (!comparisonRules.every((rule) => evaluateComparisonRule(row, rule))) return false;
+        if (!comparisonRules.every((rule) => rule.version === 2 || rule.recentDays ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).included : evaluateComparisonRule(row, rule))) return false;
         return true;
       })
       .sort((left, right) => {
@@ -1153,9 +1146,8 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return left.code.localeCompare(right.code);
       });
-  }, [anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [patternScan.publishedRows, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
-  const patternScan = usePatternScan(baseFilteredRows, classicPattern, snapshotMeta?.scanned_at || "", () => { void snapshotQuery.refetch(); });
   const filteredRows = useMemo(() => chartSelectionActive
     ? baseFilteredRows.filter((row) => patternScan.matches(row.code))
     : baseFilteredRows, [baseFilteredRows, classicPattern, chartSelectionActive, patternScan.publishedRows]);
@@ -1341,16 +1333,16 @@ export function ScannerPage() {
   );
   const scannerEmptyDescription = snapshotQuery.isLoading
     ? "데이터를 불러오는 중입니다."
-    : chartSelectionActive && patternScan.running
+    : (chartSelectionActive || historySearchActive) && patternScan.running
       ? "서버에서 저장한 분석 요약을 불러오고 있습니다. 브라우저에서 일봉을 다시 검사하지 않습니다."
-    : chartSelectionActive && patternScan.message
+    : (chartSelectionActive || historySearchActive) && patternScan.message
       ? patternScan.message
     : hasModelDataIssue
       ? "선행·후행 일봉 분석으로 다시 계산한 자료가 필요합니다. 구형 RS 결과는 대신 표시하지 않습니다."
     : hasDataConnectionIssue
       ? "잠시 후 다시 확인해주세요."
       : "검색어나 필터를 바꿔 다시 확인해보세요.";
-  const showResultCounts = !snapshotQuery.isLoading && !hasDataConnectionIssue && !(chartSelectionActive && (patternScan.running || !patternScan.ready));
+  const showResultCounts = !snapshotQuery.isLoading && !hasDataConnectionIssue && !((chartSelectionActive || historySearchActive) && (patternScan.running || !patternScan.ready));
 
   const resolvedScannerEmptyDescription =
     isKnownEmptyIndustry && matchedIndustryLabel
@@ -1359,17 +1351,24 @@ export function ScannerPage() {
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
   const stockChartSearchParams = () => {
     const params = writePatternOptions(new URLSearchParams(), classicPattern);
-    metricRules.forEach((rule) => params.append("rule", `${rule.field}:${rule.operator}:${rule.value}`));
-    comparisonRules.forEach((rule) => params.append("compare", `${rule.left}:${rule.operator}:${rule.right}:${rule.withinDays ?? ""}`));
+    metricRules.forEach((rule) => params.append("rule", numericRuleToken(rule)));
+    comparisonRules.forEach((rule) => params.append("compare", lineRuleToken(rule)));
     return params;
   };
   const stockDetailState = (row: PublicSignalRow) => {
     const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
     const values = metricRules.map((rule) => {
-      const actual = numericValue(row, rule.field, scoreContext);
-      return { label: metricChipLabel(rule), value: actual === null ? "미관측" : numericRuleValueLabel(rule.field, actual) };
+      const dated = (rule.version === 2 || rule.recentDays) && !SCORE_FIELD_OPTIONS.some((f) => f.value === rule.field);
+      const match = dated ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).matches[0] : undefined;
+      const actual = dated ? match?.value ?? null : numericValue(row, rule.field, scoreContext);
+      return { label: metricChipLabel(rule), value: actual === null ? "자료 부족" : `${numericRuleValueLabel(rule.field, actual)}${match ? ` · ${displayPatternDate(match.date)}` : ""}` };
     });
     comparisonRules.forEach((rule) => {
+      if (rule.version === 2 || rule.recentDays) {
+        const match = evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).matches[0];
+        values.push({ label: comparisonChipLabel(rule), value: match ? `${formatNumber(match.value, 2)} / ${formatNumber(match.right!, 2)} · ${displayPatternDate(match.date)}` : "자료 부족" });
+        return;
+      }
       const left = comparisonFieldValue(row, rule.left);
       const right = comparisonFieldValue(row, rule.right);
       const days = comparisonEventDays(row, rule);
@@ -1558,6 +1557,9 @@ export function ScannerPage() {
               </span>
               </div>
               {chartSelectionActive && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} /> : null}
+              {historySearchActive && patternScan.running ? <span role="status">검색 기간 자료 불러오는 중…</span> : null}
+              {historySearchActive && patternScan.message ? <span role="status">{patternScan.message}</span> : null}
+              {missingHistoryCount > 0 && <PublicInfoHint label="자료 부족" detail="전체 공개 종목 중 선택한 계산 기간·충족 기간의 값이 일부 없는 종목 수입니다. 확인된 날짜만 판정하며, 누락된 값은 0이나 추정값으로 대체하지 않습니다."><span>기간 자료 부족 {formatInteger(missingHistoryCount)}종목 ⓘ</span></PublicInfoHint>}
             </div>
           )}
           notices={hasDataConnectionIssue && !hasModelDataIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
@@ -1823,61 +1825,18 @@ export function ScannerPage() {
               </div>
 
               {conditionBuilderTab === "metric" ? (
-                <div id="scanner-metric-builder" role="tabpanel" aria-labelledby="scanner-tab-metric" className="scanner-rule-builder scanner-condition-builder-panel">
-                  <label className="field-block">
-                    <span>항목</span>
-                    <div className="scanner-rule-field-hint">
-                      <PublicInfoHint label={metricDraftConfig.label} detail={metricDraftConfig.detail} focusable={false} touchEnabled={false}>
-                        <select
-                          value={metricDraft.field}
-                          aria-label={`위치·거래 조건 항목. 현재 ${metricDraftConfig.label}. ${metricDraftConfig.detail}`}
-                          onChange={(event) => setMetricDraft(defaultNumericRule(event.target.value as NumericField))}
-                        >
-                          <optgroup label="현재 위치">
-                            {POSITION_FIELD_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                          </optgroup>
-                          <optgroup label="거래 특성">
-                            {ACTIVITY_FIELD_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                          </optgroup>
-                        </select>
-                      </PublicInfoHint>
-                    </div>
-                  </label>
-                  <label className="field-block">
-                    <span>조건</span>
-                    <select value={metricDraft.operator} onChange={(event) => setMetricDraft((prev) => ({ ...prev, operator: event.target.value as RuleOperator }))}>
-                      {Object.entries(OPERATOR_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
-                  </label>
-                  <label className="field-block">
-                    <span>{`기준값 (${metricDraftConfig.unit})`}</span>
-                    <div className="scanner-rule-value-control">
-                      <input
-                        type="number"
-                        step={metricDraftConfig.inputStep}
-                        value={numericRuleDisplayValue(metricDraft.field, metricDraft.value)}
-                        aria-label={`${metricDraftConfig.label} 기준값 ${metricDraftConfig.unit}`}
-                        onChange={(event) => setMetricDraft((prev) => ({
-                          ...prev,
-                          value: numericRuleInternalValue(prev.field, Number(event.target.value || 0)),
-                        }))}
-                      />
-                      <span aria-hidden="true">{metricDraftConfig.unit}</span>
-                    </div>
-                  </label>
-                  <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, { ...metricDraft, origin: "metric" }])}>
-                    조건 추가
-                  </button>
+                <div id="scanner-metric-builder" role="tabpanel" aria-labelledby="scanner-tab-metric" className="scanner-condition-builder-panel search-rule-builder">
+                  <NumericRuleBuilder value={metricDraft} onChange={setMetricDraft} onAdd={() => setMetricRules((prev) => [...prev, { ...metricDraft, version: 2, origin: "metric" }])} />
                 </div>
               ) : conditionBuilderTab === "comparison" ? (
               <div
                 id="scanner-comparison-builder"
                 role="tabpanel"
                 aria-labelledby="scanner-tab-comparison"
-                className={`scanner-rule-builder scanner-comparison-builder scanner-condition-builder-panel${comparisonDraft.operator.startsWith("cross_") ? " has-time-field" : ""}`}
+                className="scanner-rule-builder scanner-comparison-builder scanner-condition-builder-panel search-line-builder"
               >
                 <label className="field-block">
-                  <span>왼쪽</span>
+                  <span>비교 대상</span>
                   <div className="scanner-rule-field-hint">
                     <PublicInfoHint label={`왼쪽: ${COMPARISON_FIELD_LABELS[comparisonDraft.left]}`} detail="비교의 기준이 되는 현재가 또는 이동평균선입니다." focusable={false} touchEnabled={false}>
                       <select
@@ -1888,7 +1847,7 @@ export function ScannerPage() {
                           const operators = comparisonOperatorOptions(left);
                           const operator = operators.includes(comparisonDraft.operator) ? comparisonDraft.operator : operators[0];
                           const rights = comparisonRightOptions(left, operator);
-                          setComparisonDraft((current) => ({ ...current, left, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 10 : null }));
+                          setComparisonDraft((current) => ({ ...current, left, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 5 : null }));
                         }}
                       >
                         {COMPARISON_FIELDS.map((field) => <option key={field} value={field}>{COMPARISON_FIELD_LABELS[field]}</option>)}
@@ -1906,7 +1865,7 @@ export function ScannerPage() {
                         onChange={(event) => {
                           const operator = event.target.value as ComparisonOperator;
                           const rights = comparisonRightOptions(comparisonDraft.left, operator);
-                          setComparisonDraft((current) => ({ ...current, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 10 : null }));
+                          setComparisonDraft((current) => ({ ...current, operator, right: rights.includes(current.right) ? current.right : rights[0] ?? "ma20", withinDays: operator.startsWith("cross_") ? current.withinDays ?? 5 : null }));
                         }}
                       >
                         {comparisonOperatorOptions(comparisonDraft.left).map((operator) => <option key={operator} value={operator}>{COMPARISON_OPERATOR_LABELS[operator]}</option>)}
@@ -1915,7 +1874,7 @@ export function ScannerPage() {
                   </div>
                 </label>
                 <label className="field-block">
-                  <span>오른쪽</span>
+                  <span>기준선</span>
                   <div className="scanner-rule-field-hint">
                     <PublicInfoHint label={`오른쪽: ${COMPARISON_FIELD_LABELS[comparisonDraft.right]}`} detail="왼쪽 값과 비교할 이동평균선입니다." focusable={false} touchEnabled={false}>
                       <select
@@ -1928,80 +1887,16 @@ export function ScannerPage() {
                     </PublicInfoHint>
                   </div>
                 </label>
-                {comparisonDraft.operator.startsWith("cross_") ? (
-                  <label className="field-block">
-                    <span>발생 시점</span>
-                    <div className="scanner-rule-field-hint">
-                      <PublicInfoHint label="발생 시점" detail="교차가 최근 몇 거래일 안에 발생했는지 지정합니다. 위·아래 관계에는 적용되지 않습니다." focusable={false} touchEnabled={false}>
-                        <select
-                          value={comparisonDraft.withinDays ?? 10}
-                          aria-label={`교차 발생 시점. 현재 최근 ${comparisonDraft.withinDays ?? 10}거래일. 교차가 최근 몇 거래일 안에 발생했는지 지정합니다.`}
-                          onChange={(event) => setComparisonDraft((current) => ({ ...current, withinDays: Number(event.target.value) as 3 | 5 | 10 | 20 }))}
-                        >
-                          {RECENT_DAY_OPTIONS.map((days) => <option key={days} value={days}>최근 {days}거래일</option>)}
-                        </select>
-                      </PublicInfoHint>
-                    </div>
-                  </label>
-                ) : null}
-                <button type="button" className="scanner-rule-apply" onClick={() => setComparisonRules((prev) => [...prev, { ...comparisonDraft, origin: "comparison" }])}>
+                <SearchTiming value={{ ...comparisonDraft, recentDays: comparisonDraft.operator.startsWith("cross_") ? comparisonDraft.withinDays ?? 5 : comparisonDraft.recentDays }}
+                  cross={comparisonDraft.operator.startsWith("cross_") ? comparisonDraft.operator.includes("up") ? "up" : "down" : undefined}
+                  onChange={(next) => setComparisonDraft((current) => ({ ...current, ...next, withinDays: current.operator.startsWith("cross_") ? (next.recentDays ?? 5) as 3 | 5 | 10 | 20 : null }))} />
+                <button type="button" className="scanner-rule-apply" onClick={() => setComparisonRules((prev) => [...prev, { ...comparisonDraft, withinDays: comparisonDraft.operator.startsWith("cross_") ? comparisonDraft.withinDays ?? 5 : null, version: 2, origin: "comparison" }])}>
                   조건 추가
                 </button>
               </div>
               ) : (
-                <div id="scanner-score-builder" role="tabpanel" aria-labelledby="scanner-tab-score" className="scanner-rule-builder scanner-condition-builder-panel">
-                  <label className="field-block">
-                    <span>항목</span>
-                    <div className="scanner-rule-field-hint">
-                      <PublicInfoHint
-                        label={scoreDraftConfig.label}
-                        detail={scoreDraftConfig.detail}
-                        focusable={false}
-                        touchEnabled={false}
-                      >
-                        <select
-                          value={scoreDraft.field}
-                          aria-label={`점수 조건 항목. 현재 ${scoreDraftConfig.label}. ${scoreDraftConfig.detail}`}
-                          onChange={(event) => setScoreDraft(defaultNumericRule(event.target.value as NumericField))}
-                        >
-                          {SCORE_FIELD_OPTIONS.map((item) => (
-                            <option key={item.value} value={item.value}>
-                              {item.label}
-                            </option>
-                          ))}
-                        </select>
-                      </PublicInfoHint>
-                    </div>
-                  </label>
-                  <label className="field-block">
-                    <span>조건</span>
-                    <select value={scoreDraft.operator} onChange={(event) => setScoreDraft((prev) => ({ ...prev, operator: event.target.value as RuleOperator }))}>
-                      {Object.entries(OPERATOR_LABELS).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="field-block">
-                    <span>{`기준값 (${scoreDraftConfig.unit})`}</span>
-                    <div className="scanner-rule-value-control">
-                      <input
-                        type="number"
-                        step={scoreDraftConfig.inputStep}
-                        value={numericRuleDisplayValue(scoreDraft.field, scoreDraft.value)}
-                        aria-label={`${scoreDraftConfig.label} 기준값 ${scoreDraftConfig.unit}`}
-                        onChange={(event) => setScoreDraft((prev) => ({
-                          ...prev,
-                          value: numericRuleInternalValue(prev.field, Number(event.target.value || 0)),
-                        }))}
-                      />
-                      <span aria-hidden="true">{scoreDraftConfig.unit}</span>
-                    </div>
-                  </label>
-                  <button type="button" className="scanner-rule-apply" onClick={() => setMetricRules((prev) => [...prev, { ...scoreDraft, origin: "score" }])}>
-                    조건 추가
-                  </button>
+                <div id="scanner-score-builder" role="tabpanel" aria-labelledby="scanner-tab-score" className="scanner-condition-builder-panel search-rule-builder">
+                  <NumericRuleBuilder score value={scoreDraft} onChange={setScoreDraft} onAdd={() => setMetricRules((prev) => [...prev, { ...scoreDraft, recentDays: undefined, requireCurrent: false, origin: "score" }])} />
                 </div>
               )}
             </section>

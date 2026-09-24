@@ -120,6 +120,13 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         index = _load_object(index_path)
         scan = _load_object(data_root / "scan-snapshot.json")
         scan_rows = {row["code"]: row for row in scan["rows"]}
+        if index.get("search_history_payload"):
+            import base64
+            import gzip
+            histories = json.loads(gzip.decompress(base64.b64decode(index["search_history_payload"])))
+            for code in rejected_codes:
+                histories.pop(code, None)
+            index["search_history_payload"] = base64.b64encode(gzip.compress(json.dumps(histories, separators=(",", ":")).encode(), mtime=0)).decode()
         for code in rejected_codes:
             index["rows"][code] = {
                 "code": code, "facts": project_chart_facts(scan_rows[code]), "detail": None,

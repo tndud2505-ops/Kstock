@@ -1,0 +1,102 @@
+"""Dated public search values, calculated once by the existing static factory."""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+import pandas as pd
+from shared.analysis.price_features import compute_box_levels, _linreg_slope_pct, _wilder_atr_pct
+from scripts.market_data_lifecycle import assess_daily_frame
+
+
+def build_search_history(chart: dict, source: dict, *, daily_cache: Path | None = None, scanner_date: str | None = None) -> dict:
+    records = [*chart.get("indicator_history", []), *chart.get("candles", [])]
+    if not records:
+        return {"dates": [], "columns": {}}
+    df = pd.DataFrame(records)
+    df["date"] = df["date"].astype(str).str.replace("-", "", regex=False).str[:8]
+    if not df["date"].str.fullmatch(r"\d{8}").all() or df["date"].duplicated().any() or not df["date"].is_monotonic_increasing:
+        raise ValueError("Invalid public history dates")
+    if scanner_date and df["date"].iloc[-1] > scanner_date:
+        return {"dates": [], "columns": {}, "reason": "검색 스냅샷보다 최신인 일봉 · 자료 갱신 필요"}
+    for key in ("close", "high", "low", "volume"):
+        df[key] = pd.to_numeric(df.get(key, pd.Series(index=df.index, dtype=float)), errors="coerce")
+    # ATR must retain the canonical full-history seed. A chart excerpt is not a fallback.
+    full = None
+    try:
+      if daily_cache and daily_cache.is_file():
+        candidate = pd.read_pickle(daily_cache)
+        candidate = candidate.copy()
+        candidate["date"] = candidate["date"].astype(str).str.replace("-", "", regex=False).str[:8]
+        candidate = candidate.sort_values("date", kind="stable")
+        if not candidate["date"].duplicated().any():
+            overlap = df.merge(candidate, on="date", suffixes=("", "_cache"))
+            if len(overlap) == len(df) and all(
+                pd.to_numeric(overlap[k], errors="coerce").eq(pd.to_numeric(overlap[f"{k}_cache"], errors="coerce")).all()
+                for k in ("close", "high", "low", "volume")
+            ):
+                candidate = candidate[candidate["date"] <= df["date"].iloc[-1]]
+                expected_atr = source.get("atr")
+                healthy = assess_daily_frame(candidate, target_as_of=str(df["date"].iloc[-1]), min_rows=20).state == "reused"
+                if healthy:
+                    # Preserve enough warmup for MA120 compared with 60 sessions ago.
+                    df = candidate.reset_index(drop=True)
+                    for key in ("close", "high", "low", "volume"):
+                        df[key] = pd.to_numeric(df[key], errors="coerce")
+                if healthy and source.get("atr_definition") == "wilder_true_range_14_v1" and isinstance(expected_atr, (int, float)) and round(_wilder_atr_pct(candidate), 4) == round(expected_atr, 4):
+                    full = candidate
+    except Exception:
+        # An unreadable optional local cache must not remove valid chart-based values.
+        full = None
+    close = df["close"].where(df["close"] > 0)
+    ma = {n: close.rolling(n, min_periods=n).mean() for n in (5, 20, 60, 120)}
+    volumes = {n: df["volume"].where(df["volume"] >= 0).rolling(n, min_periods=n).mean() for n in (5, 20, 60)}
+    dates, rows = [], []
+    def clean(v, key):
+        digits = 4 if key == "atr" or key.startswith("slope") or "_slope" in key or "_change_" in key else 3 if key == "vol_ratio" or key.startswith("volume") else 6 if "_gap_pct" in key else 2
+        return round(float(v), digits) if v is not None and math.isfinite(float(v)) else None
+    def ratio(a, b):
+        return (a / b - 1) * 100 if pd.notna(a) and pd.notna(b) and b > 0 else None
+    for i in range(max(0, len(df) - 22), len(df)):
+        day = df["date"].iloc[i]
+        cur = close.iloc[i]
+        r = {"current_price": cur}
+        for n in (5, 20, 60, 120):
+            # Match scanner MA precision for distances and line relationships.
+            r[f"ma{n}"] = round(ma[n].iloc[i], 2)
+            r[f"gap{n}"] = ratio(cur, r[f"ma{n}"])
+            for lag in (1, 5, 20, 60):
+                key = f"ma{n}_slope" if lag == 1 and n in (20, 60) else f"ma{n}_change_{lag}"
+                r[key] = ratio(ma[n].iloc[i], ma[n].iloc[i-lag]) if i >= lag else None
+        for n in (5, 20, 60, 120):
+            for b in (5, 20, 60, 120):
+                if n != b:
+                    r[f"ma{n}_ma{b}_gap_pct"] = ratio(r[f"ma{n}"], r[f"ma{b}"])
+        for n in (5, 20, 60):
+            sample = close.iloc[max(0, i-n+1):i+1]
+            valid = len(sample) == n and sample.notna().all()
+            high, low = (sample.max(), sample.min()) if valid else (None, None)
+            r[f"pullback{n}"] = -ratio(cur, high) if high is not None and pd.notna(cur) else None
+            r[f"rebound{n}"] = ratio(cur, low)
+            r[f"slope{n}"] = _linreg_slope_pct(sample.tolist(), n) if valid else None
+            r[f"recent_large_drop_pct_{n}d" if n in (20, 60) else f"range{n}"] = round((high-low)/high*100, 2) if valid else None
+        for n in (20, 40, 60):
+            upper, lower = compute_box_levels(df.iloc[:i+1], n)
+            r[f"box{n}_upper"], r[f"box{n}_lower"] = upper, lower
+            r[f"box{n}_distance"] = (upper-cur)/upper*100 if upper and pd.notna(cur) else None
+            r[f"box{n}_width"] = (upper-lower)/lower*100 if upper and lower else None
+            if n == 40:
+                r.update(box_upper=upper, box_lower=lower, breakout_proximity_pct=r[f"box{n}_distance"], box_width_pct=r[f"box{n}_width"])
+        for a, b in ((5, 20), (5, 60), (20, 60)):
+            va, vb = volumes[a].iloc[i], volumes[b].iloc[i]
+            r["vol_ratio" if (a, b) == (5, 20) else f"volume{a}_{b}"] = va/vb if pd.notna(va) and pd.notna(vb) and vb > 0 else None
+        r["atr"] = _wilder_atr_pct(full[full["date"] <= day]) if full is not None else None
+        aligned = source.get("current_price") == cur and all(source.get(f"ma{n}") is None or source.get(f"ma{n}") == r[f"ma{n}"] for n in (5, 20, 60, 120))
+        if i == len(df)-1 and aligned:
+            # Preserve existing latest scanner values/rounding, including canonical ATR.
+            for key, value in source.items():
+                if key in r and isinstance(value, (float, int)) and math.isfinite(value):
+                    r[key] = value
+        dates.append(day)
+        rows.append({key: clean(value, key) for key, value in r.items()})
+    return {"dates": dates, "columns": {key: [row[key] for row in rows] for key in rows[0]},
+            "atr_history_status": "canonical" if full is not None else "insufficient"}

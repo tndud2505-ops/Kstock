@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from shared.analysis.chart_setups import evaluate_chart_setups
+from scripts.public_search_history import build_search_history
 
 FACT_NUMBERS = (
     "current_price", "ma5", "ma20", "ma60", "ma120", "slope20", "slope60",
@@ -69,7 +70,7 @@ def project_chart_facts(row: dict[str, Any], candles: list[dict[str, Any]] | Non
 
 
 def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = None,
-                              accepted_codes: list[str] | None = None) -> dict[str, Any]:
+                              accepted_codes: list[str] | None = None, daily_cache_root: Path | None = None) -> dict[str, Any]:
     data_root = data_root.resolve()
     scan = json.loads((data_root / "scan-snapshot.json").read_text(encoding="utf-8-sig"))
     rows = scan.get("rows")
@@ -84,7 +85,7 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
             accepted_codes = [row["code"] for row in rows if (data_root / "stocks" / f"{row['code']}-chart.json").is_file()]
     sources = [ROOT / "public-web/src/features/chartPatterns/classicPatterns.ts",
                ROOT / "scripts/precompute_public_chart_analysis.mjs",
-               ROOT / "shared/analysis/chart_setups.py", ROOT / "shared/analysis/price_features.py", Path(__file__)]
+               ROOT / "shared/analysis/chart_setups.py", ROOT / "shared/analysis/price_features.py", ROOT / "scripts/public_search_history.py", Path(__file__)]
     identity = hashlib.sha256()
     for path in sources:
         identity.update(path.read_bytes())
@@ -92,19 +93,27 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
     if node is None:
         raise RuntimeError("Node is required by the existing public data factory")
     facts = {}
+    histories = {}
     accepted = set(accepted_codes)
     for row in rows:
         candles = None
-        if row["code"] in accepted and not row.get("ma_status"):
+        chart = None
+        if row["code"] in accepted:
             try:
                 chart = json.loads((data_root / "stocks" / f"{row['code']}-chart.json").read_text(encoding="utf-8-sig"))
                 candles = chart.get("candles") if chart.get("code") == row["code"] else None
             except (OSError, ValueError, AttributeError):
                 pass  # Node records the individual stock's unavailable state.
         facts[row["code"]] = project_chart_facts(row, candles)
+        if chart and chart.get("code") == row["code"]:
+            try:
+                scanner_date = str(scan.get("snapshot", {}).get("scanned_at") or "")[:10].replace("-", "")
+                histories[row["code"]] = build_search_history(chart, facts[row["code"]]["source"], daily_cache=(daily_cache_root or ROOT / "cache/daily") / f"{row['code']}.pkl", scanner_date=scanner_date or None)
+            except (ValueError, KeyError, TypeError, OSError):
+                histories[row["code"]] = {"dates": [], "columns": {}}
     payload = {"data_root": str(data_root), "previous_root": str(previous_root.resolve()) if previous_root else None,
                "accepted_codes": accepted_codes, "logic_sha256": identity.hexdigest(),
-               "facts": facts}
+               "facts": facts, "histories": histories}
     result = subprocess.run(
         [node, "--experimental-strip-types", str(ROOT / "scripts/precompute_public_chart_analysis.mjs")],
         input=json.dumps(payload, allow_nan=False), text=True, encoding="utf-8",
@@ -119,9 +128,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--previous-root", type=Path)
+    parser.add_argument("--daily-cache-root", type=Path, help="Canonical daily-cache copy from the same public export source")
     parser.add_argument("--attach-manifest", action="store_true", help="Attach artifacts to an existing staged bundle; preserve original source dates and scores")
     args = parser.parse_args()
-    result = precompute_chart_analysis(args.data_root, previous_root=args.previous_root)
+    result = precompute_chart_analysis(args.data_root, previous_root=args.previous_root, daily_cache_root=args.daily_cache_root)
     if args.attach_manifest:
         path = args.data_root / "manifest.json"
         manifest = json.loads(path.read_text(encoding="utf-8-sig"))

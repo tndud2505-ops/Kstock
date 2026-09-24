@@ -11,6 +11,22 @@ const facts = { status: "ok", setups: [], source: { current_price: 119, ma20: 10
 const analysis = { status: "ok", asOf: "20260920", matches: [] };
 const options = { kind: "", facts: [], setups: [], lookback: 120, recent: 10, stage: "active", volume: false };
 
+test("dated search evidence switches between actual matching sessions", () => {
+  const history = { dates: candles.slice(-5).map((c) => c.date), columns: {
+    current_price: [115,116,117,118,119], ma20: [100,100,100,100,100], ma60: [90,90,90,90,90], gap20: [15,16,17,18,19],
+  } };
+  const raw = "gap20:between:15:metric::18:5::2";
+  const params = new URLSearchParams(); params.append("rule", raw);
+  const initial = build({ candles }, facts, analysis, options, params, { history }).items[0];
+  assert.equal(initial.selectedDate, "20260919");
+  assert.equal(initial.matchedDates.length, 4);
+  assert.equal(initial.overlay.measurements[0].to.date, "20260919");
+  const changed = build({ candles }, facts, analysis, options, params, { history, selectedDates: { [initial.id]: "20260916" } }).items[0];
+  assert.equal(changed.overlay.measurements[0].to.date, "20260916");
+  assert.match(changed.explanation, /15%/);
+  assert.equal(build({ candles }, facts, analysis, options, params).items[0].overlay, null);
+});
+
 test("combined search evidence uses observed dates and each percentage's denominator", () => {
   const params = new URLSearchParams("rule=rebound20:>=:10&rule=gap20:>=:10&rule=breakout_proximity_pct:<=:5&compare=current_price:>:ma20");
   const {items} = build({candles}, facts, analysis, options, params);

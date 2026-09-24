@@ -4,6 +4,7 @@ import { buildSync } from "esbuild";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 const here = dirname(fileURLToPath(import.meta.url));
 async function compile(name) {
   const built = buildSync({ entryPoints: [resolve(here, name)], bundle: true, write: false, platform: "node", format: "esm" });
@@ -55,6 +56,17 @@ test("corrupt index fails closed without falling back to candle scanning", async
   t.mock.method(globalThis, "fetch", async (url) => {calls.push(url); return new Response("{}");});
   await assert.rejects(api.fetchPublishedIndex(release), /무결성/);
   assert.deepEqual(calls, ["/data/chart-analysis.json"]);
+});
+test("compressed dated values are decoded from the same verified index", async (t) => {
+  const history = { dates: ["20260923", "20260924"], columns: { gap20: [null, 1.2] } };
+  const window = { status: "insufficient", reason: "warmup", bars: 2, matches: [], asOf: "20260924" };
+  const row = { code: "005930", facts: { source: {}, setups: [], cautions: [] }, detail: null, windows: { 60: window, 120: window, 240: window } };
+  const body = JSON.stringify({ ...JSON.parse(data), rows: { "005930": row }, search_history_payload: gzipSync(JSON.stringify({ "005930": history })).toString("base64") });
+  const pointer = { ...release, descriptor: { ...release.descriptor, bytes: Buffer.byteLength(body), sha256: digest(body) } };
+  t.mock.method(globalThis, "fetch", async () => new Response(body));
+  const index = await api.fetchPublishedIndex(pointer);
+  assert.deepEqual(index.rows["005930"].search_history, history);
+  assert.equal(index.search_history_payload, undefined);
 });
 test("valid bytes from a different scanner generation are rejected", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response(data));

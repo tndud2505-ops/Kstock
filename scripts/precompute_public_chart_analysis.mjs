@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { resolve, dirname, sep } from "node:path";
 import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { analyzeClassicPatterns, CLASSIC_PATTERN_VERSION } from "../public-web/src/features/chartPatterns/classicPatterns.ts";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -84,12 +85,12 @@ for (const code of codes) {
         windows, events: [...events.values()], score_effect: "none" };
       index.receipt.computed += 1;
     }
-    detail = { ...detail, facts, scanner_as_of: index.scanner_as_of };
+    detail = { ...detail, facts, search_history: input.histories?.[code], scanner_as_of: index.scanner_as_of };
     // Immutable, content-addressed details prevent mixing two publication generations.
     const detailHash = hash(JSON.stringify(detail));
     const publicPath = `data/chart-analysis/${code}-${detailHash}.json`;
     const descriptor = { path: publicPath, ...write(resolve(root, publicPath.slice(5)), detail) };
-    index.rows[code] = { code, facts, input_id: inputId, chart_sha256: chartHash, detail: descriptor,
+    index.rows[code] = { code, facts, search_history: detail.search_history, input_id: inputId, chart_sha256: chartHash, detail: descriptor,
       windows: Object.fromEntries(lookbacks.map((period) => {
         const { status, reason, bars, asOf, matches } = detail.windows[period];
         return [period, { status, reason, bars, asOf, matches: matches.filter((m) => m.barsAgo < 20).map(observation) }];
@@ -109,6 +110,10 @@ if (!Object.values(index.rows).some((row) => row.detail)) throw new Error("No us
 // Computed/reused are run receipts, not input identity. An unchanged data build
 // must not invalidate every browser cache merely because it reused its geometry.
 const { receipt, ...publishedIndex } = index;
+// Keep the shared history below static-host file limits without reducing precision.
+const histories = Object.fromEntries(Object.entries(publishedIndex.rows).flatMap(([code, row]) => row.search_history ? [[code, row.search_history]] : []));
+publishedIndex.search_history_payload = gzipSync(Buffer.from(JSON.stringify(histories))).toString("base64");
+for (const row of Object.values(publishedIndex.rows)) delete row.search_history;
 const descriptor = { path: "data/chart-analysis.json", ...write(resolve(root, "chart-analysis.json"), publishedIndex) };
 process.stdout.write(JSON.stringify({ descriptor, receipt: index.receipt,
   details: Object.values(index.rows).flatMap((row) => row.detail ? [row.detail] : []),

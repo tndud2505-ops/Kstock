@@ -828,3 +828,30 @@ for each verified match. It reuses the pattern definition and explains the
 saved stage in plain language, with the existing matching schematic labelled as
 a shape example (solid price path, dotted boundaries). It does not restore the full tutorial, range picker
 or range picker. Empty/loading/error results have no explanation.
+
+### Parameterized search and observation dates (2026-09-24)
+
+The existing three tabs remain: 수치·위치 / 선 관계·교차 / 점수. Numeric
+families select MA/window/lag parameters beside the field, with calculation and
+observation timing on separate rows. Latest daily close is the default. Recent
+3/5/10/20-session windows include the latest bar; current-state checks default
+off and exclude only candidates failing the latest predicate. Between is one
+inclusive, same-session predicate. Different rules can match different dates.
+Scores remain latest-only. Legacy scalar URLs/presets preserve their meaning;
+new tokens retain parameters, upper bound, recent window, current state, and v2
+window semantics (N sessions instead of the old inclusive event-age bound).
+
+`scripts/public_search_history.py` runs inside the existing chart precompute.
+It stores dated columns (22 bars to retain crossing predecessors) in immutable
+details and a compressed shared index payload. Scanner filtering reads that
+verified index; it never fetches per-stock candles to search. Detail shares the
+same observed values, offers matching dates newest-first, and moves evidence
+to the selected date. Missing or partial history is explicit. ATR is computed
+only from the canonical daily-cache prefixes whose OHLC overlap and latest
+Wilder value agree with the public source; unavailable cache leaves ATR null.
+Healthy canonical cache history also supplies long-MA warmup, including MA120
+versus 60 sessions ago; otherwise chart-derived windows require actual warmup.
+No filler values or future bars are used.
+The data-release lane validates index/detail history parity and quarantines
+unusable stocks without affecting coherent peers. Trading scores and orders
+are unchanged. Rollback uses the previous sealed Pages artifact.

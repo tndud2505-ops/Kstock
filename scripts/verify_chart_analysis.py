@@ -25,6 +25,12 @@ def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
     require(index.get("scanner_as_of") == scan.get("snapshot", {}).get("scanned_at"), "scanner as-of mismatch")
     require(index.get("score_effect") == "none", "public analysis cannot gain score authority")
     codes = {row["code"] for row in scan["rows"]}
+    histories = None
+    if index.get("search_history_payload"):
+        import gzip
+        import base64
+        histories = json.loads(gzip.decompress(base64.b64decode(index["search_history_payload"])))
+        require(set(histories).issubset(codes), "history membership mismatch")
     require(set(index["rows"]) == codes, "scanner membership mismatch")
     manifest_path = data_root / "manifest.json"
     if manifest_path.is_file():
@@ -55,6 +61,13 @@ def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
         require(detail_path.name == f"{code}-{detail_hash}.json", f"{code}: immutable path mismatch")
         detail = read(detail_path)
         require(detail["code"] == code and detail["facts"] == saved["facts"], f"{code}: detail facts mismatch")
+        if histories is not None:
+            history = histories.get(code)
+            require(history == detail.get("search_history"), f"{code}: search/detail history mismatch")
+            require(isinstance(history, dict), f"{code}: missing explicit history")
+            dates = history.get("dates", [])
+            require(len(dates) <= 22 and dates == sorted(set(dates)), f"{code}: invalid history dates")
+            require(all(len(values) == len(dates) and all(v is None or isinstance(v, (int, float)) and math.isfinite(v) for v in values) for values in history.get("columns", {}).values()), f"{code}: invalid history values")
         require(detail["score_effect"] == "none", f"{code}: detail score authority")
         chart_path = data_root / "stocks" / f"{code}-chart.json"
         chart_hash = digest(chart_path)

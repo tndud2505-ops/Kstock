@@ -315,8 +315,9 @@ export function PublicStockFullChartView({
   );
   const anomalySettings = parameterSettings.anomaly;
   const scores = detail && hasCurrentCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings) : null;
-  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues }),
-    [chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
+  const [searchMatchDates, setSearchMatchDates] = useState<Record<string, string>>({});
+  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
+    [chart, publishedPattern.facts, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
   const analysisItems = useMemo<SearchChartEvidence[]>(() => availableMatches.map((match) => {
     const id = `pattern:${match.kind}`;
     return { id, label: PATTERN_LABELS[match.kind], explanation: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`,
@@ -459,7 +460,7 @@ export function PublicStockFullChartView({
                 workspaceMode
                 searchOverlays={searchOverlays}
                 toolbarActions={<>
-                  <SearchConditionControls items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => changeVisibility(searchEvidence.items, hidden)} loading={publishedPattern.loading} asOf={displayPatternDate(latest?.date)} />
+                  <SearchConditionControls items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => changeVisibility(searchEvidence.items, hidden)} loading={publishedPattern.loading} asOf={displayPatternDate(latest?.date)} onSelectDate={(id, date) => setSearchMatchDates((prev) => ({ ...prev, [id]: date }))} />
                   <PatternInspector analysis={patternAnalysis} matches={availableMatches} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={(hidden) => changeVisibility(analysisItems, hidden)} loading={publishedPattern.loading} onRetry={publishedPattern.retry} />
                   <button type="button" aria-expanded={infoOpen} aria-controls="stock-full-chart-rail-body" onClick={() => setInfoOpen((open) => !open)}>종목정보</button>
                 </>}
