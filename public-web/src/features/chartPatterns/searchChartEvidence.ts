@@ -120,11 +120,12 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
         / bars.reduce((sum, _, index) => sum + (index - xMean) ** 2, 0);
       actual = slope / Math.abs(yMean) * 100;
       const start = yMean - slope * xMean, end = yMean + slope * xMean;
-      const label = `${period}일 종가 회귀선 기울기 ${signedPct(actual)}/일`, color = period === 20 ? "#b45309" : "#7c3aed";
+      const slopePercent = `${actual > 0 ? "+" : ""}${actual.toLocaleString("ko-KR", Math.abs(actual) > 0 && Math.abs(actual) < .005 ? { maximumSignificantDigits: 3 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%/일`;
+      const label = `${period}일 종가 회귀선 기울기 ${slopePercent}`, color = period === 20 ? "#b45309" : "#7c3aed";
       paths = [{ points: [point(bars[0], start, ""), current(end, "")], color, label }];
       slopeGraphic = { period, mean: yMean, perDay: slope, percent: actual, color, from: point(bars[0], start, ""), to: current(end, "") };
       marks = [];
-      explanation = `${displayPatternDate(bars[0].date)}~${displayPatternDate(date)} · 하루 ${price(slope)}원 ÷ 평균 종가 ${price(yMean)}원 = ${signedPct(actual)}/일`;
+      explanation = `${displayPatternDate(bars[0].date)}~${displayPatternDate(date)} · 하루 ${price(slope)}원 ÷ 평균 종가 ${price(yMean)}원 = ${slopePercent}`;
     } else if (field === "ma20_slope" || field === "ma60_slope") {
       const key = field.replace("_slope", ""), previous = candles[candles.length - 2];
       const before = fieldValue(key, previous), after = fieldValue(key, last);
