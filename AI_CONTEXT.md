@@ -9,7 +9,23 @@ Keep compact copy and all status inside the unified chart filter. Do not restore
 the unreferenced browser-job files as a fallback. Score/trade meaning is unchanged.
 Implementation and actual publication status: `docs/daily_history/2026-09-21.md`.
 
-Last updated: 2026-09-18 KST
+Last updated: 2026-09-24 KST
+
+## September 24 daily publication and rejected-reservation recovery
+
+AWS's four services are healthy on `16c02022ff410d1809ab26ac6354dccc8917cefc`.
+Definitive REST rejections now close their reservation with durable response evidence
+while preserving the no-replay key. Ambiguous responses remain blocked. The approved
+legacy reservation repair retained backups and submitted no order/cancellation.
+Deployment fences and rollback markers are cleared; the real engine is active in its
+normal after-hours PAUSED state, with the existing 45/5/35/15 profile retained.
+Public release receipts now admit validated chart-analysis artifacts. Full deployment
+can resume a recent failed public publication behind BUY fences before the final audit,
+using the existing collection evidence and canonical pipeline. Production www/apex
+publish September 24 scanner data (1,981 accepted; two stale-chart quarantines), and
+all merged regression-slope/freshness UI changes. The 06:20/16:20 server schedules remain
+the owners; the `kstock` Codex heartbeat checks outcomes daily at 09:00/19:00.
+See `docs/daily_history/2026-09-24.md` for exact receipts and known exclusions.
 
 ## September 18 public scanner clarity and search flow
 

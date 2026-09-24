@@ -1278,10 +1278,12 @@ class KiwoomRestExecutionOrderTest(unittest.TestCase):
                 self.assertEqual(result["status"], "RECONCILIATION_REQUIRED")
 
     def test_explicit_api_rejection_is_not_marked_submitted(self) -> None:
+        recorded = []
         adapter, session = _adapter(
             [_token_response(), _account_response(), _FakeResponse({"return_code": -300, "return_msg": "rejected"})],
             live_orders_enabled=True,
             idempotency_guard=lambda _key, _record: True,
+            order_result_recorder=lambda _intent, result: recorded.append(result),
         )
 
         result = adapter.submit_stock_order(
@@ -1298,6 +1300,25 @@ class KiwoomRestExecutionOrderTest(unittest.TestCase):
         self.assertFalse(result["submitted"])
         self.assertEqual(result["status"], "REJECTED")
         self.assertEqual(result["ret_code"], -300)
+        self.assertEqual(recorded, [result])
+
+    def test_rejection_persistence_failure_or_contradictory_order_keeps_reconciliation(self) -> None:
+        for order_no in ("", "12345"):
+            def fail_record(_intent, _result):
+                raise OSError("journal unavailable")
+            adapter, session = _adapter(
+                [_token_response(), _account_response(), _FakeResponse({
+                    "return_code": 20, "return_msg": "rejected", "ord_no": order_no,
+                })], live_orders_enabled=True,
+                idempotency_guard=lambda _key, _record: True,
+                order_result_recorder=fail_record,
+            )
+            result = adapter.submit_stock_order(
+                account_no="1234567890", code="005930", side="buy", qty=1,
+                price=70_000, rqname="reject-unresolved",
+            )
+            self.assertEqual(result["status"], "RECONCILIATION_REQUIRED")
+            self.assertEqual(len(session.calls), 3)
 
     def test_http_408_after_order_post_requires_reconciliation(self) -> None:
         adapter, session = _adapter(

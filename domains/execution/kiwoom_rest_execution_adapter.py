@@ -890,14 +890,37 @@ class KiwoomRestExecutionAdapter:
             self.config.app_secret,
             verified_token,
         )
+        def record_rejection() -> dict[str, Any]:
+            # A contradictory order number must not release the reservation.
+            if _text(payload.get("ord_no")) or _text(payload.get("order_no")):
+                return self._reconciliation_required(
+                    idempotency_key, api_id,
+                    RuntimeError("rejection response contains an order number"),
+                    access_token=verified_token,
+                )
+            result = {
+                **self._blocked_order(
+                    "REJECTED", response_message, request_name=idempotency_key,
+                    ret_code=return_code,
+                ),
+                "idempotency_key": idempotency_key,
+                "authorization_id": authorized_intent.authorization_id,
+                "api_id": api_id,
+                "http_status": status_code,
+            }
+            try:
+                self._order_result_recorder(authorized_intent, dict(result))
+            except Exception as exc:
+                return self._reconciliation_required(
+                    idempotency_key, api_id,
+                    RuntimeError(f"rejected order result could not be persisted: {_safe_error_text(exc)}"),
+                    access_token=verified_token,
+                )
+            return result
+
         if 400 <= status_code < 500:
             if status_code != 408 and return_code is not None and return_code != 0:
-                return self._blocked_order(
-                    "REJECTED",
-                    response_message,
-                    request_name=idempotency_key,
-                    ret_code=return_code,
-                )
+                return record_rejection()
             return self._reconciliation_required(
                 idempotency_key,
                 api_id,
@@ -919,12 +942,7 @@ class KiwoomRestExecutionAdapter:
                 access_token=verified_token,
             )
         if return_code != 0:
-            return self._blocked_order(
-                "REJECTED",
-                response_message,
-                request_name=idempotency_key,
-                ret_code=return_code,
-            )
+            return record_rejection()
 
         raw_order_number = payload.get("ord_no")
         order_number = raw_order_number.strip() if isinstance(raw_order_number, str) else ""

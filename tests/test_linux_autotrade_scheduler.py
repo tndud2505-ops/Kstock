@@ -27,6 +27,36 @@ from scripts.market_data_lifecycle import latest_completed_session_date
 KST = timezone(timedelta(hours=9))
 
 
+def test_guarded_deploy_publication_recovery_uses_only_bounded_completed_collection(tmp_path, monkeypatch):
+    from scripts import recover_linux_publication as recovery
+    temporary = tmp_path / "tmp"
+    temporary.mkdir()
+    status_path = temporary / "linux_pipeline_morning.last.json"
+    prior = {
+        "event": "morning", "started_at": datetime.now(KST).isoformat(),
+        "status": "failed", "ok": False, "failed_stage": "public_release_receipt_write",
+        "stages": {name: {"exit_code": 0} for name in
+                   ("rest_daily_core", "rest_anomaly_core", "rest_scan_core", "longterm_research")},
+    }
+    status_path.write_text(json.dumps(prior), encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(recovery, "_production_preflight_error", lambda *args: None)
+    monkeypatch.setattr(recovery, "_run_pipeline", lambda **kwargs: (calls.append(kwargs) is None, {"status": "ok"}))
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, "fences"):
+        recovery.recover(tmp_path)
+    for name in ("linux_autotrade.paused", "live_new_buys.paused"):
+        (temporary / name).touch()
+    assert recovery.recover(tmp_path)
+    assert calls[0]["event"] == "morning" and calls[0]["status_path"] == status_path
+    assert calls[0]["deployment_mode"] == "production" and calls[0]["skip_deploy"] is False
+    for override in ({"status": "running"}, {"ok": True},
+                     {"started_at": (datetime.now(KST)-timedelta(hours=13)).isoformat()},
+                     {"failed_stage": "rest_daily_core"}, {"stages": {}}):
+        status_path.write_text(json.dumps({**prior, **override}), encoding="utf-8")
+        assert recovery.recover(tmp_path)
+    assert len(calls) == 1
+
+
 def _args(root: Path) -> Namespace:
     return Namespace(
         project_root=root,

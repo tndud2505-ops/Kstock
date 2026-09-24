@@ -66,6 +66,31 @@ during this release. After the rollback generations that reference them expire,
 enumerate their exact keys and delete only the reviewed, unreferenced inventory.
 No recursive prefix purge and no fixed elapsed-time guess replaces that check.
 
+## Definitive REST rejection recovery (September 24)
+
+Broker rejection responses now pass through the durable result recorder. A matching
+reservation becomes `REJECTED` with its response retained; its idempotency and
+authority keys remain consumed. This terminal row does not block handoff or later
+independent orders. HTTP timeout/server error, malformed or contradictory responses,
+and persistence failures remain unresolved and cannot trigger automatic replay.
+The journal extension is transactional and retains the v1 columns/indexes and version
+for the previous runtime's rollback reader; the added evidence column has a default.
+Back up SQLite using its backup API before operator repair of existing reservations,
+preserve the local rejection evidence, and reconcile fresh broker/account evidence
+behind STOPPED and both BUY/scheduler fences. Do not invent a broker order number.
+Pre-submit account/final-guard failures remain fail-closed reservations; this change
+does not reinterpret them as broker rejections.
+
+The existing server schedulers own daily execution. The Codex thread heartbeat
+`kstock` checks outcomes at 09:00 and 19:00 KST, reports actionable failures/recovery,
+and does not duplicate an active pipeline or authorize changes to trading state.
+
+A full four-service deployment now resumes a recent failed public publication before
+the final all-scope audit, after coherent target images and exact private reconciliation.
+It shares the scheduler's collection-resume eligibility and runs the canonical production
+pipeline synchronously behind BUY fences. It cannot skip source/seal/publication gates,
+turn stale or failed collection into an implicit full collection, or waive the final audit.
+
 ## Purpose
 
 This document owns AWS runtime, deployment, snapshot, token, audit, and
