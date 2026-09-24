@@ -60,6 +60,7 @@ from scripts.public_scan_snapshot_release import (
     verify_public_scan_snapshot_release,
 )
 from scripts.public_static_release_receipt import verify_receipt as verify_static_release_receipt
+from scripts.public_release_source import public_git_environment, public_calculation_environment, verify_remote_main
 KST = ZoneInfo("Asia/Seoul")
 REST_CREDENTIAL_ALIASES = (
     ("KIWOOM_REST_APP_KEY", "KIWOM_REST_APP_KEY"),
@@ -486,6 +487,7 @@ def _release_source_identity(project_root: Path, environment: Mapping[str, str])
         result = subprocess.run(
             ["git", "rev-parse", "--verify", "HEAD"],
             cwd=project_root,
+            env=public_git_environment(project_root, environment),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -542,9 +544,11 @@ def _assert_release_source_unchanged(
 
 def _assert_production_source_ready(project_root: Path, environment: dict[str, str]) -> None:
     expected_branch = str(environment.get("KIWOM_PUBLIC_PAGES_BRANCH") or "main").strip()
+    git_environment = public_git_environment(project_root, environment)
     branch_result = subprocess.run(
         ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
         cwd=project_root,
+        env=git_environment,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -561,6 +565,7 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
     remote_result = subprocess.run(
         ["git", "rev-parse", "--verify", remote_ref],
         cwd=project_root,
+        env=git_environment,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -575,6 +580,7 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
     head_result = subprocess.run(
         ["git", "rev-parse", "--verify", "HEAD"],
         cwd=project_root,
+        env=git_environment,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -587,6 +593,8 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
             "production Pages deploy refuses a stale checkout: "
             f"HEAD={head_commit or 'unknown'} origin/{expected_branch}={remote_commit}"
         )
+
+    verify_remote_main(project_root, expected_branch, head_commit, git_environment=git_environment)
 
     status_result = subprocess.run(
         [
@@ -604,6 +612,7 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
             ":(exclude)tests",
         ],
         cwd=project_root,
+        env=git_environment,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -641,6 +650,7 @@ def _assert_production_source_ready(project_root: Path, environment: dict[str, s
             diff_result = subprocess.run(
                 ["git", "diff", "--quiet", "--no-ext-diff", "--", path],
                 cwd=project_root,
+                env=git_environment,
                 capture_output=True,
                 check=False,
             )
@@ -745,6 +755,8 @@ def _run_stage(
     log_path: Path,
 ) -> None:
     print(json.dumps({"stage": name, "command": command}, ensure_ascii=False), flush=True)
+    if name in COLLECTION_STAGE_NAMES or name == "public_static_export":
+        environment = public_calculation_environment(cwd, environment)
     started = datetime.now(timezone.utc).isoformat()
     started_monotonic = time.monotonic()
     _append_stage_log(log_path, f"\n[{started}] START {name}\nCOMMAND {json.dumps(command, ensure_ascii=False)}\n")
@@ -908,7 +920,13 @@ def _terminate_stage_process_tree(
 def run_pipeline(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     pipeline_event = str(getattr(args, "event", "manual") or "manual")
-    resume_after_collection = bool(getattr(args, "resume_after_collection", False))
+    reuse_completed_collection = bool(getattr(args, "reuse_completed_collection", False))
+    resume_after_collection = bool(getattr(args, "resume_after_collection", False)) or reuse_completed_collection
+    collection_receipt = getattr(args, "collection_receipt", None)
+    if reuse_completed_collection and (not collection_receipt or args.reuse_current_cache or getattr(args, "resume_after_collection", False)):
+        raise RuntimeError('Completed collection reuse requires its explicit receipt and cannot be combined with another reuse mode')
+    if reuse_completed_collection and Path(collection_receipt).resolve() == args.status_path.resolve():
+        raise RuntimeError('The collection receipt must not be overwritten by this run status')
     anomaly_max_session_lag = ANOMALY_MAX_PROVIDER_SESSION_LAG
     environment = dict(os.environ)
     rest_env_path = args.rest_env_file.resolve()
@@ -1188,7 +1206,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
             pass
         # The current status was written above, so the scheduler seals the
         # previous result into an adjacent resume file before launching us.
-        resume_evidence_path = status_path.with_suffix(".resume.json")
+        resume_evidence_path = Path(collection_receipt).resolve() if reuse_completed_collection else status_path.with_suffix(".resume.json")
+        if reuse_completed_collection and resume_evidence_path == status_path:
+            raise RuntimeError('The collection receipt must not be overwritten by this run status')
         try:
             loaded = json.loads(resume_evidence_path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
@@ -1196,7 +1216,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
         except (OSError, json.JSONDecodeError):
             previous_status = {}
         failed_stage = str(previous_status.get("failed_stage") or "")
-        if failed_stage not in COLLECTION_RESUME_FAILURE_STAGES:
+        if reuse_completed_collection:
+            if previous_status.get('ok') is not True or previous_status.get('status') != 'ok':
+                raise RuntimeError('Completed collection reuse requires a genuine successful pipeline receipt')
+        elif failed_stage not in COLLECTION_RESUME_FAILURE_STAGES:
             raise RuntimeError("collection resume evidence has an unsupported failed stage")
         if str(previous_status.get("event") or "") != pipeline_event:
             raise RuntimeError("collection resume evidence event mismatch")
@@ -1252,8 +1275,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "longterm_evidence_fingerprint": longterm_reuse["fingerprint"],
             "public_scan_snapshot_sha256": public_scan_release["snapshot_sha256"],
             "public_scan_snapshot_scanned_at": public_scan_release["snapshot_scanned_at"],
+            "completed_collection_reuse": reuse_completed_collection,
+            "evidence_path": str(resume_evidence_path),
         }
-        status["stages"] = {name: previous_stages[name] for name in required}
+        status["stages"] = {name: {**previous_stages[name], "reused_from_receipt": str(resume_evidence_path)} for name in required}
         commands = [
             (
                 "public_static_export",
@@ -1287,7 +1312,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     if args.dry_run:
         status["planned_stages"] = (
             [name for name, _ in commands]
-            if args.reuse_current_cache
+            if args.reuse_current_cache or resume_after_collection
             else collection_stage_names + ["public_source_quality", "public_release_receipt_write"]
         ) + [
             "public_web_build",
@@ -1772,6 +1797,8 @@ def main() -> int:
     parser.add_argument("--event", choices=("manual", "startup", "morning", "post_close"), default="manual")
     parser.add_argument("--reuse-current-cache", action="store_true")
     parser.add_argument("--resume-after-collection", action="store_true")
+    parser.add_argument("--reuse-completed-collection", action="store_true", help="Re-export a recent verified successful collection without collecting or changing private state")
+    parser.add_argument("--collection-receipt", type=Path, help="Existing successful collection receipt, distinct from this run's status")
     parser.add_argument("--skip-deploy", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

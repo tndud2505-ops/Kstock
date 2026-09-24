@@ -98,9 +98,18 @@ def build_search_history(chart: dict, source: dict, *, daily_cache: Path | None 
         if i == len(df)-1 and aligned:
             # Preserve existing latest scanner values/rounding, including canonical ATR.
             for key, value in source.items():
+                if key == "atr" and full is not None:
+                    continue  # Dated canonical ATR must never be replaced by a different scanner observation.
                 if key in r and isinstance(value, (float, int)) and math.isfinite(value):
                     r[key] = value
         dates.append(day)
         rows.append({key: clean(value, key) for key, value in r.items()})
+    latest_source_atr = source.get("atr")
+    latest_matches = (
+        clean(latest_source_atr, "atr") == rows[-1]["atr"]
+        if full is not None and isinstance(latest_source_atr, (int, float)) and math.isfinite(latest_source_atr)
+        else None
+    )
     return {"dates": dates, "columns": {key: [row[key] for row in rows] for key in rows[0]},
-            "atr_history_status": "canonical" if full is not None else "insufficient"}
+            "atr_history_status": "canonical" if full is not None else "insufficient",
+            "atr_latest_matches_scanner": latest_matches}

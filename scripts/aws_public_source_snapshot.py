@@ -1,0 +1,87 @@
+"""Bounded Git snapshots for a public-only image; never advances the live checkout."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tarfile
+
+PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/')
+PUBLIC_FILES = frozenset({
+    'AI_CONTEXT.md', 'ui-shared/components/StockPriceChart.tsx',
+    'scripts/export_public_pages_static_snapshots.py',
+    'scripts/precompute_public_chart_analysis.py', 'scripts/precompute_public_chart_analysis.mjs',
+    'scripts/public_search_history.py', 'scripts/quarantine_public_pages_dist.py',
+    'scripts/run_linux_morning_pipeline.py', 'scripts/verify_chart_analysis.py',
+    'scripts/verify_kstock_public_site_browser.py', 'scripts/public_release_source.py',
+    'scripts/aws_public_source_snapshot.py', 'scripts/run_aws_public_source_handoff.py',
+})
+
+
+def run(args, *, cwd=None, data=None) -> str:
+    result = subprocess.run(args, cwd=cwd, input=data, capture_output=True, text=True,
+                            encoding='utf-8', errors='replace', timeout=180, check=False)
+    if result.returncode:
+        raise RuntimeError(f'{args[0]} failed ({result.returncode}): {result.stderr[-1500:]}')
+    return result.stdout.strip()
+
+
+def validate_public_paths(paths: list[str]) -> None:
+    forbidden = [p for p in paths if p not in PUBLIC_FILES and not p.startswith(PUBLIC_PREFIXES)]
+    if forbidden:
+        raise RuntimeError('Not a public-only source change; ordinary approved source handoff required: ' + ', '.join(forbidden[:12]))
+
+
+def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, baseline: str, directory: Path) -> dict:
+    """Read baseline objects through an isolated repo; do not fetch into live .git."""
+    store = directory / 'import.git'
+    source = directory / 'source'
+    run(['git', 'init', '--bare', str(store)])
+    live_objects = Path(run(['git', '-C', str(project_root), 'rev-parse', '--path-format=absolute', '--git-path', 'objects']))
+    (store / 'objects/info/alternates').write_text(live_objects.as_posix() + '\n', encoding='utf-8', newline='\n')
+    git = ['git', f'--git-dir={store}']
+    run(git + ['update-ref', 'refs/heads/runtime-baseline', baseline])
+    run(git + ['bundle', 'verify', str(bundle)])
+    run(git + ['fetch', str(bundle), f'{ref}:refs/heads/main'])
+    observed = run(git + ['rev-parse', 'refs/heads/main'])
+    if observed != target:
+        raise RuntimeError('Bundle ref does not identify the explicitly approved target')
+    run(git + ['merge-base', '--is-ancestor', baseline, target])
+    paths = run(git + ['diff', '--name-only', baseline, target]).splitlines()
+    validate_public_paths(paths)
+    archive = directory / 'source.tar'
+    with archive.open('wb') as stream:
+        subprocess.run(git + ['archive', target, '--', '.', ':(exclude)public-web/public/data'],
+                       stdout=stream, check=True, timeout=180)
+    source.mkdir()
+    with tarfile.open(archive) as stream:
+        stream.extractall(source, filter='data')
+    return {'git_dir':str(store), 'source':str(source), 'changed_paths':paths,
+            'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest()}
+
+
+def prepare_identity(git_dir: Path, source: Path, target: str, baseline: str, directory: Path, origin: str, paths: list[str]) -> Path:
+    """A self-contained, shallow Git snapshot: no host alternates or credentials."""
+    identity = directory / 'identity'
+    snapshot = identity / 'git'
+    run(['git', 'init', '--bare', str(snapshot)])
+    git = ['git', f'--git-dir={git_dir}']
+    objects = {target, run(git + ['rev-parse', f'{target}^{{tree}}'])}
+    for line in run(git + ['ls-tree', '-r', '-t', target]).splitlines():
+        objects.add(line.split('\t', 1)[0].split()[2])
+    run(git + ['pack-objects', str(snapshot / 'objects/pack/pack')], data='\n'.join(sorted(objects))+'\n')
+    (snapshot / 'shallow').write_text(target+'\n', encoding='utf-8', newline='\n')
+    dest = ['git', f'--git-dir={snapshot}', f'--work-tree={source}']
+    run(dest + ['config', 'core.bare', 'false'])
+    run(dest + ['config', 'core.autocrlf', 'false'])
+    run(dest + ['remote', 'add', 'origin', origin])
+    run(dest + ['update-ref', 'refs/heads/main', target])
+    run(dest + ['update-ref', 'refs/remotes/origin/main', target])
+    run(dest + ['symbolic-ref', 'HEAD', 'refs/heads/main'])
+    run(dest + ['read-tree', target])
+    run(dest + ['fsck', '--no-reflogs'])
+    payload = {'version':1, 'public_source_commit':target, 'calculation_source_commit':baseline,
+               'private_source_unchanged':True, 'changed_paths':paths}
+    (identity/'public-source.json').write_text(json.dumps(payload,indent=2)+'\n',encoding='utf-8')
+    return identity

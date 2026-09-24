@@ -921,3 +921,46 @@ computes event counts in Python from actual published data and checks rendered
 dates, grouping, navigation, controls and mobile widths. Release uses full sealed
 build/browser/publication gates with verified production data; no AWS/runtime
 handoff or order/engine change is implied.
+
+### Public-only source promotion and canonical search history (2026-09-24)
+
+`scripts/run_aws_public_source_handoff.py` is the bounded source-activation path
+when the reviewed diff changes only public readers/exporters, presentation and
+their tests/docs. It verifies an incremental Git bundle against the still-active
+shared source and current remote `main`, then builds an image-owned, self-contained
+Git identity. It does not advance the shared checkout, reseal the calculation
+profile, or recreate `public-api`, `trading-api`, or `trading-scheduler`.
+Only the existing `morning-pipeline` image/tag is promoted. Its schedule, mounts
+and disabled startup/trading switches remain unchanged. The existing deployment,
+runtime-recreation, pipeline and heavy-work locks exclude concurrent owners.
+Before/after runtime IDs and protected-file hashes, the rollback image and exact
+build/source receipts are retained in the explicitly named output directory.
+Run without `--apply` first; a verified plan is not source activation or publication.
+Failure after changing the publisher tag restores only that publisher image.
+
+`public_release_source.py` distinguishes immutable public code identity from the
+unchanged shared calculation source. A verified public-only path manifest and
+live shared HEAD check bind read-only collector/export children to their existing
+sealed calculation profile. No private profile or execution source is changed.
+Full build/seal/upload uses the new public commit. Immediately before publication,
+`git ls-remote` must still agree with that source; a stale mounted `origin/main`
+alone can never admit an older publisher. A later main advance or shared-engine
+change blocks stale publication and requires a coherent source promotion.
+
+ATR history uses the same full `cache/daily/<code>.pkl` as public collection,
+validated for dates, OHLCV overlap, health and `wilder_true_range_14_v1` definition.
+Each date is computed from its own full prefix, never from the chart viewport or
+the latest scalar. An otherwise valid canonical history is not discarded merely
+because a previously exported latest scalar differs; the comparison is recorded
+as `atr_latest_matches_scanner`. Missing canonical/definition/overlap evidence
+remains insufficient; no zero or copied-current backfill is permitted.
+
+For a same-event successful collection less than twelve hours old,
+`run_linux_morning_pipeline.py --reuse-completed-collection --collection-receipt
+<successful-receipt> --status-path <different-new-receipt>` reuses the existing
+validated collection stages and re-exports public data, including search history.
+It validates active scan membership, anomaly provenance and long-term evidence,
+then runs the normal full quality/build/quarantine/seal/browser/upload stages.
+The original receipt is preserved. This is not `--reuse-current-cache`, which
+continues to mean zero collection and zero export. Normal scheduled runs still
+perform their original selective append/repair collection before export.

@@ -321,7 +321,11 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ),
             stderr="",
         )
-        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, origin, head, status]):
+        remote = subprocess.CompletedProcess(
+            args=["git", "ls-remote"], returncode=0,
+            stdout=("a" * 40) + "\trefs/heads/main\n", stderr="",
+        )
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, origin, head, remote, status]):
             pipeline._assert_production_source_ready(
                 Path("/app"),
                 {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
@@ -343,7 +347,11 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             stdout="?? public-web/public/.data-staging-manual/runtime.py\n",
             stderr="",
         )
-        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, origin, head, status]):
+        remote = subprocess.CompletedProcess(
+            args=["git", "ls-remote"], returncode=0,
+            stdout=("a" * 40) + "\trefs/heads/main\n", stderr="",
+        )
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, origin, head, remote, status]):
             with self.assertRaisesRegex(RuntimeError, "source changes outside generated public data"):
                 pipeline._assert_production_source_ready(
                     Path("/app"),
@@ -521,6 +529,9 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 ["git", "update-ref", "refs/remotes/origin/main", "HEAD"],
                 cwd=root,
                 check=True,
+            )
+            subprocess.run(
+                ["git", "remote", "add", "origin", str(root)], cwd=root, check=True,
             )
 
             test_path.unlink()
@@ -1321,6 +1332,122 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "active public scan membership must be nonempty"):
                     pipeline.run_pipeline(args)
+
+
+class PublicOnlySourceSnapshotTest(unittest.TestCase):
+    def test_public_handoff_probes_canonical_origin_not_private_bundle_remote(self):
+        from scripts import run_aws_public_source_handoff as handoff
+        target = 'a' * 40
+        result = subprocess.CompletedProcess([], 0, target + '\trefs/heads/main\n', '')
+        with mock.patch.object(handoff.subprocess, 'run', return_value=result) as probe:
+            self.assertEqual(handoff.verify_canonical_target(target), handoff.CANONICAL_ORIGIN)
+        self.assertEqual(probe.call_args.args[0], [
+            'git', 'ls-remote', '--exit-code', handoff.CANONICAL_ORIGIN, 'refs/heads/main',
+        ])
+        self.assertEqual(probe.call_args.kwargs['env']['GIT_TERMINAL_PROMPT'], '0')
+        for status, output in ((128, ''), (0, 'b' * 40 + '\trefs/heads/main\n')):
+            with self.subTest(status=status), mock.patch.object(
+                handoff.subprocess, 'run', return_value=subprocess.CompletedProcess([], status, output, '')
+            ):
+                with self.assertRaisesRegex(RuntimeError, 'Canonical main verification|current approved canonical main'):
+                    handoff.verify_canonical_target(target)
+
+    def test_real_git_snapshot_preserves_shared_source_and_checks_remote_main(self):
+        from scripts import aws_public_source_snapshot as snapshot
+        from scripts import public_release_source as identity
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base = Path(temp_dir)
+            live = base / "live"
+            live.mkdir()
+            git = lambda *args: snapshot.run(["git", "-C", str(live), *args])
+            git("init", "-b", "main")
+            git("config", "user.name", "KSTOCK isolated test")
+            git("config", "user.email", "test@example.invalid")
+            git("config", "core.autocrlf", "false")
+            public = live / "public-web/src/page.ts"
+            public.parent.mkdir(parents=True)
+            public.write_text("export const version = 1;\n", encoding="utf-8")
+            generated = live / "public-web/public/data/manifest.json"
+            generated.parent.mkdir(parents=True)
+            generated.write_text("{}\n", encoding="utf-8")
+            private = live / "domains/private.py"
+            private.parent.mkdir()
+            private.write_text("unchanged = True\n", encoding="utf-8")
+            git("add", "--", "public-web", "domains")
+            git("commit", "-m", "baseline")
+            baseline = git("rev-parse", "HEAD")
+            public.write_text("export const version = 2;\n", encoding="utf-8")
+            git("add", "--", "public-web/src/page.ts")
+            git("commit", "-m", "public-only")
+            target = git("rev-parse", "HEAD")
+            bundle = base / "source.bundle"
+            git("bundle", "create", str(bundle), "refs/heads/main", "^" + baseline)
+            git("checkout", "--detach", baseline)
+            git_before = git("show-ref")
+            work = base / "handoff"
+            work.mkdir()
+            prepared = snapshot.prepare_source(live, bundle, "refs/heads/main", target, baseline, work)
+            self.assertEqual(prepared["changed_paths"], ["public-web/src/page.ts"])
+            source = Path(prepared["source"])
+            self.assertFalse((source / "public-web/public/data/manifest.json").exists())
+            self.assertEqual((source / "domains/private.py").read_bytes(), private.read_bytes())
+            owned = snapshot.prepare_identity(Path(prepared["git_dir"]), source, target, baseline,
+                                              work, str(live), prepared["changed_paths"])
+            self.assertEqual(git("rev-parse", "HEAD"), baseline)
+            self.assertEqual(git("show-ref"), git_before)
+            self.assertFalse((owned / "git/objects/info/alternates").exists())
+            commit_file = owned / "source-commit"
+            commit_file.write_text(target + "\n", encoding="utf-8")
+            env = {"KSTOCK_PUBLIC_SOURCE_GIT_DIR": str(owned / "git")}
+            with mock.patch.object(identity, "PUBLIC_GIT_PATH", owned / "git"), mock.patch.object(
+                identity, "IMAGE_COMMIT_PATH", commit_file
+            ):
+                self.assertEqual(pipeline._release_source_identity(source, env), (target, "main"))
+                pipeline._assert_production_source_ready(source, env)
+                calculation = identity.public_calculation_environment(live, env)
+                self.assertEqual(calculation["KSTOCK_SOURCE_COMMIT"], baseline)
+                self.assertEqual(calculation["KSTOCK_PUBLIC_RELEASE_COMMIT"], target)
+                self.assertEqual(calculation["KIWOM_REST_LIVE_ORDERS"], "0")
+                changed = source / "public-web/src/page.ts"
+                changed.write_text("unreviewed change\n", encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "source changes outside generated public data"):
+                    pipeline._assert_production_source_ready(source, env)
+                changed.write_text("export const version = 2;\n", encoding="utf-8")
+                git("update-ref", "refs/heads/main", baseline, target)
+                with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
+                    pipeline._assert_production_source_ready(source, env)
+                git("checkout", "--detach", target)
+                with self.assertRaisesRegex(RuntimeError, "shared calculation source changed"):
+                    identity.public_calculation_environment(live, env)
+
+    def test_public_path_boundary_rejects_private_formula_and_runtime_changes(self):
+        from scripts.aws_public_source_snapshot import validate_public_paths
+        validate_public_paths(["public-web/src/page.ts", "scripts/public_search_history.py"])
+        for path in ("domains/orders/submit.py", "shared/analysis/price_features.py", "compose.yaml",
+                     "Dockerfile", "linux_autotrade.env", "scripts/run_linux_trading_scheduler.py"):
+            with self.subTest(path=path), self.assertRaisesRegex(RuntimeError, "Not a public-only source change"):
+                validate_public_paths([path])
+
+    def test_completed_collection_reuse_rejects_ambiguous_or_overwritten_evidence(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = argparse.Namespace(project_root=root, event="post_close", reuse_completed_collection=True,
+                                      resume_after_collection=False, reuse_current_cache=False,
+                                      collection_receipt=None, status_path=root / "run.json")
+            with self.assertRaisesRegex(RuntimeError, "explicit receipt"):
+                pipeline.run_pipeline(args)
+            args.collection_receipt = args.status_path
+            with self.assertRaisesRegex(RuntimeError, "must not be overwritten"):
+                pipeline.run_pipeline(args)
+
+    def test_remote_main_probe_fails_closed_on_changed_main_and_transport_failure(self):
+        from scripts.public_release_source import verify_remote_main
+        for code, stdout in ((0, "b" * 40 + "\trefs/heads/main\n"), (128, ""), (0, "")):
+            result = subprocess.CompletedProcess([], code, stdout, "")
+            with mock.patch("scripts.public_release_source.subprocess.run", return_value=result):
+                with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
+                    verify_remote_main(Path("."), "main", "a" * 40)
 
 
 if __name__ == "__main__":
