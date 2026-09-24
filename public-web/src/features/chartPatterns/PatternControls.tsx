@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import {
   DEFAULT_PATTERN_OPTIONS, PATTERN_GROUPS, PATTERN_LABELS, displayPatternDate, isStructureKind,
   patternStageLabel, SETUP_LABELS, hasChartSelection, type PatternKind, type PatternObservation, type PatternOptions,
@@ -59,10 +60,9 @@ export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) 
   </details>;
 }
 
-export function PatternFilterPanel({ options, onChange, legacyName, onClearLegacy, scan, matchCount = 0 }: {
+export function PatternFilterPanel({ options, onChange, legacyName, onClearLegacy }: {
   options: PatternOptions; onChange: (options: PatternOptions) => void;
   legacyName?: string; onClearLegacy?: () => void;
-  scan?: PatternScanProgress; matchCount?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"setups" | "facts" | "patterns">(
@@ -74,7 +74,6 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
     kinds: entry.kinds.filter((kind) => !isStructureKind(kind)) })).filter((entry) => entry.kinds.length);
   return <details className="scanner-advanced-panel classic-pattern-panel" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary><span className="scanner-section-summary-title">차트로 찾기</span><span className="scanner-section-value">{count ? `${count}개 조건` : "제한 없음"}
-      {scan && <span className="pattern-summary-progress">{scan.running ? "결과 불러오는 중" : scan.ready ? `일치 ${matchCount.toLocaleString()}종목` : "자료 확인 필요"}</span>}
     </span></summary>
     <div className="classic-pattern-body">
       <div className="chart-analysis-tabs" role="tablist" aria-label="차트 분석 범주" onKeyDown={(event) => {
@@ -89,10 +88,14 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
           onClick={() => setTab(value)}>{["검색 조합", "추세·위치", "패턴 구조"][i]}</button>)}
       </div>
       {tab === "setups" && <section id="chart-analysis-setups" role="tabpanel" aria-labelledby="chart-analysis-tab-setups">
-        <div className="chart-setup-grid">{Object.entries(SETUP_LABELS).map(([key, label]) => <button type="button" key={key}
-          title={SETUP_DETAILS[key]} aria-pressed={options.setups.includes(key)} className={options.setups.includes(key) ? "is-selected" : ""}
+        <div className="chart-setup-grid">{Object.entries(SETUP_LABELS).map(([key, label]) => <div key={key} className={`chart-setup-option${options.setups.includes(key) ? " is-selected" : ""}`}>
+          <button type="button" aria-pressed={options.setups.includes(key)}
           onClick={() => onChange({ ...options, setups: options.setups.includes(key) ? options.setups.filter((v) => v !== key) : [...options.setups, key] })}>
-          <strong>{label}</strong></button>)}</div>
+            <strong>{label}</strong></button>
+          <PublicInfoHint label={label} detail={SETUP_DETAILS[key]} focusable={false}>
+            <button type="button" className="chart-setup-help" data-public-info-trigger="true" aria-label={`${label} 도움말`}>?</button>
+          </PublicInfoHint>
+        </div>)}</div>
       </section>}
       {tab === "facts" && <section id="chart-analysis-facts" role="tabpanel" aria-labelledby="chart-analysis-tab-facts">
         <div className="pattern-family-grid" aria-label="추세와 가격 위치">{(["uptrend", "downtrend", "support", "resistance"] as PatternKind[]).map((kind) => {
@@ -130,19 +133,23 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
       </div>}
       {legacyName && <p className="chart-legacy-selection">이전 링크의 검색 조건: <strong>{legacyName}</strong><button type="button" onClick={onClearLegacy}>이전 조건 해제</button></p>}
       <button type="button" className="pattern-clear" onClick={() => { onChange({ ...DEFAULT_PATTERN_OPTIONS }); onClearLegacy?.(); }}>차트 조건 제한 없음</button>
-      {scan && <PatternProgress scan={scan} matchCount={matchCount} />}
     </div>
   </details>;
 }
 
-export function PatternProgress({ scan, matchCount }: { scan: PatternScanProgress; matchCount: number }) {
+export function PatternProgress({ scan }: { scan: PatternScanProgress }) {
   return <section className="pattern-progress" aria-label="사전 분석 현황" data-ready={scan.ready} data-running={scan.running}>
-    <div role="status" aria-live="polite"><strong>{scan.running ? "사전 분석 불러오는 중" : scan.ready ? "저장된 분석 적용" : "사전 분석 자료 확인 필요"}</strong>
-      {scan.ready && <span>{scan.total.toLocaleString()}종목 중 일치 {matchCount.toLocaleString()}종목</span>}</div>
+    <div role="status" aria-live="polite"><span>{scan.running ? "사전 분석 불러오는 중" : scan.ready ? `저장 분석 ${scan.total.toLocaleString()}종목 기준` : "사전 분석 자료 확인 필요"}</span>
+      {scan.firstDate && <PublicInfoHint label="차트 검색의 일봉 기준일" focusable={false}
+        detail="분석 대상 종목들이 보유한 마지막 일봉의 가장 이른 날짜와 가장 늦은 날짜입니다. 검색 결과 종목만의 날짜 범위는 아닙니다. 상단 ‘최근 자료’는 여러 공개 자료 중 가장 최근 기준일이므로 이 날짜와 다를 수 있습니다. 각 종목의 정확한 일봉 날짜는 상세 차트에서 확인할 수 있습니다.">
+        <button type="button" className="pattern-date-help" data-public-info-trigger="true" aria-label="차트 검색의 일봉 기준일 도움말">
+          종목별 일봉 {displayPatternDate(scan.firstDate)}{scan.lastDate !== scan.firstDate ? ` ~ ${displayPatternDate(scan.lastDate)}` : ""} · 실시간 아님 <span aria-hidden="true">ⓘ</span>
+        </button>
+      </PublicInfoHint>}
+    </div>
     {scan.message && <p role="alert">{scan.message}</p>}
     {(scan.insufficient > 0 || scan.invalid > 0 || scan.errors > 0) && <p>봉 수 부족 {scan.insufficient.toLocaleString()} · 일봉 오류 {scan.invalid.toLocaleString()} · 불러오기 실패 {scan.errors.toLocaleString()}</p>}
-    {scan.firstDate && <p className={scan.stale ? "pattern-stale" : ""}>종목별 일봉 기준: {displayPatternDate(scan.firstDate)}{scan.lastDate !== scan.firstDate ? ` ~ ${displayPatternDate(scan.lastDate)}` : ""}
-      {scan.stale > 0 ? ` · ${scan.stale.toLocaleString()}종목은 10일 넘은 과거 자료입니다. 현재 시장 신호가 아닙니다.` : " · 실시간 아님"}</p>}
+    {scan.stale > 0 && <p className="pattern-stale">{scan.stale.toLocaleString()}종목은 10일 넘은 과거 자료입니다. 현재 시장 신호가 아닙니다.</p>}
     {!scan.running && (!scan.ready || scan.errors > 0) && <button type="button" onClick={scan.resume}>사전 분석 다시 불러오기</button>}
   </section>;
 }

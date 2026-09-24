@@ -21,9 +21,20 @@ and Gateway processes stay outside this site.
 
 The September 21 chart integration supersedes the browser-job workaround:
 the exporter produces saved analysis, scanner/detail share one hash-keyed summary,
-and missing/corrupt artifacts never invoke client detection. Status stays inside
-the compact chart filter. Static `/data/*` and `/assets/*` exclude Functions.
+and missing/corrupt artifacts never invoke client detection. Analysis status and
+candle dates sit with the search-result summary, including failures and retry.
+Static `/data/*` and `/assets/*` exclude Functions.
 See the chart contract and September 21 history for publication evidence.
+
+### Scanner freshness and setup help (2026-09-24)
+
+The header's `최근 자료` is the latest valid manifest `data_as_of` value across
+public data families, not a promise of candle coverage. Click/hover/keyboard help
+explains this distinction. Search results include the saved-analysis population
+and its earliest/latest last-candle dates; the chart filter no longer repeats
+match counts or status. These dates cover the base analysis population, not only
+the final matched rows. Each setup has an independent help button reusing
+`SETUP_DETAILS`; opening it does not change selection. No data was refreshed.
 
 ### Daily chart indicators (2026-09-21)
 
