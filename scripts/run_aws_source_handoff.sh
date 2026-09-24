@@ -460,9 +460,15 @@ for service in "${!current_runtime_revisions[@]}"; do
     exit 1
   }
 done
-git diff --quiet "$current_commit" "$target_commit" -- public-web/public/data || {
-  echo "Source handoff refused: target commit changes generated public data." >&2
-  exit 1
+checkout_source_preserving_public_data() {
+  local destination="$1"
+  # Generated files are runtime-owned, including files also tracked by Git.
+  # Keep their directory/inodes intact for existing Docker bind mounts. Restore
+  # source before resetting the index so removed source paths are removed too.
+  git checkout --quiet --detach HEAD || return 1
+  git restore --source="$destination" --staged --worktree -- \
+    . ':(exclude)public-web/public/data' || return 1
+  git reset --quiet --mixed "$destination" || return 1
 }
 
 pause_path="$PROJECT_ROOT/tmp/linux_autotrade.paused"
@@ -1023,7 +1029,7 @@ restore_handoff() {
         "$PROJECT_ROOT/kiwoom.rest.execution.env" || source_restored=0
       install -m 600 "$handoff_dir/kiwoom.rest.execution.allowlist.env" \
         "$authority_env_path" || source_restored=0
-      git checkout --quiet --detach "$current_commit" || source_restored=0
+      checkout_source_preserving_public_data "$current_commit" || source_restored=0
       observed_main_commit="$(git rev-parse "refs/heads/$production_branch" 2>/dev/null || true)"
       if [[ "$observed_main_commit" == "$target_commit" ]]; then
         git update-ref "refs/heads/$production_branch" "$previous_main_commit" "$target_commit" \
@@ -1066,6 +1072,7 @@ python3 scripts/live_deploy_control.py rewrite-env-commit \
   --key KIWOOM_REST_TRADING_ALLOWLIST_SOURCE_COMMIT \
   --commit "$target_commit"
 git checkout --quiet --detach "$current_commit"
+checkout_source_preserving_public_data "$target_commit"
 git update-ref "refs/heads/$production_branch" "$target_commit" "$previous_main_commit"
 git checkout --quiet "$production_branch"
 [[ "$(git rev-parse HEAD)" == "$target_commit" ]]

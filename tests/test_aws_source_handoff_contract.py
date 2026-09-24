@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -11,6 +12,53 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsSourceHandoffContractTests(unittest.TestCase):
+    def test_source_transition_and_rollback_preserve_runtime_data(self) -> None:
+        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")
+        if not bash or not Path(bash).is_file():
+            self.skipTest("Bash is unavailable")
+        content = (ROOT / "scripts/run_aws_source_handoff.sh").read_text(encoding="utf-8")
+        start = content.index("checkout_source_preserving_public_data() {")
+        function = content[start:content.index("\n}", start) + 2]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            def git(*args: str) -> str:
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            data = root / "public-web/public/data"
+            data.mkdir(parents=True)
+            (data / "removed.json").write_text("old tracked data", encoding="utf-8")
+            (data / "shared.json").write_text("old shared data", encoding="utf-8")
+            (root / "removed.py").write_text("old source", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "old")
+            old = git("rev-parse", "HEAD")
+            (data / "removed.json").unlink()
+            (data / "shared.json").write_text("new tracked data", encoding="utf-8")
+            (data / "added.json").write_text("new added data", encoding="utf-8")
+            (root / "removed.py").unlink()
+            (root / "added.py").write_text("new source", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", "new")
+            new = git("rev-parse", "HEAD")
+            git("checkout", "-q", "--detach", old)
+            (data / "shared.json").write_text("latest runtime data", encoding="utf-8")
+            (data / "added.json").write_text("runtime version of newly tracked path", encoding="utf-8")
+            (data / "untracked.json").write_text("runtime only", encoding="utf-8")
+            before = {p.name: (p.read_bytes(), p.stat().st_ino) for p in data.iterdir()}
+            directory_inode = data.stat().st_ino
+            for target, present, absent in ((new, "added.py", "removed.py"), (old, "removed.py", "added.py")):
+                result = subprocess.run([bash, "-c", function + '\ncheckout_source_preserving_public_data "$1"', "fixture", target],
+                                        cwd=root, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(git("rev-parse", "HEAD"), target)
+                self.assertTrue((root / present).is_file())
+                self.assertFalse((root / absent).exists())
+                self.assertEqual(git("diff", "--name-only", "HEAD", "--", ".", ":(exclude)public-web/public/data"), "")
+                self.assertEqual(before, {p.name: (p.read_bytes(), p.stat().st_ino) for p in data.iterdir()})
+                self.assertEqual(directory_inode, data.stat().st_ino)
+
     @unittest.skipIf(os.name == "nt", "run bash syntax validation on Linux")
     def test_source_handoff_has_valid_bash_syntax(self) -> None:
         result = subprocess.run(
@@ -118,10 +166,10 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         self.assertIn("git bundle verify", content)
         self.assertIn("git merge-base --is-ancestor", content)
         self.assertIn(
-            'git diff --quiet "$current_commit" "$target_commit" -- '
-            "public-web/public/data",
+            'checkout_source_preserving_public_data "$target_commit"',
             content,
         )
+        self.assertIn('checkout_source_preserving_public_data "$current_commit"', content)
         self.assertIn('embedded_revision" == "$revision"', content)
         self.assertIn('current_runtime_revisions["$service"]="$revision"', content)
         self.assertIn(

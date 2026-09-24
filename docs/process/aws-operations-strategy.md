@@ -834,6 +834,15 @@ A new source commit must enter AWS through `run_aws_source_handoff.sh`. Direct
 execution pin and running revisions already agree. `quick public` must not
 advance the shared checkout while private services still run an older commit.
 
+Source handoff and rollback preserve `public-web/public/data` in place, even
+when those generated files differ between Git commits. Only source paths are
+restored; the detached Git index then advances to the target before the existing
+compare-and-swap production-branch update. The runtime directory and its file
+contents/inodes are not replaced, so existing Docker mounts retain the collected
+generation. Tracked artifact history is not a source deployment gate. Publication
+still requires the existing quality, exact file/hash receipt, sealed build and
+browser checks; this preservation does not mark data fresh or authorize orders.
+
 `quick` is not a weaker safety mode. It skips unrelated service rebuilds and
 the full regression suite, but keeps credential, Compose, exact-commit, pause,
 health, reconciliation, and final-audit gates. A failed private deployment
