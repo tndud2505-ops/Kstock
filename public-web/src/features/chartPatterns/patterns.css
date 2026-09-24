@@ -129,6 +129,24 @@
 .chart-price-measurement .measurement-guide { stroke-dasharray: none; stroke-width: 1; opacity: .6; }
 .chart-price-measurement .measurement-bracket { stroke-width: 2; stroke-linejoin: round; }
 .chart-pattern-overlay .measurement-leader { fill: none; stroke-width: 1; opacity: .75; vector-effect: non-scaling-stroke; }
+.chart-evidence-label rect { fill: var(--surface, white); fill-opacity: .92; }
+.chart-evidence-label.is-action { cursor: pointer; outline: none; }
+.chart-evidence-label.is-action:focus rect { stroke: var(--info); stroke-width: 1.5; }
+.chart-slope-triangle path { fill: currentColor; fill-opacity: .06; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.chart-slope-triangle .slope-right-angle { fill: none; }
+.chart-slope-dialog { color: var(--text); background: var(--surface, white); border: 1px solid var(--border); border-radius: 8px; padding: 18px; width: min(460px, calc(100vw - 28px)); max-height: calc(100dvh - 40px); overflow: auto; box-sizing: border-box; }
+.chart-slope-dialog::backdrop { background: rgb(15 23 42 / .35); }
+.chart-slope-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.chart-slope-dialog header button { font-size: 24px; min-width: 36px; min-height: 36px; border: 0; background: transparent; color: inherit; }
+.chart-slope-dialog p { font-size: 13px; line-height: 1.7; margin: 10px 0; }
+.chart-slope-dialog svg { width: 100%; display: block; font-size: 13px; }
+.chart-slope-dialog svg text { fill: currentColor; }
+.chart-slope-dialog .slope-diagram-caption { font-size: 11px; fill: var(--muted); }
+.chart-slope-dialog dl { margin: 8px 0; font-size: 13px; }
+.chart-slope-dialog dl div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.chart-slope-dialog dd { margin: 0; font-variant-numeric: tabular-nums; }
+.chart-slope-dialog .slope-equation { border-top: 1px solid var(--border); padding-top: 10px; overflow-wrap: anywhere; }
+.chart-slope-dialog .slope-explanation { color: var(--muted); }
 @media (max-width: 640px) {
   .stock-price-chart-workspace .chart-tools-menu .search-condition-controls { left: 8px; right: 8px; width: auto; }
 }

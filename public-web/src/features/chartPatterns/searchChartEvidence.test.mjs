@@ -126,6 +126,23 @@ test("ATR graphic compares the saved Wilder magnitude with the actual gap-aware 
   assert.equal(gap.measurements[0].label,"20일선 ↔ 60일선 +11.11%");
 });
 
+test("regression diagrams retain signed per-session slope and the correct 19/59 intervals", () => {
+  for (const dailyChange of [-2, 0, 3]) {
+    const bars = Array.from({length:60}, (_, i) => ({date:new Date(Date.UTC(2026,6,i+1)).toISOString().slice(0,10),close:500 + dailyChange * i}));
+    const last = bars.at(-1);
+    const result = build({candles:bars}, {...facts,source:{current_price:last.close}}, {...analysis,asOf:last.date}, options,
+      new URLSearchParams("rule=slope20:>=:-100&rule=slope60:>=:-100"));
+    for (const [i, period] of [20,60].entries()) {
+      const slope = result.items[i].overlay.slope;
+      assert.equal(slope.period, period);
+      assert.equal(slope.perDay, dailyChange);
+      assert.equal(slope.to.price - slope.from.price, dailyChange * (period - 1));
+      assert.equal(slope.percent, dailyChange / slope.mean * 100);
+      assert.match(result.items[i].label, /종가 회귀선 기울기/);
+    }
+  }
+});
+
 test("six-filter evidence uses actual regression, previous MA and 5-over-20 volume; preserves scanner score", () => {
   const bars = candles.map((bar, index) => ({ ...bar, ma5: 95, ma20: 99 + index * 0.1, volume: index >= 15 ? 200 : 100 }));
   const source = { ...facts.source, ma5: 95, ma20: 100.9, slope20: 0.9132, ma20_slope: 0.0992, vol_ratio: 1.6, box_width_pct: 56.25 };

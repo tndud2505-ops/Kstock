@@ -27,7 +27,7 @@ const crossingFields: Record<string, string> = {
   "current_price:cross_down:ma5": "days_since_price_cross_below_ma5",
   "current_price:cross_down:ma20": "days_since_price_cross_below_ma20",
 };
-type Geometry = { actual: number; explanation: string; paths: StockChartOverlay["paths"]; marks: StockChartOverlay["marks"]; measurements?: StockChartOverlay["measurements"]; readouts?: StockChartOverlay["readouts"] };
+type Geometry = { actual: number; explanation: string; paths: StockChartOverlay["paths"]; marks: StockChartOverlay["marks"]; measurements?: StockChartOverlay["measurements"]; readouts?: StockChartOverlay["readouts"]; slope?: StockChartOverlay["slope"] };
 export type SearchEvidenceContext = { values?: Record<string, unknown>; scannerValues?: Record<string, number | null> };
 
 /** Display evidence from saved observations and actual candles, never classify or rescore. */
@@ -52,6 +52,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
   const geometry = (field: string): Geometry | null => {
     if (!last || !positive(close) || !aligned) return null;
     let actual: number, explanation: string;
+    let slopeGraphic: StockChartOverlay["slope"];
     let paths: StockChartOverlay["paths"] = [], marks: StockChartOverlay["marks"] = [], measurements: StockChartOverlay["measurements"] = [];
     if (field === "current_price") {
       actual = close; explanation = `종가 ${price(close)}원`;
@@ -119,8 +120,9 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
         / bars.reduce((sum, _, index) => sum + (index - xMean) ** 2, 0);
       actual = slope / Math.abs(yMean) * 100;
       const start = yMean - slope * xMean, end = yMean + slope * xMean;
-      const label = `${period}일 종가 회귀선 ${signedPct(actual)}/일`, color = period === 20 ? "#b45309" : "#7c3aed";
-      paths = [{ points: [point(bars[0], start, ""), current(end, "")], color, endLabel: label, label }];
+      const label = `${period}일 종가 회귀선 기울기 ${signedPct(actual)}/일`, color = period === 20 ? "#b45309" : "#7c3aed";
+      paths = [{ points: [point(bars[0], start, ""), current(end, "")], color, label }];
+      slopeGraphic = { period, mean: yMean, perDay: slope, percent: actual, color, from: point(bars[0], start, ""), to: current(end, "") };
       marks = [];
       explanation = `${displayPatternDate(bars[0].date)}~${displayPatternDate(date)} · 하루 ${price(slope)}원 ÷ 평균 종가 ${price(yMean)}원 = ${signedPct(actual)}/일`;
     } else if (field === "ma20_slope" || field === "ma60_slope") {
@@ -147,11 +149,11 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const expected = source[field] ?? context.values?.[field];
     const tolerance = field.startsWith("slope") ? 0.0002 : field.endsWith("_slope") ? 0.001 : 0.025;
     if (number(expected) && Math.abs(actual - expected) > tolerance) return null;
-    return { actual, explanation, paths, marks, measurements };
+    return { actual, explanation, paths, marks, measurements, slope: slopeGraphic };
   };
   const addGeometry = (id: string, label: string, value: Geometry | null) => items.push({ id, label,
     explanation: value?.explanation || "검색 기준과 일봉이 일치하는 자료가 필요합니다.",
-    overlay: value ? { id, label, paths: value.paths, marks: value.marks, measurements: value.measurements, readouts: value.readouts } : null });
+    overlay: value ? { id, label, paths: value.paths, marks: value.marks, measurements: value.measurements, readouts: value.readouts, slope: value.slope } : null });
 
   for (const kind of [...new Set([options.kind, ...options.facts])].filter(Boolean) as Array<Exclude<PatternOptions["kind"], "">>) {
     const match = matchingPattern(analysis, { ...options, kind });

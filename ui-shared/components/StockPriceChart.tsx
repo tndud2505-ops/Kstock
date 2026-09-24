@@ -23,18 +23,43 @@ import { ChartIndicatorPane } from "./ChartIndicatorPane";
 import { calculateChartIndicators, indicatorPath, readIndicatorSettings, INDICATOR_STORAGE_KEY, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
+type RegressionSlope = { period: number; mean: number; perDay: number; percent: number; color: string; from: { date: string; price: number }; to: { date: string; price: number } };
 /** Optional public display geometry. This chart does not detect or score patterns. */
 export type StockChartOverlay = {
   id: string;
   label: string;
   color?: string;
   search?: boolean;
+  slope?: RegressionSlope;
   paths: { points: { date: string; price: number }[]; boundary?: boolean; label?: string; color?: string; endLabel?: string; lineKey?: MaKey }[];
   marks: { date: string; price: number; label: string; color?: string; barOffset?: number; kind?: "crossing" }[];
   measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey }[];
   readouts?: { label: string; value: string; context?: string; barUnit?: string; bars?: { label: string; value: number }[] }[];
 };
 type IndicatorToggleKey = MaKey | "foreignAvg" | "boxUpper" | "boxLower";
+const regressionPercent = (value: number) => `${value > 0 ? "+" : ""}${value.toLocaleString("ko-KR", Math.abs(value) > 0 && Math.abs(value) < .005 ? { maximumSignificantDigits: 3 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function RegressionSlopeDialog({ slope, steps, onClose }: { slope: RegressionSlope; steps: number; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => { dialog?.close(); }; }, []);
+  const signed = (value: number) => `${value > 0 ? "+" : ""}${formatNumber(value, 2)}`;
+  const startY = slope.perDay < 0 ? 42 : 130, endY = slope.perDay === 0 ? startY : 172 - startY;
+  return <dialog ref={ref} className="chart-slope-dialog" aria-labelledby={titleId} onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <header><strong id={titleId}>{slope.period}일 종가 회귀선 기울기</strong><button type="button" aria-label="기울기 설명 닫기" onClick={onClose}>×</button></header>
+    <p>최근 {slope.period}거래일 종가 전체에 가장 잘 맞는 직선입니다.</p>
+    <svg viewBox="0 0 380 210" role="img" aria-label={`${steps}거래일 동안 회귀선 변화 ${signed(slope.perDay * steps)}원`} style={{ color: slope.color }}>
+      <path d={`M40,${startY} H265 V${endY}`} fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d={`M40,${startY} L265,${endY}`} fill="none" stroke="currentColor" strokeWidth="4" />
+      {slope.perDay !== 0 ? <path d={`M257,${startY} v${endY < startY ? -8 : 8} h8`} fill="none" stroke="currentColor" /> : null}
+      <text x="152" y={startY + (slope.perDay < 0 ? -15 : 25)} textAnchor="middle">{steps}거래일</text>
+      <text x="275" y={(startY + endY) / 2 + 5}>{signed(slope.perDay * steps)}원</text>
+      <text x="190" y="194" textAnchor="middle" className="slope-diagram-caption">이해를 위한 확대 · 화면 각도와 무관</text>
+    </svg>
+    <dl><div><dt>회귀선 하루 변화</dt><dd>{signed(slope.perDay)}원/일</dd></div><div><dt>{slope.period}일 평균 종가</dt><dd>{formatNumber(slope.mean, 2)}원</dd></div></dl>
+    <p className="slope-equation">{signed(slope.perDay)} ÷ {formatNumber(slope.mean, 2)} × 100 = <strong>{regressionPercent(slope.percent)}%/일</strong></p>
+    <p className="slope-explanation">가로는 거래일 간격, 세로는 그 구간의 회귀선 변화액입니다. 실제 하루 등락률이나 {slope.period}일 전체 수익률을 뜻하지 않습니다.</p>
+  </dialog>;
+}
 type ChartColorTargetKey = IndicatorToggleKey | "drawing";
 type AnnotationTool = "navigate" | "line" | "point";
 type PlottedCandle = PublicStockCandle & {
@@ -325,6 +350,8 @@ export function StockPriceChart({
   toolbarActions?: ReactNode;
 }) {
   const overlayClipId = `pattern-clip-${useId().replace(/:/g, "")}`;
+  const [slopeDetail, setSlopeDetail] = useState<{ id: string; slope: RegressionSlope; steps: number } | null>(null);
+  useEffect(() => { if (slopeDetail && !searchOverlays.some((item) => item.id === slopeDetail.id)) setSlopeDetail(null); }, [searchOverlays, slopeDetail]);
   const candles = chart?.candles || [];
   const lastDataCandle = completeCandles(candles).slice(-1)[0];
   const totalCandles = completeCandles(candles).length;
@@ -439,23 +466,36 @@ export function StockPriceChart({
     };
     // Keep offscreen endpoints and clip paths, so zoom/pan never invent new anchors.
     const seenLabels = new Set<string>(), seenPaths = new Set<string>(), seenMeasurements = new Set<string>();
-    let measurementSlot = 0;
+    let measurementSlot = 0, pathSlot = 0;
+    const ink: { x: number; y: number }[] = chartView.plotted.flatMap((bar) => [{ x: bar.x, y: bar.highY }, { x: bar.x, y: bar.lowY }, { x: bar.x, y: bar.closeY }]);
     const overlays = [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays].map((overlay) => {
-      const labels: { label: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelY: number; circle: boolean; date: string; price: number }[] = [];
-      const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark)) => {
+      const labels: { label: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean }[] = [];
+      const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark), slopeButton = false) => {
         const key = `${mark.date}:${mark.price}:${mark.label}`;
         if (!anchor || anchor.x < PADDING.left || anchor.x > width - PADDING.right || anchor.y < PADDING.top || anchor.y > chartView.priceBottom || seenLabels.has(key)) return;
         seenLabels.add(key);
-        labels.push({ ...mark, color: mark.color || overlay.color, point: anchor, labelY: anchor.y - 9, circle });
+        labels.push({ ...mark, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton });
       };
       const paths = overlay.paths.flatMap((path) => {
         path = { ...path, color: path.lineKey ? lineColors[path.lineKey] : path.color };
         const key = JSON.stringify([path.points, path.color || overlay.color, path.boundary]);
         if (seenPaths.has(key)) return [];
         seenPaths.add(key);
+        const projected = path.points.map(project).filter((point): point is { x: number; y: number } => point !== null);
+        for (let i = 1; i < projected.length; i++) {
+          const a = projected[i - 1], b = projected[i], steps = Math.max(1, Math.ceil(Math.abs(b.x - a.x) / 24));
+          for (let j = 0; j <= steps; j++) ink.push({ x: a.x + (b.x - a.x) * j / steps, y: a.y + (b.y - a.y) * j / steps });
+        }
+        const visible = projected.filter((p) => p.x >= PADDING.left && p.x <= width - PADDING.right);
         const end = path.points[path.points.length - 1];
-        if (end && path.endLabel) addLabel({ ...end, label: path.endLabel, color: path.color }, false);
-        return [{ ...path, d: buildPath(path.points.map(project).filter((point): point is { x: number; y: number } => point !== null)) }];
+        if (end && path.endLabel && visible.length) {
+          const fraction = [.25, .65, .45, .8, .15][pathSlot++ % 5];
+          const first = visible[0], last = visible[visible.length - 1];
+          const anchor = projected.length === 2 ? { x: first.x + (last.x - first.x) * fraction, y: first.y + (last.y - first.y) * fraction }
+            : visible[Math.round((visible.length - 1) * fraction)];
+          addLabel({ ...end, label: path.endLabel, color: path.color }, false, anchor);
+        }
+        return [{ ...path, d: buildPath(projected) }];
       });
       overlay.marks.forEach((mark) => addLabel(mark, true));
       const measurements = (overlay.measurements || []).flatMap((measurement) => {
@@ -468,13 +508,51 @@ export function StockPriceChart({
         addLabel({ ...measurement.to, label: measurement.label, color: measurement.color }, false, { x: x - 7, y: (from.y + to.y) / 2 });
         return [{ ...measurement, from: { ...from, price: measurement.from.price }, to: { ...to, price: measurement.to.price }, x }];
       });
-      return { ...overlay, paths, labels, measurements };
+      let slopeTriangle: { from: { x: number; y: number }; to: { x: number; y: number }; steps: number } | null = null;
+      if (overlay.slope) {
+        const slope = overlay.slope, first = project(slope.from), last = project(slope.to);
+        if (first && last && last.x > first.x) {
+          const left = Math.max(PADDING.left + 8, first.x), right = Math.min(width - PADDING.right - 8, last.x);
+          const available = Math.floor((right - left) / chartView.candleHitWidth);
+          if (available >= 1) {
+            const steps = Math.min(available, slope.period === 20 ? 5 : 10);
+            const run = steps * chartView.candleHitWidth;
+            const x = left + Math.max(0, right - left - run) * (slope.period === 20 ? .72 : .25);
+            const y = (x: number) => first.y + (last.y - first.y) * (x - first.x) / (last.x - first.x);
+            slopeTriangle = { from: { x, y: y(x) }, to: { x: x + run, y: y(x + run) }, steps };
+            const a = slopeTriangle.from, b = slopeTriangle.to;
+            addLabel({ ...slope.to, label: `${slope.period}일 종가 회귀선 기울기 ${regressionPercent(slope.percent)}%/일 ⓘ`, color: slope.color }, false, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, true);
+            addLabel({ ...slope.from, label: `${steps}거래일`, color: slope.color }, false, { x: (a.x + b.x) / 2, y: a.y + (b.y <= a.y ? 18 : -18) });
+            addLabel({ ...slope.to, label: `${slope.perDay > 0 ? "+" : ""}${formatNumber(slope.perDay * steps, 2)}원`, color: slope.color }, false, { x: b.x + 8, y: (a.y + b.y) / 2 });
+          }
+        }
+      }
+      return { ...overlay, paths, labels, measurements, slopeTriangle };
     });
-    // Labels move, price anchors do not. Leaders keep close MA levels identifiable.
-    const labels = overlays.flatMap((overlay) => overlay.labels).sort((a, b) => a.labelY - b.labelY);
-    const spacing = Math.min(19, (chartView.priceBottom - PADDING.top - 24) / Math.max(1, labels.length));
-    labels.forEach((label, index) => { label.labelY = Math.max(PADDING.top + 12, label.labelY, index ? labels[index - 1].labelY + spacing : 0); });
-    for (let index = labels.length - 1; index >= 0; index--) labels[index].labelY = Math.min(labels[index].labelY, index === labels.length - 1 ? chartView.priceBottom - 5 : labels[index + 1].labelY - spacing);
+    // Place explanations in two dimensions; leaders preserve the real price anchors.
+    const occupied: { x: number; y: number; w: number; h: number }[] = [];
+    const maxWidth = Math.min(285, (width - PADDING.left - PADDING.right) * .8);
+    const textWidth = (text: string) => [...text].reduce((sum, c) => sum + (/[^\x00-\x7F]/.test(c) ? 11 : 6.2), 0);
+    for (const label of overlays.flatMap((overlay) => overlay.labels)) {
+      let line = "";
+      for (const c of label.label) {
+        if (line && textWidth(line + c) > maxWidth) { label.lines.push(line); line = ""; }
+        line += c;
+      }
+      if (line) label.lines.push(line);
+      const w = Math.max(...label.lines.map(textWidth)) + 8, h = label.lines.length * 15 + 4;
+      let best = { x: 0, y: 0, score: Infinity };
+      for (const dy of [-24, 24, -52, 52, -84, 84, -120, 120, -160, 160]) for (const dx of [0, -90, 90, -180, 180, -280, 280]) {
+        const x = Math.max(PADDING.left + 2, Math.min(width - PADDING.right - w - 2, label.point.x - w / 2 + dx));
+        const y = Math.max(PADDING.top + 2, Math.min(chartView.priceBottom - h - 2, label.point.y + dy - h / 2));
+        const overlap = occupied.reduce((sum, box) => sum + Math.max(0, Math.min(x + w + 5, box.x + box.w) - Math.max(x - 5, box.x)) * Math.max(0, Math.min(y + h + 4, box.y + box.h) - Math.max(y - 4, box.y)), 0);
+        const crossed = ink.filter((p) => p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).length;
+        const score = overlap * 1000 + crossed * 28 + Math.hypot(x + w / 2 - label.point.x, y + h / 2 - label.point.y);
+        if (score < best.score) best = { x, y, score };
+      }
+      label.labelX = best.x; label.labelY = best.y; label.labelWidth = w; label.labelHeight = h;
+      occupied.push({ x: best.x, y: best.y, w, h });
+    }
     return overlays;
   }, [candles, chartView, patternOverlay, searchOverlays, lineColors]);
   const disclosureDateKeys = useMemo(
@@ -1003,7 +1081,7 @@ export function StockPriceChart({
         ) : null}
 
         {chartView ? (
-          <svg className="chart-svg" role="img"
+          <svg className="chart-svg" role={searchOverlays.some((overlay) => overlay.slope) ? "group" : "img"}
             ref={chartSvgRef}
             viewBox={`0 0 ${width} ${height}`}
             preserveAspectRatio={workspaceMode ? "none" : undefined}
@@ -1083,10 +1161,22 @@ export function StockPriceChart({
                     return `M${measurement.x},${top} V${bottom} M${measurement.x - head / 1.5},${top + head} L${measurement.x},${top} L${measurement.x + head / 1.5},${top + head} M${measurement.x - head / 1.5},${bottom - head} L${measurement.x},${bottom} L${measurement.x + head / 1.5},${bottom - head}`;
                   })()} />
                 </g>)}
+                {observedOverlay.slopeTriangle && observedOverlay.slope ? <g className="chart-slope-triangle" style={{ color: observedOverlay.slope.color }}>
+                  <path d={`M${observedOverlay.slopeTriangle.from.x},${observedOverlay.slopeTriangle.from.y} H${observedOverlay.slopeTriangle.to.x} V${observedOverlay.slopeTriangle.to.y} Z`} />
+                  {Math.abs(observedOverlay.slopeTriangle.to.y - observedOverlay.slopeTriangle.from.y) >= 8 ? <path className="slope-right-angle" d={`M${observedOverlay.slopeTriangle.to.x - 6},${observedOverlay.slopeTriangle.from.y} v${observedOverlay.slopeTriangle.to.y < observedOverlay.slopeTriangle.from.y ? -6 : 6} h6`} /> : null}
+                </g> : null}
                 {observedOverlay.labels.map((mark, index) => <g key={`${mark.date}-${index}`} data-date={mark.date} data-price={mark.price}>
                   {mark.circle ? <circle style={{ fill: mark.kind === "crossing" ? "white" : mark.color, stroke: mark.color, strokeWidth: mark.kind === "crossing" ? 2.5 : undefined }} cx={mark.point.x} cy={mark.point.y} r={mark.kind === "crossing" ? 6 : 3}><title>{mark.kind === "crossing" ? `${mark.label} · 일봉 사이 선 교차 위치` : `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}`}</title></circle> : null}
-                  {Math.abs(mark.labelY - mark.point.y) > 14 ? <path className="measurement-leader" style={{ stroke: mark.color }} d={`M${mark.point.x},${mark.point.y} L${mark.point.x - 4},${mark.labelY + 3}`} /> : null}
-                  <text style={{ fill: mark.color }} x={mark.point.x} y={mark.labelY} textAnchor={mark.point.x > width - PADDING.right - 150 ? "end" : mark.point.x < PADDING.left + 150 ? "start" : "middle"}>{mark.label}</text>
+                  <path className="measurement-leader" style={{ stroke: mark.color }} d={`M${mark.point.x},${mark.point.y} L${Math.max(mark.labelX, Math.min(mark.labelX + mark.labelWidth, mark.point.x))},${Math.max(mark.labelY, Math.min(mark.labelY + mark.labelHeight, mark.point.y))}`} />
+                  <g className={`chart-evidence-label${mark.slopeButton ? " is-action" : ""}`} role={mark.slopeButton ? "button" : undefined} tabIndex={mark.slopeButton ? 0 : undefined}
+                    aria-label={mark.slopeButton ? `${observedOverlay.slope?.period}일 회귀선 기울기 확대 설명` : undefined}
+                    pointerEvents={mark.slopeButton ? "all" : "none"}
+                    onPointerDown={mark.slopeButton ? (event) => event.stopPropagation() : undefined}
+                    onClick={mark.slopeButton ? (event) => { event.stopPropagation(); if (observedOverlay.slope && observedOverlay.slopeTriangle) setSlopeDetail({ id: observedOverlay.id, slope: observedOverlay.slope, steps: observedOverlay.slopeTriangle.steps }); } : undefined}
+                    onKeyDown={mark.slopeButton ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); if (observedOverlay.slope && observedOverlay.slopeTriangle) setSlopeDetail({ id: observedOverlay.id, slope: observedOverlay.slope, steps: observedOverlay.slopeTriangle.steps }); } } : undefined}>
+                    <rect x={mark.labelX} y={mark.labelY} width={mark.labelWidth} height={mark.labelHeight} />
+                    <text style={{ fill: mark.color }} x={mark.labelX + 4} y={mark.labelY + 12} textAnchor="start">{mark.lines.map((line, i) => <tspan key={i} x={mark.labelX + 4} dy={i ? 15 : 0}>{line}</tspan>)}</text>
+                  </g>
                 </g>)}
               </g>
             ))}
@@ -1122,6 +1212,7 @@ export function StockPriceChart({
         {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={PADDING.left} plotRight={PADDING.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={toggleSelectedCandle} /> : null}
       </div>
       {workspaceMode && chartView ? <div className="chart-session-caption">{dateLabel(lastDataCandle?.date)} 기준</div> : null}
+      {slopeDetail ? <RegressionSlopeDialog slope={slopeDetail.slope} steps={slopeDetail.steps} onClose={() => setSlopeDetail(null)} /> : null}
 
       {chartView ? (
         <div className="chart-stats chart-stats-wide">

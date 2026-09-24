@@ -111,7 +111,12 @@ Analysis uses the same checkbox UI and shares visibility for overlapping kinds.
 
 All selected numeric and line-relationship conditions remain in the menu. Standalone
 20/60-session close slopes draw the actual fitted regression line, normalized by
-the period's mean close and labeled `%/일`; MA changes measure the latest versus
+the period's mean close and labeled `종가 회귀선 기울기` in `%/일`. A rise/run
+triangle uses a visible 5/10-session interval (shortened only to fit the visible
+history); clicking its label opens a modal enlarged schematic with actual mean,
+daily change and formula. The schematic does not claim a numeric screen angle.
+Chart labels use interior line anchors and two-dimensional collision-aware placement
+with leaders to the unchanged price points. MA changes measure the latest versus
 previous trading day's MA. Volume ratios compare actual 5/20-session means in a
 separate bar readout, without changing the volume-indicator setting. ATR compares
 the saved Wilder ATR magnitude with the latest gap-aware true range in KRW bars;
