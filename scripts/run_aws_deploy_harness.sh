@@ -3756,6 +3756,16 @@ PY
 
   audit_args=(audit)
   [[ "$LIVE_REQUIREMENT" == "--require-live-orders" ]] && audit_args+=(--require-live-orders)
+  # A release that repairs publication must be allowed to run that repair before
+  # the all-scope audit evaluates the old failure. All four images are coherent,
+  # exact private reconciliation has passed, and BUY fences remain held here.
+  if [[ "$MODE" == "full" && "$SCOPE" == "all" ]]; then
+    if ! docker compose exec -T morning-pipeline \
+        python scripts/recover_linux_publication.py --project-root /app >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=public-publication-recovery log=$LOG_PATH" >&2
+      exit 1
+    fi
+  fi
   if [[ "$activate_staged" -eq 0 ]]; then
     if ! KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
         ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1; then

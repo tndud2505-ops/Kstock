@@ -559,6 +559,30 @@ def _account_refresh_ready(payload: Mapping[str, Any]) -> bool:
     )
 
 
+def _can_resume_publication(previous_status: dict[str, Any], event: str) -> bool:
+    """Use the same bounded collection evidence for scheduler and deploy recovery."""
+    from scripts.run_linux_morning_pipeline import _validate_collection_resume_started_at
+
+    stages = previous_status.get("stages")
+    if not (
+        str(previous_status.get("event") or "") == event
+        and str(previous_status.get("failed_stage") or "") in {
+            "public_partitioned_feature_tape", "public_static_export", "public_source_quality",
+            "public_release_receipt_write", "public_web_build", "public_bundle_quality",
+            "public_release_receipt_dist_verify", "public_smoke", "public_deploy",
+        }
+        and isinstance(stages, dict)
+        and all(isinstance(stages.get(name), dict) and stages[name].get("exit_code") == 0
+                for name in ("rest_daily_core", "rest_anomaly_core", "rest_scan_core", "longterm_research"))
+    ):
+        return False
+    try:
+        _validate_collection_resume_started_at(previous_status.get("started_at"))
+    except RuntimeError:
+        return False
+    return True
+
+
 def _run_pipeline(
     *,
     project_root: Path,
@@ -570,44 +594,8 @@ def _run_pipeline(
     event: str = "manual",
 ) -> tuple[bool, dict[str, Any]]:
     previous_status = _json_load(status_path) or {}
-    resume_failure_stages = {
-        "public_partitioned_feature_tape",
-        "public_static_export",
-        "public_source_quality",
-        "public_release_receipt_write",
-        "public_web_build",
-        "public_bundle_quality",
-        "public_release_receipt_dist_verify",
-        "public_smoke",
-        "public_deploy",
-    }
-    required_collection_stages = (
-        "rest_daily_core",
-        "rest_anomaly_core",
-        "rest_scan_core",
-        "longterm_research",
-    )
-    previous_stages = previous_status.get("stages")
-    resume_after_collection = bool(
-        str(previous_status.get("event") or "") == event
-        and str(previous_status.get("failed_stage") or "") in resume_failure_stages
-        and isinstance(previous_stages, dict)
-        and all(
-            isinstance(previous_stages.get(name), dict)
-            and previous_stages[name].get("exit_code") == 0
-            for name in required_collection_stages
-        )
-    )
+    resume_after_collection = _can_resume_publication(previous_status, event)
     resume_evidence_path = status_path.with_suffix(".resume.json")
-    if resume_after_collection:
-        from scripts.run_linux_morning_pipeline import _validate_collection_resume_started_at
-
-        # Use the consumer's existing bound before selecting reuse. An expired
-        # prior run needs normal collection, not a predictably rejected resume.
-        try:
-            _validate_collection_resume_started_at(previous_status.get("started_at"))
-        except RuntimeError:
-            resume_after_collection = False
     if resume_after_collection:
         _write_json_atomic(resume_evidence_path, previous_status)
     command = [
