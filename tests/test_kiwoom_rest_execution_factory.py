@@ -1654,6 +1654,86 @@ def test_order_journal_rejects_an_existing_unverified_schema(tmp_path: Path) -> 
         RestLivePilotOrderJournal(path).initialize()
 
 
+@pytest.mark.parametrize("mode", ["pilot", "general"])
+def test_broker_rejection_finishes_reservation_without_releasing_replay_key(tmp_path: Path, mode: str) -> None:
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        _Response({"return_code": 20, "return_msg": "market closed"}),
+    )
+    extra = {}
+    if mode == "pilot":
+        client, nonce = _live_client(tmp_path, session)
+        extra["pilot_context"] = _pilot_context(nonce)
+        journal = client.pilot_journal
+    else:
+        client = build_kiwoom_rest_execution_client(
+            environ=_general_env(tmp_path, live=True), session=session, root=tmp_path,
+            runtime_commit_hash=COMMIT, host_id=HOST, worktree_clean=True, now=lambda: NOW,
+        )
+        client._capture_account_state = lambda include_history: {
+            "accounts": [ACCOUNT], "overview": {"orderable_cash": 1_000_000},
+            "holdings": [], "open_orders": [], "history": [],
+        }
+        journal = client.order_journal
+    kwargs = dict(account_no=ACCOUNT, code=SYMBOL, side="buy", qty=1,
+                  price=70_000, rqname="reject-once", **extra)
+    result = client.submit_stock_order(**kwargs)
+    assert result["status"] == "REJECTED"
+    assert journal.has_unresolved() is False
+    with sqlite3.connect(journal.path) as connection:
+        row = connection.execute("SELECT status, broker_order_no, rejection_json FROM rest_pilot_order_intents").fetchone()
+    assert row[:2] == ("REJECTED", "")
+    assert json.loads(row[2])["ret_code"] == 20
+    assert client.submit_stock_order(**kwargs)["accepted"] is False
+    assert len(session.calls) == 3
+    if mode == "general":
+        client._runtime_lock.release()
+
+
+def test_journal_terminal_extension_preserves_old_rows_and_rollback_queries(tmp_path: Path, monkeypatch) -> None:
+    journal = RestLivePilotOrderJournal(tmp_path / "old.sqlite3")
+    with monkeypatch.context() as patch:
+        patch.setattr(RestLivePilotOrderJournal, "_enable_terminal_rejections", staticmethod(lambda connection: None))
+        journal.initialize()
+    pending = execution_factory._PendingAuthorization("auth", "nonce", "hash", "buy", SYMBOL, "key", NOW)
+    payload = {"authorization_id": "auth"}
+    assert journal.reserve(key="key", payload=payload, authorization=pending, now=NOW)
+    journal.initialize()
+    journal.mark_rejected(key="key", authorization_id="auth", now=NOW, result={
+        "status": "REJECTED", "accepted": False, "submitted": False,
+        "ret_code": 20, "idempotency_key": "key", "authorization_id": "auth",
+    })
+    journal.initialize()
+    with sqlite3.connect(journal.path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        row = connection.execute("SELECT payload_hash, status FROM rest_pilot_order_intents").fetchone()
+        assert row == (journal._payload_hash(payload), "REJECTED")
+        # These are the old runtime and deployment reconciliation queries.
+        assert connection.execute("SELECT 1 FROM rest_pilot_order_intents WHERE status='RESERVED'").fetchone() is None
+        RestLivePilotOrderJournal._validate_schema(connection)
+    assert not journal.reserve(key="key", payload=payload, authorization=pending, now=NOW)
+
+
+@pytest.mark.parametrize("override", [
+    {"ret_code": 0}, {"ret_code": None}, {"ret_code": True},
+    {"submitted": True}, {"ord_no": "123"}, {"authorization_id": "other"},
+    {"idempotency_key": "other"}, {"status": "RECONCILIATION_REQUIRED"},
+    {"http_status": 408}, {"http_status": 500}, {"http_status": "200"},
+])
+def test_rejection_cannot_clear_ambiguous_or_mismatched_reservation(tmp_path: Path, override: dict) -> None:
+    journal = RestLivePilotOrderJournal(tmp_path / "journal.sqlite3")
+    journal.initialize()
+    pending = execution_factory._PendingAuthorization("auth", "nonce", "hash", "buy", SYMBOL, "key", NOW)
+    assert journal.reserve(key="key", payload={"authorization_id": "auth"}, authorization=pending, now=NOW)
+    with pytest.raises(RuntimeError):
+        journal.mark_rejected(key="key", authorization_id="auth", now=NOW, result={
+            "status": "REJECTED", "accepted": False, "submitted": False,
+            "ret_code": 20, "idempotency_key": "key", "authorization_id": "auth", **override,
+        })
+    assert journal.has_unresolved()
+
+
 def test_live_builder_rejects_noncanonical_journal_paths(tmp_path: Path) -> None:
     env = _env(tmp_path, live=True)
     env["KIWOOM_REST_PILOT_ORDER_JOURNAL_PATH"] = str(tmp_path / "other.sqlite3")

@@ -372,6 +372,101 @@ class RestLivePilotOrderJournal:
             elif version != ORDER_JOURNAL_SCHEMA_VERSION or not table_exists:
                 raise RuntimeError("unsupported or incomplete REST pilot order journal schema")
             self._validate_schema(connection)
+            self._enable_terminal_rejections(connection)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _enable_terminal_rejections(connection: sqlite3.Connection) -> None:
+        # Additive v1 extension: old readers ignore terminal rows and old writers
+        # use explicit column lists. Keep rollback readers usable, and preserve
+        # every no-replay key/index in the same atomic transaction.
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(rest_pilot_order_intents)")}
+        if "rejection_json" in columns:
+            sql = connection.execute("SELECT sql FROM sqlite_master WHERE name='rest_pilot_order_intents'").fetchone()[0]
+            if "'REJECTED'" not in sql:
+                raise RuntimeError("incomplete terminal rejection journal extension")
+            return
+        if columns != {
+            "idempotency_key", "payload_hash", "authorization_id", "authority_nonce",
+            "side", "code", "original_order_no", "status", "broker_order_no",
+            "created_at", "updated_at",
+        }:
+            raise RuntimeError("refusing to discard unknown order journal columns")
+        connection.execute("""
+            CREATE TABLE rest_pilot_order_intents_terminal (
+                idempotency_key TEXT PRIMARY KEY NOT NULL,
+                payload_hash TEXT NOT NULL,
+                authorization_id TEXT NOT NULL,
+                authority_nonce TEXT NOT NULL,
+                side TEXT NOT NULL,
+                code TEXT NOT NULL,
+                original_order_no TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('RESERVED', 'SUBMITTED', 'REJECTED')),
+                broker_order_no TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                rejection_json TEXT NOT NULL DEFAULT ''
+            )
+        """)
+        connection.execute("""
+            INSERT INTO rest_pilot_order_intents_terminal
+            SELECT idempotency_key, payload_hash, authorization_id, authority_nonce,
+                   side, code, original_order_no, status, broker_order_no,
+                   created_at, updated_at, '' FROM rest_pilot_order_intents
+        """)
+        connection.execute("DROP TABLE rest_pilot_order_intents")
+        connection.execute("ALTER TABLE rest_pilot_order_intents_terminal RENAME TO rest_pilot_order_intents")
+        connection.execute("""
+            CREATE UNIQUE INDEX idx_rest_pilot_authority_side
+            ON rest_pilot_order_intents(authority_nonce, side, original_order_no)
+        """)
+        connection.execute("""
+            CREATE UNIQUE INDEX idx_rest_pilot_cancel_original
+            ON rest_pilot_order_intents(authority_nonce, original_order_no)
+            WHERE side IN ('cancel_buy', 'cancel_sell')
+        """)
+
+    def mark_rejected(
+        self, *, key: str, authorization_id: str, result: Mapping[str, Any], now: datetime
+    ) -> None:
+        code = result.get("ret_code")
+        http_status = result.get("http_status")
+        # Legacy adapter records did not retain HTTP status. Those records are
+        # accepted only through the operator's separately verified recovery;
+        # present transport evidence must always agree with rejection semantics.
+        if http_status is not None and (
+            isinstance(http_status, bool) or not isinstance(http_status, int)
+            or not (200 <= http_status < 300 or 400 <= http_status < 500 and http_status != 408)
+        ):
+            raise RuntimeError("ambiguous HTTP response cannot close a reservation")
+        if (
+            result.get("status") != "REJECTED"
+            or result.get("accepted") is not False
+            or result.get("submitted") is not False
+            or isinstance(code, bool) or not isinstance(code, int) or code == 0
+            or _text(result.get("ord_no")) or _text(result.get("order_no"))
+            or _text(result.get("idempotency_key")) != _text(key)
+            or _text(result.get("authorization_id")) != _text(authorization_id)
+        ):
+            raise RuntimeError("definitive matching broker rejection is required")
+        evidence = json.dumps(dict(result), ensure_ascii=True, sort_keys=True)
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            updated = connection.execute("""
+                UPDATE rest_pilot_order_intents
+                SET status = 'REJECTED', rejection_json = ?, updated_at = ?
+                WHERE idempotency_key = ? AND authorization_id = ?
+                  AND status = 'RESERVED' AND broker_order_no = ''
+            """, (evidence, now.astimezone(KST).isoformat(timespec="microseconds"),
+                  _text(key), _text(authorization_id)))
+            if updated.rowcount != 1:
+                raise RuntimeError("reserved order rejection could not be bound")
             connection.commit()
         except Exception:
             connection.rollback()
@@ -1073,6 +1168,14 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
             pending = self._pending_authorizations.get(authorization_id)
         if pending is None:
             raise RuntimeError("pilot authorization metadata is unavailable")
+        if result.get("status") == "REJECTED":
+            self.pilot_journal.mark_rejected(
+                key=authorized.intent.idempotency_key, authorization_id=authorization_id,
+                result=result, now=self._pilot_now(),
+            )
+            with self._pilot_lock:
+                self._pending_authorizations.pop(authorization_id, None)
+            return
         order_no = _text(result.get("ord_no") or result.get("order_no"))
         self.pilot_journal.mark_submitted(
             key=authorized.intent.idempotency_key,
@@ -1760,6 +1863,14 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             pending = self._pending_authorizations.get(authorization_id)
         if pending is None:
             raise RuntimeError("general REST authorization metadata is unavailable")
+        if result.get("status") == "REJECTED":
+            self.order_journal.mark_rejected(
+                key=authorized.intent.idempotency_key, authorization_id=authorization_id,
+                result=result, now=self._general_now(),
+            )
+            with self._general_lock:
+                self._pending_authorizations.pop(authorization_id, None)
+            return
         order_no = _text(result.get("ord_no") or result.get("order_no"))
         self.order_journal.mark_submitted(
             key=authorized.intent.idempotency_key,
