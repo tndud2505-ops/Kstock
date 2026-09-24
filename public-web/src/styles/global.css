@@ -1233,10 +1233,15 @@ select {
 }
 
 .brand-recent-data {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
   color: var(--muted);
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  cursor: help;
 }
 
 .brand-symbol {
@@ -13934,15 +13939,20 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .public-control-meta > .scanner-toolbar-meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  display: grid;
   gap: 0.28rem 0.8rem;
   color: var(--muted);
   font-size: 0.72rem;
   font-weight: 750;
   line-height: 1.4;
   text-align: right;
+}
+
+.scanner-result-summary-line { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0.28rem 0.8rem; }
+.scanner-toolbar-meta .public-info-hint { min-height: 24px; }
+@media (max-width: 640px) {
+  .public-control-meta > .scanner-toolbar-meta { text-align: left; }
+  .scanner-result-summary-line { justify-content: flex-start; }
 }
 
 .public-control-meta .scanner-result-meta {

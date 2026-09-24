@@ -29,10 +29,10 @@
 .pattern-help-body p { margin: 8px 0; font-size: 13px; line-height: 1.65; color: var(--muted); }
 .pattern-source-links { display: grid; gap: 8px; margin: 12px 0; font-size: 13px; }
 .pattern-source-links a { color: var(--info); overflow-wrap: anywhere; }
-.classic-pattern-body > .pattern-progress { padding: 10px 0 0; margin: 0; border: 0; border-top: 1px solid var(--line); background: transparent; }
-.pattern-summary-progress { display: block; font-size: 11px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pattern-progress [role="status"] { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; font-size: 13px; }
-.pattern-progress progress { width: 100%; height: 6px; margin-top: 10px; accent-color: var(--info); }
+.pattern-progress { margin: 0; padding: 0; min-width: 0; }
+.pattern-progress [role="status"] { display: flex; align-items: baseline; justify-content: flex-end; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 400; }
+.pattern-date-help { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: help; line-height: 1.6; }
+.pattern-date-help:focus-visible { outline: 2px solid var(--info); outline-offset: 3px; }
 .pattern-progress p { font-size: 12px; line-height: 1.6; color: var(--muted); margin: 6px 0; }
 .pattern-progress .pattern-stale, .pattern-inspector .pattern-stale { color: var(--warning); font-weight: 600; }
 .pattern-result { display: grid; gap: 3px; font-size: 12px; line-height: 1.4; }
@@ -74,9 +74,11 @@
 .chart-analysis-tabs button[aria-selected="true"] { background: #e9f1ff; border-color: #497cd4; color: #1d4f99; font-weight: 700; }
 .chart-analysis-tabs button:focus-visible, .chart-setup-grid button:focus-visible { outline: 3px solid #497cd4; outline-offset: 2px; }
 .chart-setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.chart-setup-grid button { display: flex; flex-direction: column; gap: 8px; min-height: 44px; padding: 10px 12px; text-align: left; border: 1px solid #d8e1ec; border-radius: 9px; background: #fff; color: #24364e; font: inherit; font-size: 13px; cursor: pointer; }
-.chart-setup-grid button span { font-size: 13px; line-height: 1.6; color: #50637b; }
-.chart-setup-grid button.is-selected { background: #edf4ff; border-color: #497cd4; }
+.chart-setup-option { display: flex; align-items: center; min-width: 0; border: 1px solid #d8e1ec; border-radius: 9px; background: #fff; color: #24364e; }
+.chart-setup-option.is-selected { background: #edf4ff; border-color: #497cd4; }
+.chart-setup-option > button { flex: 1; min-width: 0; min-height: 44px; padding: 10px 12px; text-align: left; border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.chart-setup-option .chart-setup-help { display: grid; place-items: center; min-width: 40px; min-height: 44px; padding: 0; border: 0; background: transparent; color: #50637b; font: inherit; font-weight: 700; cursor: help; }
+@media (max-width: 640px) { .pattern-progress [role="status"] { justify-content: flex-start; } }
 .chart-legacy-selection { padding: 12px; background: #fff6df; border-radius: 8px; }
 .chart-analysis-caution { display: block; color: #9c4f00; font-size: 12px; }
 .classic-pattern-body > .pattern-clear { padding: 7px 11px; border: 1px solid #d8e1ec; border-radius: 8px; background: #fff; color: #50637b; font: inherit; font-size: 13px; cursor: pointer; }

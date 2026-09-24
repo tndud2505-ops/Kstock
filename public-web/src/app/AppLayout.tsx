@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { PublicParameterSettings } from "@shared/components/PublicParameterSettings";
+import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitBanner, useDesktopAdFitVisibility } from "./KakaoAdFitBanner";
@@ -210,12 +211,12 @@ export function AppLayout() {
             <span>Stock</span>
           </Link>
           {recentDataAt ? (
-            <span
-              className="brand-recent-data"
-              title={`최신 공개 데이터 기준 ${formatDateTime(recentDataAt)}`}
-            >
-              최근 데이터 {formatDateOnly(recentDataAt)}
-            </span>
+            <PublicInfoHint label="최근 자료 기준일" focusable={false}
+              detail={`공개 자료별 기준 시각 중 가장 최근 값은 ${formatDateTime(recentDataAt)}입니다. 모든 종목의 일봉이 이 날짜까지 있다는 뜻은 아닙니다. 차트 검색에 사용한 실제 일봉 날짜는 검색 결과의 ‘종목별 일봉’에서 확인하세요. 실시간 시세가 아닙니다.`}>
+              <button type="button" className="brand-recent-data" data-public-info-trigger="true" aria-label="최근 자료 기준일 도움말">
+                최근 자료 {formatDateOnly(recentDataAt)} <span aria-hidden="true">ⓘ</span>
+              </button>
+            </PublicInfoHint>
           ) : null}
         </div>
         <PublicParameterSettings

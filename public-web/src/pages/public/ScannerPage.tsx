@@ -7,7 +7,7 @@ import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, SETUP_LABELS, hasChartSelection, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePatternScan } from "../../features/chartPatterns/usePatternScan";
-import { PatternFilterPanel } from "../../features/chartPatterns/PatternControls";
+import { PatternFilterPanel, PatternProgress } from "../../features/chartPatterns/PatternControls";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 import { DailyLeadLagDataError } from "@shared/utils/dailyLeadLagScore";
 import { Panel } from "@shared/components/Panel";
@@ -1542,6 +1542,7 @@ export function ScannerPage() {
           )}
           meta={(
             <div className="scanner-toolbar-meta" aria-live="polite">
+              <div className="scanner-result-summary-line">
               {showResultCounts ? (
                 <SignalSnapshotStrip rows={filteredRows} snapshotMeta={snapshotMeta} />
               ) : null}
@@ -1555,6 +1556,8 @@ export function ScannerPage() {
                 <span aria-hidden="true">·</span>
                 <span>{parameterProfileLabel}</span>
               </span>
+              </div>
+              {chartSelectionActive && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} /> : null}
             </div>
           )}
           notices={hasDataConnectionIssue && !hasModelDataIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
@@ -1746,7 +1749,6 @@ export function ScannerPage() {
           </details>
 
         <PatternFilterPanel options={classicPattern} onChange={setClassicPattern}
-          scan={chartSelectionActive && !snapshotQuery.isLoading ? patternScan : undefined} matchCount={filteredRows.length}
           legacyName={patternName ? formatPatternLabel(patternName) : undefined} onClearLegacy={() => setPatternName("")} />
 
         <details
