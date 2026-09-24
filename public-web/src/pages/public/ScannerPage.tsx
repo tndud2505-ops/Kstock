@@ -423,7 +423,7 @@ const ROUTE_SORT_KEYS = new Set<SortKey>([
   "anomaly_penalty",
 ]);
 
-function parseRouteRule(value: string): NumericRule | null {
+function parseRouteRule(value: string, draft = false): NumericRule | null {
   const [fieldValue, operatorValue, numericValue, originValue, sourceKeyValue] = value.split(":");
   const field = fieldValue as NumericField;
   const operator = operatorValue as RuleOperator;
@@ -432,7 +432,7 @@ function parseRouteRule(value: string): NumericRule | null {
   if (!RULE_OPERATORS.has(operator) || !Number.isFinite(numeric)) return null;
   const fallbackOrigin: ConditionOrigin = SCORE_FIELD_OPTIONS.some((option) => option.value === field) ? "score" : "metric";
   const origin = CONDITION_ORIGINS.has(originValue as ConditionOrigin) ? originValue as ConditionOrigin : fallbackOrigin;
-  if (operator === "between" && (!Number.isFinite(tokenTiming(value.split(":"), true).upper) || numeric > tokenTiming(value.split(":"), true).upper!)) return null;
+  if (!draft && operator === "between" && (!Number.isFinite(tokenTiming(value.split(":"), true).upper) || numeric > tokenTiming(value.split(":"), true).upper!)) return null;
   return { ...tokenTiming(value.split(":"), true), ...(fallbackOrigin === "score" ? { recentDays: undefined, requireCurrent: false } : {}), field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
 }
 
@@ -460,6 +460,35 @@ function parseComparisonRule(value: string): ComparisonRule | null {
   };
 }
 
+type ConditionBuilderTab = "metric" | "comparison" | "score";
+type ConditionDrafts = { tab: ConditionBuilderTab; metric: NumericRule; score: NumericRule; comparison: ComparisonRule };
+const CONDITION_DRAFTS_KEY = "kstock.search-condition-drafts.v1";
+
+function readConditionDrafts(): ConditionDrafts {
+  const defaults: ConditionDrafts = {
+    tab: "metric",
+    metric: defaultNumericRule("gap20"),
+    score: defaultNumericRule("total_score"),
+    comparison: { left: "current_price", operator: ">", right: "ma20", withinDays: null },
+  };
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(CONDITION_DRAFTS_KEY) || "null");
+    if (!saved || typeof saved !== "object") return defaults;
+    const metric = typeof saved.metric === "string" ? parseRouteRule(saved.metric, true) : null;
+    const score = typeof saved.score === "string" ? parseRouteRule(saved.score, true) : null;
+    const comparison = typeof saved.comparison === "string" ? parseComparisonRule(saved.comparison) : null;
+    const isScore = (rule: NumericRule) => SCORE_FIELD_OPTIONS.some((option) => option.value === rule.field);
+    return {
+      tab: ["metric", "comparison", "score"].includes(saved.tab) ? saved.tab : defaults.tab,
+      metric: metric && !isScore(metric) ? metric : defaults.metric,
+      score: score && isScore(score) ? score : defaults.score,
+      comparison: comparison && [">", "<", "cross_up", "cross_down"].includes(comparison.operator) ? comparison : defaults.comparison,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 function parseQuickPatternRule(value: string): QuickPatternRule | null {
   const [sourceKey, patternName] = value.split(":");
   if (!sourceKey || !CHART_FILTER_PRESETS.some((preset) => preset.key === sourceKey)) return null;
@@ -473,7 +502,7 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
   const routePattern = searchParams.get("pattern") || "";
   const parsedQuickPatternRules = searchParams.getAll("quick_pattern").map(parseQuickPatternRule).filter((rule): rule is QuickPatternRule => Boolean(rule));
   const parsedChartConditions = uniqueValues(searchParams.getAll("condition"));
-  const parsedMetricRules = searchParams.getAll("rule").map(parseRouteRule).filter((rule): rule is NumericRule => Boolean(rule));
+  const parsedMetricRules = searchParams.getAll("rule").map((value) => parseRouteRule(value)).filter((rule): rule is NumericRule => Boolean(rule));
   const parsedComparisonRules = searchParams.getAll("compare").map(parseComparisonRule).filter((rule): rule is ComparisonRule => Boolean(rule));
   const quickSourceKeys = [
     ...parsedQuickPatternRules.map((rule) => rule.sourceKey),
@@ -846,17 +875,26 @@ export function ScannerPage() {
   const [isConditionFilterOpen, setIsConditionFilterOpen] = useState(false);
   const [showAllIndustries, setShowAllIndustries] = useState(false);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
-  const [conditionBuilderTab, setConditionBuilderTab] = useState<"metric" | "comparison" | "score">("metric");
-  const [metricDraft, setMetricDraft] = useState<NumericRule>(() => defaultNumericRule("gap20"));
-  const [scoreDraft, setScoreDraft] = useState<NumericRule>(() => defaultNumericRule("total_score"));
+  const [initialDrafts] = useState(readConditionDrafts);
+  const [conditionBuilderTab, setConditionBuilderTab] = useState<ConditionBuilderTab>(initialDrafts.tab);
+  const [metricDraft, setMetricDraft] = useState<NumericRule>(initialDrafts.metric);
+  const [scoreDraft, setScoreDraft] = useState<NumericRule>(initialDrafts.score);
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
-  const [comparisonDraft, setComparisonDraft] = useState<ComparisonRule>({
-    left: "current_price",
-    operator: ">",
-    right: "ma20",
-    withinDays: null,
-  });
+  const [comparisonDraft, setComparisonDraft] = useState<ComparisonRule>(initialDrafts.comparison);
   const [comparisonRules, setComparisonRules] = useState<ComparisonRule[]>(initialRouteState.comparisonRules);
+  useEffect(() => {
+    // Remember editor inputs separately from URL filters; restoring a draft never applies it.
+    try {
+      window.localStorage.setItem(CONDITION_DRAFTS_KEY, JSON.stringify({
+        tab: conditionBuilderTab,
+        metric: numericRuleToken(metricDraft),
+        score: numericRuleToken(scoreDraft),
+        comparison: lineRuleToken(comparisonDraft),
+      }));
+    } catch {
+      // Storage may be blocked or full. Search remains usable for this visit.
+    }
+  }, [conditionBuilderTab, metricDraft, scoreDraft, comparisonDraft]);
   const historySearchActive = metricRules.some((r) => r.recentDays || r.version === 2 && !SCORE_FIELD_OPTIONS.some((f) => f.value === r.field)) || comparisonRules.some((r) => r.version === 2 || r.recentDays);
   const initialParameterSettingsRef = useRef(readPublicParameterSettings());
   const [userScore, setUserScore] = useState<PublicUserScoreState>(

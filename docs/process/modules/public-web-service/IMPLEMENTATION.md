@@ -841,6 +841,12 @@ Scores remain latest-only. Legacy scalar URLs/presets preserve their meaning;
 new tokens retain parameters, upper bound, recent window, current state, and v2
 window semantics (N sessions instead of the old inclusive event-age bound).
 
+Each condition-builder tab remembers its last inputs and the active tab in
+browser-local storage, including periods, bounds and current-state checks.
+These drafts are separate from applied URL filters: restoring inputs never
+adds a condition. Incomplete between ranges remain editable and cannot be
+applied until valid; unavailable storage falls back to the existing defaults.
+
 `scripts/public_search_history.py` runs inside the existing chart precompute.
 It stores dated columns (22 bars to retain crossing predecessors) in immutable
 details and a compressed shared index payload. Scanner filtering reads that
