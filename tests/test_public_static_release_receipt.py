@@ -41,7 +41,7 @@ def _static_tree(root: Path) -> None:
         _write_json(root / name, {"fixture": name})
     for code in codes:
         _write_json(root / "stocks" / f"{code}.json", {"code": code, "close": 1000})
-        _write_json(root / "stocks" / f"{code}-chart.json", {"code": code, "rows": []})
+        _write_json(root / "stocks" / f"{code}-chart.json", {"code": code, "candles": []})
     def descriptor(path: Path) -> dict[str, object]:
         import hashlib
 
@@ -113,6 +113,70 @@ def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) ->
     assert written["file_count"] == 14
     assert observed["tree_sha256"] == written["tree_sha256"]
     assert observed["universe_count"] == 3
+
+
+def _add_chart_analysis(root: Path) -> dict:
+    from scripts.precompute_public_chart_analysis import precompute_chart_analysis
+
+    analysis = precompute_chart_analysis(root)
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["chart_analysis"] = analysis
+    manifest["artifact_hashes"] = {"data/chart-analysis.json": analysis["descriptor"]}
+    _write_json(manifest_path, manifest)
+    return analysis
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node not installed")
+def test_static_release_receipt_seals_generated_analysis_with_partial_coverage(tmp_path: Path) -> None:
+    source, dist, receipt = tmp_path / "source", tmp_path / "dist", tmp_path / "receipt.json"
+    _make_partial_tree(source, ["000001", "000002"])
+    analysis = _add_chart_analysis(source)
+
+    written = write_receipt(source, receipt)
+    shutil.copytree(source, dist)
+    assert verify_receipt(dist, receipt)["tree_sha256"] == written["tree_sha256"]
+    paths = {row["path"] for row in written["files"]}
+    assert "chart-analysis.json" in paths
+    assert all(row["path"].removeprefix("data/") in paths for row in analysis["details"])
+    assert analysis["receipt"]["unavailable"] == 1
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node not installed")
+@pytest.mark.parametrize("damage", ["missing", "tampered", "undeclared", "unsafe_path", "index_hash", "private"])
+def test_static_release_receipt_rejects_damaged_analysis(tmp_path: Path, damage: str) -> None:
+    import hashlib
+
+    source, receipt = tmp_path / "source", tmp_path / "receipt.json"
+    _static_tree(source)
+    analysis = _add_chart_analysis(source)
+    detail = source / analysis["details"][0]["path"].removeprefix("data/")
+    if damage == "missing":
+        detail.unlink()
+    elif damage == "tampered":
+        detail.write_bytes(detail.read_bytes() + b" ")
+    elif damage == "undeclared":
+        _write_json(source / "chart-analysis" / "extra.json", {})
+    else:
+        manifest_path = source / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if damage == "unsafe_path":
+            manifest["chart_analysis"]["details"][0]["path"] = "data/../outside.json"
+        elif damage == "index_hash":
+            manifest["chart_analysis"]["descriptor"]["sha256"] = "0" * 64
+        else:
+            index_path = source / "chart-analysis.json"
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            index["account_no"] = "private-fixture"
+            _write_json(index_path, index)
+            descriptor = {"path": "data/chart-analysis.json", "bytes": index_path.stat().st_size,
+                          "sha256": hashlib.sha256(index_path.read_bytes()).hexdigest()}
+            manifest["chart_analysis"]["descriptor"] = descriptor
+            manifest["artifact_hashes"]["data/chart-analysis.json"] = descriptor
+        _write_json(manifest_path, manifest)
+
+    with pytest.raises(RuntimeError, match="chart analysis|inventory mismatch|private trading field"):
+        write_receipt(source, receipt)
 
 
 def test_static_release_receipt_accepts_declared_partial_stock_subset(tmp_path: Path) -> None:

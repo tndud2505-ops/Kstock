@@ -1,10 +1,15 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-23
+Last updated: 2026-09-24
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-24 — public data receipt repair](2026-09-24.md#public-data-publication-receipt-recovery):
+  Fixed publication inventory rejection of declared chart-analysis files while
+  retaining integrity/private-field checks. Focused tests passed; server
+  activation and refreshed publication remain pending.
 
 - [2026-09-23 — indicator pane readability](2026-09-23.md): Reduced default
   lower-pane height, strengthened right-side scale/value readings and shaded

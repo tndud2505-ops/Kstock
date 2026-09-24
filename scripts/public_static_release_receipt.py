@@ -170,6 +170,27 @@ def build_receipt(
     files = _static_files(root)
     actual_paths = {path.relative_to(root).as_posix() for path in files}
     expected_paths = set(ROOT_DATA_FILES)
+    if manifest.get("chart_analysis") is not None:
+        from scripts.verify_chart_analysis import validate_chart_analysis
+        from scripts.verify_public_data_quality import _validate_artifact_descriptor
+
+        try:
+            analysis = manifest["chart_analysis"]
+            descriptor = analysis["descriptor"]
+            if descriptor != manifest["artifact_hashes"]["data/chart-analysis.json"]:
+                raise ValueError("chart analysis index descriptors disagree")
+            _validate_artifact_descriptor(
+                root, descriptor, expected_public_path="data/chart-analysis.json",
+            )
+            # Reuse the exporter contract for membership, immutable detail paths,
+            # hashes and input identity. Unavailable stocks remain admissible.
+            validate_chart_analysis(root)
+            expected_paths.add("chart-analysis.json")
+            expected_paths.update(
+                row["path"].removeprefix("data/") for row in analysis["details"]
+            )
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+            raise RuntimeError(f"static release chart analysis is invalid: {exc}") from exc
     for code in manifest_codes:
         expected_paths.add(f"stocks/{code}.json")
         expected_paths.add(f"stocks/{code}-chart.json")
