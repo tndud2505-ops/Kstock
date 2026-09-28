@@ -992,3 +992,21 @@ Explicit `docker compose -f` commands bypass COMPOSE_FILE: a future four-service
 rollback must include the public-auth override as well. This public-only handoff
 does not edit or invoke that private rollback workflow. Its own rollback restores
 the previous Compose selection and image together.
+
+### Public anomaly reuse must be serveable (2026-09-28)
+
+Before skipping REST anomaly collection, the public pipeline retains all existing
+premarket receipt/session/schema checks and probes the running public API's
+`/api/anomaly/summary`. A successful response must identify the same snapshot,
+as-of date and universe fingerprint. `503 stale_anomaly_snapshot` makes the
+existing collection stage run; other HTTP, transport or identity errors stop
+with an explicit availability error instead of starting unrelated collection.
+Completed-collection reuse also requires this probe. Cache-only publication
+keeps its existing no-API contract.
+
+This fixes the September28 morning failure: private premarket validation allowed
+an eight-day wall age, while the public API rejected a roughly110-hour-old
+snapshot at its96-hour limit. Calling the actual API honors both its collection
+age and market-date limits without duplicating configuration or weakening the
+private readiness policy. A successful probe is eligibility to reuse, not proof
+of a completed export or deployment; normal final validation still applies.

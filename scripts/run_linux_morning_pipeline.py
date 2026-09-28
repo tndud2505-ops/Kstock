@@ -30,6 +30,7 @@ from threading import Thread
 import time
 from typing import Mapping
 import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -129,6 +130,37 @@ def _exclusive_process_lock(path: Path, *, busy_error: str):
             handle.close()
         if fallback_lock:
             path.unlink(missing_ok=True)
+
+
+def _public_anomaly_is_servable(api_base: str, receipt: Mapping[str, object]) -> bool:
+    """Reuse only what the running public API accepts, including its freshness policy.
+
+    A stale response requests collection. Other availability/identity failures
+    stop with evidence instead of triggering an unrelated multi-hour collection.
+    Cache-only releases never call this network probe.
+    """
+    url = api_base.rstrip('/') + '/api/anomaly/summary'
+    try:
+        with urllib.request.urlopen(url, timeout=20) as response:
+            payload = json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        try:
+            error = json.loads(exc.read())
+        except (ValueError, OSError):
+            error = {}
+        if exc.code == 503 and isinstance(error, dict) and error.get('error') == 'stale_anomaly_snapshot':
+            return False
+        raise ValueError(f'Public anomaly availability probe failed: HTTP {exc.code}') from exc
+    except (OSError, ValueError) as exc:
+        raise ValueError('Public anomaly availability probe could not read a valid response') from exc
+    data = payload.get('data') if isinstance(payload, dict) else None
+    snapshot = data.get('snapshot') if isinstance(data, dict) else None
+    if not isinstance(payload, dict) or payload.get('ok') is not True or not isinstance(snapshot, dict) or any(
+        not receipt.get(key) or snapshot.get(key) != receipt[key]
+        for key in ('snapshot_id', 'as_of_date', 'universe_fingerprint')
+    ):
+        raise ValueError('Public anomaly API and verified collection receipt identify different snapshots')
+    return True
 
 
 def _truthy(value: str | None) -> bool:
@@ -1261,6 +1293,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
             closed_dates=closed_dates,
             max_as_of_session_lag=anomaly_max_session_lag,
         )
+        if not _public_anomaly_is_servable(args.public_api_base, anomaly_reuse):
+            raise RuntimeError('Completed collection anomaly snapshot is stale at the public API; fresh collection is required')
         longterm_reuse = _validate_longterm_resume_evidence(
             project_root / "cache" / "longterm_research.json",
             expected_codes=active_identity["codes"],
@@ -1412,6 +1446,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
     _write_status(status_path, status)
 
     for name, command in commands:
+        if name == "rest_anomaly_core" and anomaly_reuse is not None:
+            if not _public_anomaly_is_servable(args.public_api_base, anomaly_reuse):
+                anomaly_reuse = None
+                status["anomaly_reuse"] = {"ready": False, "reason": "public API rejected stale anomaly snapshot; collecting fresh data"}
+                _write_status(status_path, status)
         if name == "rest_anomaly_core" and anomaly_reuse is not None:
             completed_at = datetime.now(timezone.utc).isoformat()
             status.setdefault("stages", {})[name] = {

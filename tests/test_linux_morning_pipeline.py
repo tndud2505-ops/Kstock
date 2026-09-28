@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -17,6 +18,11 @@ from scripts import run_linux_morning_pipeline as pipeline
 
 
 class LinuxMorningPipelineContractTest(unittest.TestCase):
+    def setUp(self) -> None:
+        probe = mock.patch.object(pipeline, '_public_anomaly_is_servable', return_value=True)
+        self.public_anomaly_probe = probe.start()
+        self.addCleanup(probe.stop)
+
     @staticmethod
     def _ip_response(value: str) -> mock.MagicMock:
         response = mock.MagicMock()
@@ -975,6 +981,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
 
             validate_secret.assert_called_once_with(pipeline_env)
             fixed_ip.assert_not_called()
+            self.public_anomaly_probe.assert_not_called()
             called_stages = [call.args[0] for call in run_stage.call_args_list]
             self.assertEqual(
                 called_stages,
@@ -1123,7 +1130,13 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             with self.subTest(source_count=source_count):
                 self._assert_completed_session_anomaly_reuse(source_count)
 
-    def _assert_completed_session_anomaly_reuse(self, source_count: int) -> None:
+    def test_api_stale_receipt_collects_again_instead_of_reusing(self) -> None:
+        self.public_anomaly_probe.return_value = False
+        for source_count in (1, 1001):
+            with self.subTest(source_count=source_count):
+                self._assert_completed_session_anomaly_reuse(source_count, expected_reuse=False)
+
+    def _assert_completed_session_anomaly_reuse(self, source_count: int, *, expected_reuse=True) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             codes = [f"{index:06d}" for index in range(1, source_count + 1)]
@@ -1144,6 +1157,9 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             )
             receipt = {
                 "as_of_date": "2026-07-17",
+                "expected_as_of_date": "2026-07-17",
+                "session_lag": 0,
+                "trading_session_ready": True,
                 "snapshot_id": "snapshot",
                 "universe_count": source_count,
                 "universe_fingerprint": "fingerprint",
@@ -1183,6 +1199,8 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ), mock.patch.object(
                 pipeline, "validate_anomaly_premarket_data", return_value=receipt
             ), mock.patch.object(
+                pipeline, "write_anomaly_premarket_receipt", return_value=receipt
+            ), mock.patch.object(
                 pipeline, "_run_stage"
             ) as run_stage, mock.patch.object(
                 pipeline,
@@ -1196,13 +1214,14 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 self.assertEqual(pipeline.run_pipeline(args), 0)
 
             called_stages = [call.args[0] for call in run_stage.call_args_list]
-            self.assertNotIn("rest_anomaly_core", called_stages)
+            self.assertEqual("rest_anomaly_core" not in called_stages, expected_reuse)
             self.assertIn("rest_daily_core", called_stages)
             self.assertIn("rest_scan_core", called_stages)
             payload = json.loads(args.status_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["stages"]["fixed_ip_preflight"]["status"], "completed")
-            self.assertTrue(payload["stages"]["rest_anomaly_core"]["reused"])
-            self.assertEqual(payload["stages"]["rest_anomaly_core"]["universe_count"], source_count)
+            if expected_reuse:
+                self.assertTrue(payload["stages"]["rest_anomaly_core"]["reused"])
+                self.assertEqual(payload["stages"]["rest_anomaly_core"]["universe_count"], source_count)
 
     def test_scan_membership_shrink_is_shared_by_all_downstream_stages(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1475,6 +1494,31 @@ class PublicOnlySourceSnapshotTest(unittest.TestCase):
             with mock.patch("scripts.public_release_source.subprocess.run", return_value=result):
                 with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
                     verify_remote_main(Path("."), "main", "a" * 40)
+
+
+class PublicAnomalyReuseProbeTest(unittest.TestCase):
+    def test_valid_api_snapshot_is_reusable_only_for_the_verified_identity(self):
+        receipt = {'snapshot_id': 'snapshot', 'as_of_date': '2026-09-22', 'universe_fingerprint': 'universe'}
+        response = LinuxMorningPipelineContractTest._ip_response(json.dumps({'ok': True, 'data': {'snapshot': receipt}}))
+        with mock.patch.object(pipeline.urllib.request, 'urlopen', return_value=response):
+            self.assertTrue(pipeline._public_anomaly_is_servable('http://127.0.0.1:8100', receipt))
+            with self.assertRaisesRegex(ValueError, 'different snapshots'):
+                pipeline._public_anomaly_is_servable('http://127.0.0.1:8100', {**receipt, 'snapshot_id': 'other'})
+
+    def test_api_staleness_requires_collection_but_service_failure_does_not(self):
+        for error, expected in [('stale_anomaly_snapshot', False), ('invalid_anomaly_snapshot', None)]:
+            failure = pipeline.urllib.error.HTTPError('http://127.0.0.1:8100/api/anomaly/summary', 503, 'Unavailable', {}, io.BytesIO(json.dumps({'ok': False, 'error': error}).encode()))
+            with self.subTest(error=error), mock.patch.object(pipeline.urllib.request, 'urlopen', side_effect=failure):
+                if expected is False:
+                    self.assertFalse(pipeline._public_anomaly_is_servable('http://127.0.0.1:8100', {}))
+                else:
+                    with self.assertRaisesRegex(ValueError, 'HTTP 503'):
+                        pipeline._public_anomaly_is_servable('http://127.0.0.1:8100', {})
+
+    def test_unreadable_api_response_is_not_treated_as_stale_market_data(self):
+        with mock.patch.object(pipeline.urllib.request, 'urlopen', side_effect=TimeoutError('unavailable')):
+            with self.assertRaisesRegex(ValueError, 'could not read'):
+                pipeline._public_anomaly_is_servable('http://127.0.0.1:8100', {})
 
 
 if __name__ == "__main__":
