@@ -26,6 +26,8 @@
 .condition-choice[aria-pressed="true"], .condition-item.is-selected { background: #f1f5ff; border-color: #a8bff8; color: #1755db; }
 .condition-item.is-editing { border-color: #2864f2; box-shadow: 0 0 0 1px #2864f2; }
 .condition-choice:hover, .condition-item:hover { border-color: #759cf5; }
+.condition-search-dialog .condition-choice:disabled { opacity: .55; cursor: not-allowed; }
+.condition-assistive-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .condition-active-editor { margin-top: 18px; padding: 20px 0; border-top: 1px solid #e4eaf2; border-bottom: 1px solid #e4eaf2; }
 .condition-active-editor > .public-info-hint { display: block; }
 .search-inline-word { display: none; }

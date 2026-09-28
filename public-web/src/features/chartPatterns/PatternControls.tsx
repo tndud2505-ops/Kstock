@@ -108,7 +108,7 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
       </section>}
       {tab === "patterns" && <section id="chart-analysis-patterns" role="tabpanel" aria-labelledby="chart-analysis-tab-patterns">
       <div className="pattern-family-grid" aria-label="차트 패턴 종류">
-        {groups.map((entry) => <PublicInfoHint key={entry.label} label={entry.label} detail={PATTERN_EXPLANATIONS[entry.kinds[0]]} focusable={false}><button type="button" aria-label={entry.label} className={options.kind && entry.kinds.includes(options.kind) ? "is-selected" : ""} aria-pressed={Boolean(options.kind && entry.kinds.includes(options.kind))}
+        {groups.map((entry) => <PublicInfoHint key={entry.label} label={entry.label} detail={PATTERN_EXPLANATIONS[entry.kinds[0]]} focusable={false}><button type="button" aria-label={entry.label} aria-description={PATTERN_EXPLANATIONS[entry.kinds[0]]} className={options.kind && entry.kinds.includes(options.kind) ? "is-selected" : ""} aria-pressed={Boolean(options.kind && entry.kinds.includes(options.kind))}
           onClick={() => onChange({ ...options, kind: entry.kinds[0], volume: false })}>
           <PatternSchematic kind={entry.kinds[0]} compact /><strong>{entry.label}</strong>
         </button></PublicInfoHint>)}

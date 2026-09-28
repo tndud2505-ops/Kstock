@@ -312,7 +312,9 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         labels = dialog.locator('.condition-item > button').all_text_contents()
         assert labels, tab
         for label in labels:
-            dialog.get_by_role("button", name=label + " 설정", exact=True).click()
+            item_button = dialog.get_by_role("button", name=label + " 설정", exact=True)
+            assert item_button.get_attribute("aria-describedby"), "item help is not associated with its control"
+            item_button.click()
             editor = dialog.locator(".condition-active-editor")
             editor.wait_for(state="visible")
             assert editor.locator("select,input").count(), (tab, label)
@@ -368,6 +370,10 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         checked_widths.append(width)
 
     page.set_viewport_size({"width": 1440, "height": 1000})
+    page.goto(origin + "?pattern=EARLY_TURN", wait_until="domcontentloaded")
+    dialog = open_dialog("추천 조합")
+    assert not dialog.get_by_role("button", name=re.compile(r"^14일 변동폭\(ATR\) 3\.5% 이상")).is_enabled(), "legacy incompatible volatility choice became enabled"
+    dialog.get_by_role("button", name="취소", exact=True).click()
     page.goto(origin, wait_until="domcontentloaded")
     page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
     return {"default_collapsed": True, "industry_selection_retained": True,

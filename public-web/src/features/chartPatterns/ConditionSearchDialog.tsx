@@ -119,8 +119,10 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
       selectedChartConditions: value.chartConditions ?? [], metricRules: value.metricRules.map(r => ({ ...r, origin: "quick", sourceKey: value.key })),
       comparisonRules: value.comparisonRules.map(r => ({ ...r, origin: "quick", sourceKey: value.key })) }));
   };
-  const chooseQuick = (key: string) => setSelection(prev => ({ ...prev, quickPatternRules: [], metricRules: [], comparisonRules: [],
+  const quickUnavailable = (key: string) => key === "VOLATILITY_EXPANSION" && ["EARLY_TURN", "TIGHT_BASE"].includes(selection.patternName);
+  const chooseQuick = (key: string) => { if (quickUnavailable(key)) return; setSelection(prev => ({ ...prev, quickPatternRules: [], metricRules: [], comparisonRules: [],
     selectedChartConditions: !presetKey && prev.selectedChartConditions.length === 1 && prev.selectedChartConditions[0] === key ? [] : [key] }));
+  };
   const pattern = selection.classicPattern;
   const patternRows = [
     ...pattern.setups.map(key => ({ key: `setup-${key}`, label: SETUP_LABELS[key], remove: () => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, setups: prev.classicPattern.setups.filter(v => v !== key) } })) })),
@@ -161,8 +163,8 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
           {presets.map(item => <PublicInfoHint key={item.key} label={item.label} detail={item.detail} focusable={false}>
             <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} aria-pressed={presetKey === item.key} onClick={() => choosePreset(item)}>{item.label}<span aria-hidden="true">{presetKey === item.key ? "✓" : "+"}</span></button>
           </PublicInfoHint>)}
-          {quickConditions.map(item => <PublicInfoHint key={item.key} label={item.label} detail={item.detail} focusable={false}>
-            <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} aria-pressed={!preset && selection.selectedChartConditions.includes(item.key)} onClick={() => chooseQuick(item.key)}>{item.label}<span aria-hidden="true">{!preset && selection.selectedChartConditions.includes(item.key) ? "✓" : "+"}</span></button>
+          {quickConditions.map(item => <PublicInfoHint key={item.key} label={item.label} detail={quickUnavailable(item.key) ? "이전 링크에서 선택한 차트 유형의 변동성 범위와 함께 사용할 수 없습니다." : item.detail} focusable={false}>
+            <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} disabled={quickUnavailable(item.key)} aria-pressed={!preset && selection.selectedChartConditions.includes(item.key)} onClick={() => chooseQuick(item.key)}>{item.label}<span aria-hidden="true">{!preset && selection.selectedChartConditions.includes(item.key) ? "✓" : "+"}</span></button>
           </PublicInfoHint>)}
           {Object.entries(SETUP_LABELS).map(([key, label]) => <PublicInfoHint key={key} label={label} detail={SETUP_DETAILS[key]} focusable={false}>
             <button type="button" className="condition-choice" aria-label={`${label}. ${SETUP_DETAILS[key]}`} aria-pressed={pattern.setups.includes(key)} onClick={() => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, setups: prev.classicPattern.setups.includes(key) ? prev.classicPattern.setups.filter(v => v !== key) : [...prev.classicPattern.setups, key] } }))}>{label}<span aria-hidden="true">{pattern.setups.includes(key) ? "✓" : "+"}</span></button>
@@ -177,8 +179,9 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
               const detail = field ? NUMERIC_FIELD_CONFIG[field].detail : item.value === "line" ? "현재가 또는 이동평균선이 기준선보다 위·아래인지 비교합니다." : eventRuleHelp(selectEventItem(saved.event, item.value));
               return <PublicInfoHint key={item.value} label={item.label} detail={selected.length ? selected.map(conditionHelp).join("\n") : detail} focusable={false}>
                 <div className={`condition-item${active && itemOf(active) === item.value ? " is-editing" : ""}${selected.length ? " is-selected" : ""}`}>
-                  <button type="button" aria-label={`${item.label} 설정`} aria-expanded={Boolean(active && itemOf(active) === item.value)} aria-controls="condition-active-editor" onClick={() => selectItem(item.value)}>{item.label}</button>
-                  <input type="checkbox" aria-label={`${item.label} 선택`} checked={selected.length > 0} onChange={event => {
+                  <button type="button" aria-label={`${item.label} 설정`} aria-describedby={`condition-help-${section}-${item.value}`} aria-expanded={Boolean(active && itemOf(active) === item.value)} aria-controls="condition-active-editor" onClick={() => selectItem(item.value)}>{item.label}</button>
+                  <span id={`condition-help-${section}-${item.value}`} className="condition-assistive-help">{selected.length ? selected.map(conditionHelp).join("\n") : detail}</span>
+                  <input type="checkbox" aria-label={`${item.label} 선택`} aria-describedby={`condition-help-${section}-${item.value}`} checked={selected.length > 0} onChange={event => {
                     if (event.target.checked) selectItem(item.value); else { const ids = new Set(selected.map(e => e.id)); setEntries(prev => prev.filter(e => !ids.has(e.id))); setActiveId(null); }
                   }} />
                 </div>
