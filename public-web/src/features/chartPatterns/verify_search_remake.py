@@ -83,7 +83,82 @@ def reference_dates(history: dict, token: str) -> list[str]:
     return [dates[i] for i in reversed(found)]
 
 
-def run(base: str, output: Path) -> dict:
+def exercise_builder_options(page, open_builder, report):
+    """Choose every real editor option and apply/remove/reset through the UI.
+
+    This is interaction coverage, not an independent numerical oracle. Keep
+    those two types of evidence separate in the report.
+    """
+    report['editor_interactions'] = []
+    for tab, label, expected_count in (
+        ('general', '일반 항목', 12), ('events', '이벤트 항목', 15),
+        ('score', '점수 항목', 8),
+    ):
+        page.goto(report['base'] + '/', wait_until='domcontentloaded')
+        builder = open_builder(tab)
+        options = builder.get_by_role('combobox', name=label, exact=True).locator('option').evaluate_all(
+            '(items) => items.map(item => ({value:item.value, label:item.textContent}))'
+        )
+        assert len(options) == expected_count, (tab, options)
+
+        def prepare_numbers():
+            for control in builder.get_by_role('spinbutton').all():
+                name = control.get_attribute('aria-label')
+                control.fill({'상한': '2', '선행 하락률': '10', '후속 반등률': '5'}.get(name, '1'))
+
+        def apply_remove_reset(item, changed=None):
+            prepare_numbers()
+            inputs = builder.locator('select,input[type="number"]').evaluate_all(
+                '(items) => items.map(item => ({label:item.getAttribute("aria-label"),value:item.value}))'
+            )
+            button = builder.get_by_role('button', name='조건 추가', exact=True)
+            expect(button).to_be_enabled()
+            button.click()
+            chips = page.locator('.scanner-chip-row > button')
+            expect(chips).to_have_count(1)
+            applied = page.evaluate('location.href')
+            assert any(k in parse_qs(urlsplit(applied).query) for k in ('rule', 'compare', 'event')), applied
+            chip = chips.first.inner_text()
+            chips.first.click()
+            expect(chips).to_have_count(0)
+            button.click()
+            expect(chips).to_have_count(1)
+            page.get_by_role('button', name='초기화', exact=True).click()
+            expect(chips).to_have_count(0)
+            assert not any(k in parse_qs(urlsplit(page.evaluate('location.href')).query) for k in ('rule', 'compare', 'event'))
+            open_builder(tab)
+            report['editor_interactions'].append({
+                'tab': tab, 'item': item, 'changed': changed, 'inputs': inputs,
+                'applied_url': applied, 'chip': chip, 'status': 'passed',
+            })
+
+        for item in options:
+            builder.get_by_role('combobox', name=label, exact=True).select_option(item['value'])
+            apply_remove_reset(item)
+            # Re-resolve the controls after each update: line choices can remove
+            # an equal line from the other select, and range changes add inputs.
+            names = builder.get_by_role('combobox').evaluate_all(
+                '(items) => items.map(item => item.getAttribute("aria-label"))'
+            )
+            for name in names:
+                if name == label:
+                    continue
+                control = builder.get_by_role('combobox', name=name, exact=True)
+                values = control.locator('option:not([disabled])').evaluate_all('(items) => items.map(item => item.value)')
+                for value in values:
+                    control.select_option(value)
+                    expect(control).to_have_value(value)
+                    apply_remove_reset(item, {'control': name, 'value': value})
+            before_help = page.evaluate('location.href')
+            builder.get_by_role('button', name='이벤트 계산 방법 도움말' if tab == 'events' else '계산 방법 도움말', exact=True).click()
+            expect(page.get_by_role('tooltip')).to_be_visible()
+            assert page.get_by_role('tooltip').inner_text().strip()
+            page.keyboard.press('Escape')
+            assert page.evaluate('location.href') == before_help
+    report['checks'].append('Every general/event/score item and every available parameter/operator option was selected, applied, removed and reset; help did not apply filters')
+
+
+def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     base = base.rstrip("/")
     report = {"base": base, "started": datetime.now(timezone.utc).isoformat(), "checks": [], "counts": [], "page_errors": [], "private_requests": [], "snapshots": []}
@@ -124,6 +199,13 @@ def run(base: str, output: Path) -> dict:
             codes = {str(row["code"]) for row in scan["rows"]}
             histories = {code: h for code,h in histories.items() if code in codes}
             report["universe"] = len(codes)
+            atr_pairs = sum(any(a is not None and b is not None for a, b in zip(
+                h.get('columns', {}).get('atr', []), h.get('columns', {}).get('atr', [])[1:]
+            )) for h in histories.values())
+            report['atr_history_coverage'] = {'histories': len(histories), 'with_observed_adjacent_pair': atr_pairs}
+            report['insufficient_data'] = []
+            if histories and not atr_pairs:
+                report['insufficient_data'].append('No published ATR history has an observed adjacent pair; a zero event count is not proof of usable ATR events')
             tokens = [
                 "3:numeric:5:gap20:between:-2:2:enter", "3:numeric:5:gap20:between:-2:2:exit",
                 "3:numeric:3:atr:>=:4::enter", "3:numeric:10:gap20:>:0::enter",
@@ -139,8 +221,8 @@ def run(base: str, output: Path) -> dict:
                 go("/?"+urlencode({"event":token}))
                 result_count(len(matches))
                 rendered = page.locator('.scanner-data-table tbody tr td[data-label="코드"] a').all_text_contents()
-                assert rendered and all(code in matches for code in rendered), (token,rendered)
-                for row in page.locator(".scanner-data-table tbody tr").all():
+                assert bool(rendered) == bool(matches) and all(code in matches for code in rendered), (token,rendered)
+                for row in page.locator(".scanner-data-table tbody tr").filter(has=page.locator('td[data-label="코드"] a')).all():
                     code = row.locator('td[data-label="코드"] a').inner_text()
                     expected = datetime.strptime(matches[code][0],"%Y%m%d").strftime("%Y.%m.%d")
                     assert expected in row.locator(".search-event-evidence").inner_text()
@@ -212,6 +294,9 @@ def run(base: str, output: Path) -> dict:
             page.keyboard.press("Escape")
             go("/?"+urlencode({"rule":"quality_score:>=:40:score:::::"}))
             score = open_builder("score")
+            expected_score = sum(isinstance(row.get('quality_score'), (int, float)) and
+                                 row['quality_score'] >= 40 for row in scan['rows'])
+            result_count(expected_score)
             capture("03-scores")
 
             selected_rules = ["atr:>=:1:metric:::::2", "vol_ratio:>=:0:metric:::::2", "quality_score:>=:0:score:::::"]
@@ -315,10 +400,16 @@ def run(base: str, output: Path) -> dict:
                 expect(direct.locator("#stock-full-chart-info-panel")).to_be_visible()
             finally: fresh.close()
             report["checks"].append("direct links without a captured selection disclose current-public basis; no-filter direct visit defaults to stock info")
+            page.set_viewport_size({'width': 1440, 'height': 1000})
+            if include_editor_options:
+                exercise_builder_options(page, open_builder, report)
+            else:
+                report['editor_interactions_status'] = 'not_run_in_this_major-flow-only_check'
             assert not report["page_errors"], report["page_errors"]
             assert not report["private_requests"], report["private_requests"]
-            assert fetch("/release-marker.json")["asset_sha256"] == marker["asset_sha256"], "release changed during test"
-            report["status"] = "passed"
+            final_marker = fetch('/release-marker.json')
+            assert all(final_marker[k] == marker[k] for k in ('git_commit', 'asset_sha256', 'data_sha256')), 'release changed during test'
+            report["status"] = "partial" if report['insufficient_data'] else "passed"
         except Exception as exc:
             report.update(status="failed",error=f"{type(exc).__name__}: {exc}",url_at_failure=page.url)
             capture("failure",full=True)
@@ -334,9 +425,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url",default="http://127.0.0.1:4276")
     parser.add_argument("--output",type=Path,default=ROOT/"tmp/search-remake-browser")
+    parser.add_argument('--major-flows-only', action='store_true', help='Run independent event counts and detail/mobile/navigation flows without repeating every editor option')
     args = parser.parse_args()
     try:
-        print(json.dumps(run(args.base_url,args.output),ensure_ascii=False))
+        result = run(args.base_url,args.output,include_editor_options=not args.major_flows_only)
+        print(json.dumps(result,ensure_ascii=False))
+        if result['status'] != 'passed':
+            raise SystemExit(2)
     except Exception as exc:
         print(f"FAILED {type(exc).__name__}: {str(exc)[:1500]}")
         raise SystemExit(1)

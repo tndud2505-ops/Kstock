@@ -884,7 +884,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         controls = (PUBLIC_WEB / "src/features/chartPatterns/PatternControls.tsx").read_text(encoding="utf-8")
         hook = (PUBLIC_WEB / "src/features/chartPatterns/usePatternScan.ts").read_text(encoding="utf-8")
         self.assertNotIn("snapshotQuery.dataUpdatedAt", scanner)
-        self.assertNotIn("<PatternProgress", scanner)
+        # Event/general-history queries also depend on this saved index. Their
+        # loading/missing-data status must remain visible with the picker shut.
+        self.assertIn("chartSelectionActive && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} /> : null", scanner)
         self.assertIn("usePublishedChartIndex(enabled)", hook)
         self.assertIn("refreshScanner?.()", hook)
         self.assertIn("snapshotQuery.refetch()", scanner)
@@ -893,9 +895,14 @@ class SharedPublicUiContractTest(unittest.TestCase):
         index_hook = (PUBLIC_WEB / "src/features/chartPatterns/usePublishedChartIndex.ts").read_text(encoding="utf-8")
         self.assertIn("descriptor.sha256", index_hook)
         self.assertIn("staleTime: Infinity", index_hook)
-        self.assertIn("pattern-summary-progress", controls)
+        self.assertIn('className="pattern-progress"', controls)
+        self.assertIn('role="status" aria-live="polite"', controls)
+        self.assertIn('data-ready={scan.ready} data-running={scan.running}', controls)
+        for state in ("scan.insufficient", "scan.invalid", "scan.errors", "scan.stale"):
+            self.assertIn(state, controls)
+        self.assertEqual(scanner.count("<PatternProgress "), 1)
         picker = controls[controls.index("export function PatternFilterPanel"):controls.index("export function PatternProgress")]
-        self.assertIn("<PatternProgress scan={scan}", picker)
+        self.assertNotIn("<PatternProgress", picker)
 
     def test_scanner_disclosures_stay_compact_without_hiding_active_filters(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
@@ -976,8 +983,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertEqual(scanner.count('TOPIC_QUICK_SEARCHES.map'), 1)
         for retired in ('scanner-tab-quick', 'scanner-quick-conditions', 'scanner-theme-filter-panel', 'scanner-theme-toggle', 'scanner-industry-filter-panel'):
             self.assertNotIn(retired, scanner)
-        self.assertIn('const conditionFilterCount = metricConditionCount + scoreConditionCount + comparisonConditionCount;', scanner)
-        self.assertIn('useState<"metric" | "comparison" | "score">("metric")', scanner)
+        self.assertIn('const conditionFilterCount = metricConditionCount + scoreConditionCount + comparisonConditionCount + eventRules.length;', scanner)
+        self.assertIn('useState<ConditionBuilderTab>(initialDrafts.tab)', scanner)
+        for tab in ("general", "events", "score"):
+            self.assertIn(f'id="scanner-{tab}-builder"', scanner)
+            self.assertIn(f'aria-labelledby="scanner-tab-{tab}"', scanner)
+        self.assertNotIn('id="scanner-comparison-builder"', scanner)
         self.assertIn('grid-template-columns: repeat(3, minmax(0, 1fr))', css)
         self.assertIn('.scanner-category-options[hidden]', css)
         self.assertIn('page.evaluate("window.location.href")', browser_check)
@@ -1012,6 +1023,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         public_labels = (UI_SHARED / "utils" / "publicLabels.ts").read_text(encoding="utf-8")
         condition_definitions = (PUBLIC_WEB / "src" / "features" / "chartPatterns" / "searchConditionDefinitions.ts").read_text(encoding="utf-8")
+        builders = (PUBLIC_WEB / "src" / "features" / "chartPatterns" / "SearchConditionBuilders.tsx").read_text(encoding="utf-8")
 
         for token in (
             "20거래일 최고 종가 근처",
@@ -1022,15 +1034,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "120일 평균가격",
             "20거래일 최고 종가 대비 조정폭",
             '">=": "이상"',
-            "numericRuleInternalValue",
-            "기준값 (${metricDraftConfig.unit})",
+            "기준값 (${config.unit})",
         ):
-            self.assertIn(token, scanner_page + "\n" + public_labels + "\n" + condition_definitions)
+            self.assertIn(token, scanner_page + "\n" + public_labels + "\n" + condition_definitions + "\n" + builders)
 
-        self.assertIn(
-            "value: numericRuleInternalValue(prev.field, Number(event.target.value || 0))",
-            scanner_page,
-        )
+        # The new shared controls store the documented display units directly.
+        # Incomplete input must stay incomplete, never become a zero threshold.
+        self.assertIn('step={config.inputStep}', builders)
+        self.assertIn('Number.isFinite(value.value) ? value.value : ""', builders)
+        self.assertIn('e.target.value === "" ? NaN : Number(e.target.value)', builders)
+        self.assertIn('e.target.value === "" ? undefined : Number(e.target.value)', builders)
+        self.assertIn('invalid={invalidThreshold(value)}', builders)
+        self.assertNotIn('Number(event.target.value || 0)', scanner_page + "\n" + builders)
 
     def test_public_scanner_mobile_uses_tappable_numeric_score_detail(self) -> None:
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
@@ -1329,7 +1344,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
         stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
         anomaly = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
 
-        for token in ("fetchPublicDataManifest", "latestPublicDataTimestamp", "최근 데이터", "brand-recent-data"):
+        for token in ("fetchPublicDataManifest", "latestPublicDataTimestamp", "최근 자료", "brand-recent-data"):
             self.assertIn(token, layout)
         self.assertIn("data_as_of", metadata)
         self.assertIn(".brand-recent-data", stylesheet)
