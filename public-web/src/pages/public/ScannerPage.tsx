@@ -1,8 +1,9 @@
-import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder } from "../../features/chartPatterns/SearchConditionBuilders";
+import { SearchConditionPicker } from "../../features/chartPatterns/SearchConditionPicker";
+import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, selectEventItem } from "../../features/chartPatterns/SearchConditionBuilders";
 import { evaluateEventHistory, eventRuleToken, eventRuleLabel, eventCurrentLabel, eventValueLabel, parseEventRule, type SearchEventRule } from "../../features/chartPatterns/searchEvents";
 import { readConditionDrafts, encodeConditionDrafts, CONDITION_DRAFTS_KEY, type ConditionBuilderTab, type LegacyDraft } from "../../features/chartPatterns/searchConditionDrafts";
 import { evaluateHistory, satisfies, numericRuleToken, lineRuleToken, tokenTiming, type NumericSearchRule, type LineSearchRule } from "../../features/chartPatterns/searchRuleHistory";
-import { type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
+import { METRIC_FAMILIES, metricParameters, type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -1822,33 +1823,24 @@ export function ScannerPage() {
           </summary>
           <div className="scanner-workbench-panel">
             <section className="scanner-condition-filter scanner-condition-builder" aria-label="조건 선택">
-              <div
-                className="scanner-condition-builder-tabs"
-                role="tablist"
-                aria-label="조건 종류"
-                onKeyDown={(event) => {
-                  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-                  const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
-                  if (current < 0) return;
-                  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
-                    : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-                  event.preventDefault();
-                  tabs[next].focus();
-                  tabs[next].click();
-                }}
-              >
-                {([
-                  { key: "general", label: "일반", tone: "metric", count: metricConditionCount + comparisonRules.filter((rule) => rule.origin !== "quick" && !rule.operator.startsWith("cross_")).length },
-                  { key: "events", label: "이벤트", tone: "comparison", count: eventRules.length + comparisonRules.filter((rule) => rule.origin !== "quick" && rule.operator.startsWith("cross_")).length },
-                  { key: "score", label: "점수", tone: "score", count: scoreConditionCount },
-                ] as const).map((tab) => <button key={tab.key} type="button" role="tab" data-tone={tab.tone}
-                  id={`scanner-tab-${tab.key}`} tabIndex={conditionBuilderTab === tab.key ? 0 : -1}
-                  aria-selected={conditionBuilderTab === tab.key} aria-controls={`scanner-${tab.key}-builder`}
-                  className={conditionBuilderTab === tab.key ? "is-active" : ""} onClick={() => setConditionBuilderTab(tab.key)}>
-                  {tab.label}{tab.count ? <span>{tab.count}</span> : null}
-                </button>)}
-              </div>
+              <SearchConditionPicker tab={conditionBuilderTab} onTabChange={setConditionBuilderTab}
+                selected={{ general: generalItem === "line" ? "line" : metricParameters(metricDraft.field).family,
+                  events: eventDraft.kind === "numeric" ? metricParameters(eventDraft.field).family : eventDraft.kind,
+                  score: scoreDraft.field }}
+                counts={{ general: metricConditionCount + comparisonRules.filter((rule) => rule.origin !== "quick" && !rule.operator.startsWith("cross_")).length,
+                  events: eventRules.length + comparisonRules.filter((rule) => rule.origin !== "quick" && rule.operator.startsWith("cross_")).length,
+                  score: scoreConditionCount }}
+                onSelect={(tab, selected) => {
+                  if (tab === "events") { setEventDraft((previous) => selectEventItem(previous, selected)); return; }
+                  if (tab === "score") {
+                    const field = selected as NumericField, config = NUMERIC_FIELD_CONFIG[field];
+                    setScoreDraft({ field, operator: config.defaultOperator, value: config.defaultValue }); return;
+                  }
+                  setGeneralItem(selected === "line" ? "line" : "metric");
+                  const family = METRIC_FAMILIES.find((item) => item.value === selected);
+                  if (family) { const config = NUMERIC_FIELD_CONFIG[family.defaultField];
+                    setMetricDraft({ field: family.defaultField, operator: config.defaultOperator, value: config.defaultValue, version: 2 }); }
+                }} />
 
               {legacyDrafts.length > 0 && <details className="search-legacy-drafts">
                 <summary>기존 입력 확인 · {legacyDrafts.length}개</summary>
@@ -1869,7 +1861,7 @@ export function ScannerPage() {
               {conditionBuilderTab === "general" ? (
                 <div id="scanner-general-builder" role="tabpanel" aria-labelledby="scanner-tab-general" className="scanner-condition-builder-panel search-rule-builder">
                   <GeneralRuleBuilder value={metricDraft} onChange={setMetricDraft} line={comparisonDraft}
-                    onLineChange={(next) => setComparisonDraft({ ...next, withinDays: null })} item={generalItem} onItemChange={setGeneralItem}
+                    onLineChange={(next) => setComparisonDraft({ ...next, withinDays: null })} item={generalItem}
                     onAdd={() => {
                       if (generalItem === "line") setComparisonRules((prev) => [...prev, { ...comparisonDraft, recentDays: undefined, requireCurrent: false, withinDays: null, version: 2, origin: "comparison" }]);
                       else setMetricRules((prev) => [...prev, { ...metricDraft, recentDays: undefined, requireCurrent: false, version: 2, origin: "metric" }]);

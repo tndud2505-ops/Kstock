@@ -83,6 +83,32 @@ def reference_dates(history: dict, token: str) -> list[str]:
     return [dates[i] for i in reversed(found)]
 
 
+PICKER_LABELS = {"general": "일반", "events": "이벤트", "score": "점수"}
+
+
+def open_item_picker(page, tab):
+    page.get_by_role("button", name=re.compile("^" + PICKER_LABELS[tab] + " 항목 선택:")).click()
+    dialog = page.get_by_role("dialog", name=PICKER_LABELS[tab] + " 항목 선택", exact=True)
+    expect(dialog).to_be_visible()
+    return dialog
+
+
+def picker_options(page, tab):
+    dialog = open_item_picker(page, tab)
+    options = dialog.locator('.search-item-groups button').evaluate_all(
+        '(items) => items.map(item => ({label:item.querySelector("span").textContent}))'
+    )
+    dialog.get_by_role("button", name="항목 선택 닫기", exact=True).click()
+    return options
+
+
+def choose_item(page, tab, label):
+    dialog = open_item_picker(page, tab)
+    dialog.get_by_role("searchbox", name="항목 검색", exact=True).fill(label)
+    dialog.get_by_role("button", name=label, exact=True).click()
+    expect(dialog).to_have_count(0)
+
+
 def exercise_builder_options(page, open_builder, report):
     """Choose every real editor option and apply/remove/reset through the UI.
 
@@ -96,9 +122,7 @@ def exercise_builder_options(page, open_builder, report):
     ):
         page.goto(report['base'] + '/', wait_until='domcontentloaded')
         builder = open_builder(tab)
-        options = builder.get_by_role('combobox', name=label, exact=True).locator('option').evaluate_all(
-            '(items) => items.map(item => ({value:item.value, label:item.textContent}))'
-        )
+        options = picker_options(page, tab)
         assert len(options) == expected_count, (tab, options)
 
         def prepare_numbers():
@@ -133,7 +157,7 @@ def exercise_builder_options(page, open_builder, report):
             })
 
         for item in options:
-            builder.get_by_role('combobox', name=label, exact=True).select_option(item['value'])
+            choose_item(page, tab, item['label'])
             apply_remove_reset(item)
             # Re-resolve the controls after each update: line choices can remove
             # an equal line from the other select, and range changes add inputs.
@@ -245,7 +269,7 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
 
             go("/")
             general = open_builder("general")
-            assert general.get_by_role("combobox", name="일반 항목", exact=True).locator("option").count() == 12
+            assert len(picker_options(page, "general")) == 12
             assert general.get_by_role("checkbox").count() == 0
             general.get_by_role("combobox",name="수치 비교 조건",exact=True).select_option("between")
             general.get_by_role("spinbutton",name="기준값",exact=True).fill("-2")
@@ -259,7 +283,7 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
             general.get_by_role("spinbutton",name="상한",exact=True).fill("-3")
             expect(general.get_by_role("button",name="조건 추가",exact=True)).to_be_disabled()
             general.get_by_role("spinbutton",name="상한",exact=True).fill("2")
-            general.get_by_role("combobox",name="일반 항목",exact=True).select_option("line")
+            choose_item(page, "general", "현재가·이평선 위·아래")
             general.get_by_role("combobox",name="왼쪽 비교 기준",exact=True).select_option("ma5")
             assert general.get_by_role("combobox",name="오른쪽 비교 기준",exact=True).locator('option[value="ma5"]').count() == 0
             assert general.get_by_role("combobox",name="비교 관계",exact=True).locator("option").count() == 2
@@ -268,8 +292,8 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
             events.get_by_role("combobox",name="이벤트 발생 기간",exact=True).select_option("20")
             before_draft_url = page.url
             score = open_builder("score")
-            assert score.get_by_role("combobox",name="점수 항목",exact=True).locator("option").count() == 8
-            score.get_by_role("combobox",name="점수 항목",exact=True).select_option("quality_score")
+            assert len(picker_options(page, "score")) == 8
+            choose_item(page, "score", "거래 품질 점수")
             score.get_by_role("spinbutton",name="기준값",exact=True).fill("40")
             page.reload(wait_until="domcontentloaded")
             score = open_builder("score")
@@ -279,7 +303,7 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
             expect(events.get_by_role("combobox",name="이벤트 변화",exact=True)).to_have_value("exit")
             expect(events.get_by_role("combobox",name="이벤트 발생 기간",exact=True)).to_have_value("20")
             general = open_builder("general")
-            expect(general.get_by_role("combobox",name="일반 항목",exact=True)).to_have_value("line")
+            expect(page.get_by_role("button",name="일반 항목 선택: 현재가·이평선 위·아래",exact=True)).to_be_visible()
             expect(general.get_by_role("combobox",name="왼쪽 비교 기준",exact=True)).to_have_value("ma5")
             report["checks"].append("all three draft editors restore through reload, never auto-apply; invalid ranges disabled; 12 general choices and 8 unchanged scores")
 
@@ -372,6 +396,10 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
                 go("/")
                 for tab in ("general","events","score"):
                     open_builder(tab); no_overflow()
+                    picker = open_item_picker(page, tab)
+                    no_overflow()
+                    picker.get_by_role("searchbox", name="항목 검색").press("Escape")
+                    expect(picker).to_have_count(0)
                 if width == 390: capture("06-mobile-search",full=True)
                 go(urlsplit(detail_url).path+"?"+urlsplit(detail_url).query)
                 expect(page.locator(".search-results-panel")).to_be_visible()

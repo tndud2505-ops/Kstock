@@ -1,7 +1,7 @@
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import {
   COMPARISON_FIELD_LABELS, MA_PERIODS, METRIC_FAMILIES, metricParameters, metricField,
-  NUMERIC_FIELD_CONFIG, SCORE_FIELD_OPTIONS, OPERATOR_LABELS,
+  NUMERIC_FIELD_CONFIG, OPERATOR_LABELS,
   type NumericField, type ComparisonField, type RuleOperator,
 } from "./searchConditionDefinitions";
 import type { NumericSearchRule, LineSearchRule } from "./searchRuleHistory";
@@ -15,12 +15,6 @@ export function RuleHelp({ detail, label = "계산 방법 도움말" }: { detail
   return <PublicInfoHint label={label} detail={detail}>
     <button type="button" data-public-info-trigger="true" className="search-rule-info" aria-label={label}>?</button>
   </PublicInfoHint>;
-}
-
-function MetricOptions() {
-  return <>{["가격·위치", "추세·변화", "거래량·변동폭"].map((group) => <optgroup key={group} label={group}>
-    {METRIC_FAMILIES.filter((family) => family.group === group).map((family) => <option key={family.value} value={family.value}>{family.label}</option>)}
-  </optgroup>)}</>;
 }
 
 function MetricParameters({ field, onChange }: { field: NumericField; onChange: (field: NumericField) => void }) {
@@ -39,7 +33,7 @@ function MetricParameters({ field, onChange }: { field: NumericField; onChange: 
     {["extreme", "regression", "range"].includes(p.family) && periodSelect("계산 기간", [5, 20, 60], "period")}
     {["boxDistance", "boxWidth"].includes(p.family) && periodSelect("박스 계산 기간", [20, 40, 60], "period")}
     {p.family === "volume" && <label className="field-block"><span>평균 기간 비교</span><select aria-label="평균 거래량 기간" value={`${p.period}/${p.second}`} onChange={(e) => { const [period, second] = e.target.value.split("/").map(Number); parameter({ period, second }); }}><option value="5/20">5일 / 20일</option><option value="5/60">5일 / 60일</option><option value="20/60">20일 / 60일</option></select></label>}
-    {p.family === "atr" && <span className="search-fixed-period">14거래일 계산</span>}
+    {p.family === "atr" && <div className="field-block search-rule-fixed-setting"><span>계산 기간</span><strong>14거래일 고정</strong></div>}
   </>;
 }
 
@@ -89,22 +83,14 @@ function SubmitRule({ invalid, onAdd, latest }: { invalid: boolean; onAdd: () =>
 }
 const invalidThreshold = (rule: Threshold) => !Number.isFinite(rule.value) || rule.operator === "between" && (!Number.isFinite(rule.upper) || rule.value > rule.upper!);
 
-export function GeneralRuleBuilder({ value, onChange, line, onLineChange, item, onItemChange, onAdd }: {
+export function GeneralRuleBuilder({ value, onChange, line, onLineChange, item, onAdd }: {
   value: NumericSearchRule; onChange: (next: NumericSearchRule) => void;
   line: LineSearchRule; onLineChange: (next: LineSearchRule) => void;
-  item: "metric" | "line"; onItemChange: (item: "metric" | "line") => void; onAdd: () => void;
+  item: "metric" | "line"; onAdd: () => void;
 }) {
-  const changeField = (field: NumericField) => {
-    const c = NUMERIC_FIELD_CONFIG[field];
-    onChange({ field, operator: c.defaultOperator, value: c.defaultValue, version: 2 });
-  };
   return <>
+    <div className="search-rule-heading"><strong>계산 설정</strong></div>
     <div className="search-rule-calculation">
-      <label className="field-block search-rule-family"><span>항목</span><select aria-label="일반 항목" value={item === "line" ? "line" : metricParameters(value.field).family} onChange={(e) => {
-        onItemChange(e.target.value === "line" ? "line" : "metric");
-        const family = METRIC_FAMILIES.find((f) => f.value === e.target.value);
-        if (family) changeField(family.defaultField);
-      }}><MetricOptions /><optgroup label="선 관계"><option value="line">현재가·이평선 위·아래</option></optgroup></select></label>
       {item === "metric" ? <>
         <MetricParameters field={value.field} onChange={(field) => onChange({ ...value, field })} />
         <ThresholdInputs value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
@@ -122,11 +108,8 @@ export function GeneralRuleBuilder({ value, onChange, line, onLineChange, item, 
 
 export function ScoreRuleBuilder({ value, onChange, onAdd }: { value: NumericSearchRule; onChange: (next: NumericSearchRule) => void; onAdd: () => void }) {
   return <>
+    <div className="search-rule-heading"><strong>점수 조건</strong></div>
     <div className="search-rule-calculation">
-      <label className="field-block search-rule-family"><span>항목</span><select aria-label="점수 항목" value={value.field} onChange={(e) => {
-        const field = e.target.value as NumericField, c = NUMERIC_FIELD_CONFIG[field];
-        onChange({ field, operator: c.defaultOperator, value: c.defaultValue });
-      }}>{SCORE_FIELD_OPTIONS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>
       <ThresholdInputs value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
       <PredicateSelect value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
       <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 공개 점수만 사용합니다. 과거 가격 차트에서 점수 이력을 추정하지 않습니다.`} />
@@ -135,24 +118,25 @@ export function ScoreRuleBuilder({ value, onChange, onAdd }: { value: NumericSea
   </>;
 }
 
-export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEventRule; onChange: (next: SearchEventRule) => void; onAdd: () => void }) {
-  const selection = value.kind === "numeric" ? metricParameters(value.field).family : value.kind;
-  const choose = (selected: string) => {
+export function selectEventItem(value: SearchEventRule, selected: string): SearchEventRule {
     const base = { version: 3 as const, window: value.window };
-    if (selected === "cross" || selected === "recross") onChange({ ...base, kind: selected, left: "current_price", right: "ma20", direction: "up" });
-    else if (selected === "rebound") onChange({ ...base, kind: selected, drop: 10, rebound: 5 });
-    else if (selected === "breakout") onChange({ ...base, kind: selected, period: 40 });
+    if (selected === "cross" || selected === "recross") return { ...base, kind: selected, left: "current_price", right: "ma20", direction: "up" };
+    else if (selected === "rebound") return { ...base, kind: selected, drop: 10, rebound: 5 };
+    else if (selected === "breakout") return { ...base, kind: selected, period: 40 };
     else {
       const family = METRIC_FAMILIES.find((f) => f.value === selected);
-      if (family) { const c = NUMERIC_FIELD_CONFIG[family.defaultField]; onChange({ ...DEFAULT_EVENT_RULE, ...base, field: family.defaultField, operator: ">=", value: c.defaultValue, upper: undefined }); }
+      if (family) { const c = NUMERIC_FIELD_CONFIG[family.defaultField]; return { ...DEFAULT_EVENT_RULE, ...base, field: family.defaultField, operator: ">=", value: c.defaultValue, upper: undefined }; }
     }
-  };
+    return value;
+}
+
+export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEventRule; onChange: (next: SearchEventRule) => void; onAdd: () => void }) {
+  const hasParameters = value.kind !== "numeric" || metricParameters(value.field).family !== "price";
   const patchNumeric = (patch: Partial<NumericEventRule>) => { if (value.kind === "numeric") onChange({ ...value, ...patch }); };
   return <>
+    {hasParameters && <div className="search-rule-heading"><strong>계산 설정</strong><RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" /></div>}
+    {hasParameters &&
     <div className="search-rule-calculation">
-      <label className="field-block search-rule-family"><span>항목</span><select aria-label="이벤트 항목" value={selection} onChange={(e) => choose(e.target.value)}>
-        <MetricOptions /><optgroup label="교차·연속 이벤트"><option value="cross">현재가·이평선 교차</option><option value="rebound">하락 후 반등</option><option value="breakout">돌파 후 재이탈</option><option value="recross">교차 후 역교차</option></optgroup>
-      </select></label>
       {value.kind === "numeric" && <MetricParameters field={value.field} onChange={(field) => patchNumeric({ field })} />}
       {(value.kind === "cross" || value.kind === "recross") && <LinePairInputs left={value.left} right={value.right} onChange={(left, right) => onChange({ ...value, left, right })} />}
       {value.kind === "breakout" && <label className="field-block"><span>박스 계산 기간</span><select aria-label="박스 계산 기간" value={value.period} onChange={(e) => onChange({ ...value, period: Number(e.target.value) as 20 | 40 | 60 })}>{[20,40,60].map(n => <option key={n} value={n}>{n}거래일</option>)}</select></label>}
@@ -160,8 +144,8 @@ export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEven
         <label className="field-block"><span>선행 하락률 (%)</span><input type="number" aria-label="선행 하락률" min="0.01" max="99.99" step="0.1" value={Number.isFinite(value.drop) ? value.drop : ""} onChange={(e) => onChange({ ...value, drop: e.target.value === "" ? NaN : Number(e.target.value) })} /></label>
         <label className="field-block"><span>후속 반등률 (%)</span><input type="number" aria-label="후속 반등률" min="0.01" step="0.1" value={Number.isFinite(value.rebound) ? value.rebound : ""} onChange={(e) => onChange({ ...value, rebound: e.target.value === "" ? NaN : Number(e.target.value) })} /></label>
       </>}
-      <RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" />
-    </div>
+    </div>}
+    <div className={`search-rule-heading${hasParameters ? " search-event-heading" : ""}`}><strong>발생 조건</strong>{!hasParameters && <RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" />}</div>
     <div className="search-rule-calculation search-event-transition">
       {value.kind === "numeric" && <>
         <label className="field-block search-event-change"><span>변화</span><select aria-label="이벤트 변화" value={value.operator === "between" ? value.transition : value.operator} onChange={(e) => {
