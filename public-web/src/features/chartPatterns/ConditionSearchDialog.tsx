@@ -39,12 +39,12 @@ const validEntry = (entry: Entry) => entry.kind === "event" ? Boolean(parseEvent
   : entry.kind === "line" || Number.isFinite(entry.value.value) && (entry.value.operator !== "between" || Number.isFinite(entry.value.upper) && entry.value.value <= entry.value.upper!);
 function conditionHelp(entry: Entry) {
   if (entry.kind === "event") return `${eventRuleLabel(entry.value)}. ${eventRuleHelp(entry.value)}`;
-  if (entry.kind === "line") return `${comparisonChipLabel(entry.value)}. ${entry.value.operator.startsWith("cross_") ? "이전 링크의 교차 조건과 기간을 그대로 유지합니다." : "위는 초과(>), 아래는 미만(<)이며 같은 값은 포함하지 않습니다. 최신 확정 일봉 기준이며 현재가는 해당 일봉의 종가입니다."}`;
+  if (entry.kind === "line") return `${comparisonChipLabel(entry.value)}. ${entry.value.operator.startsWith("cross_") || entry.value.recentDays ? "이전 링크의 조건과 기간을 그대로 유지합니다. 과거의 현재가는 해당 거래일의 종가입니다." : "위는 초과(>), 아래는 미만(<)이며 같은 값은 포함하지 않습니다. 최신 확정 일봉 기준이며 현재가는 해당 일봉의 종가입니다."}`;
   const rule = entry.value, parameters = metricParameters(rule.field);
   const meaning = parameters.family === "gap" && Number.isFinite(rule.value)
     ? `현재가가 ${parameters.period}일선보다 얼마나 높거나 낮은지 찾습니다. +3%는 3% 높은 가격, −3%는 3% 낮은 가격입니다. 선택한 범위는 ${rule.operator === "between" ? `${rule.value}~${rule.upper}%` : `${rule.value}% ${OPERATOR_LABELS[rule.operator]}`}입니다.`
     : `${metricChipLabel(rule)}.`;
-  return `${meaning} ${NUMERIC_FIELD_CONFIG[rule.field].detail} ${isScoreField(rule.field) ? "최신 공개 점수 기준입니다." : "최신 확정 일봉 기준이며 현재가는 해당 일봉의 종가입니다."}`;
+  return `${meaning} ${NUMERIC_FIELD_CONFIG[rule.field].detail} ${rule.recentDays ? `${metricChipLabel(rule)}. 이전 링크의 충족 기간과 현재 상태 제한을 유지합니다. 과거의 현재가는 해당 거래일의 종가입니다.` : isScoreField(rule.field) ? "최신 공개 점수 기준입니다." : "최신 확정 일봉 기준이며 현재가는 해당 일봉의 종가입니다."}`;
 }
 
 export function ConditionSearchDialog({ initial, presets, quickConditions, onApply, onClose }: {

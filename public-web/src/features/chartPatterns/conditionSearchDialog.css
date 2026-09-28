@@ -19,7 +19,7 @@
 .condition-choice-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .condition-choice-grid > .public-info-hint { display: block; min-width: 0; }
 .condition-choice, .condition-item { display: flex; align-items: center; width: 100%; min-height: 48px; border: 1px solid #d8e1ed; border-radius: 6px; background: #fff; color: #304965; text-align: left; font-size: 12px; }
-.condition-choice { justify-content: space-between; gap: 8px; padding: 10px 12px; }
+.condition-search-dialog .condition-choice { justify-content: space-between; gap: 8px; padding: 10px 12px; height: 100%; font-size: 13px; }
 .condition-choice span { color: #6782a3; }
 .condition-item > button { flex: 1; align-self: stretch; min-width: 0; border: 0; padding: 10px; background: transparent; color: inherit; text-align: left; line-height: 1.45; font-size: 13px; }
 .condition-item > input { flex: 0 0 auto; width: 15px; height: 15px; margin: 0 10px 0 2px; accent-color: #2864f2; cursor: pointer; }
