@@ -243,25 +243,38 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     manual_rules = set(route_state()["rule"])
 
     dialog = open_dialog("추천 조합")
-    dialog.get_by_role("button", name=re.compile("^상승 추세 눌림")).click()
+    dialog.locator(".condition-choice-grid").get_by_role("button", name=re.compile("^상승 추세 눌림")).click()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     _wait_for(lambda: len(route_state().get("rule", [])) == 7, detail="preset preserves manual rule")
     preset_url = current_url()
     dialog = open_dialog("추천 조합")
-    dialog.get_by_role("button", name=re.compile("^정배열 상승")).click()
+    dialog.locator(".condition-choice-grid").get_by_role("button", name=re.compile("^정배열 상승")).click()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
-    _wait_for(lambda: "bullish_alignment" in current_url(), detail="replace quick preset")
+    _wait_for(lambda: "bullish_alignment" in current_url(), detail="add another quick preset")
     assert manual_rules.issubset(set(route_state()["rule"]))
-    assert "trend_pullback" not in current_url()
+    assert "trend_pullback" in current_url()
+    assert len([rule for rule in route_state()["rule"] if rule.startswith("slope20:>:0:")]) == 1, "shared predicate was duplicated"
     dialog = open_dialog("추천 조합")
-    dialog.get_by_role("button", name=re.compile(r"^5일·20일 평균 거래량 비율 ≥ 1\.5배")).click()
+    dialog.locator(".condition-choice-grid").get_by_role("button", name=re.compile(r"^5일·20일 평균 거래량 비율 ≥ 1\.5배")).click()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     _wait_for(lambda: route_state().get("condition") == ["VOLUME_EXPANSION"], detail="quick trade choice")
-    assert manual_rules.issubset(set(route_state()["rule"])) and "bullish_alignment" not in current_url()
+    assert manual_rules.issubset(set(route_state()["rule"])) and "bullish_alignment" in current_url() and "trend_pullback" in current_url()
     dialog = open_dialog("추천 조합")
-    dialog.get_by_role("button", name=re.compile("^정배열 상승")).click()
+    assert dialog.locator(".condition-choice-grid").get_by_role("button", name=re.compile("^정배열 상승")).get_attribute("aria-pressed") == "true"
+    dialog.locator(".condition-choice-grid").get_by_role("button", name=re.compile("^상승 추세 눌림")).click()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
-    _wait_for(lambda: "bullish_alignment" in current_url(), detail="restore quick preset")
+    _wait_for(lambda: "trend_pullback" not in current_url(), detail="remove only one recommendation")
+    assert "bullish_alignment" in current_url() and route_state().get("condition") == ["VOLUME_EXPANSION"]
+    assert any(rule.startswith("slope20:>:0:") for rule in route_state()["rule"]), "removing a preset removed a shared predicate"
+    dialog = open_dialog("추천 조합")
+    dialog.locator(".condition-choice-grid").get_by_role("button", name=re.compile("^정배열 상승")).click()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: "bullish_alignment" not in current_url(), detail="toggle recommendation off")
+    assert route_state().get("condition") == ["VOLUME_EXPANSION"] and manual_rules.issubset(set(route_state()["rule"]))
+    dialog = open_dialog("추천 조합")
+    dialog.locator(".condition-choice-grid").get_by_role("button", name=re.compile("^정배열 상승")).click()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: "bullish_alignment" in current_url(), detail="toggle recommendation on again")
 
     category_summary.click()
     theme_tab.click()
@@ -303,6 +316,38 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         raise RuntimeError("removing the query chip left a stale theme selection")
     shell.get_by_role("button", name="초기화", exact=True).click()
     _wait_for(lambda: not route_state(), detail="reset scanner filters")
+
+    # A manually selected chart condition survives removal of the bundle that also owns it.
+    dialog = open_dialog("추천 조합")
+    choices = dialog.locator(".condition-choice-grid")
+    choices.get_by_role("button", name=re.compile(r"^고점 돌파 대기\.")).click()
+    choices.get_by_role("button", name=re.compile(r"^40일 박스 상단 근처\.")).click()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    page.reload(wait_until="domcontentloaded")
+    dialog = open_dialog("추천 조합")
+    assert choices.get_by_role("button", name=re.compile(r"^40일 박스 상단 근처\.")).get_attribute("aria-pressed") == "true"
+    choices.get_by_role("button", name=re.compile(r"^고점 돌파 대기\.")).click()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: "breakout_watch" not in current_url(), detail="remove preset while retaining manual box condition")
+    assert route_state().get("condition") == ["BOX_TOP_NEAR"]
+    shell.get_by_role("button", name="초기화", exact=True).click()
+    _wait_for(lambda: not route_state(), detail="reset shared chart condition")
+
+    dialog = open_dialog("추천 조합")
+    choices.get_by_role("button", name=re.compile(r"^상승 추세 눌림\.")).click()
+    composition = dialog.locator(".condition-composition").filter(has_text="상승 추세 눌림")
+    composition.locator("summary").click()
+    composition.get_by_role("button", name="현재가와 20일선 거리 +3% 이하", exact=True).click()
+    dialog.locator(".condition-active-editor").get_by_role("spinbutton", name="기준값", exact=True).fill("4")
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: any(rule.startswith("gap20:<=:4:") for rule in route_state().get("rule", [])), detail="edit a preset constituent")
+    page.reload(wait_until="domcontentloaded")
+    dialog = open_dialog("추천 조합")
+    assert choices.get_by_role("button", name=re.compile(r"^상승 추세 눌림\.")).get_attribute("aria-pressed") == "true"
+    assert any(rule.startswith("gap20:<=:4:") for rule in route_state()["rule"]), "reload rebuilt the original preset"
+    dialog.get_by_role("button", name="취소", exact=True).click()
+    shell.get_by_role("button", name="초기화", exact=True).click()
+    _wait_for(lambda: not route_state(), detail="reset edited preset")
 
     # Every family shares the same staged editor and existing help presentation.
     editor_items = []
@@ -372,7 +417,14 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto(origin + "?pattern=EARLY_TURN", wait_until="domcontentloaded")
     dialog = open_dialog("추천 조합")
-    assert not dialog.get_by_role("button", name=re.compile(r"^14일 변동폭\(ATR\) 3\.5% 이상")).is_enabled(), "legacy incompatible volatility choice became enabled"
+    dialog.locator(".condition-choice-grid").get_by_role("button", name=re.compile(r"^14일 변동폭\(ATR\) 3\.5% 이상")).click()
+    assert dialog.locator(".condition-conflict").count(), "incompatible choices need a warning"
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: route_state().get("condition") == ["VOLATILITY_EXPANSION"], detail="conflicting selection remains applied")
+    assert route_state().get("pattern") == ["EARLY_TURN"]
+    page.reload(wait_until="domcontentloaded")
+    dialog = open_dialog("추천 조합")
+    assert dialog.locator(".condition-choice-grid").get_by_role("button", name=re.compile(r"^14일 변동폭\(ATR\) 3\.5% 이상")).get_attribute("aria-pressed") == "true"
     dialog.get_by_role("button", name="취소", exact=True).click()
     page.goto(origin, wait_until="domcontentloaded")
     page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
@@ -381,7 +433,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
             "unified_category_panel": True, "category_tabs_preserve_filters": True,
             "category_keyboard_tabs": True, "closed_category_retains_both_values": True,
             "five_condition_tabs": True, "staged_apply_cancel": True, "invalid_range_blocked": True,
-            "quick_replacement_preserves_manual_rules": True, "chip_removal_and_reset": True,
+            "quick_multiselect_shared_rule_ownership": True, "conflicts_preserve_selection": True, "chip_removal_and_reset": True,
             "url_restore": True, "keyboard_tabs": True, "no_overflow_widths": checked_widths,
             "instruction_copy_removed": True, "pattern_drawings_retained": True,
             "compact_category_gap": True, "editor_items": editor_items,

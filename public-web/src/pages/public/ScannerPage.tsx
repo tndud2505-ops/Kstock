@@ -1,4 +1,5 @@
 import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
+import { mergeRecommendationRules, recommendationKeys, removeRuleSource, ruleSources, withSources, MANUAL_SOURCE, type ConditionSources } from "../../features/chartPatterns/recommendationSelection";
 import { evaluateEventHistory, eventRuleToken, eventRuleLabel, eventCurrentLabel, eventValueLabel, parseEventRule, type SearchEventRule } from "../../features/chartPatterns/searchEvents";
 import { evaluateHistory, satisfies, numericRuleToken, lineRuleToken, tokenTiming, type NumericSearchRule, type LineSearchRule } from "../../features/chartPatterns/searchRuleHistory";
 import { type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
@@ -100,6 +101,7 @@ type ScannerRouteState = {
   classicPattern: PatternOptions;
   quickPatternRules: QuickPatternRule[];
   selectedChartConditions: string[];
+  conditionSources: ConditionSources;
   metricRules: NumericRule[];
   comparisonRules: ComparisonRule[];
   eventRules: SearchEventRule[];
@@ -465,12 +467,13 @@ function parseComparisonRule(value: string): ComparisonRule | null {
 
 function parseQuickPatternRule(value: string): QuickPatternRule | null {
   const [sourceKey, patternName] = value.split(":");
-  if (!sourceKey || !CHART_FILTER_PRESETS.some((preset) => preset.key === sourceKey)) return null;
+  if (!sourceKey || !CHART_FILTER_PRESETS.some((preset) => preset.key === sourceKey && preset.patternName === patternName)) return null;
   if (!CHART_TYPE_VALUES.includes(patternName)) return null;
   return { sourceKey, patternName };
 }
 
 function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState {
+  const normalizeSources = <T extends NumericRule | ComparisonRule>(rule: T): T => withSources(rule, ruleSources(rule).map(owner => CHART_FILTER_PRESETS.some(preset => preset.key === owner) ? owner : MANUAL_SOURCE));
   const routeSort = searchParams.get("sort") as SortKey | null;
   const routePage = Number(searchParams.get("page"));
   const routePattern = searchParams.get("pattern") || "";
@@ -478,27 +481,27 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
   const parsedChartConditions = uniqueValues(searchParams.getAll("condition"));
   const parsedMetricRules = searchParams.getAll("rule").map((value) => parseRouteRule(value)).filter((rule): rule is NumericRule => Boolean(rule));
   const parsedComparisonRules = searchParams.getAll("compare").map(parseComparisonRule).filter((rule): rule is ComparisonRule => Boolean(rule));
-  const quickSourceKeys = [
-    ...parsedQuickPatternRules.map((rule) => rule.sourceKey),
-    ...parsedMetricRules.filter((rule) => rule.origin === "quick").map((rule) => rule.sourceKey || ""),
-    ...parsedComparisonRules.filter((rule) => rule.origin === "quick").map((rule) => rule.sourceKey || ""),
-  ].filter(Boolean);
-  const quickPreset = CHART_FILTER_PRESETS.find((preset) => preset.key === quickSourceKeys[quickSourceKeys.length - 1]);
+  const conditionSources: ConditionSources = {};
+  for (const token of searchParams.getAll("condition_source")) {
+    const [key, owners = ""] = token.split(":");
+    if (parsedChartConditions.includes(key)) conditionSources[key] = uniqueValues(owners.split(",").filter(owner => owner === MANUAL_SOURCE || CHART_FILTER_PRESETS.some(preset => preset.key === owner)));
+  }
+  // Older links carried complete preset rules but no chart-condition provenance.
+  for (const key of parsedChartConditions) if (!conditionSources[key]?.length) {
+    const owners = CHART_FILTER_PRESETS.filter(preset => preset.chartConditions?.includes(key)
+      && parsedQuickPatternRules.some(rule => rule.sourceKey === preset.key)).map(preset => preset.key);
+    conditionSources[key] = owners.length ? owners : [MANUAL_SOURCE];
+  }
   return {
     query: searchParams.get("q") || "",
     groupKey: searchParams.get("industry") || "",
     patternName: CHART_TYPE_VALUES.includes(routePattern) ? routePattern : "",
     classicPattern: readPatternOptions(searchParams),
-    quickPatternRules: quickPreset?.patternName ? [{ sourceKey: quickPreset.key, patternName: quickPreset.patternName }] : [],
-    selectedChartConditions: quickPreset ? (quickPreset.chartConditions ?? []) : parsedChartConditions.slice(-1),
-    metricRules: [
-      ...parsedMetricRules.filter((rule) => rule.origin !== "quick"),
-      ...(quickPreset?.metricRules ?? []).map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: quickPreset?.key })),
-    ],
-    comparisonRules: [
-      ...parsedComparisonRules.filter((rule) => rule.origin !== "quick"),
-      ...(quickPreset?.comparisonRules ?? []).map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: quickPreset?.key })),
-    ],
+    quickPatternRules: [...new Map(parsedQuickPatternRules.map(rule => [`${rule.sourceKey}:${rule.patternName}`, rule])).values()],
+    selectedChartConditions: parsedChartConditions,
+    conditionSources,
+    metricRules: mergeRecommendationRules(parsedMetricRules.map(normalizeSources)),
+    comparisonRules: mergeRecommendationRules(parsedComparisonRules.map(normalizeSources)),
     eventRules: searchParams.getAll("event").map((raw) => parseEventRule(raw)).filter((rule): rule is SearchEventRule => Boolean(rule)),
     sortBy: routeSort && ROUTE_SORT_KEYS.has(routeSort) ? routeSort : "total_score",
     sortDirection: searchParams.get("order") === "asc" ? "asc" : "desc",
@@ -514,6 +517,10 @@ function writeScannerRouteState(state: ScannerRouteState) {
   if (state.patternName) nextParams.set("pattern", state.patternName);
   state.quickPatternRules.forEach((rule) => nextParams.append("quick_pattern", `${rule.sourceKey}:${rule.patternName}`));
   state.selectedChartConditions.forEach((condition) => nextParams.append("condition", condition));
+  state.selectedChartConditions.forEach(condition => {
+    const owners = state.conditionSources[condition];
+    if (owners?.length) nextParams.append("condition_source", `${condition}:${owners.join(",")}`);
+  });
   state.metricRules.forEach((rule) => nextParams.append("rule", numericRuleToken(rule)));
   state.comparisonRules.forEach((rule) => nextParams.append("compare", lineRuleToken(rule)));
   state.eventRules.forEach((rule) => nextParams.append("event", eventRuleToken(rule)));
@@ -841,6 +848,7 @@ export function ScannerPage() {
   const chartSelectionActive = hasChartSelection(classicPattern);
   const [quickPatternRules, setQuickPatternRules] = useState<QuickPatternRule[]>(initialRouteState.quickPatternRules);
   const [selectedChartConditions, setSelectedChartConditions] = useState<string[]>(initialRouteState.selectedChartConditions);
+  const [conditionSources, setConditionSources] = useState<ConditionSources>(initialRouteState.conditionSources);
   const [sortBy, setSortBy] = useState<SortKey>(initialRouteState.sortBy);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialRouteState.sortDirection);
   // Disclosure state is independent of the filter URL: restoring a selection
@@ -1010,7 +1018,7 @@ export function ScannerPage() {
     setPatternName(routeState.patternName);
     setClassicPattern(routeState.classicPattern);
     setQuickPatternRules(routeState.quickPatternRules);
-    setSelectedChartConditions(routeState.selectedChartConditions);
+    setSelectedChartConditions(routeState.selectedChartConditions); setConditionSources(routeState.conditionSources);
     setMetricRules(routeState.metricRules);
     setComparisonRules(routeState.comparisonRules);
     setEventRules(routeState.eventRules);
@@ -1031,7 +1039,7 @@ export function ScannerPage() {
       patternName,
       classicPattern,
       quickPatternRules,
-      selectedChartConditions,
+      selectedChartConditions, conditionSources,
       metricRules,
       comparisonRules,
       eventRules,
@@ -1057,7 +1065,7 @@ export function ScannerPage() {
     query,
     quickPatternRules,
     searchParams,
-    selectedChartConditions,
+    selectedChartConditions, conditionSources,
     setSearchParams,
     sortBy,
     sortDirection,
@@ -1068,13 +1076,6 @@ export function ScannerPage() {
       setSortBy("total_score");
     }
   }, [sortBy, sortKeyOptions]);
-
-  useEffect(() => {
-    if (!(["EARLY_TURN", "TIGHT_BASE"].includes(patternName))) return;
-    setSelectedChartConditions((current) => current.includes("VOLATILITY_EXPANSION")
-      ? current.filter((condition) => condition !== "VOLATILITY_EXPANSION")
-      : current);
-  }, [patternName]);
 
   const patternScan = usePatternScan(rows, classicPattern, snapshotMeta?.scanned_at || "", () => { void snapshotQuery.refetch(); });
   const eventEvaluations = useMemo(() => new Map(rows.map((row) => [row.code,
@@ -1165,7 +1166,7 @@ export function ScannerPage() {
         patternName,
         classicPattern,
         quickPatternRules,
-        selectedChartConditions,
+        selectedChartConditions, conditionSources,
         metricRules,
         comparisonRules,
         eventRules,
@@ -1179,7 +1180,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [classicPattern, comparisonRules, eventRules, deferredQuery, groupKey, metricRules, patternName, quickPatternRules, selectedChartConditions, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [classicPattern, comparisonRules, eventRules, deferredQuery, groupKey, metricRules, patternName, quickPatternRules, selectedChartConditions, conditionSources, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
   const previousPaginationResetKeyRef = useRef<string | null>(null);
 
@@ -1229,32 +1230,15 @@ export function ScannerPage() {
   const chartConditionOptions = uniqueValues([...(filters?.chart_condition_options ?? []), ...DEFAULT_CHART_CONDITIONS]).filter(
     (value) => DEFAULT_CHART_CONDITIONS.includes(value),
   );
-  const appliedPresetKeys = new Set(CHART_FILTER_PRESETS.filter((preset) => {
-    const hasPattern = !preset.patternName || quickPatternRules.some((rule) => rule.sourceKey === preset.key && rule.patternName === preset.patternName);
-    const hasChartConditions = (preset.chartConditions ?? []).every((condition) => selectedChartConditions.includes(condition));
-    const hasMetricRules = preset.metricRules.every((rule) => metricRules.some((candidate) => (
-      candidate.origin === "quick"
-      && candidate.sourceKey === preset.key
-      && candidate.field === rule.field
-      && candidate.operator === rule.operator
-      && candidate.value === rule.value
-    )));
-    const hasComparisonRules = preset.comparisonRules.every((rule) => comparisonRules.some((candidate) => (
-      candidate.origin === "quick"
-      && candidate.sourceKey === preset.key
-      && candidate.left === rule.left
-      && candidate.operator === rule.operator
-      && candidate.right === rule.right
-      && candidate.withinDays === rule.withinDays
-    )));
-    return hasPattern && hasChartConditions && hasMetricRules && hasComparisonRules;
-  }).map((preset) => preset.key));
-  const activeQuickPreset = CHART_FILTER_PRESETS.find((preset) => appliedPresetKeys.has(preset.key));
-  const clearQuickFilter = () => {
-    setQuickPatternRules([]);
-    setSelectedChartConditions([]);
-    setMetricRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
-    setComparisonRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
+  const appliedPresetKeys = recommendationKeys([...metricRules, ...comparisonRules], quickPatternRules, conditionSources);
+  const activeQuickPresets = CHART_FILTER_PRESETS.filter(preset => appliedPresetKeys.has(preset.key));
+  const clearQuickFilter = (key: string) => {
+    setQuickPatternRules(prev => prev.filter(rule => rule.sourceKey !== key));
+    setMetricRules(prev => removeRuleSource(prev, key));
+    setComparisonRules(prev => removeRuleSource(prev, key));
+    const nextSources = Object.fromEntries(selectedChartConditions.map(condition => [condition, (conditionSources[condition] ?? [MANUAL_SOURCE]).filter(owner => owner !== key)]));
+    setConditionSources(nextSources);
+    setSelectedChartConditions(prev => prev.filter(condition => nextSources[condition].length));
   };
   const activeChips = [
     ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "추천 조합", tone: "chart" as const,
@@ -1265,31 +1249,29 @@ export function ScannerPage() {
     groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKey("") } : null,
     deferredQuery ? { key: "query", label: `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
     patternName ? { key: "pattern", label: `이전 검색 조건: ${formatPatternLabel(patternName)}`, sourceLabel: "호환", tone: "chart" as const, clear: () => setPatternName("") } : null,
-    activeQuickPreset ? {
-      key: `quick-preset-${activeQuickPreset.key}`,
-      label: activeQuickPreset.label,
-      sourceLabel: "추천 조합",
-      tone: "quick" as const,
-      clear: clearQuickFilter,
-    } : null,
-    ...(!activeQuickPreset ? selectedChartConditions : []).map((condition) => ({
-      key: `condition-${condition}`,
-      label: formatPublicChartCondition(condition),
-      sourceLabel: "추천 조합",
-      tone: "quick" as const,
-      clear: clearQuickFilter,
+    ...activeQuickPresets.map(preset => ({
+      key: `quick-preset-${preset.key}`, label: preset.label, sourceLabel: "추천 조합", tone: "quick" as const,
+      clear: () => clearQuickFilter(preset.key),
     })),
-    ...metricRules.filter((rule) => rule.origin !== "quick").map((rule, index) => {
+    ...selectedChartConditions.filter(condition => (conditionSources[condition] ?? [MANUAL_SOURCE]).includes(MANUAL_SOURCE)).map(condition => ({
+      key: `condition-${condition}`, label: formatPublicChartCondition(condition), sourceLabel: "추천 조합", tone: "quick" as const,
+      clear: () => {
+        const owners = (conditionSources[condition] ?? [MANUAL_SOURCE]).filter(owner => owner !== MANUAL_SOURCE);
+        setConditionSources(prev => ({ ...prev, [condition]: owners }));
+        if (!owners.length) setSelectedChartConditions(prev => prev.filter(value => value !== condition));
+      },
+    })),
+    ...metricRules.filter((rule) => ruleSources(rule).includes(MANUAL_SOURCE)).map((rule, index) => {
       const tone: ConditionTone = rule.origin === "score" ? "score" : "metric";
       const sourceLabel = tone === "score" ? "점수" : "일반";
-      return { key: `metric-${index}`, label: metricChipLabel(rule), sourceLabel, tone, clear: () => setMetricRules((prev) => prev.filter((candidate) => candidate !== rule)) };
+      return { key: `metric-${index}`, label: metricChipLabel(rule), sourceLabel, tone, clear: () => setMetricRules((prev) => prev.flatMap(candidate => candidate === rule ? removeRuleSource([candidate], MANUAL_SOURCE) : [candidate])) };
     }),
-    ...comparisonRules.filter((rule) => rule.origin !== "quick").map((rule, index) => ({
+    ...comparisonRules.filter((rule) => ruleSources(rule).includes(MANUAL_SOURCE)).map((rule, index) => ({
       key: `compare-${index}`,
       label: comparisonChipLabel(rule),
       sourceLabel: "선 관계",
       tone: "comparison" as ConditionTone,
-      clear: () => setComparisonRules((prev) => prev.filter((candidate) => candidate !== rule)),
+      clear: () => setComparisonRules((prev) => prev.flatMap(candidate => candidate === rule ? removeRuleSource([candidate], MANUAL_SOURCE) : [candidate])),
     })),
     ...eventRules.map((rule, index) => ({
       key: `event-${index}`, label: eventRuleLabel(rule), sourceLabel: "이벤트", tone: "comparison" as const,
@@ -1426,6 +1408,7 @@ export function ScannerPage() {
     setClassicPattern({ ...DEFAULT_PATTERN_OPTIONS });
     setQuickPatternRules([]);
     setSelectedChartConditions([]);
+    setConditionSources({});
     setSortBy("total_score");
     setSortDirection("desc");
     setMetricRules([]);
@@ -1702,13 +1685,13 @@ export function ScannerPage() {
           </details>
 
         {conditionDialogOpen && <ConditionSearchDialog
-          initial={{ patternName, classicPattern, quickPatternRules, selectedChartConditions, metricRules, comparisonRules, eventRules }}
+          initial={{ patternName, classicPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
           presets={CHART_FILTER_PRESETS}
           quickConditions={chartConditionOptions.map(key => ({ key, label: formatPublicChartCondition(key), detail: CHART_CONDITION_HELP[key] || "차트 유형과 함께 확인하는 보조 조건입니다." }))}
           onClose={() => setConditionDialogOpen(false)}
           onApply={value => {
             setPatternName(value.patternName); setClassicPattern(value.classicPattern);
-            setQuickPatternRules(value.quickPatternRules); setSelectedChartConditions(value.selectedChartConditions);
+            setQuickPatternRules(value.quickPatternRules); setSelectedChartConditions(value.selectedChartConditions); setConditionSources(value.conditionSources ?? {});
             setMetricRules(value.metricRules); setComparisonRules(value.comparisonRules); setEventRules(value.eventRules);
             setCurrentPage(1); setConditionDialogOpen(false);
           }} />}

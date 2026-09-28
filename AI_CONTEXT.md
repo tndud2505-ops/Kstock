@@ -29,9 +29,13 @@ See `docs/daily_history/2026-09-24.md` for exact receipts and known exclusions.
 
 ## September 18 public scanner clarity and search flow
 
-Representative presets are visible before filter expansion; presets and quick
-trade characteristics replace one another, while numeric/line rules add with
-AND. Detail navigation carries the selected conditions and actual scanner values
+Recommendation items now toggle independently in the condition-search dialog;
+all selected presets, trade characteristics and numeric/line rules combine with
+AND. Identical predicates retain source ownership and apply once; removing one
+recommendation preserves predicates shared by another or a manual choice.
+Actual preset predicates can be inspected and edited. Conflicts are warned about
+without silently clearing selections, and URL restore retains the materialized
+rules rather than rebuilding one inferred preset. Detail navigation carries the selected conditions and actual scanner values
 as explicitly dated search-time evidence, and returns to the same filter URL.
 The public detail plot and metric rail now both use the scanner detail's 40-bar
 quantile box (high p82 / low p18), never the chart payload's incompatible range.

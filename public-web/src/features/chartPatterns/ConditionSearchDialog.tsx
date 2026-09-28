@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PublicInfoHint } from "./ConditionInfoHint";
 import { formatPublicChartCondition } from "@shared/utils/publicLabels";
-import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, selectEventItem } from "./SearchConditionBuilders";
+import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, PresetCrossRuleBuilder, selectEventItem } from "./SearchConditionBuilders";
 import { CONDITION_ITEMS } from "./SearchConditionPicker";
 import { METRIC_FAMILIES, NUMERIC_FIELD_CONFIG, OPERATOR_LABELS, metricParameters, metricChipLabel, comparisonChipLabel, type NumericField } from "./searchConditionDefinitions";
 import { readConditionDrafts, encodeConditionDrafts, CONDITION_DRAFTS_KEY, parseNumericToken, parseLineToken, isScoreField, type StoredNumericRule, type StoredLineRule } from "./searchConditionDrafts";
@@ -10,11 +10,13 @@ import { DEFAULT_PATTERN_OPTIONS, SETUP_LABELS, PATTERN_LABELS, type PatternOpti
 import { SETUP_DETAILS } from "./patternExplanations";
 import { PatternFilterPanel } from "./PatternControls";
 import "./conditionSearchDialog.css";
+import { mergeRecommendationRules, ruleIdentity, ruleSources, withSources, recommendationKeys, conflictingRuleIds, MANUAL_SOURCE, type ConditionSources } from "./recommendationSelection";
 
 export type ConditionSelection = {
   patternName: string; classicPattern: PatternOptions;
   quickPatternRules: { sourceKey: string; patternName: string }[];
   selectedChartConditions: string[]; metricRules: StoredNumericRule[];
+  conditionSources?: ConditionSources;
   comparisonRules: StoredLineRule[]; eventRules: SearchEventRule[];
 };
 export type SearchPreset = {
@@ -60,8 +62,8 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
   });
   const [selection, setSelection] = useState(() => structuredClone(initial));
   const [entries, setEntries] = useState<Entry[]>(() => [
-    ...initial.metricRules.filter(r => r.origin !== "quick").map(value => ({ id: nextId.current++, kind: "metric" as const, value: { ...value } })),
-    ...initial.comparisonRules.filter(r => r.origin !== "quick").map(value => ({ id: nextId.current++, kind: "line" as const, value: { ...value } })),
+    ...mergeRecommendationRules(initial.metricRules).map(value => ({ id: nextId.current++, kind: "metric" as const, value: { ...value } })),
+    ...mergeRecommendationRules(initial.comparisonRules).map(value => ({ id: nextId.current++, kind: "line" as const, value: { ...value } })),
     ...initial.eventRules.map(value => ({ id: nextId.current++, kind: "event" as const, value: { ...value } })),
   ]);
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -108,36 +110,66 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
       : isScoreField(entry.value.field) ? { ...prev, tab: "score", score: entry.value }
       : { ...prev, tab: "general", generalItem: "metric", metric: entry.value });
   };
-  const clearQuick = () => setSelection(prev => ({ ...prev, quickPatternRules: [], selectedChartConditions: [],
-    metricRules: prev.metricRules.filter(r => r.origin !== "quick"), comparisonRules: prev.comparisonRules.filter(r => r.origin !== "quick") }));
-  const presetKey = selection.metricRules.find(r => r.origin === "quick")?.sourceKey
-    || selection.comparisonRules.find(r => r.origin === "quick")?.sourceKey || selection.quickPatternRules[0]?.sourceKey;
-  const preset = presets.find(p => p.key === presetKey);
+  const sourcesFor = (key: string) => selection.conditionSources?.[key] ?? [MANUAL_SOURCE];
+  const presetKeys = recommendationKeys(entries.flatMap(e => e.kind === "event" ? [] : [e.value]), selection.quickPatternRules, selection.conditionSources ?? {});
+  const removePreset = (key: string) => {
+    setEntries(prev => prev.flatMap(entry => {
+      if (entry.kind === "event") return [entry];
+      const owners = ruleSources(entry.value).filter(owner => owner !== key);
+      return owners.length ? [{ ...entry, value: withSources(entry.value, owners) } as Entry] : [];
+    }));
+    setSelection(prev => {
+      const conditionSources = Object.fromEntries(prev.selectedChartConditions.map(condition => [condition, (prev.conditionSources?.[condition] ?? [MANUAL_SOURCE]).filter(owner => owner !== key)]));
+      return { ...prev, quickPatternRules: prev.quickPatternRules.filter(rule => rule.sourceKey !== key), conditionSources,
+        selectedChartConditions: prev.selectedChartConditions.filter(condition => conditionSources[condition].length) };
+    });
+  };
   const choosePreset = (value: SearchPreset) => {
-    if (presetKey === value.key) { clearQuick(); return; }
-    setSelection(prev => ({ ...prev, quickPatternRules: value.patternName ? [{ sourceKey: value.key, patternName: value.patternName }] : [],
-      selectedChartConditions: value.chartConditions ?? [], metricRules: value.metricRules.map(r => ({ ...r, origin: "quick", sourceKey: value.key })),
-      comparisonRules: value.comparisonRules.map(r => ({ ...r, origin: "quick", sourceKey: value.key })) }));
+    if (presetKeys.has(value.key)) { removePreset(value.key); return; }
+    const additions: Entry[] = [
+      ...value.metricRules.map(rule => ({ id: nextId.current++, kind: "metric" as const, value: withSources(rule, [value.key]) })),
+      ...value.comparisonRules.map(rule => ({ id: nextId.current++, kind: "line" as const, value: withSources(rule, [value.key]) })),
+    ];
+    setEntries(prev => {
+      const result = [...prev];
+      for (const addition of additions) {
+        const index = result.findIndex(entry => entry.kind !== "event" && addition.kind !== "event" && entry.kind === addition.kind && ruleIdentity(entry.value) === ruleIdentity(addition.value));
+        if (index < 0) result.push(addition);
+        else { const existing = result[index]; if (existing.kind !== "event" && addition.kind !== "event") result[index] = { ...existing, value: withSources(existing.value, [...ruleSources(existing.value), value.key]) } as Entry; }
+      }
+      return result;
+    });
+    setSelection(prev => ({ ...prev, quickPatternRules: [...prev.quickPatternRules, ...(value.patternName ? [{ sourceKey: value.key, patternName: value.patternName }] : [])],
+      selectedChartConditions: [...new Set([...prev.selectedChartConditions, ...value.chartConditions ?? []])],
+      conditionSources: { ...prev.conditionSources, ...Object.fromEntries((value.chartConditions ?? []).map(key => [key,
+        [...new Set([...(prev.conditionSources?.[key] ?? (prev.selectedChartConditions.includes(key) ? [MANUAL_SOURCE] : [])), value.key])]])) } }));
   };
-  const quickUnavailable = (key: string) => key === "VOLATILITY_EXPANSION" && ["EARLY_TURN", "TIGHT_BASE"].includes(selection.patternName);
-  const chooseQuick = (key: string) => { if (quickUnavailable(key)) return; setSelection(prev => ({ ...prev, quickPatternRules: [], metricRules: [], comparisonRules: [],
-    selectedChartConditions: !presetKey && prev.selectedChartConditions.length === 1 && prev.selectedChartConditions[0] === key ? [] : [key] }));
-  };
+  const chooseQuick = (key: string) => setSelection(prev => {
+    const current = prev.conditionSources?.[key] ?? (prev.selectedChartConditions.includes(key) ? [MANUAL_SOURCE] : []);
+    const owners = current.includes(MANUAL_SOURCE) ? current.filter(owner => owner !== MANUAL_SOURCE) : [...current, MANUAL_SOURCE];
+    return { ...prev, conditionSources: { ...prev.conditionSources, [key]: owners },
+      selectedChartConditions: owners.length ? [...new Set([...prev.selectedChartConditions, key])] : prev.selectedChartConditions.filter(condition => condition !== key) };
+  });
   const pattern = selection.classicPattern;
   const patternRows = [
     ...pattern.setups.map(key => ({ key: `setup-${key}`, label: SETUP_LABELS[key], remove: () => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, setups: prev.classicPattern.setups.filter(v => v !== key) } })) })),
     ...pattern.facts.map(key => ({ key: `fact-${key}`, label: `${PATTERN_LABELS[key]} · ${pattern.lookback}봉`, remove: () => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, facts: prev.classicPattern.facts.filter(v => v !== key) } })) })),
     ...(pattern.kind ? [{ key: "pattern", label: `${PATTERN_LABELS[pattern.kind]} · ${pattern.lookback}봉 / 최근 ${pattern.recent}봉`, remove: () => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, kind: "", volume: false } })) }] : []),
   ];
-  const quickLabels = preset ? [preset.label] : selection.selectedChartConditions.map(formatPublicChartCondition);
-  const count = entries.length + quickLabels.length + patternRows.length + Number(Boolean(selection.patternName));
+  const directConditions = selection.selectedChartConditions.filter(key => sourcesFor(key).includes(MANUAL_SOURCE));
+  const chosenPresets = presets.filter(preset => presetKeys.has(preset.key));
+  const conflicts = conflictingRuleIds(entries.flatMap(entry => entry.kind === "event" ? [] : [entry.value]));
+  const primaryTypes = [...new Set([selection.patternName, ...selection.quickPatternRules.map(rule => rule.patternName)].filter(Boolean))];
+  const patternConflict = primaryTypes.length > 1;
+  const volatilityConflict = selection.selectedChartConditions.includes("VOLATILITY_EXPANSION") && [...primaryTypes, ...selection.classicPattern.setups].some(type => ["EARLY_TURN", "TIGHT_BASE"].includes(type));
+  const count = mergeRecommendationRules(entries.filter(e => e.kind !== "event").map(e => e.value as StoredNumericRule | StoredLineRule)).length + entries.filter(e => e.kind === "event").length + selection.selectedChartConditions.length + patternRows.length + primaryTypes.length;
   const invalid = entries.some(entry => !validEntry(entry));
   const apply = () => {
     if (invalid) return;
     try { localStorage.setItem(CONDITION_DRAFTS_KEY, encodeConditionDrafts({ ...saved, legacy })); } catch { /* Optional storage. */ }
     onApply({ ...selection,
-      metricRules: [...entries.flatMap(e => e.kind === "metric" ? [e.value] : []), ...selection.metricRules.filter(r => r.origin === "quick")],
-      comparisonRules: [...entries.flatMap(e => e.kind === "line" ? [e.value] : []), ...selection.comparisonRules.filter(r => r.origin === "quick")],
+      metricRules: mergeRecommendationRules(entries.flatMap(e => e.kind === "metric" ? [e.value] : [])),
+      comparisonRules: mergeRecommendationRules(entries.flatMap(e => e.kind === "line" ? [e.value] : [])),
       eventRules: entries.flatMap(e => e.kind === "event" ? [e.value] : []),
     });
   };
@@ -161,10 +193,10 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
       <div className="condition-dialog-content" id="condition-dialog-content" role="tabpanel" aria-labelledby={`condition-nav-${section}`}>
         {section === "quick" && <div className="condition-choice-grid condition-preset-grid">
           {presets.map(item => <PublicInfoHint key={item.key} label={item.label} detail={item.detail} focusable={false}>
-            <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} aria-pressed={presetKey === item.key} onClick={() => choosePreset(item)}>{item.label}<span aria-hidden="true">{presetKey === item.key ? "✓" : "+"}</span></button>
+            <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} aria-pressed={presetKeys.has(item.key)} onClick={() => choosePreset(item)}>{item.label}<span aria-hidden="true">{presetKeys.has(item.key) ? "✓" : "+"}</span></button>
           </PublicInfoHint>)}
-          {quickConditions.map(item => <PublicInfoHint key={item.key} label={item.label} detail={quickUnavailable(item.key) ? "이전 링크에서 선택한 차트 유형의 변동성 범위와 함께 사용할 수 없습니다." : item.detail} focusable={false}>
-            <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} disabled={quickUnavailable(item.key)} aria-pressed={!preset && selection.selectedChartConditions.includes(item.key)} onClick={() => chooseQuick(item.key)}>{item.label}<span aria-hidden="true">{!preset && selection.selectedChartConditions.includes(item.key) ? "✓" : "+"}</span></button>
+          {quickConditions.map(item => <PublicInfoHint key={item.key} label={item.label} detail={item.detail} focusable={false}>
+            <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} aria-pressed={directConditions.includes(item.key)} onClick={() => chooseQuick(item.key)}>{item.label}<span aria-hidden="true">{directConditions.includes(item.key) ? "✓" : "+"}</span></button>
           </PublicInfoHint>)}
           {Object.entries(SETUP_LABELS).map(([key, label]) => <PublicInfoHint key={key} label={label} detail={SETUP_DETAILS[key]} focusable={false}>
             <button type="button" className="condition-choice" aria-label={`${label}. ${SETUP_DETAILS[key]}`} aria-pressed={pattern.setups.includes(key)} onClick={() => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, setups: prev.classicPattern.setups.includes(key) ? prev.classicPattern.setups.filter(v => v !== key) : [...prev.classicPattern.setups, key] } }))}>{label}<span aria-hidden="true">{pattern.setups.includes(key) ? "✓" : "+"}</span></button>
@@ -193,7 +225,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
         {active && <div ref={editorRef} className="condition-active-editor" id="condition-active-editor">
           <PublicInfoHint label={entryLabel(active)} detail={activeHelp}>
             <div className="search-rule-builder condition-inline-editor">
-              {active.kind === "line" && active.value.operator.startsWith("cross_") ? <span>{entryLabel(active)}</span>
+              {active.kind === "line" && active.value.operator.startsWith("cross_") ? <PresetCrossRuleBuilder value={active.value} onChange={value => update({ ...active, value: { ...active.value, ...value } as StoredLineRule })} />
                 : active.kind === "event" ? <EventRuleBuilder value={active.value} onChange={value => update({ ...active, value })} />
                 : active.kind === "metric" && isScoreField(active.value.field) ? <ScoreRuleBuilder value={active.value} onChange={value => update({ ...active, value: { ...active.value, ...value } })} />
                 : <GeneralRuleBuilder item={active.kind === "line" ? "line" : "metric"}
@@ -208,15 +240,25 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
           legacyName={selection.patternName || undefined} onClearLegacy={() => setSelection(prev => ({ ...prev, patternName: "" }))} />}
         {count > 0 && <section className="condition-selected" aria-label="선택한 조건">
           <div className="condition-selected-heading"><span>선택한 조건 <strong>{count}</strong></span><button type="button" onClick={() => {
-            setEntries([]); setActiveId(null); setSelection({ patternName: "", classicPattern: { ...DEFAULT_PATTERN_OPTIONS }, quickPatternRules: [], selectedChartConditions: [], metricRules: [], comparisonRules: [], eventRules: [] });
+            setEntries([]); setActiveId(null); setSelection({ patternName: "", classicPattern: { ...DEFAULT_PATTERN_OPTIONS }, quickPatternRules: [], selectedChartConditions: [], conditionSources: {}, metricRules: [], comparisonRules: [], eventRules: [] });
           }}>전체 해제</button></div>
-          {quickLabels.map(label => <div className="condition-selected-row" key={label}><span className="condition-selected-type">추천 조합</span><span>{label}</span><button type="button" aria-label={`${label} 해제`} onClick={clearQuick}>×</button></div>)}
-          {patternRows.map(row => <div className="condition-selected-row" key={row.key}><span className="condition-selected-type">{row.key.startsWith("setup") ? "추천 조합" : "차트 모양"}</span><span>{row.label}</span><button type="button" aria-label={`${row.label} 해제`} onClick={row.remove}>×</button></div>)}
+          {(patternConflict || volatilityConflict || conflicts.size > 0) && <p className="condition-conflict" role="status">함께 충족할 수 없는 조건이 있습니다. 선택은 유지되며 검색 결과가 없을 수 있습니다.</p>}
+          {chosenPresets.map(preset => <div className="condition-selected-row" key={preset.key}><span className="condition-selected-type">추천 조합</span><details className="condition-composition"><summary>{preset.label}{patternConflict && preset.patternName ? " · 차트 유형 충돌" : ""}</summary>
+            <ul>{entries.filter(entry => entry.kind !== "event" && ruleSources(entry.value).includes(preset.key)).map(entry => <li key={entry.id}><button type="button" onClick={() => { setSection(sectionOf(entry)); setActiveId(entry.id); setQuery(""); }}>{entryLabel(entry)}</button>{entry.kind !== "event" && conflicts.has(ruleIdentity(entry.value)) && <span className="condition-conflict"> · 조건 충돌</span>}</li>)}
+              {selection.quickPatternRules.filter(rule => rule.sourceKey === preset.key).map(rule => <li key={rule.patternName}>{SETUP_LABELS[rule.patternName] || rule.patternName} · 차트 유형 <button type="button" aria-label={`${preset.label}의 차트 유형 조건 해제`} onClick={() => setSelection(prev => ({ ...prev, quickPatternRules: prev.quickPatternRules.filter(item => item !== rule) }))}>해제</button></li>)}
+              {selection.selectedChartConditions.filter(key => sourcesFor(key).includes(preset.key)).map(key => <li key={key}>{formatPublicChartCondition(key)} <button type="button" aria-label={`${preset.label}의 ${formatPublicChartCondition(key)} 조건 해제`} onClick={() => setSelection(prev => {
+                const owners = (prev.conditionSources?.[key] ?? [MANUAL_SOURCE]).filter(owner => owner !== preset.key);
+                return { ...prev, conditionSources: { ...prev.conditionSources, [key]: owners }, selectedChartConditions: owners.length ? prev.selectedChartConditions : prev.selectedChartConditions.filter(item => item !== key) };
+              })}>해제</button></li>)}
+            </ul></details><button type="button" aria-label={`${preset.label} 해제`} onClick={() => removePreset(preset.key)}>×</button></div>)}
+          {directConditions.map(key => <div className="condition-selected-row" key={key}><span className="condition-selected-type">추천 조합</span><span>{formatPublicChartCondition(key)}{volatilityConflict && key === "VOLATILITY_EXPANSION" ? " · 변동폭 조건 충돌" : ""}</span><button type="button" aria-label={`${formatPublicChartCondition(key)} 해제`} onClick={() => chooseQuick(key)}>×</button></div>)}
+          {patternRows.map(row => <div className="condition-selected-row" key={row.key}><span className="condition-selected-type">{row.key.startsWith("setup") ? "추천 조합" : "차트 모양"}</span>{row.key.startsWith("setup-") ? <details className="condition-composition"><summary>{row.label}</summary><p>{SETUP_DETAILS[row.key.slice(6)]}</p></details> : <span>{row.label}</span>}<button type="button" aria-label={`${row.label} 해제`} onClick={row.remove}>×</button></div>)}
           {selection.patternName && <div className="condition-selected-row"><span className="condition-selected-type">이전 조건</span><span>{selection.patternName}</span><button type="button" aria-label="이전 조건 해제" onClick={() => setSelection(prev => ({ ...prev, patternName: "" }))}>×</button></div>}
-          {entries.map(entry => <div className={`condition-selected-row${validEntry(entry) ? "" : " is-invalid"}`} key={entry.id}>
+          {entries.filter(entry => section !== "quick" || entry.kind === "event" || ruleSources(entry.value).includes(MANUAL_SOURCE)).map(entry => <div className={`condition-selected-row${validEntry(entry) ? "" : " is-invalid"}`} key={entry.id}>
             <span className="condition-selected-type">{SECTIONS.find(s => s.key === sectionOf(entry))!.label}</span>
             <PublicInfoHint label={entryLabel(entry)} detail={conditionHelp(entry)} focusable={false}><button type="button" className="condition-selected-edit" onClick={() => { setSection(sectionOf(entry)); setActiveId(entry.id); setQuery(""); }}>{validEntry(entry) ? entryLabel(entry) : "기준값 확인 필요"}</button></PublicInfoHint>
-            <button type="button" className="condition-copy" aria-label={`${entryLabel(entry)} 복제`} onClick={() => { const copy = { ...entry, id: nextId.current++, value: { ...entry.value } } as Entry; setEntries(prev => [...prev, copy]); setSection(sectionOf(copy)); setActiveId(copy.id); }}>복제</button>
+            {entry.kind !== "event" && conflicts.has(ruleIdentity(entry.value)) && <span className="condition-conflict">조건 충돌</span>}
+            <button type="button" className="condition-copy" aria-label={`${entryLabel(entry)} 복제`} onClick={() => { const copy = { ...entry, id: nextId.current++, value: entry.kind === "event" ? { ...entry.value } : withSources(entry.value, [MANUAL_SOURCE]) } as Entry; setEntries(prev => [...prev, copy]); setSection(sectionOf(copy)); setActiveId(copy.id); }}>복제</button>
             <button type="button" aria-label={`${entryLabel(entry)} 해제`} onClick={() => removeEntry(entry.id)}>×</button>
           </div>)}
         </section>}

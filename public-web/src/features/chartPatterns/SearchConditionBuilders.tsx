@@ -87,6 +87,19 @@ function SubmitRule({ invalid, onAdd, latest }: { invalid: boolean; onAdd?: () =
     <button type="button" disabled={invalid} className="scanner-rule-apply" onClick={onAdd}>조건 추가</button>
   </div>;
 }
+export function PresetCrossRuleBuilder({ value, onChange }: { value: LineSearchRule; onChange: (value: LineSearchRule) => void }) {
+  return <>
+    <LinePairInputs left={value.left} right={value.right} onChange={(left, right) => onChange({ ...value, left, right })} />
+    <label className="field-block"><span>교차 방향</span><select aria-label="교차 방향" value={value.operator} onChange={event => onChange({ ...value, operator: event.target.value as LineSearchRule["operator"] })}>
+      <option value="cross_up">상향 돌파</option><option value="cross_down">하향 이탈</option>
+      <option value="cross_up_above">상향 돌파 · 현재 위</option><option value="cross_down_below">하향 이탈 · 현재 아래</option>
+    </select></label>
+    <span className="search-inline-word">최근</span>
+    <label className="field-block"><span>교차 발생 기간</span><select aria-label="교차 발생 기간" value={value.withinDays ?? 5} onChange={event => onChange({ ...value, withinDays: Number(event.target.value) })}>
+      {EVENT_WINDOWS.map(days => <option key={days} value={days}>{days + (value.version === 2 ? 0 : 1)}거래일</option>)}
+    </select></label>
+  </>;
+}
 const invalidThreshold = (rule: Threshold) => !Number.isFinite(rule.value) || rule.operator === "between" && (!Number.isFinite(rule.upper) || rule.value > rule.upper!);
 
 export function GeneralRuleBuilder({ value, onChange, line, onLineChange, item, onAdd }: {
