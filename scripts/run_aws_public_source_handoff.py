@@ -154,6 +154,8 @@ def execute(args: argparse.Namespace) -> int:
         for line in existing.splitlines():
             if line.startswith('COMPOSE_FILE=') and line.split('=',1)[1].strip().strip('"\'')!=compose_files:
                 raise RuntimeError('An existing Compose override must be reviewed before public promotion')
+            if line.startswith('COMPOSE_FILE=') and previous_override is None:
+                raise RuntimeError('The configured prior public Compose override is missing; restore it before promotion')
         if subprocess.run(['git','-C',str(root),'check-ignore','-q','.env']).returncode:
             raise RuntimeError('Operational Compose .env must be ignored by Git')
         compose += ['-f', str(root/'compose.yaml'), '-f', str(override)]
@@ -213,7 +215,7 @@ def execute(args: argparse.Namespace) -> int:
             marker_owned=True
             if key:
                 override.parent.mkdir(parents=True,exist_ok=True)
-                override.write_text(json.dumps(public_auth_override(key,hosts),indent=2)+'\n',encoding='utf-8')
+                write_report(override,public_auth_override(key,hosts))
                 override_written=True
                 retained=[line for line in existing.splitlines() if not line.startswith('COMPOSE_FILE=')]
                 compose_env.write_text('\n'.join([*retained,f'COMPOSE_FILE={compose_files}'])+'\n',encoding='utf-8')

@@ -988,3 +988,7 @@ publisher image are restored. The key must be outside the checkout. A future
 unified source deployment must preserve SSH client availability in its publisher
 image or deliberately migrate this repository read access; missing access blocks
 publication instead of allowing an old source to overwrite the site.
+Explicit `docker compose -f` commands bypass COMPOSE_FILE: a future four-service
+rollback must include the public-auth override as well. This public-only handoff
+does not edit or invoke that private rollback workflow. Its own rollback restores
+the previous Compose selection and image together.
