@@ -17,6 +17,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -82,6 +83,14 @@ def write_report(path: Path, payload: dict) -> None:
     os.replace(temporary,path)
 
 
+def atomic_private_bytes(path: Path, payload: bytes) -> None:
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name+'.', delete=False) as stream:
+        temporary=Path(stream.name)
+        os.chmod(temporary,0o600)
+        stream.write(payload);stream.flush();os.fsync(stream.fileno())
+    os.replace(temporary,path)
+
+
 def runtime_snapshot(root: Path) -> dict:
     ids=run(['docker','compose','ps','-q'],cwd=root).splitlines()
     containers={}
@@ -141,6 +150,8 @@ def execute(args: argparse.Namespace) -> int:
         raise RuntimeError('Repository read-only key must remain outside the checkout')
     compose=['docker','compose']
     override=Path.home()/'.config/kstock/public-source.compose.json'
+    if override.is_symlink() or (root/'.env').is_symlink():
+        raise RuntimeError('Managed Compose configuration must not be a symlink')
     previous_override=override.read_bytes() if override.exists() else None
     override_written=False
     compose_env=root/'.env'
@@ -210,6 +221,12 @@ def execute(args: argparse.Namespace) -> int:
             assert_preserved(before,runtime_snapshot(root))
             rollback=f'kstock-public-source:rollback-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}'
             run(['docker','tag',publisher['image'],rollback]);report['rollback_image']=rollback
+            report['previous_compose_configuration']={}
+            for label,path,content in [('override',override,previous_override),('dotenv',compose_env,previous_compose_env)]:
+                backup=directory/f'previous-{label}.backup'
+                if content is not None: atomic_private_bytes(backup,content)
+                report['previous_compose_configuration'][label]={'path':str(path),'existed':content is not None,'backup':str(backup) if content is not None else None}
+            write_report(receipt,report)
             with marker.open('x',encoding='utf-8') as stream:
                 stream.write(f'status=public_source_transition\ntarget_commit={args.target_commit}\nprevious_image={publisher["image"]}\nreceipt={receipt}\n')
             marker_owned=True
@@ -218,7 +235,7 @@ def execute(args: argparse.Namespace) -> int:
                 write_report(override,public_auth_override(key,hosts))
                 override_written=True
                 retained=[line for line in existing.splitlines() if not line.startswith('COMPOSE_FILE=')]
-                compose_env.write_text('\n'.join([*retained,f'COMPOSE_FILE={compose_files}'])+'\n',encoding='utf-8')
+                atomic_private_bytes(compose_env,('\n'.join([*retained,f'COMPOSE_FILE={compose_files}'])+'\n').encode('utf-8'))
                 compose_env_written=True
                 report['public_auth']={'kind':'repository_read_only_deploy_key','compose_override':str(override)}
             run(['docker','tag',image,mutable]);mutated=True
