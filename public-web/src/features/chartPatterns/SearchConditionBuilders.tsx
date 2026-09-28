@@ -39,7 +39,7 @@ function MetricParameters({ field, onChange }: { field: NumericField; onChange: 
     {["extreme", "regression", "range"].includes(p.family) && periodSelect("계산 기간", [5, 20, 60], "period")}
     {["boxDistance", "boxWidth"].includes(p.family) && periodSelect("박스 계산 기간", [20, 40, 60], "period")}
     {p.family === "volume" && <label className="field-block"><span>평균 기간 비교</span><select aria-label="평균 거래량 기간" value={`${p.period}/${p.second}`} onChange={(e) => { const [period, second] = e.target.value.split("/").map(Number); parameter({ period, second }); }}><option value="5/20">5일 / 20일</option><option value="5/60">5일 / 60일</option><option value="20/60">20일 / 60일</option></select></label>}
-    {p.family === "atr" && <span className="search-fixed-period">14거래일 계산</span>}
+    {p.family === "atr" && <div className="field-block search-rule-fixed-setting"><span>계산 기간</span><strong>14거래일</strong></div>}
   </>;
 }
 
@@ -99,21 +99,24 @@ export function GeneralRuleBuilder({ value, onChange, line, onLineChange, item, 
     onChange({ field, operator: c.defaultOperator, value: c.defaultValue, version: 2 });
   };
   return <>
-    <div className="search-rule-calculation">
+    <div className="search-rule-selection">
       <label className="field-block search-rule-family"><span>항목</span><select aria-label="일반 항목" value={item === "line" ? "line" : metricParameters(value.field).family} onChange={(e) => {
         onItemChange(e.target.value === "line" ? "line" : "metric");
         const family = METRIC_FAMILIES.find((f) => f.value === e.target.value);
         if (family) changeField(family.defaultField);
       }}><MetricOptions /><optgroup label="선 관계"><option value="line">현재가·이평선 위·아래</option></optgroup></select></label>
+      <RuleHelp detail={item === "metric"
+        ? `${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 확정 일봉에서만 판단합니다. 범위는 하한·상한을 모두 포함하며 같은 일봉에서 동시에 충족해야 합니다.`
+        : "최신 확정 일봉의 왼쪽 값과 오른쪽 이동평균선 값을 비교합니다. 위는 초과(>), 아래는 미만(<)이며 같은 값은 포함하지 않습니다. 과거 교차 발생은 이벤트 탭에서 별도로 추가하세요."} />
+    </div>
+    <div className="search-rule-calculation">
       {item === "metric" ? <>
         <MetricParameters field={value.field} onChange={(field) => onChange({ ...value, field })} />
         <ThresholdInputs value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
         <PredicateSelect value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
-        <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 확정 일봉에서만 판단합니다. 범위는 하한·상한을 모두 포함하며 같은 일봉에서 동시에 충족해야 합니다.`} />
       </> : <>
         <LinePairInputs left={line.left} right={line.right} onChange={(left, right) => onLineChange({ ...line, left, right })}
           relation={<label className="field-block"><span>관계</span><select aria-label="비교 관계" value={line.operator} onChange={(e) => onLineChange({ ...line, operator: e.target.value as ">" | "<" })}><option value=">">위에 있음</option><option value="<">아래에 있음</option></select></label>} />
-        <RuleHelp detail="최신 확정 일봉의 왼쪽 값과 오른쪽 이동평균선 값을 비교합니다. 위는 초과(>), 아래는 미만(<)이며 같은 값은 포함하지 않습니다. 과거 교차 발생은 이벤트 탭에서 별도로 추가하세요." />
       </>}
     </div>
     <SubmitRule invalid={item === "metric" && invalidThreshold(value)} onAdd={onAdd} latest="최신 확정 일봉 기준" />
@@ -122,14 +125,16 @@ export function GeneralRuleBuilder({ value, onChange, line, onLineChange, item, 
 
 export function ScoreRuleBuilder({ value, onChange, onAdd }: { value: NumericSearchRule; onChange: (next: NumericSearchRule) => void; onAdd: () => void }) {
   return <>
-    <div className="search-rule-calculation">
+    <div className="search-rule-selection">
       <label className="field-block search-rule-family"><span>항목</span><select aria-label="점수 항목" value={value.field} onChange={(e) => {
         const field = e.target.value as NumericField, c = NUMERIC_FIELD_CONFIG[field];
         onChange({ field, operator: c.defaultOperator, value: c.defaultValue });
       }}>{SCORE_FIELD_OPTIONS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select></label>
+      <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 공개 점수만 사용합니다. 과거 가격 차트에서 점수 이력을 추정하지 않습니다.`} />
+    </div>
+    <div className="search-rule-calculation">
       <ThresholdInputs value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
       <PredicateSelect value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
-      <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 공개 점수만 사용합니다. 과거 가격 차트에서 점수 이력을 추정하지 않습니다.`} />
     </div>
     <SubmitRule invalid={invalidThreshold(value)} onAdd={onAdd} latest="최신 자료 기준" />
   </>;
@@ -149,10 +154,13 @@ export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEven
   };
   const patchNumeric = (patch: Partial<NumericEventRule>) => { if (value.kind === "numeric") onChange({ ...value, ...patch }); };
   return <>
-    <div className="search-rule-calculation">
+    <div className="search-rule-selection">
       <label className="field-block search-rule-family"><span>항목</span><select aria-label="이벤트 항목" value={selection} onChange={(e) => choose(e.target.value)}>
         <MetricOptions /><optgroup label="교차·연속 이벤트"><option value="cross">현재가·이평선 교차</option><option value="rebound">하락 후 반등</option><option value="breakout">돌파 후 재이탈</option><option value="recross">교차 후 역교차</option></optgroup>
       </select></label>
+      <RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" />
+    </div>
+    <div className="search-rule-calculation search-rule-parameters">
       {value.kind === "numeric" && <MetricParameters field={value.field} onChange={(field) => patchNumeric({ field })} />}
       {(value.kind === "cross" || value.kind === "recross") && <LinePairInputs left={value.left} right={value.right} onChange={(left, right) => onChange({ ...value, left, right })} />}
       {value.kind === "breakout" && <label className="field-block"><span>박스 계산 기간</span><select aria-label="박스 계산 기간" value={value.period} onChange={(e) => onChange({ ...value, period: Number(e.target.value) as 20 | 40 | 60 })}>{[20,40,60].map(n => <option key={n} value={n}>{n}거래일</option>)}</select></label>}
@@ -160,7 +168,6 @@ export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEven
         <label className="field-block"><span>선행 하락률 (%)</span><input type="number" aria-label="선행 하락률" min="0.01" max="99.99" step="0.1" value={Number.isFinite(value.drop) ? value.drop : ""} onChange={(e) => onChange({ ...value, drop: e.target.value === "" ? NaN : Number(e.target.value) })} /></label>
         <label className="field-block"><span>후속 반등률 (%)</span><input type="number" aria-label="후속 반등률" min="0.01" step="0.1" value={Number.isFinite(value.rebound) ? value.rebound : ""} onChange={(e) => onChange({ ...value, rebound: e.target.value === "" ? NaN : Number(e.target.value) })} /></label>
       </>}
-      <RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" />
     </div>
     <div className="search-rule-calculation search-event-transition">
       {value.kind === "numeric" && <>
