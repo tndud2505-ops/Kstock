@@ -1,10 +1,15 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-24
+Last updated: 2026-09-28
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-28 — production version mismatch](2026-09-28.md): Read-only checks
+  confirmed www/apex and the AWS public publisher still use source16c02022,
+  while the immutable search-remake recovery remains available. No redeployment
+  or runtime mutation was performed.
 
 - [2026-09-24 — public data receipt repair](2026-09-24.md#public-data-publication-receipt-recovery):
   Fixed publication inventory rejection of declared chart-analysis files while

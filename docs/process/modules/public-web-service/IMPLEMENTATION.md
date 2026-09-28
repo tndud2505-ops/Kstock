@@ -964,3 +964,27 @@ then runs the normal full quality/build/quarantine/seal/browser/upload stages.
 The original receipt is preserved. This is not `--reuse-current-cache`, which
 continues to mean zero collection and zero export. Normal scheduled runs still
 perform their original selective append/repair collection before export.
+
+### Repository read access for scheduled publication (2026-09-28)
+
+For a private canonical repository, public-only promotion accepts
+`--github-key <host-key> --github-known-hosts <verified-host-keys>`. Register the
+corresponding public key as a read-only deploy key on this repository only.
+Keep the private key owner-only outside the checkout; never transfer a personal
+GitHub token or bake a key into an image. Verify GitHub host keys against its
+official SSH fingerprints and retain strict host checking.
+
+The handoff probes canonical main over SSH, then uses the same canonical remote
+inside the image-owned Git identity. Its external Compose override at
+`~/.config/kstock/public-source.compose.json` mounts only this key and known-hosts
+file read-only into morning-pipeline. The running container must pass the full
+production source guard before promotion is considered successful. This proves
+recurring source checks can authenticate, not just the initial host preflight.
+Other services receive neither the key nor environment changes. The ignored
+operational root `.env` selects the base and external override with COMPOSE_FILE,
+so ordinary Compose recreations retain the mounts. An existing different override
+is not silently replaced. On failure, the prior override, operational `.env` and
+publisher image are restored. The key must be outside the checkout. A future
+unified source deployment must preserve SSH client availability in its publisher
+image or deliberately migrate this repository read access; missing access blocks
+publication instead of allowing an old source to overwrite the site.

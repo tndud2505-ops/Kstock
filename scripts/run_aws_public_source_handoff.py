@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
@@ -27,9 +28,26 @@ PRIVATE_FILES = ('kiwoom.rest.execution.env', 'kiwoom.rest.execution.allowlist.e
 LOCKS = ('aws_deploy_harness.lock','aws_runtime_recreation.lock',
          'linux_morning_pipeline.lock','partitioned_heavy_work.lock')
 CANONICAL_ORIGIN = 'https://github.com/tndud2505-ops/Kstock.git'
+CANONICAL_SSH_ORIGIN = 'ssh://git@github.com/tndud2505-ops/Kstock.git'
+PUBLIC_KEY_PATH = '/run/kstock-github/key'
+PUBLIC_HOSTS_PATH = '/run/kstock-github/known_hosts'
 
 
-def verify_canonical_target(target: str) -> str:
+def github_ssh_command(key: Path, known_hosts: Path) -> str:
+    return shlex.join(['ssh', '-i', str(key), '-o', 'IdentitiesOnly=yes',
+                      '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+                      '-o', f'UserKnownHostsFile={known_hosts}'])
+
+
+def public_auth_override(key: Path, known_hosts: Path) -> dict:
+    """Only the existing publisher receives the repository read-only identity."""
+    return {'services': {'morning-pipeline': {'volumes': [
+        {'type': 'bind', 'source': str(key), 'target': PUBLIC_KEY_PATH, 'read_only': True},
+        {'type': 'bind', 'source': str(known_hosts), 'target': PUBLIC_HOSTS_PATH, 'read_only': True},
+    ], 'environment': {'GIT_SSH_COMMAND': github_ssh_command(Path(PUBLIC_KEY_PATH), Path(PUBLIC_HOSTS_PATH))}}}}
+
+
+def verify_canonical_target(target: str, *, key: Path | None = None, known_hosts: Path | None = None) -> str:
     """Verify the public target without changing the private checkout's remote.
 
     The installed runtime may legitimately retain an offline migration bundle
@@ -38,8 +56,16 @@ def verify_canonical_target(target: str) -> str:
     must stop promotion before any image or service mutation.
     """
     environment = dict(os.environ, GIT_TERMINAL_PROMPT='0')
+    origin = CANONICAL_ORIGIN
+    if key is not None:
+        if known_hosts is None or not key.is_file() or not known_hosts.is_file():
+            raise RuntimeError('Repository read-only key and verified known-hosts file are required')
+        if key.stat().st_mode & 0o077:
+            raise RuntimeError('Repository read-only key must be owner-only')
+        environment['GIT_SSH_COMMAND'] = github_ssh_command(key, known_hosts)
+        origin = CANONICAL_SSH_ORIGIN
     result = subprocess.run(
-        ['git', 'ls-remote', '--exit-code', CANONICAL_ORIGIN, 'refs/heads/main'],
+        ['git', 'ls-remote', '--exit-code', origin, 'refs/heads/main'],
         env=environment, capture_output=True, text=True, encoding='utf-8',
         errors='replace', timeout=30, check=False,
     )
@@ -47,7 +73,7 @@ def verify_canonical_target(target: str) -> str:
         raise RuntimeError('Canonical main verification failed; configure approved read-only GitHub access on AWS before public source promotion')
     if result.stdout.strip() != f'{target}\trefs/heads/main':
         raise RuntimeError('Target is not current approved canonical main')
-    return CANONICAL_ORIGIN
+    return origin
 
 
 def write_report(path: Path, payload: dict) -> None:
@@ -107,6 +133,30 @@ def execute(args: argparse.Namespace) -> int:
     if os.name!='posix': raise RuntimeError('This bounded source handoff runs on the AWS Linux host')
     import fcntl
     root=args.project_root.resolve(); bundle=args.bundle.resolve()
+    key=args.github_key.resolve() if args.github_key else None
+    hosts=args.github_known_hosts.resolve() if args.github_known_hosts else None
+    if (key is None) != (hosts is None):
+        raise RuntimeError('Specify both repository read-only key and verified known hosts')
+    if key and key.is_relative_to(root):
+        raise RuntimeError('Repository read-only key must remain outside the checkout')
+    compose=['docker','compose']
+    override=Path.home()/'.config/kstock/public-source.compose.json'
+    previous_override=override.read_bytes() if override.exists() else None
+    override_written=False
+    compose_env=root/'.env'
+    previous_compose_env=compose_env.read_bytes() if compose_env.exists() else None
+    compose_env_written=False
+    compose_files=f'{root / "compose.yaml"}:{override}'
+    if key:
+        # Docker Compose reads this ignored operational file on every ordinary
+        # recreation, not only when this handoff passes explicit -f arguments.
+        existing=(previous_compose_env or b'').decode('utf-8')
+        for line in existing.splitlines():
+            if line.startswith('COMPOSE_FILE=') and line.split('=',1)[1].strip().strip('"\'')!=compose_files:
+                raise RuntimeError('An existing Compose override must be reviewed before public promotion')
+        if subprocess.run(['git','-C',str(root),'check-ignore','-q','.env']).returncode:
+            raise RuntimeError('Operational Compose .env must be ignored by Git')
+        compose += ['-f', str(root/'compose.yaml'), '-f', str(override)]
     for commit in (args.target_commit,args.expected_runtime_commit):
         if not re.fullmatch(r'[0-9a-f]{40}',commit): raise RuntimeError('Exact source commits are required')
     if hashlib.sha256(bundle.read_bytes()).hexdigest()!=args.bundle_sha256:
@@ -136,7 +186,7 @@ def execute(args: argparse.Namespace) -> int:
                 raise RuntimeError('Publisher mutable image tag and running image disagree')
             prepared=prepare_source(root,bundle,args.ref,args.target_commit,args.expected_runtime_commit,directory)
             report['source']=prepared
-            origin=verify_canonical_target(args.target_commit)
+            origin=verify_canonical_target(args.target_commit,key=key,known_hosts=hosts)
             identity=prepare_identity(Path(prepared['git_dir']),Path(prepared['source']),args.target_commit,
                                       args.expected_runtime_commit,directory,origin,prepared['changed_paths'])
             report['status']='verified_plan';write_report(receipt,report)
@@ -146,7 +196,8 @@ def execute(args: argparse.Namespace) -> int:
             with (directory/'build.log').open('w',encoding='utf-8') as log:
                 subprocess.run(['docker','build','--build-arg',f'KSTOCK_SOURCE_COMMIT={args.target_commit}',
                                 '-t',base_image,str(prepared['source'])],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=1200)
-                dockerfile=f'FROM {base_image}\nCOPY git/ /opt/kstock/public-source.git/\nCOPY public-source.json /opt/kstock/public-source.json\nENV KSTOCK_PUBLIC_SOURCE_GIT_DIR=/opt/kstock/public-source.git\n'
+                ssh_install='RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*\n' if key else ''
+                dockerfile=f'FROM {base_image}\n{ssh_install}COPY git/ /opt/kstock/public-source.git/\nCOPY public-source.json /opt/kstock/public-source.json\nENV KSTOCK_PUBLIC_SOURCE_GIT_DIR=/opt/kstock/public-source.git\n'
                 subprocess.run(['docker','build','-t',image,'-f','-',str(identity)],input=dockerfile,text=True,
                                 stdout=log,stderr=subprocess.STDOUT,check=True,timeout=300)
             report['built_image']=json.loads(run(['docker','image','inspect',image]))[0]['Id']
@@ -160,9 +211,17 @@ def execute(args: argparse.Namespace) -> int:
             with marker.open('x',encoding='utf-8') as stream:
                 stream.write(f'status=public_source_transition\ntarget_commit={args.target_commit}\nprevious_image={publisher["image"]}\nreceipt={receipt}\n')
             marker_owned=True
+            if key:
+                override.parent.mkdir(parents=True,exist_ok=True)
+                override.write_text(json.dumps(public_auth_override(key,hosts),indent=2)+'\n',encoding='utf-8')
+                override_written=True
+                retained=[line for line in existing.splitlines() if not line.startswith('COMPOSE_FILE=')]
+                compose_env.write_text('\n'.join([*retained,f'COMPOSE_FILE={compose_files}'])+'\n',encoding='utf-8')
+                compose_env_written=True
+                report['public_auth']={'kind':'repository_read_only_deploy_key','compose_override':str(override)}
             run(['docker','tag',image,mutable]);mutated=True
             report['status']='recreating_existing_publisher';write_report(receipt,report)
-            run(['docker','compose','up','-d','--no-build','--no-deps','--force-recreate','--wait','morning-pipeline'],cwd=root)
+            run(compose+['up','-d','--no-build','--no-deps','--force-recreate','--wait','morning-pipeline'],cwd=root)
             after=runtime_snapshot(root);assert_preserved(before,after)
             actual=after['services']['morning-pipeline']
             if actual['image']!=report['built_image'] or actual['revision']!=args.target_commit:
@@ -171,6 +230,8 @@ def execute(args: argparse.Namespace) -> int:
             report['runtime_verification']=json.loads(run(['docker','exec',actual['id'],'python','-c',verification]))
             if report['runtime_verification']['public_identity']!=[args.target_commit,'main']:
                 raise RuntimeError('Running public source identity mismatch')
+            remote_check="import os; from pathlib import Path; from scripts.run_linux_morning_pipeline import _assert_production_source_ready; _assert_production_source_ready(Path('/app'),dict(os.environ)); print('canonical_main_verified')"
+            report['runtime_remote_main']=run(['docker','exec',actual['id'],'python','-c',remote_check])
             report.update(status='source_promoted',after=after,finished_at=datetime.now(timezone.utc).isoformat(),
                           publication='not_executed_by_source_handoff',scheduler='existing morning-pipeline; schedule unchanged')
             marker.unlink();marker_owned=False;write_report(receipt,report)
@@ -179,14 +240,27 @@ def execute(args: argparse.Namespace) -> int:
             report.update(status='failed',error=f'{type(exc).__name__}: {exc}')
             if mutated and before:
                 try:
+                    if override_written:
+                        if previous_override is None: override.unlink()
+                        else: override.write_bytes(previous_override)
+                    if compose_env_written:
+                        if previous_compose_env is None: compose_env.unlink()
+                        else: compose_env.write_bytes(previous_compose_env)
                     prior=before['services']['morning-pipeline']
                     run(['docker','tag',prior['image'],prior['image_ref']])
-                    run(['docker','compose','up','-d','--no-build','--no-deps','--force-recreate','--wait','morning-pipeline'],cwd=root)
+                    rollback_compose=compose if previous_override is not None else ['docker','compose']
+                    run(rollback_compose+['up','-d','--no-build','--no-deps','--force-recreate','--wait','morning-pipeline'],cwd=root)
                     after=runtime_snapshot(root);assert_preserved(before,after)
                     if after['services']['morning-pipeline']['image']!=prior['image']: raise RuntimeError('Rollback image mismatch')
                     report['rollback']='verified';marker.unlink();marker_owned=False
                 except Exception as rollback_error: report['rollback_error']=str(rollback_error)
             elif marker_owned:
+                if override_written:
+                    if previous_override is None: override.unlink()
+                    else: override.write_bytes(previous_override)
+                if compose_env_written:
+                    if previous_compose_env is None: compose_env.unlink()
+                    else: compose_env.write_bytes(previous_compose_env)
                 marker.unlink();marker_owned=False
             write_report(receipt,report)
             raise
@@ -202,6 +276,8 @@ def main() -> int:
     parser.add_argument('--expected-runtime-commit',required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--apply',action='store_true')
+    parser.add_argument('--github-key',type=Path,help='Existing repository read-only deploy key; never copied into the image')
+    parser.add_argument('--github-known-hosts',type=Path,help='GitHub host keys verified against the official fingerprints')
     args=parser.parse_args()
     try: return execute(args)
     except Exception as exc: print(f'{type(exc).__name__}: {exc}',file=sys.stderr);return 1

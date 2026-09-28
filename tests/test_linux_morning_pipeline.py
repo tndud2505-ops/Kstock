@@ -1335,6 +1335,33 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
 
 
 class PublicOnlySourceSnapshotTest(unittest.TestCase):
+    def test_public_github_key_is_mounted_only_in_publisher_and_probe_still_checks_main(self):
+        from scripts import run_aws_public_source_handoff as handoff
+        with tempfile.TemporaryDirectory() as directory:
+            key = Path(directory) / 'read-only-key'
+            hosts = Path(directory) / 'known_hosts'
+            key.write_text('test fixture, never a real credential')
+            key.chmod(0o600)
+            hosts.write_text('verified host fixture')
+            override = handoff.public_auth_override(key, hosts)
+            self.assertEqual(list(override['services']), ['morning-pipeline'])
+            publisher = override['services']['morning-pipeline']
+            self.assertTrue(all(item['read_only'] for item in publisher['volumes']))
+            command = publisher['environment']['GIT_SSH_COMMAND']
+            self.assertIn('StrictHostKeyChecking=yes', command)
+            self.assertIn('IdentitiesOnly=yes', command)
+            target = 'a' * 40
+            result = subprocess.CompletedProcess([], 0, target + '\trefs/heads/main\n', '')
+            # Windows chmod cannot represent POSIX owner-only permissions.
+            with mock.patch.object(Path, 'stat', return_value=mock.Mock(st_mode=0o100600)), mock.patch.object(
+                Path, 'is_file', return_value=True
+            ), mock.patch.object(handoff.subprocess, 'run', return_value=result) as probe:
+                self.assertEqual(handoff.verify_canonical_target(target,key=key,known_hosts=hosts),handoff.CANONICAL_SSH_ORIGIN)
+                self.assertIn('StrictHostKeyChecking=yes', probe.call_args.kwargs['env']['GIT_SSH_COMMAND'])
+                result.stdout = 'b' * 40 + '\trefs/heads/main\n'
+                with self.assertRaisesRegex(RuntimeError, 'current approved canonical main'):
+                    handoff.verify_canonical_target(target,key=key,known_hosts=hosts)
+
     def test_public_handoff_probes_canonical_origin_not_private_bundle_remote(self):
         from scripts import run_aws_public_source_handoff as handoff
         target = 'a' * 40
