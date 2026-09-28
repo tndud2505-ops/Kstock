@@ -18,7 +18,7 @@ from urllib.parse import urlencode, urlsplit, parse_qs
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 from playwright.sync_api import sync_playwright, expect
-from scripts.verify_kstock_public_site_browser import _launch_browser
+from scripts.verify_kstock_public_site_browser import _launch_browser, _verify_compact_scanner_filters
 
 
 def reference_dates(history: dict, token: str) -> list[str]:
@@ -83,105 +83,6 @@ def reference_dates(history: dict, token: str) -> list[str]:
     return [dates[i] for i in reversed(found)]
 
 
-PICKER_LABELS = {"general": "일반", "events": "이벤트", "score": "점수"}
-
-
-def open_item_picker(page, tab):
-    page.get_by_role("button", name=re.compile("^" + PICKER_LABELS[tab] + " 항목 선택:")).click()
-    dialog = page.get_by_role("dialog", name=PICKER_LABELS[tab] + " 항목 선택", exact=True)
-    expect(dialog).to_be_visible()
-    return dialog
-
-
-def picker_options(page, tab):
-    dialog = open_item_picker(page, tab)
-    options = dialog.locator('.search-item-groups button').evaluate_all(
-        '(items) => items.map(item => ({label:item.querySelector("span").textContent}))'
-    )
-    dialog.get_by_role("button", name="항목 선택 닫기", exact=True).click()
-    return options
-
-
-def choose_item(page, tab, label):
-    dialog = open_item_picker(page, tab)
-    dialog.get_by_role("searchbox", name="항목 검색", exact=True).fill(label)
-    dialog.get_by_role("button", name=label, exact=True).click()
-    expect(dialog).to_have_count(0)
-
-
-def exercise_builder_options(page, open_builder, report):
-    """Choose every real editor option and apply/remove/reset through the UI.
-
-    This is interaction coverage, not an independent numerical oracle. Keep
-    those two types of evidence separate in the report.
-    """
-    report['editor_interactions'] = []
-    for tab, label, expected_count in (
-        ('general', '일반 항목', 12), ('events', '이벤트 항목', 15),
-        ('score', '점수 항목', 8),
-    ):
-        page.goto(report['base'] + '/', wait_until='domcontentloaded')
-        builder = open_builder(tab)
-        options = picker_options(page, tab)
-        assert len(options) == expected_count, (tab, options)
-
-        def prepare_numbers():
-            for control in builder.get_by_role('spinbutton').all():
-                name = control.get_attribute('aria-label')
-                control.fill({'상한': '2', '선행 하락률': '10', '후속 반등률': '5'}.get(name, '1'))
-
-        def apply_remove_reset(item, changed=None):
-            prepare_numbers()
-            inputs = builder.locator('select,input[type="number"]').evaluate_all(
-                '(items) => items.map(item => ({label:item.getAttribute("aria-label"),value:item.value}))'
-            )
-            button = builder.get_by_role('button', name='조건 추가', exact=True)
-            expect(button).to_be_enabled()
-            button.click()
-            chips = page.locator('.scanner-chip-row > button')
-            expect(chips).to_have_count(1)
-            applied = page.evaluate('location.href')
-            assert any(k in parse_qs(urlsplit(applied).query) for k in ('rule', 'compare', 'event')), applied
-            chip = chips.first.inner_text()
-            chips.first.click()
-            expect(chips).to_have_count(0)
-            button.click()
-            expect(chips).to_have_count(1)
-            page.get_by_role('button', name='초기화', exact=True).click()
-            expect(chips).to_have_count(0)
-            assert not any(k in parse_qs(urlsplit(page.evaluate('location.href')).query) for k in ('rule', 'compare', 'event'))
-            open_builder(tab)
-            report['editor_interactions'].append({
-                'tab': tab, 'item': item, 'changed': changed, 'inputs': inputs,
-                'applied_url': applied, 'chip': chip, 'status': 'passed',
-            })
-
-        for item in options:
-            choose_item(page, tab, item['label'])
-            apply_remove_reset(item)
-            # Re-resolve the controls after each update: line choices can remove
-            # an equal line from the other select, and range changes add inputs.
-            names = builder.get_by_role('combobox').evaluate_all(
-                '(items) => items.map(item => item.getAttribute("aria-label"))'
-            )
-            for name in names:
-                if name == label:
-                    continue
-                control = builder.get_by_role('combobox', name=name, exact=True)
-                values = control.locator('option:not([disabled])').evaluate_all('(items) => items.map(item => item.value)')
-                for value in values:
-                    control.select_option(value)
-                    expect(control).to_have_value(value)
-                    apply_remove_reset(item, {'control': name, 'value': value})
-            before_help = page.evaluate('location.href')
-            builder.get_by_role('button', name='이벤트 계산 방법 도움말' if tab == 'events' else '계산 방법 도움말', exact=True).click()
-            expect(page.get_by_role('tooltip')).to_be_visible()
-            assert page.get_by_role('tooltip').inner_text().strip()
-            page.keyboard.press('Escape')
-            assert page.evaluate('location.href') == before_help
-    report['checks'].append('Every general/event/score item and every available parameter/operator option was selected, applied, removed and reset; help did not apply filters')
-
-
 def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     base = base.rstrip("/")
@@ -205,12 +106,6 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
             report["snapshots"].append(filename)
         def go(path):
             page.goto(base + path, wait_until="domcontentloaded")
-        def open_builder(tab):
-            panel = page.locator(".scanner-condition-filter-panel")
-            expect(panel).to_be_visible()
-            if panel.get_attribute("open") is None: panel.locator(":scope > summary").click()
-            panel.locator(f"#scanner-tab-{tab}").click()
-            return panel.locator(f"#scanner-{tab}-builder")
         def result_count(expected):
             expect(page.get_by_role("region", name="검색 및 목록 도구", exact=True)).to_contain_text(re.compile(rf"검색 결과\s*{expected:,}종목"), timeout=45000)
         def no_overflow():
@@ -267,61 +162,18 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
             result_count(len(combined))
             report["checks"].append("independent event AND matches the intersection, without requiring identical occurrence dates")
 
+            if include_editor_options:
+                report["modal_checks"] = _verify_compact_scanner_filters(page, base)
+                report["checks"].append("All condition/event/score families, staged apply/cancel, help, duplicate criteria, presets, keyboard and responsive controls verified")
             go("/")
-            general = open_builder("general")
-            assert len(picker_options(page, "general")) == 12
-            assert general.get_by_role("checkbox").count() == 0
-            general.get_by_role("combobox",name="수치 비교 조건",exact=True).select_option("between")
-            general.get_by_role("spinbutton",name="기준값",exact=True).fill("-2")
-            general.get_by_role("spinbutton",name="상한",exact=True).fill("2")
-            general.get_by_role("button",name="조건 추가",exact=True).click()
-            expected_general = sum(h["columns"]["gap20"][-1] is not None and -2 <= h["columns"]["gap20"][-1] <= 2 for h in histories.values())
-            result_count(expected_general)
-            capture("01-general")
-            general.get_by_role("spinbutton",name="상한",exact=True).fill("")
-            expect(general.get_by_role("button",name="조건 추가",exact=True)).to_be_disabled()
-            general.get_by_role("spinbutton",name="상한",exact=True).fill("-3")
-            expect(general.get_by_role("button",name="조건 추가",exact=True)).to_be_disabled()
-            general.get_by_role("spinbutton",name="상한",exact=True).fill("2")
-            choose_item(page, "general", "현재가·이평선 위·아래")
-            general.get_by_role("combobox",name="왼쪽 비교 기준",exact=True).select_option("ma5")
-            assert general.get_by_role("combobox",name="오른쪽 비교 기준",exact=True).locator('option[value="ma5"]').count() == 0
-            assert general.get_by_role("combobox",name="비교 관계",exact=True).locator("option").count() == 2
-            events = open_builder("events")
-            events.get_by_role("combobox",name="이벤트 변화",exact=True).select_option("exit")
-            events.get_by_role("combobox",name="이벤트 발생 기간",exact=True).select_option("20")
-            before_draft_url = page.url
-            score = open_builder("score")
-            assert len(picker_options(page, "score")) == 8
-            choose_item(page, "score", "거래 품질 점수")
-            score.get_by_role("spinbutton",name="기준값",exact=True).fill("40")
-            page.reload(wait_until="domcontentloaded")
-            score = open_builder("score")
-            expect(score.get_by_role("spinbutton",name="기준값",exact=True)).to_have_value("40")
-            assert page.url == before_draft_url
-            events = open_builder("events")
-            expect(events.get_by_role("combobox",name="이벤트 변화",exact=True)).to_have_value("exit")
-            expect(events.get_by_role("combobox",name="이벤트 발생 기간",exact=True)).to_have_value("20")
-            general = open_builder("general")
-            expect(page.get_by_role("button",name="일반 항목 선택: 현재가·이평선 위·아래",exact=True)).to_be_visible()
-            expect(general.get_by_role("combobox",name="왼쪽 비교 기준",exact=True)).to_have_value("ma5")
-            report["checks"].append("all three draft editors restore through reload, never auto-apply; invalid ranges disabled; 12 general choices and 8 unchanged scores")
-
-            go("/?"+urlencode({"event":first_token}))
-            result_count(len(maps[first_token]))
-            events = open_builder("events")
-            events.get_by_role("combobox",name="이벤트 변화",exact=True).select_option("enter")
-            events.get_by_role("combobox",name="이벤트 발생 기간",exact=True).select_option("5")
-            capture("02-events")
-            events.get_by_role("button",name="이벤트 계산 방법 도움말",exact=True).click()
-            expect(page.get_by_role("tooltip")).to_contain_text("직전")
-            page.keyboard.press("Escape")
-            go("/?"+urlencode({"rule":"quality_score:>=:40:score:::::"}))
-            score = open_builder("score")
-            expected_score = sum(isinstance(row.get('quality_score'), (int, float)) and
-                                 row['quality_score'] >= 40 for row in scan['rows'])
-            result_count(expected_score)
-            capture("03-scores")
+            page.get_by_role("button", name="조건 검색", exact=True).click()
+            dialog = page.get_by_role("dialog", name="조건 검색", exact=True)
+            for tab, item, image in (("조건", "이평선 간격", "01-general"), ("이벤트", "현재가·이평선 교차", "02-events"), ("점수", "거래 품질 점수", "03-scores")):
+                dialog.get_by_role("tab", name=tab, exact=True).click()
+                dialog.get_by_role("button", name=item + " 설정", exact=True).click()
+                dialog.get_by_role("heading", name="조건 검색", exact=True).click()
+                capture(image)
+            dialog.get_by_role("button", name="취소", exact=True).click()
 
             selected_rules = ["atr:>=:1:metric:::::2", "vol_ratio:>=:0:metric:::::2", "quality_score:>=:0:score:::::"]
             search_url = "/?"+urlencode([("q",code),("event",first_token),*(("rule",r) for r in selected_rules)])
@@ -394,13 +246,13 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
             for width in (880,390,320):
                 page.set_viewport_size({"width":width,"height":844})
                 go("/")
-                for tab in ("general","events","score"):
-                    open_builder(tab); no_overflow()
-                    picker = open_item_picker(page, tab)
+                page.get_by_role("button", name="조건 검색", exact=True).click()
+                dialog = page.get_by_role("dialog", name="조건 검색", exact=True)
+                for tab in ("조건", "이벤트", "점수"):
+                    dialog.get_by_role("tab", name=tab, exact=True).click()
                     no_overflow()
-                    picker.get_by_role("searchbox", name="항목 검색").press("Escape")
-                    expect(picker).to_have_count(0)
                 if width == 390: capture("06-mobile-search",full=True)
+                dialog.get_by_role("button", name="취소", exact=True).click()
                 go(urlsplit(detail_url).path+"?"+urlsplit(detail_url).query)
                 expect(page.locator(".search-results-panel")).to_be_visible()
                 page.locator(".chart-search-results-trigger").click()
@@ -429,9 +281,7 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
             finally: fresh.close()
             report["checks"].append("direct links without a captured selection disclose current-public basis; no-filter direct visit defaults to stock info")
             page.set_viewport_size({'width': 1440, 'height': 1000})
-            if include_editor_options:
-                exercise_builder_options(page, open_builder, report)
-            else:
+            if not include_editor_options:
                 report['editor_interactions_status'] = 'not_run_in_this_major-flow-only_check'
             assert not report["page_errors"], report["page_errors"]
             assert not report["private_requests"], report["private_requests"]

@@ -1,9 +1,7 @@
-import { SearchConditionPicker } from "../../features/chartPatterns/SearchConditionPicker";
-import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, selectEventItem } from "../../features/chartPatterns/SearchConditionBuilders";
+import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
 import { evaluateEventHistory, eventRuleToken, eventRuleLabel, eventCurrentLabel, eventValueLabel, parseEventRule, type SearchEventRule } from "../../features/chartPatterns/searchEvents";
-import { readConditionDrafts, encodeConditionDrafts, CONDITION_DRAFTS_KEY, type ConditionBuilderTab, type LegacyDraft } from "../../features/chartPatterns/searchConditionDrafts";
 import { evaluateHistory, satisfies, numericRuleToken, lineRuleToken, tokenTiming, type NumericSearchRule, type LineSearchRule } from "../../features/chartPatterns/searchRuleHistory";
-import { METRIC_FAMILIES, metricParameters, type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
+import { type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -13,7 +11,7 @@ import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, SETUP_LABELS, hasChartSelection, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePatternScan } from "../../features/chartPatterns/usePatternScan";
 import { rememberScannerMatchContext } from "./scannerMatchContext";
-import { PatternFilterPanel, PatternProgress } from "../../features/chartPatterns/PatternControls";
+import { PatternProgress } from "../../features/chartPatterns/PatternControls";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 import { DailyLeadLagDataError } from "@shared/utils/dailyLeadLagScore";
 import { Panel } from "@shared/components/Panel";
@@ -850,36 +848,12 @@ export function ScannerPage() {
   const [isCategoryFilterOpen, setIsCategoryFilterOpen] = useState(false);
   const categorySummaryRef = useRef<HTMLElement>(null);
   const [categoryTab, setCategoryTab] = useState<"theme" | "industry">(initialRouteState.groupKey ? "industry" : "theme");
-  const [isConditionFilterOpen, setIsConditionFilterOpen] = useState(false);
+  const [conditionDialogOpen, setConditionDialogOpen] = useState(false);
   const [showAllIndustries, setShowAllIndustries] = useState(false);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
-  const [initialDrafts] = useState(readConditionDrafts);
-  const [conditionBuilderTab, setConditionBuilderTab] = useState<ConditionBuilderTab>(initialDrafts.tab);
-  const [generalItem, setGeneralItem] = useState(initialDrafts.generalItem);
-  const [eventDraft, setEventDraft] = useState<SearchEventRule>(initialDrafts.event);
-  const [legacyDrafts, setLegacyDrafts] = useState<LegacyDraft[]>(initialDrafts.legacy);
-  const [metricDraft, setMetricDraft] = useState<NumericRule>(initialDrafts.metric);
-  const [scoreDraft, setScoreDraft] = useState<NumericRule>(initialDrafts.score);
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
-  const [comparisonDraft, setComparisonDraft] = useState<ComparisonRule>(initialDrafts.comparison);
   const [comparisonRules, setComparisonRules] = useState<ComparisonRule[]>(initialRouteState.comparisonRules);
   const [eventRules, setEventRules] = useState<SearchEventRule[]>(initialRouteState.eventRules);
-  useEffect(() => {
-    // Remember editor inputs separately from URL filters; restoring a draft never applies it.
-    try {
-      window.localStorage.setItem(CONDITION_DRAFTS_KEY, encodeConditionDrafts({
-        tab: conditionBuilderTab,
-        generalItem,
-        metric: metricDraft,
-        score: scoreDraft,
-        comparison: comparisonDraft,
-        event: eventDraft,
-        legacy: legacyDrafts,
-      }));
-    } catch {
-      // Storage may be blocked or full. Search remains usable for this visit.
-    }
-  }, [conditionBuilderTab, generalItem, metricDraft, scoreDraft, comparisonDraft, eventDraft, legacyDrafts]);
   const historySearchActive = eventRules.length > 0 || metricRules.some((r) => r.recentDays || r.version === 2 && !SCORE_FIELD_OPTIONS.some((f) => f.value === r.field)) || comparisonRules.some((r) => r.version === 2 || r.recentDays);
   const initialParameterSettingsRef = useRef(readPublicParameterSettings());
   const [userScore, setUserScore] = useState<PublicUserScoreState>(
@@ -1276,18 +1250,6 @@ export function ScannerPage() {
     return hasPattern && hasChartConditions && hasMetricRules && hasComparisonRules;
   }).map((preset) => preset.key));
   const activeQuickPreset = CHART_FILTER_PRESETS.find((preset) => appliedPresetKeys.has(preset.key));
-  const quickMetricConditionCount = metricRules.filter((rule) => rule.origin === "quick").length;
-  const quickComparisonConditionCount = comparisonRules.filter((rule) => rule.origin === "quick").length;
-  const quickConditionCount = quickPatternRules.length
-    || selectedChartConditions.length
-    || quickMetricConditionCount
-    || quickComparisonConditionCount
-    ? 1
-    : 0;
-  const scoreConditionCount = metricRules.filter((rule) => rule.origin === "score").length;
-  const metricConditionCount = metricRules.filter((rule) => rule.origin !== "quick" && rule.origin !== "score").length;
-  const comparisonConditionCount = comparisonRules.filter((rule) => rule.origin !== "quick").length;
-  const conditionFilterCount = metricConditionCount + scoreConditionCount + comparisonConditionCount + eventRules.length;
   const clearQuickFilter = () => {
     setQuickPatternRules([]);
     setSelectedChartConditions([]);
@@ -1295,7 +1257,7 @@ export function ScannerPage() {
     setComparisonRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
   };
   const activeChips = [
-    ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "조합", tone: "chart" as const,
+    ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "추천 조합", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, setups: prev.setups.filter((value) => value !== setup) })) })),
     ...classicPattern.facts.map((fact) => ({ key: `fact-${fact}`, label: `${CLASSIC_PATTERN_LABELS[fact]} · ${classicPattern.lookback}봉`, sourceLabel: "추세·위치", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, facts: prev.facts.filter((value) => value !== fact) })) })),
@@ -1306,14 +1268,14 @@ export function ScannerPage() {
     activeQuickPreset ? {
       key: `quick-preset-${activeQuickPreset.key}`,
       label: activeQuickPreset.label,
-      sourceLabel: "빠른",
+      sourceLabel: "추천 조합",
       tone: "quick" as const,
       clear: clearQuickFilter,
     } : null,
     ...(!activeQuickPreset ? selectedChartConditions : []).map((condition) => ({
       key: `condition-${condition}`,
       label: formatPublicChartCondition(condition),
-      sourceLabel: "빠른",
+      sourceLabel: "추천 조합",
       tone: "quick" as const,
       clear: clearQuickFilter,
     })),
@@ -1457,34 +1419,6 @@ export function ScannerPage() {
       </div>;
     })}
   </div> : null;
-  const applyChartPreset = (preset: ChartFilterPreset) => {
-    if (appliedPresetKeys.has(preset.key)) return;
-    setQuickPatternRules(preset.patternName
-      ? [{ sourceKey: preset.key, patternName: preset.patternName }]
-      : []);
-    setSelectedChartConditions(preset.chartConditions ?? []);
-    setMetricRules((prev) => [
-      ...prev.filter((rule) => rule.origin !== "quick"),
-      ...preset.metricRules.map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: preset.key })),
-    ]);
-    setComparisonRules((prev) => [
-      ...prev.filter((rule) => rule.origin !== "quick"),
-      ...preset.comparisonRules.map((rule) => ({ ...rule, origin: "quick" as const, sourceKey: preset.key })),
-    ]);
-  };
-
-  const applyQuickChartCondition = (condition: string) => {
-    const isOnlyActiveQuickFilter = selectedChartConditions.length === 1
-      && selectedChartConditions[0] === condition
-      && quickPatternRules.length === 0
-      && quickMetricConditionCount === 0
-      && quickComparisonConditionCount === 0;
-    setQuickPatternRules([]);
-    setSelectedChartConditions(isOnlyActiveQuickFilter ? [] : [condition]);
-    setMetricRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
-    setComparisonRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
-  };
-
   const clearAllFilters = () => {
     setQuery("");
     setGroupKey("");
@@ -1588,6 +1522,7 @@ export function ScannerPage() {
                       aria-label="종목명·코드·테마 검색"
                       autoComplete="off"
                     />
+                    <button type="button" className="scanner-condition-open" aria-haspopup="dialog" onClick={() => setConditionDialogOpen(true)}>조건 검색</button>
                     {hasResettableState ? (
                       <button type="button" onClick={clearAllFilters}>
                         초기화
@@ -1643,50 +1578,7 @@ export function ScannerPage() {
                   </div>
                 </div>
               ) : null}
-              <section className="scanner-representative-presets" aria-label="빠른 조건">
-                <div className="scanner-representative-heading">
-                  <strong>빠른 조건</strong>
-                  <span>{quickConditionCount ? "1개 적용 중 · 다른 조건 선택 시 교체" : "하나 선택 · 세부 조건은 추가"}</span>
-                </div>
-                <div className="scanner-preset-row scanner-chart-filter-presets">
-                  {CHART_FILTER_PRESETS.map((preset) => (
-                    <PublicInfoHint key={preset.key} label={preset.label} detail={preset.detail} focusable={false} touchEnabled={false}>
-                      <button
-                        type="button"
-                        className={appliedPresetKeys.has(preset.key) ? "is-active" : ""}
-                        aria-label={`${preset.label}. ${preset.detail}`}
-                        aria-pressed={appliedPresetKeys.has(preset.key)}
-                        onClick={() => applyChartPreset(preset)}
-                      >
-                        {preset.label}
-                      </button>
-                    </PublicInfoHint>
-                  ))}
-                </div>
-                <div className="scanner-preset-row scanner-trade-filter-presets">
-                  {chartConditionOptions.map((condition) => {
-                    const active = !activeQuickPreset && selectedChartConditions.includes(condition);
-                    const label = formatPublicChartCondition(condition);
-                    const detail = CHART_CONDITION_HELP[condition] || "차트 유형과 함께 확인하는 보조 조건입니다.";
-                    const disabled = condition === "VOLATILITY_EXPANSION" && ["EARLY_TURN", "TIGHT_BASE"].includes(patternName);
-                    return (
-                      <PublicInfoHint key={condition} label={label} detail={detail} focusable={false} touchEnabled={false}>
-                        <button
-                          type="button"
-                          aria-label={`${label}. ${detail}`}
-                          className={active ? "is-active" : ""}
-                          aria-pressed={active}
-                          disabled={disabled}
-                          title={disabled ? "선택한 차트 유형의 변동성 범위와 함께 사용할 수 없습니다." : undefined}
-                          onClick={() => applyQuickChartCondition(condition)}
-                        >
-                          {label}
-                        </button>
-                      </PublicInfoHint>
-                    );
-                  })}
-                </div>
-              </section>
+
             </>
           )}
           mobileSort={mobileSortControls}
@@ -1809,77 +1701,17 @@ export function ScannerPage() {
             </div>
           </details>
 
-        <PatternFilterPanel options={classicPattern} onChange={setClassicPattern}
-          legacyName={patternName ? formatPatternLabel(patternName) : undefined} onClearLegacy={() => setPatternName("")} />
-
-        <details
-          className="scanner-advanced-panel scanner-condition-filter-panel"
-          open={isConditionFilterOpen}
-          onToggle={(event) => setIsConditionFilterOpen(event.currentTarget.open)}
-        >
-          <summary aria-label={`세부 조건 추가 ${isConditionFilterOpen ? "접기" : "펼치기"}`}>
-            <span className="scanner-section-summary-title">세부 조건</span>
-            <span className={`scanner-section-value${conditionFilterCount ? " is-selected" : ""}`}>{conditionFilterCount ? `${conditionFilterCount}개 적용 중` : "선택 없음"}</span>
-          </summary>
-          <div className="scanner-workbench-panel">
-            <section className="scanner-condition-filter scanner-condition-builder" aria-label="조건 선택">
-              <SearchConditionPicker tab={conditionBuilderTab} onTabChange={setConditionBuilderTab}
-                selected={{ general: generalItem === "line" ? "line" : metricParameters(metricDraft.field).family,
-                  events: eventDraft.kind === "numeric" ? metricParameters(eventDraft.field).family : eventDraft.kind,
-                  score: scoreDraft.field }}
-                counts={{ general: metricConditionCount + comparisonRules.filter((rule) => rule.origin !== "quick" && !rule.operator.startsWith("cross_")).length,
-                  events: eventRules.length + comparisonRules.filter((rule) => rule.origin !== "quick" && rule.operator.startsWith("cross_")).length,
-                  score: scoreConditionCount }}
-                onSelect={(tab, selected) => {
-                  if (tab === "events") { setEventDraft((previous) => selectEventItem(previous, selected)); return; }
-                  if (tab === "score") {
-                    const field = selected as NumericField, config = NUMERIC_FIELD_CONFIG[field];
-                    setScoreDraft({ field, operator: config.defaultOperator, value: config.defaultValue }); return;
-                  }
-                  setGeneralItem(selected === "line" ? "line" : "metric");
-                  const family = METRIC_FAMILIES.find((item) => item.value === selected);
-                  if (family) { const config = NUMERIC_FIELD_CONFIG[family.defaultField];
-                    setMetricDraft({ field: family.defaultField, operator: config.defaultOperator, value: config.defaultValue, version: 2 }); }
-                }} />
-
-              {legacyDrafts.length > 0 && <details className="search-legacy-drafts">
-                <summary>기존 입력 확인 · {legacyDrafts.length}개</summary>
-                <p>이전 기간·현재 상태 제한은 아래에 보존했습니다. 새 일반은 최신 상태, 새 이벤트는 최근 N거래일의 전환이며 이전 입력이 자동 적용되지는 않습니다.</p>
-                {legacyDrafts.map((entry) => {
-                  const numeric = entry.kind === "metric" ? parseRouteRule(entry.token) : null;
-                  const line = entry.kind === "comparison" ? parseComparisonRule(entry.token) : null;
-                  return <div key={entry.kind}><span>{numeric ? metricChipLabel(numeric) : line ? comparisonChipLabel(line) : "기준값 미완성"}</span>
-                    <button type="button" disabled={!numeric && !line} onClick={() => {
-                      if (numeric) setMetricRules((prev) => [...prev, numeric]);
-                      if (line) setComparisonRules((prev) => [...prev, line]);
-                      setLegacyDrafts((prev) => prev.filter((draft) => draft !== entry));
-                    }}>기존 의미로 추가</button>
-                    <button type="button" onClick={() => setLegacyDrafts((prev) => prev.filter((draft) => draft !== entry))}>이전 입력 지우기</button>
-                  </div>;
-                })}
-              </details>}
-              {conditionBuilderTab === "general" ? (
-                <div id="scanner-general-builder" role="tabpanel" aria-labelledby="scanner-tab-general" className="scanner-condition-builder-panel search-rule-builder">
-                  <GeneralRuleBuilder value={metricDraft} onChange={setMetricDraft} line={comparisonDraft}
-                    onLineChange={(next) => setComparisonDraft({ ...next, withinDays: null })} item={generalItem}
-                    onAdd={() => {
-                      if (generalItem === "line") setComparisonRules((prev) => [...prev, { ...comparisonDraft, recentDays: undefined, requireCurrent: false, withinDays: null, version: 2, origin: "comparison" }]);
-                      else setMetricRules((prev) => [...prev, { ...metricDraft, recentDays: undefined, requireCurrent: false, version: 2, origin: "metric" }]);
-                    }} />
-                </div>
-              ) : conditionBuilderTab === "events" ? (
-                <div id="scanner-events-builder" role="tabpanel" aria-labelledby="scanner-tab-events" className="scanner-condition-builder-panel search-rule-builder">
-                  <EventRuleBuilder value={eventDraft} onChange={setEventDraft} onAdd={() => setEventRules((prev) => [...prev, { ...eventDraft }])} />
-                </div>
-              ) : (
-                <div id="scanner-score-builder" role="tabpanel" aria-labelledby="scanner-tab-score" className="scanner-condition-builder-panel search-rule-builder">
-                  <ScoreRuleBuilder value={scoreDraft} onChange={setScoreDraft} onAdd={() => setMetricRules((prev) => [...prev, { ...scoreDraft, recentDays: undefined, requireCurrent: false, origin: "score" }])} />
-                </div>
-              )}
-            </section>
-          </div>
-        </details>
-
+        {conditionDialogOpen && <ConditionSearchDialog
+          initial={{ patternName, classicPattern, quickPatternRules, selectedChartConditions, metricRules, comparisonRules, eventRules }}
+          presets={CHART_FILTER_PRESETS}
+          quickConditions={chartConditionOptions.map(key => ({ key, label: formatPublicChartCondition(key), detail: CHART_CONDITION_HELP[key] || "차트 유형과 함께 확인하는 보조 조건입니다." }))}
+          onClose={() => setConditionDialogOpen(false)}
+          onApply={value => {
+            setPatternName(value.patternName); setClassicPattern(value.classicPattern);
+            setQuickPatternRules(value.quickPatternRules); setSelectedChartConditions(value.selectedChartConditions);
+            setMetricRules(value.metricRules); setComparisonRules(value.comparisonRules); setEventRules(value.eventRules);
+            setCurrentPage(1); setConditionDialogOpen(false);
+          }} />}
         </PublicControlShell>
 
         <ScannerPublicOverview

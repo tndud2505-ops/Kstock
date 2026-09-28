@@ -26,7 +26,9 @@ function MetricParameters({ field, onChange }: { field: NumericField; onChange: 
       parameter({ [key]: n, ...(p.family === "spread" && key === "period" && n === p.second ? { second: MA_PERIODS.find((other) => other !== n) } : {}) });
     }}>{periods.map((n) => <option key={n} value={n}>{n}{line ? "일선" : "거래일"}</option>)}</select></label>;
   return <>
+    {p.family === "gap" && <span className="search-inline-word">현재가와</span>}
     {["gap", "spread", "maChange"].includes(p.family) && periodSelect(p.family === "spread" ? "첫 번째 선" : "이평선", MA_PERIODS, "period", true)}
+    {p.family === "spread" && <span className="search-inline-word" aria-hidden="true">↔</span>}
     {p.family === "spread" && periodSelect("두 번째 선", MA_PERIODS.filter((n) => n !== p.period), "second", true)}
     {p.family === "maChange" && periodSelect("거래일 전 대비", [1, 5, 20, 60], "lag")}
     {p.family === "extreme" && <label className="field-block"><span>비교 기준</span><select aria-label="고점·저점 기준" value={p.extreme} onChange={(e) => parameter({ extreme: e.target.value as "pullback" | "rebound" })}><option value="pullback">최고 종가 대비 하락률</option><option value="rebound">최저 종가 대비 상승률</option></select></label>}
@@ -34,6 +36,7 @@ function MetricParameters({ field, onChange }: { field: NumericField; onChange: 
     {["boxDistance", "boxWidth"].includes(p.family) && periodSelect("박스 계산 기간", [20, 40, 60], "period")}
     {p.family === "volume" && <label className="field-block"><span>평균 기간 비교</span><select aria-label="평균 거래량 기간" value={`${p.period}/${p.second}`} onChange={(e) => { const [period, second] = e.target.value.split("/").map(Number); parameter({ period, second }); }}><option value="5/20">5일 / 20일</option><option value="5/60">5일 / 60일</option><option value="20/60">20일 / 60일</option></select></label>}
     {p.family === "atr" && <div className="field-block search-rule-fixed-setting"><span>계산 기간</span><strong>14거래일 고정</strong></div>}
+    <span className="search-inline-word">{{ price: "현재가", gap: "거리", spread: "간격", maChange: "전 대비", extreme: "기준", regression: "종가 회귀선 기울기", volume: "평균 거래량 비율", boxDistance: "박스 상단 거리", boxWidth: "박스 폭", range: "최고·최저 종가 차이", atr: "ATR" }[p.family]}</span>
   </>;
 }
 
@@ -44,9 +47,11 @@ function ThresholdInputs({ value, onChange }: { value: Threshold; onChange: (pat
     <label className="field-block"><span>{value.operator === "between" ? `하한 (${config.unit})` : `기준값 (${config.unit})`}</span>
       <input type="number" aria-label="기준값" step={config.inputStep} value={Number.isFinite(value.value) ? value.value : ""} onChange={(e) => onChange({ value: e.target.value === "" ? NaN : Number(e.target.value) })} />
     </label>
+    {value.operator === "between" && <span className="search-inline-word" aria-hidden="true">~</span>}
     {value.operator === "between" && <label className="field-block"><span>상한 ({config.unit})</span>
       <input type="number" aria-label="상한" step={config.inputStep} value={Number.isFinite(value.upper) ? value.upper : ""} onChange={(e) => onChange({ upper: e.target.value === "" ? undefined : Number(e.target.value) })} />
     </label>}
+    <span className="search-inline-word">{config.unit}</span>
   </>;
 }
 
@@ -74,7 +79,8 @@ function LinePairInputs({ left, right, onChange, relation }: {
   </>;
 }
 
-function SubmitRule({ invalid, onAdd, latest }: { invalid: boolean; onAdd: () => void; latest?: string }) {
+function SubmitRule({ invalid, onAdd, latest }: { invalid: boolean; onAdd?: () => void; latest?: string }) {
+  if (!onAdd) return null;
   return <div className="search-rule-submit">
     {latest && <span className="search-fixed-period">{latest}</span>}
     {invalid && <span className="search-rule-error" role="status">유효한 기준값을 입력하세요. 하한은 상한 이하여야 합니다.</span>}
@@ -86,33 +92,33 @@ const invalidThreshold = (rule: Threshold) => !Number.isFinite(rule.value) || ru
 export function GeneralRuleBuilder({ value, onChange, line, onLineChange, item, onAdd }: {
   value: NumericSearchRule; onChange: (next: NumericSearchRule) => void;
   line: LineSearchRule; onLineChange: (next: LineSearchRule) => void;
-  item: "metric" | "line"; onAdd: () => void;
+  item: "metric" | "line"; onAdd?: () => void;
 }) {
   return <>
-    <div className="search-rule-heading"><strong>계산 설정</strong></div>
+    {onAdd && <div className="search-rule-heading"><strong>계산 설정</strong></div>}
     <div className="search-rule-calculation">
       {item === "metric" ? <>
         <MetricParameters field={value.field} onChange={(field) => onChange({ ...value, field })} />
         <ThresholdInputs value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
         <PredicateSelect value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
-        <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 확정 일봉에서만 판단합니다. 범위는 하한·상한을 모두 포함하며 같은 일봉에서 동시에 충족해야 합니다.`} />
+        {onAdd && <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 확정 일봉에서만 판단합니다. 범위는 하한·상한을 모두 포함하며 같은 일봉에서 동시에 충족해야 합니다.`} />}
       </> : <>
         <LinePairInputs left={line.left} right={line.right} onChange={(left, right) => onLineChange({ ...line, left, right })}
           relation={<label className="field-block"><span>관계</span><select aria-label="비교 관계" value={line.operator} onChange={(e) => onLineChange({ ...line, operator: e.target.value as ">" | "<" })}><option value=">">위에 있음</option><option value="<">아래에 있음</option></select></label>} />
-        <RuleHelp detail="최신 확정 일봉의 왼쪽 값과 오른쪽 이동평균선 값을 비교합니다. 위는 초과(>), 아래는 미만(<)이며 같은 값은 포함하지 않습니다. 과거 교차 발생은 이벤트 탭에서 별도로 추가하세요." />
+        {onAdd && <RuleHelp detail="최신 확정 일봉의 왼쪽 값과 오른쪽 이동평균선 값을 비교합니다. 위는 초과(>), 아래는 미만(<)이며 같은 값은 포함하지 않습니다. 과거 교차 발생은 이벤트 탭에서 별도로 추가하세요." />}
       </>}
     </div>
     <SubmitRule invalid={item === "metric" && invalidThreshold(value)} onAdd={onAdd} latest="최신 확정 일봉 기준" />
   </>;
 }
 
-export function ScoreRuleBuilder({ value, onChange, onAdd }: { value: NumericSearchRule; onChange: (next: NumericSearchRule) => void; onAdd: () => void }) {
+export function ScoreRuleBuilder({ value, onChange, onAdd }: { value: NumericSearchRule; onChange: (next: NumericSearchRule) => void; onAdd?: () => void }) {
   return <>
-    <div className="search-rule-heading"><strong>점수 조건</strong></div>
+    {onAdd && <div className="search-rule-heading"><strong>점수 조건</strong></div>}
     <div className="search-rule-calculation">
       <ThresholdInputs value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
       <PredicateSelect value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
-      <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 공개 점수만 사용합니다. 과거 가격 차트에서 점수 이력을 추정하지 않습니다.`} />
+      {onAdd && <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 공개 점수만 사용합니다. 과거 가격 차트에서 점수 이력을 추정하지 않습니다.`} />}
     </div>
     <SubmitRule invalid={invalidThreshold(value)} onAdd={onAdd} latest="최신 자료 기준" />
   </>;
@@ -130,22 +136,22 @@ export function selectEventItem(value: SearchEventRule, selected: string): Searc
     return value;
 }
 
-export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEventRule; onChange: (next: SearchEventRule) => void; onAdd: () => void }) {
+export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEventRule; onChange: (next: SearchEventRule) => void; onAdd?: () => void }) {
   const hasParameters = value.kind !== "numeric" || metricParameters(value.field).family !== "price";
   const patchNumeric = (patch: Partial<NumericEventRule>) => { if (value.kind === "numeric") onChange({ ...value, ...patch }); };
   return <>
-    {hasParameters && <div className="search-rule-heading"><strong>계산 설정</strong><RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" /></div>}
+    {onAdd && hasParameters && <div className="search-rule-heading"><strong>계산 설정</strong><RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" /></div>}
     {hasParameters &&
     <div className="search-rule-calculation">
       {value.kind === "numeric" && <MetricParameters field={value.field} onChange={(field) => patchNumeric({ field })} />}
-      {(value.kind === "cross" || value.kind === "recross") && <LinePairInputs left={value.left} right={value.right} onChange={(left, right) => onChange({ ...value, left, right })} />}
-      {value.kind === "breakout" && <label className="field-block"><span>박스 계산 기간</span><select aria-label="박스 계산 기간" value={value.period} onChange={(e) => onChange({ ...value, period: Number(e.target.value) as 20 | 40 | 60 })}>{[20,40,60].map(n => <option key={n} value={n}>{n}거래일</option>)}</select></label>}
-      {value.kind === "rebound" && <>
+      {(value.kind === "cross" || value.kind === "recross") && <LinePairInputs left={value.left} right={value.right} relation={<span className="search-inline-word">→</span>} onChange={(left, right) => onChange({ ...value, left, right })} />}
+      {value.kind === "breakout" && <span className="search-inline-word">박스 돌파 후 재이탈</span>}{value.kind === "breakout" && <label className="field-block"><span>박스 계산 기간</span><select aria-label="박스 계산 기간" value={value.period} onChange={(e) => onChange({ ...value, period: Number(e.target.value) as 20 | 40 | 60 })}>{[20,40,60].map(n => <option key={n} value={n}>{n}거래일</option>)}</select></label>}
+      {value.kind === "rebound" && <><span className="search-inline-word">하락</span>
         <label className="field-block"><span>선행 하락률 (%)</span><input type="number" aria-label="선행 하락률" min="0.01" max="99.99" step="0.1" value={Number.isFinite(value.drop) ? value.drop : ""} onChange={(e) => onChange({ ...value, drop: e.target.value === "" ? NaN : Number(e.target.value) })} /></label>
-        <label className="field-block"><span>후속 반등률 (%)</span><input type="number" aria-label="후속 반등률" min="0.01" step="0.1" value={Number.isFinite(value.rebound) ? value.rebound : ""} onChange={(e) => onChange({ ...value, rebound: e.target.value === "" ? NaN : Number(e.target.value) })} /></label>
+        <span className="search-inline-word">% 후 반등</span><label className="field-block"><span>후속 반등률 (%)</span><input type="number" aria-label="후속 반등률" min="0.01" step="0.1" value={Number.isFinite(value.rebound) ? value.rebound : ""} onChange={(e) => onChange({ ...value, rebound: e.target.value === "" ? NaN : Number(e.target.value) })} /></label><span className="search-inline-word">%</span>
       </>}
     </div>}
-    <div className={`search-rule-heading${hasParameters ? " search-event-heading" : ""}`}><strong>발생 조건</strong>{!hasParameters && <RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" />}</div>
+    {onAdd && <div className={`search-rule-heading${hasParameters ? " search-event-heading" : ""}`}><strong>발생 조건</strong>{!hasParameters && <RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" />}</div>}
     <div className="search-rule-calculation search-event-transition">
       {value.kind === "numeric" && <>
         <label className="field-block search-event-change"><span>변화</span><select aria-label="이벤트 변화" value={value.operator === "between" ? value.transition : value.operator} onChange={(e) => {
@@ -154,7 +160,7 @@ export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEven
         }}><option value=">=">기준값 이상으로 상승</option><option value=">">기준값 초과로 상승</option><option value="<=">기준값 이하로 하락</option><option value="<">기준값 미만으로 하락</option><option value="enter">범위 진입</option><option value="exit">범위 이탈</option></select></label>
         <ThresholdInputs value={value} onChange={patchNumeric} />
       </>}
-      {(value.kind === "cross" || value.kind === "recross") && <label className="field-block"><span>{value.kind === "recross" ? "첫 교차 방향" : "변화"}</span><select aria-label="교차 방향" value={value.direction} onChange={(e) => onChange({ ...value, direction: e.target.value as "up" | "down" })}><option value="up">상향 교차</option><option value="down">하향 교차</option></select></label>}
+      {(value.kind === "cross" || value.kind === "recross") && <label className="field-block"><span>{value.kind === "recross" ? "첫 교차 방향" : "변화"}</span><select aria-label="교차 방향" value={value.direction} onChange={(e) => onChange({ ...value, direction: e.target.value as "up" | "down" })}><option value="up">{value.kind === "recross" ? "상향 교차 후 하향 재교차" : "상향 교차"}</option><option value="down">{value.kind === "recross" ? "하향 교차 후 상향 재교차" : "하향 교차"}</option></select></label>}
       <label className="field-block search-event-window"><span>발생 기간</span><select aria-label="이벤트 발생 기간" value={value.window} onChange={(e) => onChange({ ...value, window: Number(e.target.value) as EventWindow })}>{EVENT_WINDOWS.map(n => <option key={n} value={n}>최근 {n}거래일</option>)}</select></label>
     </div>
     <SubmitRule invalid={!parseEventRule(eventRuleToken(value))} onAdd={onAdd} />

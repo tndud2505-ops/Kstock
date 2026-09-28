@@ -60,20 +60,20 @@ export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) 
   </details>;
 }
 
-export function PatternFilterPanel({ options, onChange, legacyName, onClearLegacy }: {
+export function PatternFilterPanel({ options, onChange, legacyName, onClearLegacy, embedded = false }: {
   options: PatternOptions; onChange: (options: PatternOptions) => void;
-  legacyName?: string; onClearLegacy?: () => void;
+  legacyName?: string; onClearLegacy?: () => void; embedded?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"setups" | "facts" | "patterns">(
-    options.kind ? isStructureKind(options.kind) ? "facts" : "patterns" : options.facts.length ? "facts" : "setups");
+    options.kind ? isStructureKind(options.kind) ? "facts" : "patterns" : options.facts.length || embedded ? "facts" : "setups");
   const group = PATTERN_GROUPS.find((entry) => options.kind && entry.kinds.includes(options.kind));
   const structure = isStructureKind(options.kind);
   const count = options.setups.length + options.facts.length + Number(Boolean(options.kind)) + Number(Boolean(legacyName));
   const groups = PATTERN_GROUPS.map((entry) => ({ ...entry, label: entry.kinds.includes("range") ? "박스권" : entry.label,
     kinds: entry.kinds.filter((kind) => !isStructureKind(kind)) })).filter((entry) => entry.kinds.length);
-  return <details className="scanner-advanced-panel classic-pattern-panel" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary><span className="scanner-section-summary-title">차트로 찾기</span><span className="scanner-section-value">{count ? `${count}개 조건` : "제한 없음"}
+  return <details className={`scanner-advanced-panel classic-pattern-panel${embedded ? " is-embedded" : ""}`} open={embedded || open} onToggle={(event) => { if (!embedded) setOpen(event.currentTarget.open); }}>
+    <summary hidden={embedded}><span className="scanner-section-summary-title">차트로 찾기</span><span className="scanner-section-value">{count ? `${count}개 조건` : "제한 없음"}
     </span></summary>
     <div className="classic-pattern-body">
       <div className="chart-analysis-tabs" role="tablist" aria-label="차트 분석 범주" onKeyDown={(event) => {
@@ -83,9 +83,9 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
         const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
         event.preventDefault(); tabs[next].focus(); tabs[next].click();
       }}>
-        {(["setups", "facts", "patterns"] as const).map((value, i) => <button key={value} id={`chart-analysis-tab-${value}`} role="tab" type="button"
+        {(["setups", "facts", "patterns"] as const).filter(value => !embedded || value !== "setups").map((value) => <button key={value} id={`chart-analysis-tab-${value}`} role="tab" type="button"
           aria-selected={tab === value} aria-controls={`chart-analysis-${value}`} tabIndex={tab === value ? 0 : -1}
-          onClick={() => setTab(value)}>{["검색 조합", "추세·위치", "패턴 구조"][i]}</button>)}
+          onClick={() => setTab(value)}>{{ setups: "검색 조합", facts: "추세·위치", patterns: "패턴 구조" }[value]}</button>)}
       </div>
       {tab === "setups" && <section id="chart-analysis-setups" role="tabpanel" aria-labelledby="chart-analysis-tab-setups">
         <div className="chart-setup-grid">{Object.entries(SETUP_LABELS).map(([key, label]) => <div key={key} className={`chart-setup-option${options.setups.includes(key) ? " is-selected" : ""}`}>
@@ -100,18 +100,18 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
       {tab === "facts" && <section id="chart-analysis-facts" role="tabpanel" aria-labelledby="chart-analysis-tab-facts">
         <div className="pattern-family-grid" aria-label="추세와 가격 위치">{(["uptrend", "downtrend", "support", "resistance"] as PatternKind[]).map((kind) => {
           const selected = options.facts.includes(kind) || options.kind === kind;
-          return <button type="button" key={kind} aria-pressed={selected} className={selected ? "is-selected" : ""}
+          return <PublicInfoHint key={kind} label={PATTERN_LABELS[kind]} detail={PATTERN_EXPLANATIONS[kind]} focusable={false}><button type="button" aria-label={`${PATTERN_LABELS[kind]}. ${PATTERN_EXPLANATIONS[kind]}`} aria-pressed={selected} className={selected ? "is-selected" : ""}
             onClick={() => onChange({ ...options, kind: options.kind === kind ? "" : options.kind,
               facts: selected ? options.facts.filter((value) => value !== kind) : [...options.facts, kind] })}>
-            <PatternSchematic kind={kind} compact /><strong>{PATTERN_LABELS[kind]}</strong></button>;
+            <PatternSchematic kind={kind} compact /><strong>{PATTERN_LABELS[kind]}</strong></button></PublicInfoHint>;
         })}</div>
       </section>}
       {tab === "patterns" && <section id="chart-analysis-patterns" role="tabpanel" aria-labelledby="chart-analysis-tab-patterns">
       <div className="pattern-family-grid" aria-label="차트 패턴 종류">
-        {groups.map((entry) => <button key={entry.label} type="button" aria-label={entry.label} className={options.kind && entry.kinds.includes(options.kind) ? "is-selected" : ""} aria-pressed={Boolean(options.kind && entry.kinds.includes(options.kind))}
+        {groups.map((entry) => <PublicInfoHint key={entry.label} label={entry.label} detail={PATTERN_EXPLANATIONS[entry.kinds[0]]} focusable={false}><button type="button" aria-label={entry.label} className={options.kind && entry.kinds.includes(options.kind) ? "is-selected" : ""} aria-pressed={Boolean(options.kind && entry.kinds.includes(options.kind))}
           onClick={() => onChange({ ...options, kind: entry.kinds[0], volume: false })}>
           <PatternSchematic kind={entry.kinds[0]} compact /><strong>{entry.label}</strong>
-        </button>)}
+        </button></PublicInfoHint>)}
       </div>
       {group && !structure && <div className="pattern-subtypes" aria-label="세부 패턴">
         {group.kinds.filter((kind) => !isStructureKind(kind)).map((kind) => <button key={kind} type="button" className={kind === options.kind ? "is-selected" : ""} aria-pressed={kind === options.kind}

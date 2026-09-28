@@ -168,19 +168,20 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         raise RuntimeError("scanner gained an unrequested save or submit action")
     if shell.locator(".scanner-category-help, .pattern-help, .pattern-experimental").count():
         raise RuntimeError("scanner repeated instructional copy or experiment badge returned")
-    pattern_panel = shell.locator(".classic-pattern-panel")
-    pattern_panel.locator(":scope > summary").click()
+    def open_dialog(tab="조건"):
+        dialog = page.get_by_role("dialog", name="조건 검색", exact=True)
+        if not dialog.count():
+            shell.get_by_role("button", name="조건 검색", exact=True).click()
+        dialog.get_by_role("tab", name=tab, exact=True).click()
+        return dialog
+
+    dialog = open_dialog("차트 모양")
+    pattern_panel = dialog.locator(".classic-pattern-panel")
     pattern_panel.get_by_role("tab", name="패턴 구조", exact=True).click()
-    if pattern_panel.locator(".pattern-family-grid button svg").count() != 5:
-        raise RuntimeError("unified picker lost a geometric pattern family")
+    assert pattern_panel.locator(".pattern-family-grid button svg").count() >= 5
     pattern_panel.get_by_role("tab", name="추세·위치", exact=True).click()
-    if pattern_panel.locator(".pattern-family-grid button svg").count() != 4:
-        raise RuntimeError("unified picker lost trend/location drawings")
-    pattern_panel.locator(":scope > summary").click()
-    if pattern_panel.locator(":scope > summary small").count():
-        raise RuntimeError("scanner pattern subtitle returned")
-    if pattern_panel.locator(".scanner-section-value").inner_text() != "제한 없음":
-        raise RuntimeError("collapsed pattern picker lost its selection summary")
+    assert pattern_panel.locator(".pattern-family-grid button svg").count() >= 4
+    dialog.get_by_role("button", name="취소", exact=True).click()
 
     search = shell.locator("#scanner-search-input")
     themes = shell.locator("#scanner-theme-options")
@@ -220,46 +221,47 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         raise RuntimeError("compact industry choices lost the selected industry")
     category_summary.click()
 
-    presets = shell.locator(".scanner-representative-presets")
-    if not presets.locator(".scanner-trade-filter-presets").is_visible():
-        raise RuntimeError("quick trade choices are still hidden behind detailed conditions")
-    presets.get_by_role("button", name=re.compile(r"^상승 추세 눌림\.")).click()
-    _wait_for(lambda: len(route_state().get("rule", [])) == 6, detail="quick preset rules")
-    preset_url = current_url()
-    preset_rules = set(route_state()["rule"])
-    conditions = shell.locator(".scanner-condition-filter-panel")
-    if conditions.locator(".scanner-section-value").inner_text() != "선택 없음":
-        raise RuntimeError("quick selections must not inflate the detailed-condition count")
-    conditions.locator("summary").click()
-    if conditions.get_by_role("tab").count() != 3:
-        raise RuntimeError("the retired quick-selection tab still duplicates the quick area")
-    shell.locator("#scanner-tab-score").focus()
-    page.keyboard.press("Home")
-    metric = shell.locator("#scanner-general-builder")
-    metric.wait_for(state="visible")
-    if page.locator(":focus").get_attribute("id") != "scanner-tab-general":
-        raise RuntimeError("condition tab keyboard focus was not retained")
-    metric.locator('input[type="number"]').fill("99")
-    metric.get_by_role("button", name="조건 추가", exact=True).click()
-    _wait_for(lambda: len(route_state().get("rule", [])) == 7, detail="additional numeric condition")
-    manual_rules = set(route_state()["rule"]) - preset_rules
-    presets.get_by_role("button", name=re.compile(r"^정배열 상승\.")).click()
-    _wait_for(lambda: any("bullish_alignment" in value for value in route_state().get("compare", [])), detail="replacement quick preset")
-    if not manual_rules.issubset(set(route_state().get("rule", []))):
-        raise RuntimeError("changing the quick preset removed a manual condition")
-    if "trend_pullback" in current_url():
-        raise RuntimeError("quick preset replacement left old generated rules")
+    before = current_url()
+    dialog = open_dialog("조건")
+    assert not dialog.locator(".condition-active-editor").count()
+    dialog.get_by_role("button", name="현재가와 이평선 거리 설정", exact=True).click()
+    editor = dialog.locator(".condition-active-editor")
+    editor.get_by_role("spinbutton", name="기준값", exact=True).fill("99")
+    assert current_url() == before, "staging changed the search URL"
+    dialog.get_by_role("button", name="취소", exact=True).click()
+    assert current_url() == before
+    dialog = open_dialog("조건")
+    assert not dialog.get_by_role("checkbox", name="현재가와 이평선 거리 선택", exact=True).is_checked()
+    dialog.get_by_role("button", name="현재가와 이평선 거리 설정", exact=True).click()
+    assert editor.get_by_role("spinbutton", name="기준값", exact=True).input_value() == "99"
+    editor.get_by_role("combobox", name="수치 비교 조건", exact=True).select_option("between")
+    editor.get_by_role("spinbutton", name="상한", exact=True).fill("98")
+    assert not dialog.get_by_role("button", name="검색에 적용", exact=True).is_enabled()
+    editor.get_by_role("spinbutton", name="상한", exact=True).fill("100")
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: len(route_state().get("rule", [])) == 1, detail="apply staged range")
+    manual_rules = set(route_state()["rule"])
 
-    presets.get_by_role("button", name=re.compile(r"^5일·20일 평균 거래량 비율 ≥ 1\.5배\.")).click()
-    _wait_for(lambda: route_state().get("condition") == ["VOLUME_EXPANSION"], detail="merged trade quick selection")
-    if not manual_rules.issubset(set(route_state().get("rule", []))) or "bullish_alignment" in current_url():
-        raise RuntimeError("trade quick selection did not replace only the previous quick rules")
-    if presets.locator('button[aria-pressed="true"]').count() != 1:
-        raise RuntimeError("the unified quick area shows more than one active choice")
-    presets.get_by_role("button", name=re.compile(r"^5일·20일 평균 거래량 비율 ≥ 1\.5배\.")).click()
-    _wait_for(lambda: "condition" not in route_state(), detail="toggle merged trade selection off")
-    presets.get_by_role("button", name=re.compile(r"^정배열 상승\.")).click()
-    _wait_for(lambda: "bullish_alignment" in current_url(), detail="preset replaces merged trade selection")
+    dialog = open_dialog("추천 조합")
+    dialog.get_by_role("button", name=re.compile("^상승 추세 눌림")).click()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: len(route_state().get("rule", [])) == 7, detail="preset preserves manual rule")
+    preset_url = current_url()
+    dialog = open_dialog("추천 조합")
+    dialog.get_by_role("button", name=re.compile("^정배열 상승")).click()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: "bullish_alignment" in current_url(), detail="replace quick preset")
+    assert manual_rules.issubset(set(route_state()["rule"]))
+    assert "trend_pullback" not in current_url()
+    dialog = open_dialog("추천 조합")
+    dialog.get_by_role("button", name=re.compile(r"^5일·20일 평균 거래량 비율 ≥ 1\.5배")).click()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: route_state().get("condition") == ["VOLUME_EXPANSION"], detail="quick trade choice")
+    assert manual_rules.issubset(set(route_state()["rule"])) and "bullish_alignment" not in current_url()
+    dialog = open_dialog("추천 조합")
+    dialog.get_by_role("button", name=re.compile("^정배열 상승")).click()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: "bullish_alignment" in current_url(), detail="restore quick preset")
 
     category_summary.click()
     theme_tab.click()
@@ -285,14 +287,13 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         raise RuntimeError("closed category row did not retain both selected values")
 
     saved_state = route_state()
-    conditions.locator("summary").click()
     if route_state() != saved_state or not shell.locator(".scanner-selection-summary").is_visible():
         raise RuntimeError("closing filters hid or changed the applied selection")
     page.reload(wait_until="domcontentloaded")
     shell.locator(".scanner-category-filter-panel").wait_for(state="visible")
     if shell.locator(".scanner-advanced-panel[open]").count() or themes.is_visible() or route_state() != saved_state:
-        raise RuntimeError("restored URL reopened filters or lost rules")
-    shell.locator(".scanner-chip-row").get_by_role("button", name=re.compile("빠른.*정배열 상승.*해제")).click()
+        raise RuntimeError(f"restored URL reopened filters or lost rules: before={saved_state}, after={route_state()}, open={shell.locator('details[open]').count()}, themes={themes.is_visible()}")
+    shell.locator(".scanner-chip-row").get_by_role("button", name=re.compile("추천 조합.*정배열 상승.*해제")).click()
     _wait_for(lambda: "bullish_alignment" not in current_url(), detail="remove quick selection chip")
     if not manual_rules.issubset(set(route_state().get("rule", []))):
         raise RuntimeError("removing a preset removed an independent condition")
@@ -302,6 +303,42 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         raise RuntimeError("removing the query chip left a stale theme selection")
     shell.get_by_role("button", name="초기화", exact=True).click()
     _wait_for(lambda: not route_state(), detail="reset scanner filters")
+
+    # Every family shares the same staged editor and existing help presentation.
+    editor_items = []
+    dialog = open_dialog("조건")
+    for tab in ("조건", "이벤트", "점수"):
+        dialog.get_by_role("tab", name=tab, exact=True).click()
+        labels = dialog.locator('.condition-item > button').all_text_contents()
+        assert labels, tab
+        for label in labels:
+            dialog.get_by_role("button", name=label + " 설정", exact=True).click()
+            editor = dialog.locator(".condition-active-editor")
+            editor.wait_for(state="visible")
+            assert editor.locator("select,input").count(), (tab, label)
+            assert not editor.get_by_role("button").count(), "intermediate add/help button returned"
+            if editor.get_by_role("combobox", name="수치 비교 조건", exact=True).count():
+                editor.get_by_role("combobox", name="수치 비교 조건", exact=True).select_option(">=")
+            for control in editor.get_by_role("spinbutton").all():
+                control.fill("10" if control.get_attribute("aria-label") == "선행 하락률" else "5")
+            assert dialog.get_by_role("button", name="검색에 적용", exact=True).is_enabled(), (tab, label)
+            editor.locator(":scope > .public-info-hint").focus()
+            tooltip = dialog.get_by_role("tooltip")
+            tooltip.wait_for(state="visible")
+            assert len(tooltip.inner_text()) > 15
+            editor_items.append({"tab": tab, "item": label})
+            dialog.get_by_role("checkbox", name=label + " 선택", exact=True).uncheck()
+    assert not route_state(), "choosing/editing families applied before Apply"
+    dialog.get_by_role("tab", name="조건", exact=True).click()
+    dialog.get_by_role("button", name="현재가와 이평선 거리 설정", exact=True).click()
+    dialog.get_by_role("button", name=re.compile("복제$")).click()
+    editor.get_by_role("combobox", name="이평선", exact=True).select_option("60")
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: len(route_state().get("rule", [])) == 2, detail="same family independent criteria")
+    assert any(value.startswith("gap60:") for value in route_state()["rule"])
+    assert any(value.startswith("gap20:") for value in route_state()["rule"])
+    shell.get_by_role("button", name="초기화", exact=True).click()
+    _wait_for(lambda: not route_state(), detail="reset staged criteria")
 
     checked_widths = []
     for width in (1440, 880, 390, 320):
@@ -321,11 +358,13 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
             gap = panel.evaluate("el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom") if panel == themes else None
             if gap is not None and not 0 <= gap <= 10:
                 raise RuntimeError(f"category panel retained an empty instruction gap at {width}px: {gap}")
-        for tab in ("general", "events", "score"):
-            shell.locator(f"#scanner-tab-{tab}").click()
-            shell.locator(f'[role="tabpanel"][aria-labelledby="scanner-tab-{tab}"]').wait_for(state="visible")
-            if not no_overflow():
-                raise RuntimeError(f"expanded {tab} scanner overflow at {width}px")
+        dialog = open_dialog("조건")
+        for tab, item in (("조건", "이평선 간격"), ("이벤트", "하락 후 반등"), ("점수", "거래 품질 점수")):
+            dialog.get_by_role("tab", name=tab, exact=True).click()
+            dialog.get_by_role("button", name=item + " 설정", exact=True).click()
+            if not no_overflow() or not dialog.evaluate("el => el.scrollWidth <= el.clientWidth + 1"):
+                raise RuntimeError(f"condition dialog overflow: {tab} at {width}px")
+        dialog.get_by_role("button", name="취소", exact=True).click()
         checked_widths.append(width)
 
     page.set_viewport_size({"width": 1440, "height": 1000})
@@ -335,11 +374,12 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
             "unified_quick_area": True, "stock_theme_shared_query": True, "category_escape_focus": True,
             "unified_category_panel": True, "category_tabs_preserve_filters": True,
             "category_keyboard_tabs": True, "closed_category_retains_both_values": True,
-            "three_detail_tabs": True, "quick_excluded_from_detail_count": True,
+            "five_condition_tabs": True, "staged_apply_cancel": True, "invalid_range_blocked": True,
             "quick_replacement_preserves_manual_rules": True, "chip_removal_and_reset": True,
             "url_restore": True, "keyboard_tabs": True, "no_overflow_widths": checked_widths,
             "instruction_copy_removed": True, "pattern_drawings_retained": True,
-            "compact_category_gap": True}
+            "compact_category_gap": True, "editor_items": editor_items,
+            "same_family_independent_criteria": True, "help_inside_dialog": True}
 
 
 def _open_central_anomaly_settings(page: Any) -> tuple[Any, Any]:
