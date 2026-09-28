@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PublicInfoHint } from "@shared/components/PublicInfoHint";
+import { PublicInfoHint } from "./ConditionInfoHint";
 import {
   DEFAULT_PATTERN_OPTIONS, PATTERN_GROUPS, PATTERN_LABELS, displayPatternDate, isStructureKind,
   patternStageLabel, SETUP_LABELS, hasChartSelection, type PatternKind, type PatternObservation, type PatternOptions,

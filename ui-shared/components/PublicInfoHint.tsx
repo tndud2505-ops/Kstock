@@ -136,7 +136,7 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
           <strong>{label}</strong>
           <div>{detail}</div>
         </div>,
-        hintRef.current?.closest("dialog") ?? document.body,
+        document.body,
       )
     : null;
 

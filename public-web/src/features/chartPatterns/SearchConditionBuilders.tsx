@@ -1,4 +1,4 @@
-import { PublicInfoHint } from "@shared/components/PublicInfoHint";
+import { PublicInfoHint } from "./ConditionInfoHint";
 import {
   COMPARISON_FIELD_LABELS, MA_PERIODS, METRIC_FAMILIES, metricParameters, metricField,
   NUMERIC_FIELD_CONFIG, OPERATOR_LABELS,

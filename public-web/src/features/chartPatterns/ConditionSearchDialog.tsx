@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { PublicInfoHint } from "@shared/components/PublicInfoHint";
+import { PublicInfoHint } from "./ConditionInfoHint";
 import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, selectEventItem } from "./SearchConditionBuilders";
 import { CONDITION_ITEMS } from "./SearchConditionPicker";
