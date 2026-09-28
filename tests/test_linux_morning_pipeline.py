@@ -1421,6 +1421,7 @@ class PublicOnlySourceSnapshotTest(unittest.TestCase):
             private.parent.mkdir()
             private.write_text("unchanged = True\n", encoding="utf-8")
             git("add", "--", "public-web", "domains")
+            git("update-index", "--add", "--cacheinfo", "160000," + "a" * 40 + ",.workbench/external/reference")
             git("commit", "-m", "baseline")
             baseline = git("rev-parse", "HEAD")
             public.write_text("export const version = 2;\n", encoding="utf-8")

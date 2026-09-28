@@ -69,7 +69,11 @@ def prepare_identity(git_dir: Path, source: Path, target: str, baseline: str, di
     git = ['git', f'--git-dir={git_dir}']
     objects = {target, run(git + ['rev-parse', f'{target}^{{tree}}'])}
     for line in run(git + ['ls-tree', '-r', '-t', target]).splitlines():
-        objects.add(line.split('\t', 1)[0].split()[2])
+        mode, kind, object_id = line.split('\t', 1)[0].split()
+        # Gitlinks name commits owned by another repository. Keep their tree
+        # entries, but do not try to pack unavailable external commit objects.
+        if mode != '160000':
+            objects.add(object_id)
     run(git + ['pack-objects', str(snapshot / 'objects/pack/pack')], data='\n'.join(sorted(objects))+'\n')
     (snapshot / 'shallow').write_text(target+'\n', encoding='utf-8', newline='\n')
     dest = ['git', f'--git-dir={snapshot}', f'--work-tree={source}']
