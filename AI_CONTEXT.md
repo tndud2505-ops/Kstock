@@ -1,5 +1,15 @@
 # KIWOM AI Context
 
+## September 29 public ad coverage
+
+Eligible list routes use one approved 320x50 AdFit placement below the header
+below 1360px, and retain the existing 160x600 rail on wider screens. Full stock
+charts retain their own thin placement. Query/filter changes must not remount
+ads. The inline placement collapses on no-fill and is omitted when usable
+viewport width is below 320px; never scale or crop a registered creative.
+Cloudflare visits/soft-navigation page views are not AdFit viewable impressions.
+See `docs/daily_history/2026-09-29.md` for the diagnosis and validation scope.
+
 ## September 21 chart static integration
 
 Chart detection is a data-export task, not a visitor-side scan. The public reader

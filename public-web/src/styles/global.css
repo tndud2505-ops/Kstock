@@ -10230,6 +10230,13 @@ body.is-table-column-resizing {
   padding: 0;
 }
 
+.public-list-ad-container {
+  /* Keep the approved 320px creative at its native size on small phones. */
+  width: max(100%, 320px);
+  margin-inline: min(0px, calc((100% - 320px) / 2));
+  padding-block: 8px;
+}
+
 .public-chart-ad-badge {
   position: absolute;
   left: 4px;

@@ -6,6 +6,7 @@ import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitBanner, useDesktopAdFitVisibility } from "./KakaoAdFitBanner";
+import { KakaoAdFitInlineBanner } from "./KakaoAdFitInlineBanner";
 import { fetchPublicDataManifest, latestPublicDataTimestamp } from "../api/publicDataMeta";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
 import { formatDateOnly, formatDateTime } from "@shared/utils/formatters";
@@ -224,6 +225,12 @@ export function AppLayout() {
           profileFingerprint={parameterProfileFingerprint}
         />
       </header>
+      {showAd && !isDesktopAdVisible ? (
+        <KakaoAdFitInlineBanner
+          key={`compact:${location.pathname}`}
+          pageKey={location.pathname}
+        />
+      ) : null}
       <div className="public-mobile-nav-shell" ref={mobileMoreRef}>
         <nav className="public-mobile-nav" aria-label="주요 메뉴">
           {mobilePrimaryNavItems.map((item) => {
