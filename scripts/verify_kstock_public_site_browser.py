@@ -160,8 +160,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
 
     page.goto(origin, wait_until="domcontentloaded")
     shell = page.locator(".scanner-public-control-shell")
-    shell.locator(".scanner-category-filter-panel").wait_for(state="visible")
-    shell.locator('#scanner-industry-options button[aria-pressed]').first.wait_for(state="attached")
+    shell.get_by_role("button", name="조건 검색", exact=True).wait_for(state="visible")
     if shell.locator(".scanner-advanced-panel[open]").count():
         raise RuntimeError("scanner option lists must start collapsed")
     if shell.locator('button', has_text=re.compile("프리셋 저장|이 조건으로 검색하기")).count():
@@ -184,42 +183,26 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     dialog.get_by_role("button", name="취소", exact=True).click()
 
     search = shell.locator("#scanner-search-input")
-    themes = shell.locator("#scanner-theme-options")
-    category = shell.locator(".scanner-category-filter-panel")
-    category_summary = category.locator("summary")
-    theme_tab = category.locator("#scanner-category-tab-theme")
-    industry_tab = category.locator("#scanner-category-tab-industry")
-    industry = category.locator("#scanner-industry-panel")
-    if themes.is_visible() or shell.locator(".scanner-theme-filter-panel, .scanner-theme-toggle, .scanner-industry-filter-panel").count():
-        raise RuntimeError("theme and industry choices must share one collapsed category panel")
-    category_summary.click()
-    theme_tab.click()
-    if industry.is_visible():
-        raise RuntimeError("both category lists are visible at once")
-    themes.get_by_role("button", name="반도체", exact=True).click()
-    _wait_for(lambda: route_state().get("q") == ["반도체"], detail="theme uses the existing search field")
-    if search.input_value() != "반도체":
-        raise RuntimeError("theme selection is disconnected from the stock search")
+    assert not shell.locator(".scanner-category-filter-panel").count()
+    dialog = open_dialog("테마·산업군")
+    themes = dialog.get_by_role("region", name="테마 선택", exact=True)
+    industry = dialog.get_by_role("region", name="산업군 선택", exact=True)
+    themes.get_by_role("checkbox", name="반도체", exact=True).check()
+    assert not route_state().get("q"), "category draft changed the URL before apply"
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+    _wait_for(lambda: route_state().get("q") == ["반도체"], detail="theme uses existing search")
+    assert search.input_value() == "반도체"
     search.fill("005930")
     _wait_for(lambda: route_state().get("q") == ["005930"], detail="stock search replaces theme query")
-    if themes.locator('button[aria-pressed="true"]').count():
-        raise RuntimeError("typing a stock leaves an unrelated theme selected")
-    themes.get_by_role("button", name="반도체", exact=True).focus()
-    page.keyboard.press("Escape")
-    if themes.is_visible() or not category_summary.evaluate("el => el === document.activeElement"):
-        raise RuntimeError("category Escape did not close the choices and restore focus")
+    dialog = open_dialog("테마·산업군")
+    assert themes.get_by_role("checkbox", name="반도체", exact=True).is_checked() is False
+    dialog.get_by_role("button", name="취소", exact=True).click()
     search.fill("")
     _wait_for(lambda: "q" not in route_state(), detail="clear stock/theme query")
-
-    category_summary.click()
-    industry_tab.click()
-    industry.locator(".scanner-industry-more").click()
-    industry.get_by_role("button", name=re.compile(r"^소프트웨어\s*\d")).click()
+    dialog = open_dialog("테마·산업군")
+    industry.get_by_role("checkbox", name=re.compile(r"^소프트웨어\s*\d")).check()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     _wait_for(lambda: route_state().get("industry") == ["software"], detail="industry filter URL")
-    industry.locator(".scanner-industry-more").click()
-    if industry.locator('button[aria-pressed="true"]').count() != 1:
-        raise RuntimeError("compact industry choices lost the selected industry")
-    category_summary.click()
 
     before = current_url()
     dialog = open_dialog("조건")
@@ -276,43 +259,36 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     _wait_for(lambda: "bullish_alignment" in current_url(), detail="toggle recommendation on again")
 
-    category_summary.click()
-    theme_tab.click()
-    themes.get_by_role("button", name="반도체", exact=True).click()
+    dialog = open_dialog("테마·산업군")
+    themes.get_by_role("checkbox", name="반도체", exact=True).check()
+    dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     _wait_for(lambda: route_state().get("q") == ["반도체"], detail="theme combined with independent filters")
-    if route_state().get("industry") != ["software"] or not manual_rules.issubset(set(route_state().get("rule", []))):
-        raise RuntimeError("theme selection removed industry or manual filters")
+    assert route_state().get("industry") == ["software"] and manual_rules.issubset(set(route_state().get("rule", [])))
     before_tab_switch = route_state()
-    industry_tab.click()
-    if themes.is_visible() or not industry.is_visible() or route_state() != before_tab_switch:
-        raise RuntimeError("switching category tabs changed filters or did not switch the visible list")
-    industry_tab.focus()
+    dialog = open_dialog("테마·산업군")
+    dialog.get_by_role("tab", name="테마·산업군", exact=True).focus()
     page.keyboard.press("Home")
-    if not theme_tab.evaluate("el => el === document.activeElement") or theme_tab.get_attribute("aria-selected") != "true":
-        raise RuntimeError("category keyboard navigation did not activate the theme tab")
+    assert dialog.get_by_role("tab", name="추천 조합", exact=True).get_attribute("aria-selected") == "true"
     page.keyboard.press("End")
-    if not industry_tab.evaluate("el => el === document.activeElement") or industry_tab.get_attribute("aria-selected") != "true":
-        raise RuntimeError("category keyboard navigation did not activate the industry tab")
-    if route_state() != before_tab_switch:
-        raise RuntimeError("category keyboard navigation changed filter rules")
-    category_summary.click()
-    if "반도체" not in category_summary.inner_text() or "소프트웨어" not in category_summary.inner_text():
-        raise RuntimeError("closed category row did not retain both selected values")
+    assert dialog.get_by_role("tab", name="테마·산업군", exact=True).get_attribute("aria-selected") == "true"
+    dialog.get_by_role("button", name="전체 해제", exact=True).click()
+    dialog.get_by_role("button", name="취소", exact=True).click()
+    assert route_state() == before_tab_switch, "cancel changed applied conditions"
 
     saved_state = route_state()
     if route_state() != saved_state or not shell.locator(".scanner-selection-summary").is_visible():
         raise RuntimeError("closing filters hid or changed the applied selection")
     page.reload(wait_until="domcontentloaded")
-    shell.locator(".scanner-category-filter-panel").wait_for(state="visible")
-    if shell.locator(".scanner-advanced-panel[open]").count() or themes.is_visible() or route_state() != saved_state:
+    shell.get_by_role("button", name="조건 검색", exact=True).wait_for(state="visible")
+    if page.get_by_role("dialog").count() or route_state() != saved_state:
         raise RuntimeError(f"restored URL reopened filters or lost rules: before={saved_state}, after={route_state()}, open={shell.locator('details[open]').count()}, themes={themes.is_visible()}")
     shell.locator(".scanner-chip-row").get_by_role("button", name=re.compile("추천 조합.*정배열 상승.*해제")).click()
     _wait_for(lambda: "bullish_alignment" not in current_url(), detail="remove quick selection chip")
     if not manual_rules.issubset(set(route_state().get("rule", []))):
         raise RuntimeError("removing a preset removed an independent condition")
-    shell.locator(".scanner-chip-row").get_by_role("button", name=re.compile("검색: 반도체.*해제")).click()
+    shell.locator(".scanner-chip-row").get_by_role("button", name=re.compile("테마: 반도체.*해제")).click()
     _wait_for(lambda: "q" not in route_state(), detail="remove combined stock/theme chip")
-    if search.input_value() or "반도체" in category_summary.inner_text():
+    if search.input_value():
         raise RuntimeError("removing the query chip left a stale theme selection")
     shell.get_by_role("button", name="초기화", exact=True).click()
     _wait_for(lambda: not route_state(), detail="reset scanner filters")
@@ -391,20 +367,12 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     for width in (1440, 880, 390, 320):
         page.set_viewport_size({"width": width, "height": 1000 if width > 720 else 844})
         page.goto(preset_url, wait_until="domcontentloaded")
-        shell.locator(".scanner-category-filter-panel").wait_for(state="visible")
-        shell.locator('#scanner-industry-options button[aria-pressed]').first.wait_for(state="attached")
+        shell.get_by_role("button", name="조건 검색", exact=True).wait_for(state="visible")
         if shell.locator(".scanner-advanced-panel[open]").count() or not no_overflow():
             raise RuntimeError(f"compact scanner overflow/auto-expansion at {width}px")
-        for summary in shell.locator(".scanner-advanced-panel > summary").all():
-            summary.click()
-        for tab, panel in ((theme_tab, themes), (industry_tab, industry)):
-            tab.click()
-            panel.wait_for(state="visible")
-            if not no_overflow():
-                raise RuntimeError(f"category tab overflow at {width}px")
-            gap = panel.evaluate("el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom") if panel == themes else None
-            if gap is not None and not 0 <= gap <= 10:
-                raise RuntimeError(f"category panel retained an empty instruction gap at {width}px: {gap}")
+        dialog = open_dialog("테마·산업군")
+        if not no_overflow() or not dialog.evaluate("el => el.scrollWidth <= el.clientWidth + 1"):
+            raise RuntimeError(f"category dialog overflow at {width}px")
         dialog = open_dialog("조건")
         for tab, item in (("조건", "이평선 간격"), ("이벤트", "하락 후 반등"), ("점수", "거래 품질 점수")):
             dialog.get_by_role("tab", name=tab, exact=True).click()

@@ -1,0 +1,48 @@
+import type { ReactNode } from "react";
+import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidence";
+import { RuleHelp } from "./SearchConditionBuilders";
+import { displayPatternDate } from "./patternPresentation";
+
+export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onSelectDate, asOf, help }: {
+  item: SearchChartEvidence; checked: boolean; onToggle: (visible: boolean) => void;
+  onOnly?: () => void; onSelectDate?: (id: string, date: string) => void; asOf: string; help?: ReactNode;
+}) {
+  const drawable = hasPriceGeometry(item);
+  const latest = item.observations?.[item.observations.length - 1];
+  const dateLabel = item.group === "events" ? "발생일" : "충족일";
+  return <article className="search-result-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
+    {drawable ? <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} /> : <span className="search-result-no-plot" aria-hidden="true">·</span>}
+    <details className="search-result-disclosure" onToggle={event => { if (event.currentTarget.open && drawable) onToggle(true); }}>
+      <summary><span className="search-result-title">{item.label.replace(/ · 최신 (일봉|자료) 기준$/, "")}</span>
+        <span className="search-result-current">{latest ? latest.value : item.explanation}</span><span className="search-result-chevron" aria-hidden="true">›</span>
+      </summary>
+      <div className="search-result-expanded">
+        <div className="search-result-display-actions">
+          <span className="search-result-numeric-only">{drawable ? "차트 근거" : "수치 근거"}</span>
+          {item.help && <RuleHelp detail={item.help} label={`${item.label} 도움말`} />}
+          {drawable && onOnly && <button type="button" aria-label={`${item.label}만 표시`} onClick={onOnly}>이 조건만</button>}
+        </div>
+        {item.matchedDates && item.matchedDates.length > 1 && <label className="search-result-date">{dateLabel}
+          <select aria-label={`${item.label} ${dateLabel}`} value={item.selectedDate} onChange={event => onSelectDate?.(item.id, event.target.value)}>
+            {item.matchedDates.map(match => <option key={match.date} value={match.date}>{displayPatternDate(match.date)}</option>)}
+          </select>
+        </label>}
+        {latest && <p className="search-result-summary">{item.explanation}</p>}
+        {item.observations?.length ? <dl className="search-result-observations">{item.observations.map((entry, i) => <div key={i}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}</dl> : null}
+        {item.overlay?.readouts?.filter(readout => readout.bars?.length).map((readout, i) => {
+          const maximum = Math.max(1, ...readout.bars!.map(bar => bar.value)), unit = readout.barUnit || "주";
+          return <figure className="search-result-bars" key={i} aria-label={`${readout.label} 비교 · ${item.selectedDate ? displayPatternDate(item.selectedDate) : asOf} 기준`}>
+            <figcaption>{item.selectedDate ? displayPatternDate(item.selectedDate) : asOf} · 같은 {unit} 척도</figcaption>
+            {readout.bars!.map(bar => <div className="search-result-bar" key={bar.label}>
+              <span>{bar.label}</span><strong>{bar.value.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}{unit}</strong>
+              <span className="search-result-bar-track" aria-hidden="true"><i style={{ width: `${Math.max(0, bar.value) / maximum * 100}%` }} /></span>
+            </div>)}
+            {readout.context && <p>{readout.context}</p>}
+          </figure>;
+        })}
+        {item.details && <p className="search-result-proof">{item.details}</p>}
+        {help}
+      </div>
+    </details>
+  </article>;
+}

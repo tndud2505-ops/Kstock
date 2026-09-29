@@ -1,10 +1,12 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-28
+Last updated: 2026-09-29
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-29 — search and chart presentation](2026-09-29.md): Staged condition search, independent recommendation selection, responsive ad coverage, automatic chart-analysis tab, compact evidence lists and theme/industry relocation.
 
 - [2026-09-28 — production version mismatch](2026-09-28.md): Read-only checks
   confirmed www/apex and the AWS public publisher still use source16c02022,

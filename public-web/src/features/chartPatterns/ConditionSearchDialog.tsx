@@ -13,6 +13,7 @@ import "./conditionSearchDialog.css";
 import { mergeRecommendationRules, ruleIdentity, ruleSources, withSources, recommendationKeys, conflictingRuleIds, MANUAL_SOURCE, type ConditionSources } from "./recommendationSelection";
 
 export type ConditionSelection = {
+  query: string; groupKey: string;
   patternName: string; classicPattern: PatternOptions;
   quickPatternRules: { sourceKey: string; patternName: string }[];
   selectedChartConditions: string[]; metricRules: StoredNumericRule[];
@@ -23,13 +24,14 @@ export type SearchPreset = {
   key: string; label: string; detail: string; patternName: string;
   chartConditions?: string[]; metricRules: StoredNumericRule[]; comparisonRules: StoredLineRule[];
 };
-type Section = "quick" | "general" | "events" | "chart" | "score";
+type Section = "quick" | "general" | "events" | "chart" | "score" | "category";
 type Entry = { id: number } & (
   { kind: "metric"; value: StoredNumericRule } | { kind: "line"; value: StoredLineRule } | { kind: "event"; value: SearchEventRule }
 );
 const SECTIONS: { key: Section; label: string }[] = [
   { key: "quick", label: "추천 조합" }, { key: "general", label: "조건" },
   { key: "events", label: "이벤트" }, { key: "chart", label: "차트 모양" }, { key: "score", label: "점수" },
+  { key: "category", label: "테마·산업군" },
 ];
 const sectionOf = (entry: Entry): Section => entry.kind === "event" || entry.kind === "line" && entry.value.operator.startsWith("cross_")
   ? "events" : entry.kind === "metric" && isScoreField(entry.value.field) ? "score" : "general";
@@ -49,8 +51,9 @@ function conditionHelp(entry: Entry) {
   return `${meaning} ${NUMERIC_FIELD_CONFIG[rule.field].detail} ${rule.recentDays ? `${metricChipLabel(rule)}. 이전 링크의 충족 기간과 현재 상태 제한을 유지합니다. 과거의 현재가는 해당 거래일의 종가입니다.` : isScoreField(rule.field) ? "최신 공개 점수 기준입니다." : "최신 확정 일봉 기준이며 현재가는 해당 일봉의 종가입니다."}`;
 }
 
-export function ConditionSearchDialog({ initial, presets, quickConditions, onApply, onClose }: {
+export function ConditionSearchDialog({ initial, presets, quickConditions, themes, industries, onApply, onClose }: {
   initial: ConditionSelection; presets: SearchPreset[]; quickConditions: { key: string; label: string; detail: string }[];
+  themes: { query: string; label: string }[]; industries: { value: string; label: string; count: number }[];
   onApply: (value: ConditionSelection) => void; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -162,7 +165,8 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
   const primaryTypes = [...new Set([selection.patternName, ...selection.quickPatternRules.map(rule => rule.patternName)].filter(Boolean))];
   const patternConflict = primaryTypes.length > 1;
   const volatilityConflict = selection.selectedChartConditions.includes("VOLATILITY_EXPANSION") && [...primaryTypes, ...selection.classicPattern.setups].some(type => ["EARLY_TURN", "TIGHT_BASE"].includes(type));
-  const count = mergeRecommendationRules(entries.filter(e => e.kind !== "event").map(e => e.value as StoredNumericRule | StoredLineRule)).length + entries.filter(e => e.kind === "event").length + selection.selectedChartConditions.length + patternRows.length + primaryTypes.length;
+  const selectedTheme = themes.find(theme => theme.query === selection.query);
+  const count = mergeRecommendationRules(entries.filter(e => e.kind !== "event").map(e => e.value as StoredNumericRule | StoredLineRule)).length + entries.filter(e => e.kind === "event").length + selection.selectedChartConditions.length + patternRows.length + primaryTypes.length + Number(Boolean(selection.query.trim())) + Number(Boolean(selection.groupKey));
   const invalid = entries.some(entry => !validEntry(entry));
   const apply = () => {
     if (invalid) return;
@@ -191,6 +195,22 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
           aria-controls="condition-dialog-content" tabIndex={section === item.key ? 0 : -1} onClick={() => changeSection(item.key)}>{item.label}</button>)}
       </div>
       <div className="condition-dialog-content" id="condition-dialog-content" role="tabpanel" aria-labelledby={`condition-nav-${section}`}>
+        {section === "category" && <div className="condition-category-list">
+          <input className="condition-item-search" type="search" aria-label="테마·산업군 찾기" placeholder="테마·산업군 찾기" value={query} onChange={event => setQuery(event.target.value)} />
+          <section aria-label="테마 선택"><h3>테마</h3>
+            {themes.filter(theme => theme.label.includes(query.trim())).map(theme => <label key={theme.query}>
+              <input type="checkbox" checked={selectedTheme?.query === theme.query} onChange={() => setSelection(prev => ({ ...prev, query: prev.query === theme.query ? "" : theme.query }))} />
+              <span>{theme.label}</span>
+            </label>)}
+          </section>
+          <section aria-label="산업군 선택"><h3>산업군</h3>
+            {industries.filter(industry => industry.label.includes(query.trim())).map(industry => <label key={industry.value}>
+              <input type="checkbox" checked={selection.groupKey === industry.value} onChange={() => setSelection(prev => ({ ...prev, groupKey: prev.groupKey === industry.value ? "" : industry.value }))} />
+              <span>{industry.label}</span><small>{industry.count.toLocaleString("ko-KR")}개</small>
+            </label>)}
+          </section>
+          {query && ![...themes, ...industries].some(item => item.label.includes(query.trim())) && <p role="status">일치하는 테마·산업군이 없습니다.</p>}
+        </div>}
         {section === "quick" && <div className="condition-choice-grid condition-preset-grid">
           {presets.map(item => <PublicInfoHint key={item.key} label={item.label} detail={item.detail} focusable={false}>
             <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} aria-pressed={presetKeys.has(item.key)} onClick={() => choosePreset(item)}>{item.label}<span aria-hidden="true">{presetKeys.has(item.key) ? "✓" : "+"}</span></button>
@@ -240,9 +260,11 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, onApp
           legacyName={selection.patternName || undefined} onClearLegacy={() => setSelection(prev => ({ ...prev, patternName: "" }))} />}
         {count > 0 && <section className="condition-selected" aria-label="선택한 조건">
           <div className="condition-selected-heading"><span>선택한 조건 <strong>{count}</strong></span><button type="button" onClick={() => {
-            setEntries([]); setActiveId(null); setSelection({ patternName: "", classicPattern: { ...DEFAULT_PATTERN_OPTIONS }, quickPatternRules: [], selectedChartConditions: [], conditionSources: {}, metricRules: [], comparisonRules: [], eventRules: [] });
+            setEntries([]); setActiveId(null); setSelection({ query: "", groupKey: "", patternName: "", classicPattern: { ...DEFAULT_PATTERN_OPTIONS }, quickPatternRules: [], selectedChartConditions: [], conditionSources: {}, metricRules: [], comparisonRules: [], eventRules: [] });
           }}>전체 해제</button></div>
           {(patternConflict || volatilityConflict || conflicts.size > 0) && <p className="condition-conflict" role="status">함께 충족할 수 없는 조건이 있습니다. 선택은 유지되며 검색 결과가 없을 수 있습니다.</p>}
+          {selection.query.trim() && <div className="condition-selected-row"><span className="condition-selected-type">{selectedTheme ? "테마" : "검색어"}</span><span>{selectedTheme?.label || selection.query}</span><button type="button" aria-label={selectedTheme ? "테마 해제" : "검색어 해제"} onClick={() => setSelection(prev => ({ ...prev, query: "" }))}>×</button></div>}
+          {selection.groupKey && <div className="condition-selected-row"><span className="condition-selected-type">산업군</span><span>{industries.find(item => item.value === selection.groupKey)?.label || selection.groupKey}</span><button type="button" aria-label="산업군 해제" onClick={() => setSelection(prev => ({ ...prev, groupKey: "" }))}>×</button></div>}
           {chosenPresets.map(preset => <div className="condition-selected-row" key={preset.key}><span className="condition-selected-type">추천 조합</span><details className="condition-composition"><summary>{preset.label}{patternConflict && preset.patternName ? " · 차트 유형 충돌" : ""}</summary>
             <ul>{entries.filter(entry => entry.kind !== "event" && ruleSources(entry.value).includes(preset.key)).map(entry => <li key={entry.id}><button type="button" onClick={() => { setSection(sectionOf(entry)); setActiveId(entry.id); setQuery(""); }}>{entryLabel(entry)}</button>{entry.kind !== "event" && conflicts.has(ruleIdentity(entry.value)) && <span className="condition-conflict"> · 조건 충돌</span>}</li>)}
               {selection.quickPatternRules.filter(rule => rule.sourceKey === preset.key).map(rule => <li key={rule.patternName}>{SETUP_LABELS[rule.patternName] || rule.patternName} · 차트 유형 <button type="button" aria-label={`${preset.label}의 차트 유형 조건 해제`} onClick={() => setSelection(prev => ({ ...prev, quickPatternRules: prev.quickPatternRules.filter(item => item !== rule) }))}>해제</button></li>)}

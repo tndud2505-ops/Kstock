@@ -55,7 +55,6 @@ import {
 
 const SCANNER_PAGE_SIZE = 20;
 const PAGE_NUMBER_WINDOW = 5;
-const INDUSTRY_COLLAPSED_LIMIT = 6;
 const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "chart_type_score", "trend_structure_score", "quality_score"] as const;
 const DEFAULT_ANOMALY_MAX_PENALTY = 0;
 
@@ -853,11 +852,7 @@ export function ScannerPage() {
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialRouteState.sortDirection);
   // Disclosure state is independent of the filter URL: restoring a selection
   // must not reopen long option lists and push the results below the fold.
-  const [isCategoryFilterOpen, setIsCategoryFilterOpen] = useState(false);
-  const categorySummaryRef = useRef<HTMLElement>(null);
-  const [categoryTab, setCategoryTab] = useState<"theme" | "industry">(initialRouteState.groupKey ? "industry" : "theme");
   const [conditionDialogOpen, setConditionDialogOpen] = useState(false);
-  const [showAllIndustries, setShowAllIndustries] = useState(false);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
   const [comparisonRules, setComparisonRules] = useState<ComparisonRule[]>(initialRouteState.comparisonRules);
@@ -1210,8 +1205,6 @@ export function ScannerPage() {
   }, [rows]);
   const populatedGroups = groupCounts.map((group) => group.value);
   const industryOptions = uniqueValues([...(filters?.industry_options ?? []), ...(filters?.group_keys ?? []), ...populatedGroups]);
-  const compactIndustryButtons = groupCounts.filter((group, index) => index < INDUSTRY_COLLAPSED_LIMIT || group.value === groupKey);
-  const visibleIndustryButtons = showAllIndustries ? groupCounts : compactIndustryButtons;
   const selectedTheme = TOPIC_QUICK_SEARCHES.find((topic) => normalizeSearchToken(query) === normalizeSearchToken(topic.query));
   const matchedIndustry = deferredQuery
     ? industryOptions.find((industry) => normalizeSearchToken(industry) === compactQuery || normalizeSearchToken(industry).includes(compactQuery))
@@ -1247,7 +1240,7 @@ export function ScannerPage() {
       clear: () => setClassicPattern((prev) => ({ ...prev, facts: prev.facts.filter((value) => value !== fact) })) })),
     classicPattern.kind ? { key: "classic-pattern", label: `모양: ${CLASSIC_PATTERN_LABELS[classicPattern.kind]} · ${classicPattern.lookback}봉 / 최근 ${classicPattern.recent}봉${classicPattern.volume ? " · 거래량 1.5배" : ""}`, sourceLabel: "패턴", tone: "chart" as const, clear: () => setClassicPattern((prev) => ({ ...prev, kind: "", volume: false })) } : null,
     groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKey("") } : null,
-    deferredQuery ? { key: "query", label: `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
+    deferredQuery ? { key: "query", label: selectedTheme ? `테마: ${selectedTheme.label}` : `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
     patternName ? { key: "pattern", label: `이전 검색 조건: ${formatPatternLabel(patternName)}`, sourceLabel: "호환", tone: "chart" as const, clear: () => setPatternName("") } : null,
     ...activeQuickPresets.map(preset => ({
       key: `quick-preset-${preset.key}`, label: preset.label, sourceLabel: "추천 조합", tone: "quick" as const,
@@ -1567,129 +1560,15 @@ export function ScannerPage() {
           mobileSort={mobileSortControls}
         >
 
-          <details
-            className="scanner-advanced-panel scanner-category-filter-panel"
-            open={isCategoryFilterOpen}
-            onToggle={(event) => setIsCategoryFilterOpen(event.currentTarget.open)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || !isCategoryFilterOpen) return;
-              event.preventDefault();
-              setIsCategoryFilterOpen(false);
-              categorySummaryRef.current?.focus();
-            }}
-          >
-            <summary ref={categorySummaryRef} aria-label={`테마·산업군 ${isCategoryFilterOpen ? "접기" : "펼치기"}`}>
-              <span className="scanner-section-summary-title">테마·산업군</span>
-              <span className={`scanner-section-value${selectedTheme || groupKey ? " is-selected" : ""}`}>
-                {[selectedTheme ? `테마: ${selectedTheme.label}` : "", groupKey ? `산업군: ${formatCategoryLabel(groupKey)}` : ""].filter(Boolean).join(" · ") || "전체"}
-              </span>
-            </summary>
-            <div className="scanner-workbench-panel">
-              <div
-                className="scanner-category-tabs"
-                role="tablist"
-                aria-label="테마·산업군 분류"
-                onKeyDown={(event) => {
-                  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-                  const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
-                  if (current < 0) return;
-                  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
-                    : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-                  event.preventDefault();
-                  tabs[next].focus();
-                  tabs[next].click();
-                }}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  id="scanner-category-tab-theme"
-                  aria-selected={categoryTab === "theme"}
-                  aria-controls="scanner-theme-options"
-                  tabIndex={categoryTab === "theme" ? 0 : -1}
-                  onClick={() => setCategoryTab("theme")}
-                >
-                  테마{selectedTheme ? <span className="scanner-category-applied">1</span> : null}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="scanner-category-tab-industry"
-                  aria-selected={categoryTab === "industry"}
-                  aria-controls="scanner-industry-panel"
-                  tabIndex={categoryTab === "industry" ? 0 : -1}
-                  onClick={() => setCategoryTab("industry")}
-                >
-                  산업군{groupKey ? <span className="scanner-category-applied">1</span> : null}
-                </button>
-              </div>
-              <div
-                id="scanner-theme-options"
-                className="scanner-category-options"
-                role="tabpanel"
-                aria-labelledby="scanner-category-tab-theme"
-                hidden={categoryTab !== "theme"}
-                tabIndex={0}
-              >
-                <div className="scanner-topic-buttons" role="group" aria-label="테마 선택">
-                  {TOPIC_QUICK_SEARCHES.map((topic) => (
-                    <button
-                      key={topic.query}
-                      type="button"
-                      className={selectedTheme?.query === topic.query ? "is-active" : ""}
-                      aria-pressed={selectedTheme?.query === topic.query}
-                      onClick={() => setQuery(topic.query)}
-                    >
-                      <strong>{topic.label}</strong>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div
-                id="scanner-industry-panel"
-                className="scanner-category-options"
-                role="tabpanel"
-                aria-labelledby="scanner-category-tab-industry"
-                hidden={categoryTab !== "industry"}
-                tabIndex={0}
-              >
-              <div className="scanner-topic-buttons" id="scanner-industry-options" role="group" aria-label="산업군 선택">
-                {visibleIndustryButtons.map(({ value: industry, count }) => (
-                  <button
-                    key={industry}
-                    type="button"
-                    className={groupKey === industry ? "is-active" : ""}
-                    aria-pressed={groupKey === industry}
-                    onClick={() => setGroupKey((current) => current === industry ? "" : industry)}
-                  >
-                    <strong>{formatCategoryLabel(industry)}</strong>
-                    <span>{`${formatInteger(count)}개`}</span>
-                  </button>
-                ))}
-                {groupCounts.length > INDUSTRY_COLLAPSED_LIMIT ? (
-                  <button
-                    type="button"
-                    className="scanner-industry-more"
-                    aria-expanded={showAllIndustries}
-                    aria-controls="scanner-industry-options"
-                    onClick={() => setShowAllIndustries((value) => !value)}
-                  >
-                    <strong>{showAllIndustries ? "간단히 보기" : `전체 ${formatInteger(groupCounts.length)}개 보기`}</strong>
-                    <span>{showAllIndustries ? "접기" : `+${formatInteger(groupCounts.length - compactIndustryButtons.length)}개`}</span>
-                  </button>
-                ) : null}
-              </div>
-              </div>
-            </div>
-          </details>
-
         {conditionDialogOpen && <ConditionSearchDialog
-          initial={{ patternName, classicPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
+          initial={{ query, groupKey, patternName, classicPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
+          themes={TOPIC_QUICK_SEARCHES}
+          industries={groupCounts.map(item => ({ ...item, label: formatCategoryLabel(item.value) }))}
           presets={CHART_FILTER_PRESETS}
           quickConditions={chartConditionOptions.map(key => ({ key, label: formatPublicChartCondition(key), detail: CHART_CONDITION_HELP[key] || "차트 유형과 함께 확인하는 보조 조건입니다." }))}
           onClose={() => setConditionDialogOpen(false)}
           onApply={value => {
+            setQuery(value.query); setGroupKey(value.groupKey);
             setPatternName(value.patternName); setClassicPattern(value.classicPattern);
             setQuickPatternRules(value.quickPatternRules); setSelectedChartConditions(value.selectedChartConditions); setConditionSources(value.conditionSources ?? {});
             setMetricRules(value.metricRules); setComparisonRules(value.comparisonRules); setEventRules(value.eventRules);

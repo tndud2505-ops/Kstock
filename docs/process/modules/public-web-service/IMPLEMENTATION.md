@@ -249,30 +249,14 @@ Core public pages should be treated as product surfaces, not operator tools:
 
 - Home or main page: scanner-first service entry point.
 - Scanner: stock/code/category search, score rows, and stock detail entry.
-  Keep its controls inside one shared control frame. Search, reset, active
-  removable conditions and the unified quick choices stay visible. Theme and
-  industry now share one `테마·산업군` disclosure with two keyboard-accessible
-  tabs; only one option list is visible at a time. Switching tabs never clears
-  the other selection. Theme shortcuts continue to use the existing search `q`
-  value, while industry retains its independent `industry` value and AND
-  semantics. The closed row summarizes both selections, and Escape closes the
-  panel and restores focus to its summary. Category, unified chart search and detailed conditions have
-  independent disclosures, initially collapsed even when a filter URL is
-  restored. Closed rows summarize their selection; the expanded short industry
-  list retains the selected group. Theme/industry options follow their tabs with
-  an 8px gap and no explanatory paragraphs; industry count meaning stays in its
-  tooltip. Compact disclosures keep 44px summary targets and readable SVG cards.
-  Do not add a marketing heading, preset-save action or new navigation here.
-  The scanner-only stylesheet owns its blue selection accents and mobile layout;
-  it must not recolour market prices or other public pages.
-  The condition filter owns three tabs (numeric/position, line relationship/
-  cross, and score), defaults to numeric/position, and counts only manually
-  added conditions. Quick selection lives only in the visible `빠른 조건`
-  region and is mutually exclusive across its preset and trade-characteristic
-  buttons: choosing another quick
-  item replaces the previous quick item and its generated rules. Manually added
-  numeric, score, and line relationship/cross conditions remain independently
-  removable and continue to use AND semantics.
+  The visible toolbar contains search, reset, condition search and removable
+  applied conditions. Theme/industry selection lives in the condition-search
+  dialog's `테마·산업군` section as plain lists. Its draft applies only on
+  `검색에 적용`; cancel/Escape leaves current filters intact. Themes retain
+  the existing `q` search semantics and industry retains its independent
+  `industry` value; they combine with AND. Selected choices appear as removable
+  chips, with no separate category disclosure above the results. Recommendation
+  choices toggle independently and preserve shared predicate ownership.
 - 선행·후행: `/rs` now consumes `industry-lead-lag-daily-role-max-v1`: official-industry-adjusted daily returns, 1–5-session lag/reverse correlations, event next-three-session reaction and 60/120-session stability. The existing RS score slot holds one maximum eligible leader/follower role score, not legacy gap/correlation plus a bonus. Internal temporal weights are fixed; users and training adjust its outer recommendation weight. Old gap/similarity sliders are removed and browser settings use `kiwom.dailyLeadLagSettings.v1`. Old snapshots, learned profiles and replay summaries cannot be presented as the new model. Fresh full-universe artifacts and training/capacity evidence remain pending; no deployment or order-rule change is claimed.
 - Simulation: short-term replay and weight/range validation at `/simulation`.
   - Compatibility receipt fields `rs_component_row_count` and `rs_component_coverage_ratio` still count legacy gap/similarity raw inputs. Their zero value is expected for the daily scalar model, not evidence of zero analyzed scores or failed collection. Do not use them to admit the obsolete internal RS weight search.
@@ -891,13 +875,23 @@ Migration preserves parameters and retains incompatible old timing as explicit
 legacy drafts requiring a user click to apply. Incomplete ranges remain editable;
 storage denial/corruption fails safely. Restoring a draft never applies a filter.
 
-`PublicStockFullChartView` has one resizeable rail with 종목정보 / 검색결과.
-Search navigation defaults to results; direct no-condition navigation to stock
-information. Toolbar actions open this rail and close other chart menus. Existing
+`PublicStockFullChartView` has one resizeable rail with 종목정보 / 차트분석 / 검색결과.
+Search navigation defaults to results; direct no-condition navigation to chart
+analysis. Toolbar actions open this rail and close other chart menus. Existing
 scores, metrics, industry, short/loan observations and disclosures remain.
-Pattern controls and explanations live under 종목정보 → 차트 패턴, not another popup.
+Chart analysis shows saved, verified patterns and fulfilled setup types without
+requiring a search. Its active/recent-10-bar presentation is independent of the
+search's stage, volume and recent-event restrictions; the requested analysis
+window is retained. It does not run detection in the browser. If search evidence
+has no drawable geometry, one available analysis overlay appears by default.
+Only supported fulfilled setups enter this list; an unclassified state remains
+in stock information and cannot become an unnamed analysis row.
+Analysis and search evidence use distinct IDs
+so a historical search annotation cannot replace an automatic-analysis overlay.
+Compact list rows retain current status and expand evidence inline; opening a
+row shows its available overlay. Checkboxes allow multiple overlays.
 
-`SearchResultsPanel` groups general/events/scores without inner tabs. It exposes
+`SearchResultsPanel` groups general/events/scores as divider lists without cards or inner tabs. It exposes
 the exact criterion, recorded dates, prior/event/current observations and
 per-condition/all/exclusive visibility. Date selection rebuilds actual candle
 geometry. Bands are only price-dimensional (price/MA distance/MA spread). Cross
