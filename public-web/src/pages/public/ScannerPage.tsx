@@ -1394,11 +1394,12 @@ export function ScannerPage() {
       </div>;
     })}
   </div> : null;
-  const renderEventSummary = (row: PublicSignalRow) => {
+  const renderEventSummary = (row: PublicSignalRow, surface: "table" | "mobile") => {
     if (!eventRules.length) return null;
+    const evidenceId = `scanner-event-${surface}-${row.code}`;
     const latestDate = (eventEvaluations.get(row.code) || []).flatMap(result => result.matches[0]?.date ? [result.matches[0].date] : []).sort().slice(-1)[0];
-    return <PublicInfoHint label={`${row.name || row.code} 이벤트 근거`} detail={renderEventEvidence(row)} focusable={false}>
-      <button type="button" className="scanner-event-summary" data-public-info-trigger="true" aria-label={`${row.name || row.code} 이벤트 ${eventRules.length}개 근거 보기`}>
+    return <PublicInfoHint label={`${row.name || row.code} 이벤트 근거`} detail={<div id={evidenceId}>{renderEventEvidence(row)}</div>} focusable={false}>
+      <button type="button" className="scanner-event-summary" data-public-info-trigger="true" aria-describedby={evidenceId} aria-label={`${row.name || row.code} 이벤트 ${eventRules.length}개 근거 보기`}>
         이벤트 {eventRules.length} · {latestDate ? displayPatternDate(latestDate).slice(5) : "미관측"}<span aria-hidden="true">›</span>
       </button>
     </PublicInfoHint>;
@@ -1654,10 +1655,10 @@ export function ScannerPage() {
             );
           }}
           renderPatternCell={(row) => {
-            return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row)}</div>;
+            return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "table")}</div>;
           }}
           renderMobileSummary={(row) => {
-            return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row)}</div>;
+            return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "mobile")}</div>;
           }}
           renderMobileBadge={(row) => {
             const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
