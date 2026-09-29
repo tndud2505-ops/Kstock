@@ -1387,13 +1387,22 @@ export function ScannerPage() {
   const renderEventEvidence = (row: PublicSignalRow) => eventRules.length ? <div className="search-event-evidence">
     {eventRules.map((rule, index) => {
       const evaluation = eventEvaluations.get(row.code)?.[index], match = evaluation?.matches[0];
-      return <div key={index} title={eventRuleLabel(rule)} data-event-rule={eventRuleToken(rule)}>
-        <small>{index + 1}. {rule.kind === "numeric" ? NUMERIC_FIELD_CONFIG[rule.field].label : eventRuleLabel(rule).split(" · 최근")[0]}</small>
+      return <div key={index} data-event-rule={eventRuleToken(rule)}>
+        <small>{index + 1}. {eventRuleLabel(rule)}</small>
         <strong>{match ? `${displayPatternDate(match.date)} · 당시 ${eventValueLabel(rule, match.value)}` : "확인된 이벤트 없음"}</strong>
         <span>{evaluation ? `${eventCurrentLabel(rule, evaluation)} · ${eventValueLabel(rule, evaluation.currentValue)}` : "현재 미관측"}</span>
       </div>;
     })}
   </div> : null;
+  const renderEventSummary = (row: PublicSignalRow) => {
+    if (!eventRules.length) return null;
+    const latestDate = (eventEvaluations.get(row.code) || []).flatMap(result => result.matches[0]?.date ? [result.matches[0].date] : []).sort().slice(-1)[0];
+    return <PublicInfoHint label={`${row.name || row.code} 이벤트 근거`} detail={renderEventEvidence(row)} focusable={false}>
+      <button type="button" className="scanner-event-summary" data-public-info-trigger="true" aria-label={`${row.name || row.code} 이벤트 ${eventRules.length}개 근거 보기`}>
+        이벤트 {eventRules.length} · {latestDate ? displayPatternDate(latestDate).slice(5) : "미관측"}<span aria-hidden="true">›</span>
+      </button>
+    </PublicInfoHint>;
+  };
   const clearAllFilters = () => {
     setQuery("");
     setGroupKey("");
@@ -1590,7 +1599,7 @@ export function ScannerPage() {
             code: "거래소 종목코드입니다. 종목명과 같은 상세 화면으로 연결됩니다.",
             name: "종목명과 공식 산업 분류를 함께 표시합니다.",
             total: "선행·후행, 차트 유형, 가격·거래 안정성을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.",
-            pattern: "패턴 구조 → 추세·위치 → 검색 조합 순으로 하나를 표시합니다. 항목을 누르거나 마우스를 올리면 해당하는 특징을 모두 볼 수 있습니다.",
+            pattern: "패턴 구조 → 추세·위치 → 검색 조합 순으로 하나를 표시합니다. 항목을 누르면 모든 특징을 볼 수 있습니다. 이벤트 검색 중에는 선택한 이벤트 개수와 가장 최근 발생일을 함께 표시하며, 누르면 각 조건의 전체 날짜·당시 수치·현재 상태를 확인할 수 있습니다.",
           }}
           columnWidths={{ code: 80, name: 128, total: 140, pattern: 124 }}
           mobileVariant="decision"
@@ -1645,10 +1654,10 @@ export function ScannerPage() {
             );
           }}
           renderPatternCell={(row) => {
-            return <ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />;
+            return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row)}</div>;
           }}
           renderMobileSummary={(row) => {
-            return <><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventEvidence(row)}</>;
+            return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row)}</div>;
           }}
           renderMobileBadge={(row) => {
             const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
@@ -1743,8 +1752,6 @@ export function ScannerPage() {
             </Link>
           )}
           trailingColumns={[
-            ...(eventRules.length ? [{ header: "이벤트 근거", dataLabel: "이벤트 근거", initialWidth: 230,
-              help: "각 조건의 최근 발생일·당시 수치·현재 상태입니다. 서로 다른 조건의 발생 날짜는 달라도 됩니다.", renderCell: renderEventEvidence }] : []),
             {
               header: renderSortHeader("trend_structure_score", "추세·가격 위치"),
               dataLabel: "추세·가격 위치",

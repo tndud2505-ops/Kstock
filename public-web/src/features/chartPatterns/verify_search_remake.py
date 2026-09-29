@@ -144,7 +144,13 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
                 for row in page.locator(".scanner-data-table tbody tr").filter(has=page.locator('td[data-label="코드"] a')).all():
                     code = row.locator('td[data-label="코드"] a').inner_text()
                     expected = datetime.strptime(matches[code][0],"%Y%m%d").strftime("%Y.%m.%d")
-                    assert expected in row.locator(".search-event-evidence").inner_text()
+                    assert expected[5:] in row.locator(".scanner-event-summary").inner_text()
+                if rendered:
+                    page.locator(".scanner-data-table .scanner-event-summary").first.click()
+                    evidence = page.get_by_role("tooltip").locator(".search-event-evidence")
+                    full_date = datetime.strptime(matches[rendered[0]][0],"%Y%m%d").strftime("%Y.%m.%d")
+                    assert full_date in evidence.inner_text()
+                    page.keyboard.press("Escape")
                 report["counts"].append({"token":token,"expected":len(matches),"rendered_total":len(matches),"first_page_dates_checked":len(rendered)})
             report["checks"].append("13 independent Python event-count oracles and all first-page event dates match the actual UI")
 
@@ -152,7 +158,9 @@ def run(base: str, output: Path, *, include_editor_options: bool = True) -> dict
             code = next(code for code, dates in maps[first_token].items() if len(dates)>1 and abs(histories[code]["columns"]["gap20"][-1]) > 2)
             go("/?"+urlencode({"q":code,"event":first_token}))
             result_count(1)
-            assert "현재 범위 밖" in page.locator(".scanner-data-table .search-event-evidence").inner_text()
+            page.locator(".scanner-data-table .scanner-event-summary").first.click()
+            assert "현재 범위 밖" in page.get_by_role("tooltip").locator(".search-event-evidence").inner_text()
+            page.keyboard.press("Escape")
             latest_rule = "gap20:between:-2:metric::2:::2"
             go("/?"+urlencode([("q",code),("event",first_token),("rule",latest_rule)]))
             result_count(0)
