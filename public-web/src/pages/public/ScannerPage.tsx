@@ -17,6 +17,7 @@ import { PatternProgress } from "../../features/chartPatterns/PatternControls";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 import { DailyLeadLagDataError } from "@shared/utils/dailyLeadLagScore";
 import { Panel } from "@shared/components/Panel";
+import { PublicPagination, PUBLIC_LIST_PAGE_SIZE } from "@shared/components/PublicPagination";
 import { PublicControlShell } from "@shared/components/PublicControlShell";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
@@ -54,8 +55,7 @@ import {
   type PublicParameterSettings,
 } from "@shared/utils/publicParameterSettings";
 
-const SCANNER_PAGE_SIZE = 20;
-const PAGE_NUMBER_WINDOW = 5;
+const SCANNER_PAGE_SIZE = PUBLIC_LIST_PAGE_SIZE;
 const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "chart_type_score", "trend_structure_score", "quality_score"] as const;
 const DEFAULT_ANOMALY_MAX_PENALTY = 0;
 
@@ -1066,11 +1066,6 @@ export function ScannerPage() {
   const safePage = Math.min(currentPage, totalPages);
   const pageStart = (safePage - 1) * SCANNER_PAGE_SIZE;
   const visibleRows = filteredRows.slice(pageStart, pageStart + SCANNER_PAGE_SIZE);
-  const pageNumbers = useMemo(() => {
-    const windowStart = Math.max(1, Math.min(safePage - Math.floor(PAGE_NUMBER_WINDOW / 2), totalPages - PAGE_NUMBER_WINDOW + 1));
-    const windowEnd = Math.min(totalPages, windowStart + PAGE_NUMBER_WINDOW - 1);
-    return Array.from({ length: windowEnd - windowStart + 1 }, (_, index) => windowStart + index);
-  }, [safePage, totalPages]);
   const chartConditionOptions = uniqueValues([...(filters?.chart_condition_options ?? []), ...DEFAULT_CHART_CONDITIONS]).filter(
     (value) => DEFAULT_CHART_CONDITIONS.includes(value),
   );
@@ -1697,44 +1692,8 @@ export function ScannerPage() {
           emptyTitle={snapshotQuery.isLoading ? "불러오는 중" : chartSelectionActive && patternScan.running ? "사전 분석 불러오는 중" : chartSelectionActive && !patternScan.ready ? "분석 자료 확인 필요" : hasModelDataIssue ? "새 분석 자료 필요" : hasDataConnectionIssue ? "연결 확인 필요" : "결과 없음"}
           emptyDescription={resolvedScannerEmptyDescription}
         />
-        {totalPages > 1 ? (
-          <div className="scanner-pagination" aria-label="종목검색 페이지 이동">
-            <div className="scanner-page-number-group">
-              <button type="button" className="scanner-page-nav" disabled={safePage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>
-                이전
-              </button>
-              {pageNumbers[0] > 1 ? (
-                <>
-                  <button type="button" className="scanner-page-number" onClick={() => setCurrentPage(1)}>
-                    1
-                  </button>
-                  {pageNumbers[0] > 2 ? <span className="scanner-page-gap">…</span> : null}
-                </>
-              ) : null}
-              {pageNumbers.map((page) => (
-                <button key={page} type="button" className={`scanner-page-number${page === safePage ? " active" : ""}`} onClick={() => setCurrentPage(page)}>
-                  {page}
-                </button>
-              ))}
-              {pageNumbers[pageNumbers.length - 1] < totalPages ? (
-                <>
-                  {pageNumbers[pageNumbers.length - 1] < totalPages - 1 ? <span className="scanner-page-gap">…</span> : null}
-                  <button type="button" className="scanner-page-number" onClick={() => setCurrentPage(totalPages)}>
-                    {totalPages}
-                  </button>
-                </>
-              ) : null}
-              <button
-                type="button"
-                className="scanner-page-nav"
-                disabled={safePage >= totalPages}
-                onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
-              >
-                다음
-              </button>
-            </div>
-          </div>
-        ) : null}
+        <PublicPagination pageIndex={safePage - 1} pageCount={filteredRows.length ? totalPages : 0}
+          onSelect={(index) => setCurrentPage(index + 1)} label="종목검색 페이지 이동" />
       </Panel>
     </div>
   );

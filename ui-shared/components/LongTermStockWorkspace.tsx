@@ -3,6 +3,8 @@ import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from ".
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
 import { formatDateTime, formatInteger, formatNumber } from "../utils/formatters";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
+import { PublicPageSummary } from "./PublicPageSummary";
+import { PublicPagination, PUBLIC_LIST_PAGE_SIZE } from "./PublicPagination";
 import { EmptyState } from "./EmptyState";
 import { buildIndustryRows, buildTrendState, LongTermIndustryExplorer, renderSelectedIndustryFlow } from "./LongTermIndustryExplorer";
 import { PublicInfoHint } from "./PublicInfoHint";
@@ -14,8 +16,7 @@ const LONGTERM_SCORE_WEIGHTS = {
   liquidityStability: 15,
 } as const;
 
-const INDUSTRY_STOCK_PAGE_SIZE = 6;
-const PAGE_NUMBER_WINDOW = 5;
+const INDUSTRY_STOCK_PAGE_SIZE = PUBLIC_LIST_PAGE_SIZE;
 const LONGTERM_QUERY_KEYS = {
   search: "stock_q",
   sort: "stock_sort",
@@ -88,12 +89,6 @@ function chunkItems<T>(items: T[], size: number) {
   return pages;
 }
 
-function visibleListPageNumbers(activeIndex: number, pageCount: number) {
-  const currentPage = activeIndex + 1;
-  const windowStart = Math.max(1, Math.min(currentPage - Math.floor(PAGE_NUMBER_WINDOW / 2), pageCount - PAGE_NUMBER_WINDOW + 1));
-  const windowEnd = Math.min(pageCount, windowStart + PAGE_NUMBER_WINDOW - 1);
-  return Array.from({ length: windowEnd - windowStart + 1 }, (_, index) => windowStart + index);
-}
 
 function readLongTermSearchParam(key: string) {
   if (typeof window === "undefined") return "";
@@ -845,69 +840,13 @@ function renderListPageButtons({
   activeIndex,
   onSelect,
   label,
-  totalItems,
 }: {
   pages: unknown[][];
   activeIndex: number;
   onSelect: (index: number) => void;
   label: string;
-  totalItems: number;
 }) {
-  if (pages.length <= 1) return null;
-  const firstItem = activeIndex * INDUSTRY_STOCK_PAGE_SIZE + 1;
-  const lastItem = Math.min(firstItem + INDUSTRY_STOCK_PAGE_SIZE - 1, totalItems);
-  const pageNumbers = visibleListPageNumbers(activeIndex, pages.length);
-  return (
-    <div className="longterm-stock-page-footer scanner-pagination" role="navigation" aria-label={label}>
-      <span className="sr-only">{`${firstItem}-${lastItem} / ${totalItems} · ${activeIndex + 1}/${pages.length}페이지`}</span>
-      <div className="longterm-list-pages scanner-page-number-group">
-        <button
-          type="button"
-          className="scanner-page-nav"
-          disabled={activeIndex <= 0}
-          onClick={() => onSelect(Math.max(activeIndex - 1, 0))}
-        >
-          이전
-        </button>
-        {pageNumbers[0] > 1 ? (
-          <>
-            <button type="button" className="scanner-page-number" onClick={() => onSelect(0)} aria-label="1페이지">
-              1
-            </button>
-            {pageNumbers[0] > 2 ? <span className="scanner-page-gap" aria-hidden="true">…</span> : null}
-          </>
-        ) : null}
-        {pageNumbers.map((page) => (
-          <button
-            key={`${label}-${page}`}
-            type="button"
-            className={`scanner-page-number${page === activeIndex + 1 ? " active" : ""}`}
-            aria-current={page === activeIndex + 1 ? "page" : undefined}
-            aria-label={`${page}페이지`}
-            onClick={() => onSelect(page - 1)}
-          >
-            {page}
-          </button>
-        ))}
-        {pageNumbers[pageNumbers.length - 1] < pages.length ? (
-          <>
-            {pageNumbers[pageNumbers.length - 1] < pages.length - 1 ? <span className="scanner-page-gap" aria-hidden="true">…</span> : null}
-            <button type="button" className="scanner-page-number" onClick={() => onSelect(pages.length - 1)} aria-label={`${pages.length}페이지`}>
-              {pages.length}
-            </button>
-          </>
-        ) : null}
-        <button
-          type="button"
-          className="scanner-page-nav"
-          disabled={activeIndex >= pages.length - 1}
-          onClick={() => onSelect(Math.min(activeIndex + 1, pages.length - 1))}
-        >
-          다음
-        </button>
-      </div>
-    </div>
-  );
+  return <PublicPagination pageIndex={activeIndex} pageCount={pages.length} onSelect={onSelect} label={label} />;
 }
 
 export function LongTermStockWorkspace({
@@ -1083,17 +1022,18 @@ export function LongTermStockWorkspace({
     <section className="longterm-stock-workspace">
       <div className="longterm-workspace-shell">
         {longTermDataAsOf || !showSnapshotTimestamp ? (
-          <p className="workspace-context-stamp">
+          <PublicPageSummary><p className="workspace-context-stamp">
+            {publicControls ? <span>{selectedIndustry ? `${selectedIndustryLabel} 검색 결과 ${formatInteger(sortedFilteredCandidates.length)}종목 · ` : "산업군 · "}</span> : null}
             {showSnapshotTimestamp && longTermDataAsOf ? `${formatDateTime(longTermDataAsOf)} 기준 · ` : null}
             {publicControls ? (
               <PublicInfoHint label="장기점수 구성" detail="산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.">
-                <span>장기점수 산업 60 / 종목 25 / 안정성 15</span>
+                <span>장기점수 산업 {LONGTERM_SCORE_WEIGHTS.industryTurnaround} / 종목 {LONGTERM_SCORE_WEIGHTS.stockRecovery} / 안정성 {LONGTERM_SCORE_WEIGHTS.liquidityStability}</span>
               </PublicInfoHint>
             ) : (
-              <span>장기점수 산업 60 / 종목 25 / 안정성 15</span>
+              <span>장기점수 산업 {LONGTERM_SCORE_WEIGHTS.industryTurnaround} / 종목 {LONGTERM_SCORE_WEIGHTS.stockRecovery} / 안정성 {LONGTERM_SCORE_WEIGHTS.liquidityStability}</span>
             )}
             {longTermIsStale ? <span> · 지연 데이터</span> : null}
-          </p>
+          </p></PublicPageSummary>
         ) : null}
         <div className="longterm-industry-helper">
           {showIndustryExplorer ? (
@@ -1112,7 +1052,7 @@ export function LongTermStockWorkspace({
               <header className="longterm-stock-comparison-header">
                 <div className="longterm-stock-comparison-title-row">
                   <h2>{`${selectedIndustryLabel} 종목 비교`}</h2>
-                  <p>{`${formatInteger(sortedFilteredCandidates.length)} / ${formatInteger(industryCandidates.length)}개 종목`}</p>
+                  {!publicControls ? <p>{`${formatInteger(sortedFilteredCandidates.length)} / ${formatInteger(industryCandidates.length)}개 종목`}</p> : null}
                 </div>
                 {rsIndustryHref ? (
                   <div className="longterm-stock-comparison-actions">
@@ -1203,7 +1143,6 @@ export function LongTermStockWorkspace({
                       activeIndex: selectedIndustryPageIndex,
                       onSelect: setSelectedIndustryPageIndex,
                       label: "선택 산업 종목 목차",
-                      totalItems: sortedFilteredCandidates.length,
                     })}
                   </>
                 ) : (

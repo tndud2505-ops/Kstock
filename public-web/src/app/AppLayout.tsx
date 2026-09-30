@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { PublicParameterSettings } from "@shared/components/PublicParameterSettings";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
+import { PublicPageSummaryTarget } from "@shared/components/PublicPageSummary";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitBanner, useDesktopAdFitVisibility } from "./KakaoAdFitBanner";
@@ -116,6 +117,7 @@ export function AppLayout() {
   const mobileMoreRef = useRef<HTMLDivElement>(null);
   const mobileMoreButtonRef = useRef<HTMLButtonElement>(null);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
+  const [summaryTarget, setSummaryTarget] = useState<HTMLDivElement | null>(null);
   const isDesktopAdVisible = useDesktopAdFitVisibility();
   const showAd = isAdEligibleRoute(location.pathname);
   const showDesktopAd = showAd && isDesktopAdVisible;
@@ -235,6 +237,7 @@ export function AppLayout() {
             </span>
             <span>Stock</span>
           </Link>
+          <div className="brand-page-summary" ref={setSummaryTarget} aria-live="polite" />
           {recentDataAt ? (
             <PublicInfoHint label="최근 자료 기준일" focusable={false}
               detail={`공개 자료별 기준 시각 중 가장 최근 값은 ${formatDateTime(recentDataAt)}입니다. 모든 종목의 일봉이 이 날짜까지 있다는 뜻은 아닙니다. 차트 검색에 사용한 실제 일봉 날짜는 검색 결과의 ‘종목별 일봉’에서 확인하세요. 실시간 시세가 아닙니다.`}>
@@ -316,7 +319,9 @@ export function AppLayout() {
           ))}
         </aside>
         <main id="main-content" className="public-content">
-          <Outlet />
+          <PublicPageSummaryTarget.Provider value={summaryTarget}>
+            <Outlet />
+          </PublicPageSummaryTarget.Provider>
         </main>
         {showDesktopAd ? (
           <KakaoAdFitBanner key={`desktop:${location.pathname}`} pageKey={location.pathname} />

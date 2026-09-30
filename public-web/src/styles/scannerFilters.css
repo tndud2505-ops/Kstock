@@ -4,18 +4,18 @@
   --filter-tint: #eff5ff;
   --filter-line: #dfe6ef;
   gap: 0;
-  padding-bottom: 8px;
+  padding-bottom: 0;
   border-color: var(--filter-line);
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: 0 3px 16px rgb(26 47 79 / 4%);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .public-shell .scanner-public-control-shell .public-control-header {
-  grid-template-columns: minmax(250px, 1fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 16px;
-  padding: 18px 20px 14px;
+  grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
 }
 
 .public-shell .scanner-public-control-shell .scanner-search-heading > label {
@@ -459,13 +459,13 @@
 
 @media (max-width: 720px) {
   .public-shell .scanner-public-control-shell {
-    border-radius: 12px;
+    border-radius: 0;
   }
 
   .public-shell .scanner-public-control-shell .public-control-header {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    padding: 14px 12px 12px;
+    gap: 6px;
+    padding: 6px 0;
   }
 
   .public-shell .scanner-public-control-shell .scanner-toolbar-meta {

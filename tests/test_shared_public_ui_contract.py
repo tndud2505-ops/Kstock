@@ -160,8 +160,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "industry-state-readout",
             "industry-return-flow",
             "industry-return-flow-svg",
-            "INDUSTRY_ROW_PAGE_SIZE = 5",
-            "industry-list-page-footer",
+            "INDUSTRY_ROW_PAGE_SIZE = PUBLIC_LIST_PAGE_SIZE",
+            "<PublicPagination",
             "산업군 목록 목차",
             "전체 후보 평균",
             "산업군 평균",
@@ -351,10 +351,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "stock_recovery_score",
             "liquidity_risk_score",
             "renderListPageButtons",
-            "longterm-stock-page-footer",
-            "longterm-list-pages",
+            "<PublicPagination",
             "selectedIndustryPageIndex",
-            "INDUSTRY_STOCK_PAGE_SIZE = 6",
+            "INDUSTRY_STOCK_PAGE_SIZE = PUBLIC_LIST_PAGE_SIZE",
             "상대 흐름",
             "안정성",
             "판단",
@@ -426,7 +425,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "is-weak",
             "최근 지속성",
             "선두 비율",
-            "이 산업 보기",
+            "산업 보기",
             "상승 추세",
             "전환 초입",
             "회복 진행",
@@ -744,13 +743,11 @@ class SharedPublicUiContractTest(unittest.TestCase):
 
         for token in (
             "SCANNER_PAGE_SIZE",
-            "PAGE_NUMBER_WINDOW",
+            "PUBLIC_LIST_PAGE_SIZE",
             "setCurrentPage(1)",
             "Math.ceil(filteredRows.length / SCANNER_PAGE_SIZE)",
             "filteredRows.slice(pageStart, pageStart + SCANNER_PAGE_SIZE)",
-            'className="scanner-pagination"',
-            'className="scanner-page-number-group"',
-            'className={`scanner-page-number${page === safePage ? " active" : ""}`}',
+            "<PublicPagination",
         ):
             self.assertIn(token, scanner_page)
 

@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { PublicPageSummary, PublicPageSummaryTarget } from "./PublicPageSummary";
 
 export function PublicControlShell({
   search,
@@ -25,13 +26,14 @@ export function PublicControlShell({
   onHeaderToggle?: (open: boolean) => void;
   headerChildren?: ReactNode;
 }) {
+  const summaryTarget = useContext(PublicPageSummaryTarget);
   const header = (
     <>
       <div className="public-control-header">
         <div className="public-control-search">{search}</div>
-        {meta || notices ? (
+        {(!summaryTarget && meta) || notices ? (
           <aside className="public-control-side">
-            {meta ? <div className="public-control-meta">{meta}</div> : null}
+            {!summaryTarget && meta ? <div className="public-control-meta">{meta}</div> : null}
             {notices ? <div className="public-control-notices" role="note">{notices}</div> : null}
           </aside>
         ) : null}
@@ -42,6 +44,7 @@ export function PublicControlShell({
 
   return (
     <section className={`public-control-shell${className ? ` ${className}` : ""}`} aria-label="검색 및 목록 도구">
+      {summaryTarget && meta ? <PublicPageSummary>{meta}</PublicPageSummary> : null}
       {headerLabel ? (
         <details
           className="public-control-header-section"

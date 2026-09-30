@@ -3,6 +3,7 @@ import type { PublicSignalRow } from "../types/publicSignals";
 import { DAILY_LEAD_LAG_SCORE_VERSION } from "../utils/dailyLeadLagScore";
 import { PublicInfoHint } from "./PublicInfoHint";
 import { PublicControlShell } from "./PublicControlShell";
+import { PublicPagination, PUBLIC_LIST_PAGE_SIZE } from "./PublicPagination";
 import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 type SortKey = "name" | "industry" | "leader" | "lag" | "status" | "score";
@@ -168,11 +169,18 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
   const [search, setSearch] = useState(initialSearch);
   const [sortKey, setSortKey] = useState<SortKey>(initialSortKey);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialDirection);
+  const [pageIndex, setPageIndex] = useState(0);
   const compatibleRows = useMemo(() => rows.filter((row) => row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION), [rows]);
   const selected = useMemo(() => compatibleRows.filter((row) => (
     `${row.code} ${row.name} ${row.group_key} ${row.rs_group_key} ${row.leader_code} ${row.leader_name}`.toLowerCase().includes(search.trim().toLowerCase())
   )).sort((left, right) => compareRows(left, right, sortKey, sortDirection)), [compatibleRows, search, sortDirection, sortKey]);
   const resizable = useResizableTableColumns(DAILY_LEAD_LAG_COLUMNS);
+  const pageCount = Math.ceil(selected.length / PUBLIC_LIST_PAGE_SIZE);
+  const safePage = Math.max(0, Math.min(pageIndex, pageCount - 1));
+  const visibleRows = selected.slice(safePage * PUBLIC_LIST_PAGE_SIZE, (safePage + 1) * PUBLIC_LIST_PAGE_SIZE);
+
+  useEffect(() => { setPageIndex(0); }, [search, sortKey, sortDirection]);
+  useEffect(() => { setPageIndex(safePage); }, [safePage]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -224,7 +232,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
     <PublicControlShell
       className="ranking-control-shell"
       search={<label className="ranking-search-field"><span>검색</span><input type="search" aria-label="선행·후행 검색" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="종목명·코드·업종·선행주 검색" /></label>}
-      meta={<span aria-live="polite">{selected.length.toLocaleString("ko-KR")}종목</span>}
+      meta={<span>선행·후행 {isLoading ? "불러오는 중" : error ? "자료 확인 필요" : `검색 결과 ${selected.length.toLocaleString("ko-KR")}종목`}</span>}
       mobileSort={<label className="daily-lead-lag-mobile-sort">정렬
         <select aria-label="선행·후행 정렬 기준" value={sortKey} onChange={(event) => handleSort(event.target.value as SortKey)}>
           {Object.entries(mobileSortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -244,7 +252,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
             {renderHeader("lag", "lag", "시차")}
             {renderHeader("status", "status", "현재 단계")}
             {renderHeader("score", "score", "관계점수")}
-          </tr></thead><tbody>{selected.map((row) => <tr key={row.code}>
+          </tr></thead><tbody>{visibleRows.map((row) => <tr key={row.code}>
             <td className="ranking-code"><a href={`/stocks/${row.code}`}>{row.code}</a></td>
             <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a></div></td>
             <td>{industryLabel(row)}</td>
@@ -256,7 +264,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
         </table>
       </div>
       <div className="daily-lead-lag-mobile" data-screen="lead-lag-mobile">
-        {selected.map((row) => <article key={row.code} className="daily-lead-lag-mobile-row">
+        {visibleRows.map((row) => <article key={row.code} className="daily-lead-lag-mobile-row">
           <header><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><span>{row.code} · {industryLabel(row)}</span></div><div className="daily-lead-lag-score"><PublicInfoHint label="관계점수" detail={DAILY_LEAD_LAG_HELP.score}><span className="daily-lead-lag-mobile-score-label">관계점수</span><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></PublicInfoHint></div></header>
           <dl className="daily-lead-lag-mobile-grid">
             <div><dt><PublicInfoHint label="선행주" detail={DAILY_LEAD_LAG_HELP.leader}>선행주</PublicInfoHint></dt><dd>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</dd></div>
@@ -265,6 +273,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
           </dl>
         </article>)}
       </div>
+      <PublicPagination pageIndex={safePage} pageCount={pageCount} onSelect={setPageIndex} label="선행·후행 페이지 이동" />
     </>}
   </section>;
 }

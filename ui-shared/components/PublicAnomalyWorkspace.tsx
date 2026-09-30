@@ -3,6 +3,7 @@ import type {
   PublicAnomalyRiskRow,
   PublicAnomalySummary,
 } from "../types/publicAnomaly";
+import { PublicPagination, PUBLIC_LIST_PAGE_SIZE } from "./PublicPagination";
 import { PublicControlShell } from "./PublicControlShell";
 import { PublicInfoHint } from "./PublicInfoHint";
 import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
@@ -20,7 +21,7 @@ import {
 import { PUBLIC_PARAMETER_SETTINGS_EVENT } from "../utils/publicParameterSettings";
 
 const LABEL_NOT_OBSERVED = "미관측";
-const ANOMALY_PAGE_SIZE = 25;
+const ANOMALY_PAGE_SIZE = PUBLIC_LIST_PAGE_SIZE;
 const ANOMALY_QUERY_KEYS = {
   search: "anomaly_q",
   sort: "anomaly_sort",
@@ -406,59 +407,6 @@ function SortButton({
   );
 }
 
-function visiblePageItems(pageIndex: number, pageCount: number) {
-  if (pageCount <= 7) return Array.from({ length: pageCount }, (_, index) => index);
-  if (pageIndex <= 3) return [0, 1, 2, 3, 4, "ellipsis", pageCount - 1] as const;
-  if (pageIndex >= pageCount - 4) return [0, "ellipsis", pageCount - 5, pageCount - 4, pageCount - 3, pageCount - 2, pageCount - 1] as const;
-  return [0, "ellipsis", pageIndex - 1, pageIndex, pageIndex + 1, "ellipsis", pageCount - 1] as const;
-}
-
-function AnomalyPagination({
-  pageIndex,
-  pageCount,
-  totalItems,
-  onSelect,
-}: {
-  pageIndex: number;
-  pageCount: number;
-  totalItems: number;
-  onSelect: (pageIndex: number) => void;
-}) {
-  if (pageCount <= 1) return null;
-  const firstItem = pageIndex * ANOMALY_PAGE_SIZE + 1;
-  const lastItem = Math.min(firstItem + ANOMALY_PAGE_SIZE - 1, totalItems);
-  const pageItems = visiblePageItems(pageIndex, pageCount);
-  return (
-    <div className="anomaly-pagination" role="navigation" aria-label="공매도 종목 페이지">
-      <span>{`${firstItem}-${lastItem} / ${totalItems}종목`}</span>
-      <div className="anomaly-pagination-controls">
-        <button type="button" className="anomaly-page-nav" disabled={pageIndex <= 0} onClick={() => onSelect(Math.max(pageIndex - 1, 0))}>
-          이전
-        </button>
-        <div className="anomaly-page-number-group" aria-label="페이지 번호">
-          {pageItems.map((item, index) => item === "ellipsis" ? (
-            <span key={`ellipsis-${index}`} className="anomaly-page-ellipsis" aria-hidden="true">…</span>
-          ) : (
-            <button
-              key={item}
-              type="button"
-              className={`anomaly-page-number${pageIndex === item ? " is-active" : ""}`}
-              aria-current={pageIndex === item ? "page" : undefined}
-              aria-label={`${item + 1}페이지`}
-              onClick={() => onSelect(item)}
-            >
-              {item + 1}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="anomaly-page-nav" disabled={pageIndex >= pageCount - 1} onClick={() => onSelect(Math.min(pageIndex + 1, pageCount - 1))}>
-          다음
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export function PublicAnomalyWorkspace({
   summary,
   universeRows = [],
@@ -792,7 +740,7 @@ export function PublicAnomalyWorkspace({
             </label>
           )}
           mobileSort={publicMobileSortControls}
-          meta={<span aria-live="polite">{rankedRows.length.toLocaleString("ko-KR")}종목</span>}
+          meta={<span>공매도 검색 결과 {rankedRows.length.toLocaleString("ko-KR")}종목</span>}
         />
       ) : (
         <>
@@ -946,10 +894,10 @@ export function PublicAnomalyWorkspace({
               )
             ))}
           </div>
-          <AnomalyPagination
+          <PublicPagination
             pageIndex={pageIndex}
             pageCount={pageCount}
-            totalItems={rankedRows.length}
+            label="공매도 페이지 이동"
             onSelect={setPageIndex}
           />
         </>

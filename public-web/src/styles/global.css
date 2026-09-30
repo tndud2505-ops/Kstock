@@ -1222,6 +1222,21 @@ select {
   min-width: 0;
 }
 
+.brand-page-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.65rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.brand-page-summary:empty { display: none; }
+.brand-page-summary :is(.workspace-context-stamp, .scanner-result-meta) { margin: 0; font-size: inherit; }
+.brand-page-summary .scanner-toolbar-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 0.65rem; }
+
 .brand-mark {
   display: inline-flex;
   align-items: center;
@@ -16946,4 +16961,53 @@ a.anomaly-hub-stock-link:hover strong {
     grid-column: 2;
     grid-row: 2;
   }
+}
+
+/* One compact control row and one pagination rhythm across public lists. */
+.public-shell .public-control-shell {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.public-shell .public-control-header {
+  grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+}
+.public-shell .public-control-search :is(.scanner-search-heading, .ranking-search-field > span) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.public-shell .public-control-search :is(input, .scanner-search-input-row button) {
+  min-height: 2.5rem;
+  height: 2.5rem;
+}
+.public-shell .public-control-search .ranking-search-field { gap: 0; width: 100%; }
+.public-shell :is(.daily-lead-lag-workspace, .anomaly-hub) { gap: 0.5rem; }
+.public-shell .public-pagination { margin: 0; padding: 0.6rem 0; }
+.public-shell .industry-selection-table :is(th, td) { padding: 0.45rem 0.35rem; font-size: 0.75rem; }
+.public-shell .industry-selection-table th { white-space: normal; }
+.public-shell .industry-selection-table .industry-selection-state { padding: 0; font-size: inherit; background: none; }
+.public-shell .industry-selection-action { min-width: 0; padding: 0.3rem 0.55rem; white-space: nowrap; }
+
+@media (min-width: 761px) {
+  .public-shell :is(.scanner-data-table-shell, .daily-lead-lag-table, .anomaly-hub-table-shell) {
+    max-height: clamp(16rem, calc(100dvh - 19rem), 44rem);
+    overflow: auto;
+  }
+}
+@media (max-width: 760px) {
+  .public-shell .public-control-header { grid-template-columns: minmax(0, 1fr); }
+  .brand-page-summary { flex-basis: 100%; font-size: 0.7rem; }
+  .brand-block { row-gap: 0.2rem; }
+  .brand-block > .public-info-hint { order: 1; }
+  .brand-page-summary { order: 2; }
+  .brand-page-summary .workspace-context-stamp { line-height: 1.5; }
+  .public-pagination .scanner-page-number-group { gap: 0.2rem; }
+  .public-pagination :is(.scanner-page-number, .scanner-page-nav) { min-width: 2rem; padding: 0.4rem; }
 }

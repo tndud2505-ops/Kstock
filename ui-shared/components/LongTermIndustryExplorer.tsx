@@ -10,22 +10,23 @@ import {
 } from "../utils/longTermIndustryStates";
 import { buildWeightedHorizonXPositions } from "../utils/industryReturnSpacing";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
+import { PublicPagination, PUBLIC_LIST_PAGE_SIZE } from "./PublicPagination";
 import { Panel } from "./Panel";
 import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
-  { key: "industry", initialWidth: 160, minWidth: 140, maxWidth: 400 },
-  { key: "state", initialWidth: 118, minWidth: 92, maxWidth: 220 },
-  { key: "turnaround", initialWidth: 108, minWidth: 100, maxWidth: 240 },
-  { key: "return12m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
-  { key: "return6m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
-  { key: "return3m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
-  { key: "return1m", initialWidth: 92, minWidth: 76, maxWidth: 170 },
-  { key: "return5d", initialWidth: 92, minWidth: 76, maxWidth: 170 },
-  { key: "persistence", initialWidth: 112, minWidth: 100, maxWidth: 240 },
-  { key: "leaderRatio", initialWidth: 112, minWidth: 92, maxWidth: 210 },
-  { key: "leaderCount", initialWidth: 120, minWidth: 96, maxWidth: 220 },
-  { key: "action", initialWidth: 104, minWidth: 96, maxWidth: 220 },
+  { key: "industry", initialWidth: 112, minWidth: 96, maxWidth: 400 },
+  { key: "state", initialWidth: 76, minWidth: 68, maxWidth: 220 },
+  { key: "turnaround", initialWidth: 70, minWidth: 60, maxWidth: 240 },
+  { key: "return12m", initialWidth: 58, minWidth: 52, maxWidth: 170 },
+  { key: "return6m", initialWidth: 58, minWidth: 52, maxWidth: 170 },
+  { key: "return3m", initialWidth: 58, minWidth: 52, maxWidth: 170 },
+  { key: "return1m", initialWidth: 58, minWidth: 52, maxWidth: 170 },
+  { key: "return5d", initialWidth: 58, minWidth: 52, maxWidth: 170 },
+  { key: "persistence", initialWidth: 82, minWidth: 72, maxWidth: 240 },
+  { key: "leaderRatio", initialWidth: 64, minWidth: 60, maxWidth: 210 },
+  { key: "leaderCount", initialWidth: 72, minWidth: 60, maxWidth: 220 },
+  { key: "action", initialWidth: 76, minWidth: 68, maxWidth: 220 },
 ];
 
 const INDUSTRY_TABLE_HELP: Record<string, string> = {
@@ -78,8 +79,7 @@ const EMPTY_PERSISTENCE = "";
 const INDUSTRY_TREND_FILTER_ORDER = LONG_TERM_INDUSTRY_STATE_ORDER;
 const industryStateProfiles = LONG_TERM_INDUSTRY_STATE_PROFILES;
 type IndustryTrendLabel = LongTermIndustryStateLabel;
-const INDUSTRY_ROW_PAGE_SIZE = 5;
-const MAX_INDUSTRY_ROW_PAGES = 4;
+const INDUSTRY_ROW_PAGE_SIZE = PUBLIC_LIST_PAGE_SIZE;
 const MOBILE_INDUSTRY_FILTERS = LONG_TERM_INDUSTRY_STATE_ORDER.map((label) => ({ label, states: [label] as const }));
 type MobileIndustryFilterLabel = LongTermIndustryStateLabel;
 const SELECTED_INDUSTRY_FLOW_HORIZONS = [
@@ -94,9 +94,9 @@ type SelectedIndustryFlowPoint = {
   value: number;
 };
 
-function chunkItems<T>(items: T[], size: number, limitPages = MAX_INDUSTRY_ROW_PAGES) {
+function chunkItems<T>(items: T[], size: number) {
   if (size <= 0) return [items];
-  return Array.from({ length: Math.min(Math.ceil(items.length / size), limitPages) }, (_, index) =>
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
     items.slice(index * size, index * size + size),
   ).filter((page) => page.length > 0);
 }
@@ -788,8 +788,12 @@ export function LongTermIndustryExplorer({
     row.samples.length > 0
     && MOBILE_INDUSTRY_FILTERS.find((filter) => filter.label === activeMobileTrendFilter)?.states.includes(row.trendLabel as never)
   ));
-  const mobileOverviewRows = allRows.filter((row) => row.samples.length > 0).slice(0, 6);
-  const visibleMobileRows = (mobileTrendFilterTouched ? mobileRows : mobileOverviewRows).slice(0, 6);
+  const mobileOverviewRows = allRows.filter((row) => row.samples.length > 0);
+  const mobileResultRows = mobileTrendFilterTouched ? mobileRows : mobileOverviewRows;
+  const [mobilePageIndex, setMobilePageIndex] = useState(0);
+  const mobilePageCount = Math.ceil(mobileResultRows.length / INDUSTRY_ROW_PAGE_SIZE);
+  const safeMobilePage = Math.max(0, Math.min(mobilePageIndex, mobilePageCount - 1));
+  const visibleMobileRows = mobileResultRows.slice(safeMobilePage * INDUSTRY_ROW_PAGE_SIZE, (safeMobilePage + 1) * INDUSTRY_ROW_PAGE_SIZE);
   const [industryPageIndex, setIndustryPageIndex] = useState(0);
   const activeSelectedIndustryRow = selectedIndustry ? rows.find((row) => row.groupKey === selectedIndustry) : null;
   const effectiveSelectedIndustryRow = activeSelectedIndustryRow || (autoSelectFirst ? rows[0] : null) || null;
@@ -876,7 +880,7 @@ export function LongTermIndustryExplorer({
               {numberValue(row.leaderCount) !== null ? <small>{`선두 종목 ${formatInteger(row.leaderCount)}`}</small> : null}
             </span>
           </span>
-          <span className="industry-helper-action">{isSelected ? "선택됨" : "이 산업 보기"}</span>
+          <span className="industry-helper-action">{isSelected ? "선택됨" : "보기"}</span>
           <span className="industry-helper-row-compact">
             {numberValue(row.industryTurnaroundScore) !== null ? <small>{`산업 전환 ${formatNumber(row.industryTurnaroundScore, 1)}`}</small> : null}
             {formatLabeledPercent("선두 비율", row.leaderRatio) ? <small>{formatLabeledPercent("선두 비율", row.leaderRatio)}</small> : null}
@@ -921,6 +925,7 @@ export function LongTermIndustryExplorer({
                 onClick={() => {
                   setMobileTrendFilter(filter.label);
                   setMobileTrendFilterTouched(true);
+                  setMobilePageIndex(0);
                   setIndustryPageIndex(0);
                   const nextMobileRow = allRows.find((row) => (
                     row.samples.length > 0
@@ -937,6 +942,7 @@ export function LongTermIndustryExplorer({
             {renderTargetMobileIndustryRows()}
           </div>
           {!visibleMobileRows.length ? <p className="longterm-mobile-industry-empty">현재 흐름에 해당하는 산업군이 없습니다.</p> : null}
+          <PublicPagination pageIndex={safeMobilePage} pageCount={mobilePageCount} onSelect={setMobilePageIndex} label="산업군 목록 목차" />
         </div> : null}
         <div className="industry-trend-tabs" role="tablist" aria-label="산업군 추세 필터">
           {availableTrendFilters.map((label) => (
@@ -1006,9 +1012,10 @@ export function LongTermIndustryExplorer({
                           <button
                             type="button"
                             className="industry-helper-action industry-selection-action"
+                            aria-label={`${row.industry} 산업 보기`}
                             onClick={() => onSelectIndustry?.(row.groupKey)}
                           >
-                            {isSelected ? "선택됨" : "이 산업 보기"}
+                            {isSelected ? "선택됨" : "보기"}
                           </button>
                         </td>
                       </tr>
@@ -1017,24 +1024,8 @@ export function LongTermIndustryExplorer({
                 </tbody>
               </table>
               <div className="industry-helper-list">{renderMobileRows()}</div>
-              {industryPages.length > 1 ? (
-                <div className="industry-list-page-footer longterm-stock-page-footer" role="navigation" aria-label="산업군 목록 목차">
-                  <small>{`${industryPageIndex + 1} / ${industryPages.length}`}</small>
-                  <div className="segmented-control segmented-control-tight longterm-list-pages">
-                    {industryPages.map((_, index) => (
-                      <button
-                        key={`industry-page-${index + 1}`}
-                        type="button"
-                        aria-current={industryPageIndex === index ? "page" : undefined}
-                        className={industryPageIndex === index ? "is-active" : ""}
-                        onClick={() => setIndustryPageIndex(index)}
-                      >
-                        {index + 1}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
+              <PublicPagination pageIndex={industryPageIndex} pageCount={industryPages.length}
+                onSelect={setIndustryPageIndex} label="산업군 목록 목차" />
             </div>
           ) : (
             <div className="industry-empty">{`${activeTrendFilter} 산업 데이터가 아직 없습니다.`}</div>

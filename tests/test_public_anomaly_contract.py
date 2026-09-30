@@ -794,8 +794,9 @@ if (isPublishable(payload)) throw new Error("fabricated net-short balance was ac
             self.assertIn(f'sortKey="{key}"', anomaly)
         for key in ("shortRatio5d", "shortRatio20d", "shortValueMultiple"):
             self.assertIn(f'<option value="{key}">', anomaly)
-        self.assertIn("anomaly-page-number-group", anomaly)
-        self.assertIn("visiblePageItems", anomaly)
+        for workspace in (anomaly, lead_lag):
+            self.assertIn("<PublicPagination", workspace)
+            self.assertIn("PUBLIC_LIST_PAGE_SIZE", workspace)
         self.assertNotIn('aria-label="페이지 선택"', anomaly)
         self.assertNotIn('aria-label="공매도 종목 정렬"', anomaly)
 
