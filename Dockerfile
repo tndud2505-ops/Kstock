@@ -15,6 +15,7 @@ RUN apt-get update \
         ca-certificates \
         curl \
         git \
+        openssh-client \
         python3 \
         python3-dev \
         python3-pip \
