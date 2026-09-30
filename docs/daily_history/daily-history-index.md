@@ -6,14 +6,32 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
-- [2026-09-21 - daily chart indicators](2026-09-21.md#public-chart-indicators-phase-1):
+- [2026-09-21 — daily chart indicators](2026-09-21.md#public-chart-indicators-phase-1):
   Added optional Bollinger/BBW, RSI and MACD with shared date navigation and
   browser-local settings; recorded later candidates in the public-service queue.
+
+- [2026-09-19 — Chat On Side startup recovery](2026-09-19.md#chat-on-side-managed-root-startup-recovery):
+  Preserved fourteen explicitly approved aliases through a bounded startup
+  reconciliation harness, projecting only folders that currently exist, and
+  documented the separate root, tunnel, and conversation-capability failure
+  modes. No trading or deployment behavior changed.
 
 - [2026-09-19 — classic chart-pattern UI](2026-09-19.md#classic-chart-pattern-search-and-explanation):
   Added actual-pivot pattern filters and existing-chart overlays, with in-context
   SVG explanations, explicit recognition/failure states and independent periods.
   Kept public ranking, broker and execution authority unchanged.
+
+- [2026-09-19](2026-09-19.md): Reconciled the supplied strategy critique with
+  code. Clarified anticipatory breakout entry, explicit overheat blocking,
+  SELL ordering, and long-term protective-exit ownership/cadence limitations.
+  Recorded findings without changing trading behavior.
+
+- [2026-09-18](2026-09-18.md): Reviewed recommendation forecast horizons and
+  short/long strategy evidence. Distinguished 60/120-session lookbacks from
+  1-5-session lead/lag hypotheses, ATR/volume quality from fundamentals, and
+  operational validation from predictive edge. Recorded bounded research
+  suggestions without changing live policy or execution.
+
 - [2026-09-16](2026-09-16.md): Repaired long-term REST order routing so sealed
   plan actions use the general broker adapter instead of the
   operator-liquidation-only path, while non-REST gateway reservations remain

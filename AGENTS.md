@@ -1,5 +1,37 @@
 # KIWOM Agent Instructions
 
+## Runtime-specific startup gates
+
+Keep Chat On Steroids bridge checks separate from native Codex work.
+
+### When using Chat On Steroids
+
+1. If `read` or `apply_patch` reaches this project, do not diagnose a missing
+   approved folder. Folder access and command publication are separate.
+2. Before local commands routed through Chat On Steroids, confirm that Core
+   published `exec_command`, then run
+   `powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\local-user\AppData\Roaming\chat-on-steroids\ensure-managed-roots.ps1" -RequireCommand`.
+   If the tool is absent, stop and report a stale/missing Core tool snapshot; do
+   not blame the PC, login, Cloudflare, or project permissions.
+3. Run the same harness with `-RequireHealthy` only for browser QA that actually
+   uses the Chat On Steroids Chrome companion. `connection.ok` proves the
+   tunnel and companion pairing for that browser path.
+
+### When using native Codex
+
+- Use Codex's published command and browser tools directly. Do not run the Chat
+  On Steroids managed-roots harness and do not require its Chrome companion.
+
+### Production deployment in either runtime
+
+- Chrome companion pairing is not a deployment prerequisite unless the actual
+  deployment mechanism uses that browser companion.
+- Fail closed on deployment authentication, target identity, sealed artifact
+  integrity, duplicate publication, destructive changes, and recovery.
+- A passing unit test is not browser proof, and a preflight is not a deployment.
+  Report completion only from the actual deploy tool call and its production
+  marker or equivalent receipt.
+
 This repository is a trading system. Treat every recommendation, risk, broker,
 order, and autotrade change as potentially loss-making until verified.
 

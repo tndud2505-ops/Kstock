@@ -46,6 +46,8 @@ type, read the listed docs, then inspect only the relevant code paths.
   artifacts, result artifacts, site checks, candidates, and promotion counters.
 - `docs/process/operating-system.md`: review board, document cleanup, memory,
   critical thinking, and verification structure.
+- `docs/process/chat-on-side-local-access.md`: workstation approved-root
+  persistence, tunnel/conversation failure classification, and startup recovery.
 - `docs/process/aws-operations-strategy.md`: AWS service ownership, token
   recovery, snapshot handling, passive audit, deployment, rollback, and
   fail-closed gates.

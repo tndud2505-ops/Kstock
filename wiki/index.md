@@ -23,6 +23,7 @@ scratch artifacts.
 | [Knowledge Layers](maps/knowledge-layers.md) | Internal Vault, Common Vault, raw data, and workbench boundaries | active |
 | [Modules](modules/index.md) | Project module understanding map | active |
 | [Flows](flows/index.md) | Runtime, review, and knowledge-routing flow map | active |
+| [Chat On Side Local Access](flows/chat-on-side-local-access.md) | Approved roots, tunnel state, and conversation MCP support are verified separately | active |
 | [Linux Docker · Pages · Autotrade Flow](flows/linux-docker-pages-autotrade.md) | 선행·후행 계산·가중치 학습·조건부 채택·사이트/엔진 반영의 합의와 원본 문서 안내 | active |
 | [Concepts](concepts/index.md) | Reusable distinctions and vocabulary | active |
 | [Wiki Guidelines](wiki-guidelines.md) | How wiki pages are shaped and maintained | active |
