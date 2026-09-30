@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+const require = createRequire(import.meta.url), ts = require("typescript");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const cache = new Map();
+function load(path) {
+  path = [path, `${path}.ts`, `${path}.tsx`].find(existsSync);
+  if (!path) throw new Error("Missing test module");
+  if (cache.has(path)) return cache.get(path).exports;
+  const module = { exports: {} }; cache.set(path, module);
+  const source = ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  new Function("require", "module", "exports", source)(id => id.startsWith(".") ? load(resolve(dirname(path), id))
+    : id.startsWith("@shared/") ? load(resolve(root, "ui-shared", id.slice(8))) : require(id), module, module.exports);
+  return module.exports;
+}
+const { CHART_FILTER_PRESETS: presets, matchesRecommendation, chartConditionsForRow } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationDefinitions.ts"));
+const { buildRecommendationEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationEvidence.ts"));
+const preset = key => presets.find(p => p.key === key);
+const pullback = { gap20: -2, pullback20: 3, slope20: .01, slope60: 0, ma20: 100, ma60: 90 };
+assert.equal(matchesRecommendation(pullback, preset("trend_pullback")), true);
+assert.equal(matchesRecommendation({ ...pullback, slope20: 0 }, preset("trend_pullback")), false);
+assert.equal(matchesRecommendation({ ...pullback, gap20: null }, preset("trend_pullback")), false);
+const aligned = { primary_chart_state: "UP_CHANNEL", current_price: 110, ma5: 105, ma20: 100, ma60: 95, ma120: 90, slope20: .1, slope60: .1 };
+assert.equal(matchesRecommendation(aligned, preset("bullish_alignment")), true);
+assert.equal(matchesRecommendation({ ...aligned, primary_chart_state: "BREAKOUT_READY" }, preset("bullish_alignment")), false, "Presets retain representative-state restriction");
+const early = { primary_chart_state: "EARLY_TURN", rebound20: 5, days_since_ma5_cross_ma20: 10 };
+assert.equal(matchesRecommendation(early, preset("early_turn")), true);
+assert.equal(matchesRecommendation({ ...early, days_since_ma5_cross_ma20: 11 }, preset("early_turn")), false);
+const support = { gap20: -2, days_since_price_cross_above_ma20: 10 };
+assert.equal(matchesRecommendation(support, preset("support_check")), true, "No invented current-above requirement");
+assert.equal(matchesRecommendation({ ...support, days_since_price_cross_above_ma20: null }, preset("support_check")), false);
+const breakout = { primary_chart_state: "BREAKOUT_READY", breakout_proximity_pct: 4, chart_conditions: ["BOX_TOP_NEAR"] };
+assert.equal(matchesRecommendation(breakout, preset("breakout_watch")), true);
+assert.equal(matchesRecommendation({ ...breakout, chart_conditions: [] }, preset("breakout_watch")), false, "Never infer saved box flag");
+assert.deepEqual(chartConditionsForRow({ gap20: 10, gap60: 18, atr: 3.5, vol_ratio: 1.5 }), ["VOLUME_EXPANSION", "VOLATILITY_EXPANSION"]);
+assert.equal(chartConditionsForRow({ gap20: 10.001 }).includes("EXTENDED"), true);
+assert.deepEqual(chartConditionsForRow({ gap20: null, atr: null, vol_ratio: null }), []);
+const facts = { source: { gap20: 20, atr: 4 }, status: "ok", setups: ["TIGHT_BASE", "BREAKOUT_READY", "EARLY_TURN", "UP_CHANNEL"], cautions: [] };
+const analysis = { status: "ok", asOf: "20260930", matches: [], bars: 120 };
+const row = { gap20: 20, atr: 4, chart_conditions: ["BOX_TOP_NEAR"], vol_ratio: 2 };
+const result = buildRecommendationEvidence(null, facts, analysis, row, 120);
+assert.equal(result.filter(item => item.caution).length, 2);
+assert.equal(result.length, 8, "Four flags and all four overlapping saved setups");
+assert.equal(buildRecommendationEvidence(null, facts, { ...analysis, status: "invalid" }, row, 120).length, 0, "Failed chart verification hides all matches");
+assert.equal(buildRecommendationEvidence(null, facts, { ...analysis, status: "insufficient" }, row, 240).length, 8, "Long pattern windows do not suppress verified recommendations");
+assert.equal(buildRecommendationEvidence(null, { ...facts, status: "insufficient" }, analysis, row, 120).length, 4, "Incomplete setup inputs do not hide independently verified quick flags");
+assert.equal(buildRecommendationEvidence(null, facts, analysis, { ...row, atr: 0 }, 120).length, 0, "Mismatched snapshot cannot contribute recommendation matches");
+assert.equal(buildRecommendationEvidence(null, facts, analysis, undefined, 120).length, 0, "Missing snapshot cannot authorize saved setup matches");
+const representativeOnly = buildRecommendationEvidence(null, { ...facts, source: {}, setups: [] }, analysis, aligned, 120);
+assert.ok(representativeOnly.some(item => item.id.endsWith(":bullish_alignment")), "Representative state remains independent of setup membership");
+assert.ok(representativeOnly.find(item => item.id.endsWith(":bullish_alignment")).details.includes("공개 검색 분류"));
+const data = process.argv[2];
+if (data) {
+  const scan = JSON.parse(readFileSync(resolve(data, "scan-snapshot.json"), "utf8"));
+  const index = JSON.parse(readFileSync(resolve(data, "chart-analysis.json"), "utf8"));
+  const counts = {};
+  for (const row of scan.rows) {
+    const published = index.rows[row.code];
+    if (!published?.detail || published.windows[120].status !== "ok" || published.facts.status !== "ok") continue;
+    const actual = buildRecommendationEvidence(null, published.facts, published.windows[120], row, 120);
+    const expected = [...presets.filter(p => matchesRecommendation(row, p)).map(p => p.key),
+      ...chartConditionsForRow(row).filter(key => ["BOX_TOP_NEAR", "EXTENDED", "VOLATILITY_EXPANSION", "VOLUME_EXPANSION"].includes(key)),
+      ...published.facts.setups.filter(key => ["TIGHT_BASE", "BREAKOUT_READY", "EARLY_TURN", "UP_CHANNEL"].includes(key))];
+    assert.deepEqual(actual.map(item => item.id.split(":").at(-1)).sort(), expected.sort(), row.code);
+    for (const item of actual) { const key = item.id.split(":").at(-1); counts[key] ||= { count: 0, example: row.code }; counts[key].count++; }
+  }
+  console.log(JSON.stringify(counts));
+}
+console.log("PASS recommendation thresholds, missing inputs, saved flags, overlapping setups, chart integrity and published-row parity");

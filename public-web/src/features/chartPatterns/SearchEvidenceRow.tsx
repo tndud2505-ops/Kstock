@@ -14,7 +14,7 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onSelectDat
     {drawable ? <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} /> : <span className="search-result-no-plot" aria-hidden="true">·</span>}
     <details className="search-result-disclosure" onToggle={event => { if (event.currentTarget.open && drawable) onToggle(true); }}>
       <summary><span className="search-result-title">{item.label.replace(/ · 최신 (일봉|자료) 기준$/, "")}</span>
-        <span className="search-result-current">{latest ? latest.value : item.explanation}</span><span className="search-result-chevron" aria-hidden="true">›</span>
+        <span className="search-result-current">{item.caution ? "주의 · " : ""}{latest ? latest.value : item.explanation}</span><span className="search-result-chevron" aria-hidden="true">›</span>
       </summary>
       <div className="search-result-expanded">
         <div className="search-result-display-actions">

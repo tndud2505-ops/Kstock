@@ -1,17 +1,16 @@
 import { PatternSchematic } from "./PatternControls";
-import { isStructureKind, displayPatternDate, type PatternAnalysis, type PatternKind } from "./patternPresentation";
+import { displayPatternDate, type PatternAnalysis, type PatternKind } from "./patternPresentation";
 import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidence";
 import { SearchEvidenceRow } from "./SearchEvidenceRow";
 
-export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading, onRetry }: {
+export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading, onRetry, recommendationStatus, onRecommendationRetry }: {
   analysis: PatternAnalysis; items: SearchChartEvidence[]; hidden: Set<string>;
-  onChange: (hidden: Set<string>) => void; loading: boolean; onRetry: () => void;
+  onChange: (hidden: Set<string>) => void; loading: boolean; onRetry: () => void; recommendationStatus?: string; onRecommendationRetry?: () => void;
 }) {
   const drawable = items.filter(hasPriceGeometry);
   const groups = [
-    { label: "추세·위치", entries: items.filter(item => item.id.startsWith("analysis:pattern:") && isStructureKind(item.id.slice(17) as PatternKind)) },
-    { label: "감지된 패턴", entries: items.filter(item => item.id.startsWith("analysis:pattern:") && !isStructureKind(item.id.slice(17) as PatternKind)) },
-    { label: "충족한 차트 유형", entries: items.filter(item => item.id.startsWith("analysis:setup:")) },
+    { label: "추천 조합", entries: items.filter(item => item.id.startsWith("analysis:recommendation:")) },
+    { label: "차트 모양", entries: items.filter(item => item.id.startsWith("analysis:pattern:")) },
   ];
   return <div className="search-results-panel chart-analysis-panel">
     <div className="search-results-actions">
@@ -19,9 +18,10 @@ export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading,
       <button type="button" disabled={!drawable.length} onClick={() => onChange(new Set(items.map(item => item.id)))}>전체 숨김</button>
       <span>차트 {drawable.filter(item => !hidden.has(item.id)).length}/{drawable.length}</span>
     </div>
-    <p className="search-results-basis">{displayPatternDate(analysis.asOf)} 일봉 · 최근 10봉 내 확인</p>
+    <p className="search-results-basis">{displayPatternDate(analysis.asOf)} 일봉 · 차트 모양은 최근 10봉 내 확인</p>
+    {recommendationStatus && <div className="search-results-status" role="status"><p>{recommendationStatus}</p>{onRecommendationRetry && <button type="button" onClick={onRecommendationRetry}>다시 불러오기</button>}</div>}
     {loading ? <p className="search-results-status" role="status">차트 분석 불러오는 중…</p>
-      : analysis.status !== "ok" ? <div className="search-results-status" role="status"><p>{analysis.status === "insufficient" ? "분석할 봉 수가 부족합니다." : "분석 자료를 확인할 수 없습니다."}</p><button type="button" onClick={onRetry}>다시 불러오기</button></div>
+      : analysis.status !== "ok" ? <div className="search-results-status" role="status"><p>{analysis.status === "insufficient" ? "차트 모양을 분석할 봉 수가 부족합니다." : "분석 자료를 확인할 수 없습니다."}</p><button type="button" onClick={onRetry}>다시 불러오기</button></div>
       : !items.length ? <p className="search-results-status" role="status">현재 기준에 해당하는 유형·패턴이 없습니다.</p> : null}
     {!loading && groups.filter(group => group.entries.length).map(group => <section className="search-results-group" key={group.label} aria-label={group.label}>
       <h2>{group.label}<span>{group.entries.length}</span></h2>

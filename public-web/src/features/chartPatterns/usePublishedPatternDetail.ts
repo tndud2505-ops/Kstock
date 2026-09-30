@@ -31,6 +31,6 @@ export function usePublishedPatternDetail(code: string, options: PatternOptions,
     : enabled && index.data && !row?.detail ? unavailableAnalysis("종목별 사전 분석 자료 없음")
     : verification.data ?? unavailableAnalysis(enabled ? "저장된 분석·차트 일치를 확인 중입니다" : "살펴볼 추세·위치 또는 패턴을 선택하세요");
   const loading = enabled && !error && (index.loading || Boolean(row?.detail && !query.data) || Boolean(saved && !verification.data));
-  return { analysis, loading, facts: query.data?.facts, searchHistory: verification.data && !error ? query.data?.search_history : undefined,
+  return { analysis, loading, scannerAsOf: index.data?.scanner_as_of, facts: query.data?.facts, searchHistory: verification.data && !error ? query.data?.search_history : undefined,
     retry: () => { void index.retry(); if (row?.detail) void query.refetch(); if (saved && chart?.candles) void verification.refetch(); } };
 }

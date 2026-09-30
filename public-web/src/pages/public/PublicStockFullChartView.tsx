@@ -1,3 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
+import { factsMatchRow } from "../../features/chartPatterns/publishedAnalysis";
+import { buildRecommendationEvidence } from "../../features/chartPatterns/recommendationEvidence";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockIndustryPerformance } from "@shared/components/StockIndustryPerformance";
@@ -14,7 +18,7 @@ import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, of
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
-import { DEFAULT_PATTERN_OPTIONS, availablePatternMatches, readPatternOptions, displayPatternDate, PATTERN_LABELS, SETUP_LABELS, patternStageLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { DEFAULT_PATTERN_OPTIONS, availablePatternMatches, readPatternOptions, displayPatternDate, PATTERN_LABELS, patternStageLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
 import { ChartAnalysisPanel } from "../../features/chartPatterns/ChartAnalysisPanel";
 import { PATTERN_EXPLANATIONS } from "../../features/chartPatterns/patternExplanations";
@@ -296,6 +300,15 @@ export function PublicStockFullChartView({
   const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
   const patternAnalysis = publishedPattern.analysis;
+  const recommendationSnapshot = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot, enabled: Boolean(chart?.candles?.length), retry: false });
+  const recommendationRow = useMemo(() => {
+    const row = recommendationSnapshot.data?.rows.find(row => row.code === code);
+    const epoch = recommendationSnapshot.data?.snapshot?.scanned_at;
+    return row && publishedPattern.facts && typeof epoch === "string" && epoch.trim() && epoch === publishedPattern.scannerAsOf
+      && factsMatchRow(publishedPattern.facts, row) ? row : undefined;
+  }, [recommendationSnapshot.data, code, publishedPattern.facts, publishedPattern.scannerAsOf]);
+  const recommendationStatus = publishedPattern.loading || patternAnalysis.status === "invalid" || recommendationRow ? undefined
+    : recommendationSnapshot.isPending ? "추천 조합 자료 불러오는 중…" : "추천 조합을 확인할 수 없습니다. 검색 자료를 다시 불러오세요.";
   const availableMatches = useMemo(() => availablePatternMatches(patternAnalysis, { ...DEFAULT_PATTERN_OPTIONS, lookback: patternOptions.lookback }), [patternAnalysis, patternOptions.lookback]);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
@@ -328,10 +341,8 @@ export function PublicStockFullChartView({
     const id = `analysis:pattern:${match.kind}`;
     return { id, label: PATTERN_LABELS[match.kind], help: PATTERN_EXPLANATIONS[match.kind], details: match.explanation, explanation: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`,
       overlay: { ...observedPatternOverlay(match)!, id } };
-  }), ...buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis,
-    { ...DEFAULT_PATTERN_OPTIONS, lookback: patternOptions.lookback, setups: publishedPattern.facts?.status === "ok" ? publishedPattern.facts.setups.filter(setup => Object.prototype.hasOwnProperty.call(SETUP_LABELS, setup)) : [] }, new URLSearchParams()).items
-      .map(item => ({ ...item, id: `analysis:${item.id}`, explanation: item.overlay ? "수치 조건 충족" : "유형 확인 · 차트 좌표 확인 필요", details: item.details || item.explanation,
-        overlay: item.overlay ? { ...item.overlay, id: `analysis:${item.id}` } : null }))], [availableMatches, chart, publishedPattern.facts, patternAnalysis, patternOptions.lookback]);
+  }), ...buildRecommendationEvidence(chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback)],
+    [availableMatches, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
   const isOverlayVisible = (id: string) => overlayVisibility[id] ?? (searchEvidence.items.some((item) => item.id === id && item.overlay) || (!searchEvidence.items.some(hasPriceGeometry) && analysisItems.find(hasPriceGeometry)?.id === id));
   const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
   const changeVisibility = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => ({
@@ -545,7 +556,7 @@ export function PublicStockFullChartView({
                     asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} saved={Boolean(scannerMatch)} loading={publishedPattern.loading} otherConditions={otherConditions} />
                 </div>
                 <div id="stock-full-chart-analysis-panel" role="tabpanel" aria-labelledby="stock-full-chart-analysis-tab" hidden={infoTab !== "analysis"}>
-                  <ChartAnalysisPanel analysis={patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => changeVisibility(analysisItems, hidden)} loading={publishedPattern.loading} onRetry={publishedPattern.retry} />
+                  <ChartAnalysisPanel recommendationStatus={recommendationStatus} onRecommendationRetry={recommendationStatus && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => changeVisibility(analysisItems, hidden)} loading={publishedPattern.loading} onRetry={() => { publishedPattern.retry(); void recommendationSnapshot.refetch(); }} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
           <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">

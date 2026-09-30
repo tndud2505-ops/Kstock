@@ -891,6 +891,18 @@ so a historical search annotation cannot replace an automatic-analysis overlay.
 Compact list rows retain current status and expand evidence inline; opening a
 row shows its available overlay. Checkboxes allow multiple overlays.
 
+The analysis rail uses the condition dialog's categories: 추천 조합 and 차트 모양.
+Recommendation analysis evaluates all five curated presets, four published quick
+conditions and four overlapping saved setups. Only fulfilled entries appear;
+the same names and extracted scanner predicates are shared through
+`recommendationDefinitions.ts`. Presets retain representative-state requirements,
+inclusive crossing ages and missing-value behavior. The verified scanner snapshot
+provides crossing ages and saved box flags; detail facts alone cannot supply them.
+Epoch/source mismatch suppresses recommendation entries with an unavailable message;
+failed candle verification suppresses every automatic match. Extended prices and
+high ATR carry a caution label. Match counts are coverage, never a score. Existing
+search overlays and the single default analysis overlay remain unchanged.
+
 `SearchResultsPanel` groups general/events/scores as divider lists without cards or inner tabs. It exposes
 the exact criterion, recorded dates, prior/event/current observations and
 per-condition/all/exclusive visibility. Date selection rebuilds actual candle
