@@ -7,9 +7,12 @@ import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulati
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitBanner, useDesktopAdFitVisibility } from "./KakaoAdFitBanner";
 import { KakaoAdFitInlineBanner } from "./KakaoAdFitInlineBanner";
-import { fetchPublicDataManifest, latestPublicDataTimestamp } from "../api/publicDataMeta";
+import { fetchPublicDataManifest, formatPublicDataDate, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
+import { fetchAnomalySummary } from "../api/anomalyApi";
+import { fetchLongTermBoard } from "../api/longtermApi";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../api/signalsApi";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
-import { formatDateOnly, formatDateTime } from "@shared/utils/formatters";
+import { formatDateTime } from "@shared/utils/formatters";
 
 const scrollPositionsByLocationKey = new Map<string, number>();
 const MAX_SAVED_SCROLL_POSITIONS = 50;
@@ -130,6 +133,27 @@ export function AppLayout() {
   });
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
   const recentDataAt = latestPublicDataTimestamp(publicDataManifestQuery.data);
+  const scannerDateQuery = useQuery({
+    queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY,
+    queryFn: fetchScannerSnapshot,
+    enabled: location.pathname === "/" || location.pathname === "/rs",
+    retry: false,
+  });
+  const longtermDateQuery = useQuery({
+    queryKey: ["public", "longterm", "summary"],
+    queryFn: fetchLongTermBoard,
+    enabled: location.pathname === "/longterm" || location.pathname.startsWith("/longterm/"),
+  });
+  const anomalyDateQuery = useQuery({
+    queryKey: ["public", "anomaly", "summary"],
+    queryFn: fetchAnomalySummary,
+    enabled: location.pathname === "/anomaly",
+  });
+  const dateMismatch = publicDataDateMismatch(publicDataManifestQuery.data, location.pathname, {
+    scanner: scannerDateQuery.data?.snapshot?.scanned_at,
+    longterm: longtermDateQuery.data?.snapshot_scanned_at,
+    anomaly: anomalyDateQuery.data?.snapshot?.as_of_date,
+  });
   const deployedParameterSettings = useMemo(
     () => publicParameterSettingsFromDefaults(parameterDefaults),
     [parameterDefaults],
@@ -214,8 +238,10 @@ export function AppLayout() {
           {recentDataAt ? (
             <PublicInfoHint label="최근 자료 기준일" focusable={false}
               detail={`공개 자료별 기준 시각 중 가장 최근 값은 ${formatDateTime(recentDataAt)}입니다. 모든 종목의 일봉이 이 날짜까지 있다는 뜻은 아닙니다. 차트 검색에 사용한 실제 일봉 날짜는 검색 결과의 ‘종목별 일봉’에서 확인하세요. 실시간 시세가 아닙니다.`}>
-              <button type="button" className="brand-recent-data" data-public-info-trigger="true" aria-label="최근 자료 기준일 도움말">
-                최근 자료 {formatDateOnly(recentDataAt)} <span aria-hidden="true">ⓘ</span>
+              <button type="button" className="brand-recent-data" data-public-info-trigger="true"
+                aria-label={`최근 자료 ${formatPublicDataDate(recentDataAt)} 기준일 도움말${dateMismatch ? `. ${dateMismatch.label} ${formatPublicDataDate(dateMismatch.at)}` : ""}`}>
+                <span>최근 자료 {formatPublicDataDate(recentDataAt)} <span aria-hidden="true">ⓘ</span></span>
+                {dateMismatch ? <span className="brand-data-mismatch">{dateMismatch.label} {formatPublicDataDate(dateMismatch.at)}</span> : null}
               </button>
             </PublicInfoHint>
           ) : null}

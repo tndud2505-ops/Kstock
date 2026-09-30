@@ -1233,6 +1233,9 @@ select {
 }
 
 .brand-recent-data {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.5rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1240,8 +1243,16 @@ select {
   color: var(--muted);
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  text-align: left;
   cursor: help;
+}
+
+.brand-recent-data > span {
+  white-space: nowrap;
+}
+
+.brand-data-mismatch {
+  color: var(--warning);
 }
 
 .brand-symbol {

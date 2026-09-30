@@ -36,6 +36,12 @@ match counts or status. These dates cover the base analysis population, not only
 the final matched rows. Each setup has an independent help button reusing
 `SETUP_DETAILS`; opening it does not change selection. No data was refreshed.
 
+The compact date stays unchanged when the active page's date matches it. A KST
+calendar-day mismatch adds only that page's date beside it: `공매도 기준` uses
+the anomaly snapshot's actual `as_of_date`; scanner/lead-lag and industry `갱신`
+use their scan timestamps, which do not prove the dates of all underlying bars.
+Existing page query keys supply these dates without a separate data request.
+
 ### Daily chart indicators (2026-09-21)
 
 The stock workspace adds optional Bollinger Bands, Bollinger BandWidth (BBW),
