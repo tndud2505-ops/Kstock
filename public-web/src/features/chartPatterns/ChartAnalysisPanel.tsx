@@ -17,9 +17,7 @@ export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading,
     <div className="search-results-actions">
       <button type="button" disabled={!drawable.length} onClick={() => onChange(new Set())}>전체 표시</button>
       <button type="button" disabled={!drawable.length} onClick={() => onChange(new Set(items.map(item => item.id)))}>전체 숨김</button>
-      <span>차트 {drawable.filter(item => !hidden.has(item.id)).length}/{drawable.length}</span>
     </div>
-    <p className="search-results-basis">{displayPatternDate(analysis.asOf)} 일봉 · 최근 10봉 내 확인</p>
     {loading ? <p className="search-results-status" role="status">차트 분석 불러오는 중…</p>
       : analysis.status !== "ok" ? <div className="search-results-status" role="status"><p>{analysis.status === "insufficient" ? "분석할 봉 수가 부족합니다." : "분석 자료를 확인할 수 없습니다."}</p><button type="button" onClick={onRetry}>다시 불러오기</button></div>
       : !items.length ? <p className="search-results-status" role="status">현재 기준에 해당하는 유형·패턴이 없습니다.</p> : null}
