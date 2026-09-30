@@ -27,10 +27,8 @@ class LongtermAnomalyMobileCssContractTests(unittest.TestCase):
             "longterm-stock-search-field",
             "longterm-stock-mobile-sort-controls",
             "longterm-stock-result-count",
-            "visibleListPageNumbers",
-            "scanner-page-number-group",
-            "scanner-page-number",
-            "scanner-page-nav",
+            "<PublicPagination",
+            "PUBLIC_LIST_PAGE_SIZE",
         ):
             self.assertIn(token, longterm)
         self.assertNotIn('aria-label="페이지 선택"', longterm)
@@ -39,8 +37,8 @@ class LongtermAnomalyMobileCssContractTests(unittest.TestCase):
             "anomaly-mobile-list",
             "anomaly-mobile-row",
             "anomaly-mobile-risk-summary",
-            "anomaly-pagination-controls",
-            "anomaly-page-number-group",
+            "<PublicPagination",
+            "PUBLIC_LIST_PAGE_SIZE",
         ):
             self.assertIn(token, anomaly)
 

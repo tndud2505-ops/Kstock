@@ -1222,8 +1222,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "candidateMatchesSearch",
             "longterm-stock-mobile-toolbar",
             "longterm-stock-mobile-sort-controls",
-            "scanner-page-number-group",
-            "totalItems: sortedFilteredCandidates.length",
+            "<PublicPagination",
             "window.history.pushState",
         ):
             self.assertIn(token, longterm_workspace)
@@ -1246,7 +1245,7 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'if (penalty === null) return "미적용";',
             "ObservationList",
             "anomaly-mobile-list",
-            "AnomalyPagination",
+            "<PublicPagination",
             "penaltyLabel(penalty, normalizedMaxPenalty)",
         ):
             self.assertIn(token, anomaly_workspace)

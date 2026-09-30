@@ -180,7 +180,9 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
   const visibleRows = selected.slice(safePage * PUBLIC_LIST_PAGE_SIZE, (safePage + 1) * PUBLIC_LIST_PAGE_SIZE);
 
   useEffect(() => { setPageIndex(0); }, [search, sortKey, sortDirection]);
-  useEffect(() => { setPageIndex(safePage); }, [safePage]);
+  useEffect(() => {
+    setPageIndex((current) => Math.max(0, Math.min(current, pageCount - 1)));
+  }, [pageCount]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

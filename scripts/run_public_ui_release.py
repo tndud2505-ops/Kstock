@@ -33,6 +33,7 @@ HARNESS_FILES = {
     "scripts/verify_kstock_public_site_browser.py",
     "tests/test_public_adfit_score_cleanup_contract.py",
     "tests/test_public_anomaly_contract.py",
+    "tests/test_longterm_anomaly_mobile_css_contract.py",
     "tests/test_public_web_scaffold_contract.py",
     "tests/test_shared_public_ui_contract.py",
     "tests/test_public_ui_release.py",
