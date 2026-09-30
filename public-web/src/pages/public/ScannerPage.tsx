@@ -58,13 +58,6 @@ const PAGE_NUMBER_WINDOW = 5;
 const PRIMARY_SORT_KEYS = ["total_score", "rs_score", "chart_type_score", "trend_structure_score", "quality_score"] as const;
 const DEFAULT_ANOMALY_MAX_PENALTY = 0;
 
-function parameterEvidenceLabel(status?: string | null) {
-  return status === "deployment_gpt_profile_applied"
-    || status === "validated_runtime_profile_automatically_applied"
-    ? "배포 프로필"
-    : "검증 기본값";
-}
-
 
 type ConditionOrigin = "quick" | "metric" | "comparison" | "score";
 
@@ -884,7 +877,6 @@ export function ScannerPage() {
   const snapshotMeta = snapshotQuery.data?.snapshot;
   const filters = snapshotQuery.data?.filters;
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
-  const parameterProfileLabel = parameterEvidenceLabel(parameterDefaults?.selection.status);
   const hasDataConnectionIssue = snapshotQuery.isError && rows.length === 0;
   const hasModelDataIssue = hasDataConnectionIssue && snapshotQuery.error instanceof DailyLeadLagDataError;
   const baselineWeights = useMemo<PublicUserScoreWeights>(
@@ -1508,7 +1500,18 @@ export function ScannerPage() {
                       aria-label="종목명·코드·테마 검색"
                       autoComplete="off"
                     />
-                    <button type="button" className="scanner-condition-open" aria-haspopup="dialog" onClick={() => setConditionDialogOpen(true)}>조건 검색</button>
+                    <button
+                      type="button"
+                      className="scanner-condition-open"
+                      aria-haspopup="dialog"
+                      aria-expanded={conditionDialogOpen}
+                      onClick={() => setConditionDialogOpen(true)}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                        <path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z" />
+                      </svg>
+                      <span>검색 필터</span>
+                    </button>
                     {hasResettableState ? (
                       <button type="button" onClick={clearAllFilters}>
                         초기화
@@ -1525,16 +1528,6 @@ export function ScannerPage() {
               {showResultCounts ? (
                 <SignalSnapshotStrip rows={filteredRows} snapshotMeta={snapshotMeta} />
               ) : null}
-              <span className="scanner-toolbar-context">
-                <PublicInfoHint
-                  label="선행·후행 기준"
-                  detail="일봉의 1~5거래일 시차와 이벤트 이후 반응으로 계산합니다. 실시간 신호나 상승확률은 아닙니다."
-                >
-                  <span>일봉 선행·후행</span>
-                </PublicInfoHint>
-                <span aria-hidden="true">·</span>
-                <span>{parameterProfileLabel}</span>
-              </span>
               </div>
               {chartSelectionActive && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} /> : null}
               {historySearchActive && patternScan.running ? <span role="status">검색 기간 자료 불러오는 중…</span> : null}

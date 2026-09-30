@@ -13993,13 +13993,6 @@ a.anomaly-hub-stock-link:hover strong {
   line-height: inherit;
 }
 
-.scanner-toolbar-context {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  white-space: nowrap;
-}
-
 .public-control-notices {
   display: grid;
   gap: 0.28rem;

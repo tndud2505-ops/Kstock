@@ -6,7 +6,7 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
-- [2026-09-30 — AWS public publisher continuity](2026-09-30.md): Authorized the existing public-only source handoff for the completed chart-analysis UI; preserve schedules and private services, with runtime receipts as activation evidence.
+- [2026-09-30 — AWS public publisher continuity](2026-09-30.md): Authorized the existing public-only source handoff for the completed chart-analysis UI; preserve schedules and private services, with runtime receipts as activation evidence. Simplified scanner results to a count and made 검색 필터 visible with a funnel icon and blue tint.
 
 - [2026-09-29 — search and chart presentation](2026-09-29.md): Staged condition search, independent recommendation selection, responsive ad coverage, automatic chart-analysis tab, compact evidence lists and theme/industry relocation.
 

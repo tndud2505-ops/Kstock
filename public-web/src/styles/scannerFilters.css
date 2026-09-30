@@ -111,6 +111,19 @@
   white-space: nowrap;
 }
 
+.public-shell .scanner-public-control-shell .scanner-search-input-row .scanner-condition-open {
+  gap: 7px;
+  border-color: #b7cdf7;
+  background: var(--filter-tint);
+  color: var(--filter-accent);
+}
+
+.scanner-condition-open svg {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
 .public-shell .scanner-public-control-shell .public-control-side {
   align-self: start;
   padding-top: 24px;
@@ -119,11 +132,6 @@
 .public-shell .scanner-public-control-shell .scanner-toolbar-meta {
   gap: 6px 12px;
   font-size: 12px;
-}
-
-.public-shell .scanner-public-control-shell .scanner-toolbar-context {
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .public-shell .scanner-public-control-shell .scanner-result-meta {
@@ -425,6 +433,11 @@
 }
 
 @media (hover: hover) {
+  .public-shell .scanner-public-control-shell .scanner-search-input-row .scanner-condition-open:hover {
+    border-color: #7ea5ef;
+    background: #e2ecff;
+  }
+
   .public-shell .scanner-public-control-shell :is(.scanner-preset-row, .scanner-topic-buttons, .scanner-condition-buttons) button:not(:disabled):hover,
   .public-shell .scanner-public-control-shell .scanner-chip-row button:hover,
   .public-shell .scanner-public-control-shell .scanner-search-input-row button:hover {

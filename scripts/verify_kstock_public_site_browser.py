@@ -160,7 +160,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
 
     page.goto(origin, wait_until="domcontentloaded")
     shell = page.locator(".scanner-public-control-shell")
-    shell.get_by_role("button", name="조건 검색", exact=True).wait_for(state="visible")
+    shell.get_by_role("button", name="검색 필터", exact=True).wait_for(state="visible")
     if shell.locator(".scanner-advanced-panel[open]").count():
         raise RuntimeError("scanner option lists must start collapsed")
     if shell.locator('button', has_text=re.compile("프리셋 저장|이 조건으로 검색하기")).count():
@@ -168,9 +168,9 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     if shell.locator(".scanner-category-help, .pattern-help, .pattern-experimental").count():
         raise RuntimeError("scanner repeated instructional copy or experiment badge returned")
     def open_dialog(tab="조건"):
-        dialog = page.get_by_role("dialog", name="조건 검색", exact=True)
+        dialog = page.get_by_role("dialog", name="검색 필터", exact=True)
         if not dialog.count():
-            shell.get_by_role("button", name="조건 검색", exact=True).click()
+            shell.get_by_role("button", name="검색 필터", exact=True).click()
         dialog.get_by_role("tab", name=tab, exact=True).click()
         return dialog
 
@@ -279,7 +279,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     if route_state() != saved_state or not shell.locator(".scanner-selection-summary").is_visible():
         raise RuntimeError("closing filters hid or changed the applied selection")
     page.reload(wait_until="domcontentloaded")
-    shell.get_by_role("button", name="조건 검색", exact=True).wait_for(state="visible")
+    shell.get_by_role("button", name="검색 필터", exact=True).wait_for(state="visible")
     if page.get_by_role("dialog").count() or route_state() != saved_state:
         raise RuntimeError(f"restored URL reopened filters or lost rules: before={saved_state}, after={route_state()}, open={shell.locator('details[open]').count()}, themes={themes.is_visible()}")
     shell.locator(".scanner-chip-row").get_by_role("button", name=re.compile("추천 조합.*정배열 상승.*해제")).click()
@@ -367,7 +367,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     for width in (1440, 880, 390, 320):
         page.set_viewport_size({"width": width, "height": 1000 if width > 720 else 844})
         page.goto(preset_url, wait_until="domcontentloaded")
-        shell.get_by_role("button", name="조건 검색", exact=True).wait_for(state="visible")
+        shell.get_by_role("button", name="검색 필터", exact=True).wait_for(state="visible")
         if shell.locator(".scanner-advanced-panel[open]").count() or not no_overflow():
             raise RuntimeError(f"compact scanner overflow/auto-expansion at {width}px")
         dialog = open_dialog("테마·산업군")

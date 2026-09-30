@@ -181,7 +181,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
   const items = section === "general" || section === "events" || section === "score" ? CONDITION_ITEMS[section] : [];
   return <dialog ref={dialog} className="condition-search-dialog" aria-labelledby="condition-dialog-title"
     onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <header className="condition-dialog-header"><h2 id="condition-dialog-title">조건 검색</h2><button type="button" aria-label="조건 검색 닫기" onClick={onClose}>×</button></header>
+    <header className="condition-dialog-header"><h2 id="condition-dialog-title">검색 필터</h2><button type="button" aria-label="검색 필터 닫기" onClick={onClose}>×</button></header>
     <div className="condition-dialog-body">
       <div className="condition-dialog-nav" role="tablist" aria-label="검색 조건 종류" aria-orientation="vertical"
         onKeyDown={event => {
