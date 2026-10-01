@@ -11,6 +11,7 @@ from contextlib import ExitStack
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -32,6 +34,22 @@ CANONICAL_ORIGIN = 'https://github.com/tndud2505-ops/Kstock.git'
 CANONICAL_SSH_ORIGIN = 'ssh://git@github.com/tndud2505-ops/Kstock.git'
 PUBLIC_KEY_PATH = '/run/kstock-github/key'
 PUBLIC_HOSTS_PATH = '/run/kstock-github/known_hosts'
+
+
+def acquire_existing_lock(handle, name: str, *, deadline: float | None = None) -> None:
+    """Wait only for ordinary owners to release the same existing lock."""
+    import fcntl
+    while True:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise RuntimeError(f'Idle wait expired: {name}')
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            remaining = 0.0 if deadline is None else deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError(f'An existing owner is active: {name}') from None
+            time.sleep(min(0.1, remaining))
 
 
 def github_ssh_command(key: Path, known_hosts: Path) -> str:
@@ -140,7 +158,9 @@ def configure_compose_credential_path() -> None:
 
 def execute(args: argparse.Namespace) -> int:
     if os.name!='posix': raise RuntimeError('This bounded source handoff runs on the AWS Linux host')
-    import fcntl
+    wait_seconds = float(getattr(args, 'wait_for_idle_seconds', 0))
+    if not math.isfinite(wait_seconds) or wait_seconds < 0:
+        raise RuntimeError('Idle wait must be a finite nonnegative duration')
     root=args.project_root.resolve(); bundle=args.bundle.resolve()
     key=args.github_key.resolve() if args.github_key else None
     hosts=args.github_known_hosts.resolve() if args.github_known_hosts else None
@@ -183,11 +203,11 @@ def execute(args: argparse.Namespace) -> int:
     receipt=directory/'receipt.json';write_report(receipt,report)
     marker=root/'tmp/prebuild_image_tag_restore.required'
     mutated=False; before=None; marker_owned=False
+    deadline = time.monotonic() + wait_seconds if wait_seconds > 0 else None
     with ExitStack() as stack:
         for name in LOCKS:
             handle=stack.enter_context((root/'tmp'/name).open('a+'))
-            try: fcntl.flock(handle.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
-            except BlockingIOError: raise RuntimeError(f'An existing owner is active: {name}')
+            acquire_existing_lock(handle, name, deadline=deadline)
         try:
             if marker.exists(): raise RuntimeError('An existing runtime image/source transition is unresolved')
             before=runtime_snapshot(root);report['before']=before
@@ -295,6 +315,8 @@ def main() -> int:
     parser.add_argument('--expected-runtime-commit',required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--apply',action='store_true')
+    parser.add_argument('--wait-for-idle-seconds', type=float, default=0,
+                        help='Bounded admission wait for existing locks; does not interrupt their owners')
     parser.add_argument('--github-key',type=Path,help='Existing repository read-only deploy key; never copied into the image')
     parser.add_argument('--github-known-hosts',type=Path,help='GitHub host keys verified against the official fingerprints')
     args=parser.parse_args()

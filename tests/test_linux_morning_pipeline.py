@@ -1361,6 +1361,49 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
 
 
 class PublicOnlySourceSnapshotTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'Requires real Linux flock')
+    def test_handoff_waits_for_natural_lock_release(self):
+        import fcntl
+        from scripts import run_aws_public_source_handoff as handoff
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'pipeline.lock'
+            child = subprocess.Popen([
+                sys.executable, '-c',
+                'import fcntl,sys,time; f=open(sys.argv[1], "a+"); '
+                'fcntl.flock(f.fileno(),fcntl.LOCK_EX); print("locked",flush=True); time.sleep(.3)',
+                str(path),
+            ], stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(child.stdout.readline().strip(), 'locked')
+                with path.open('a+') as handle:
+                    handoff.acquire_existing_lock(handle, 'pipeline', deadline=time.monotonic() + 5)
+                    self.assertEqual(child.wait(timeout=5), 0)
+                    with path.open('a+') as competitor:
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(competitor.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                child.wait(timeout=5)
+                child.stdout.close()
+
+    @unittest.skipUnless(os.name == 'posix', 'Requires real Linux flock')
+    def test_handoff_default_and_timeout_preserve_active_owner(self):
+        import fcntl
+        from scripts import run_aws_public_source_handoff as handoff
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'pipeline.lock'
+            with path.open('a+') as owner, path.open('a+') as waiter:
+                fcntl.flock(owner.fileno(), fcntl.LOCK_EX)
+                for deadline in (None, time.monotonic() + .05):
+                    with self.assertRaisesRegex(RuntimeError, 'An existing owner is active|Idle wait expired'):
+                        handoff.acquire_existing_lock(waiter, 'pipeline', deadline=deadline)
+                with path.open('a+') as competitor:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(competitor.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(owner.fileno(), fcntl.LOCK_UN)
+                with self.assertRaisesRegex(RuntimeError, 'Idle wait expired'):
+                    handoff.acquire_existing_lock(waiter, 'pipeline', deadline=time.monotonic() - 1)
+                fcntl.flock(owner.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
     def test_public_github_key_is_mounted_only_in_publisher_and_probe_still_checks_main(self):
         from scripts import run_aws_public_source_handoff as handoff
         with tempfile.TemporaryDirectory() as directory:

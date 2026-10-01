@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-10-01 KST
+Last updated: 2026-10-02 KST
 
 ## Collection and dated-order repair
 
@@ -23,6 +23,20 @@ deleted, replayed or reclassified. The enriched report remains private in the
 existing backup directory. Normal coherent-image rollback remains available;
 uncertain old-runtime reconciliation retains brakes rather than fabricating a
 terminal outcome.
+
+## Bounded public source admission
+
+The existing `run_aws_public_source_handoff.py` accepts an optional
+`--wait-for-idle-seconds` admission budget. Default zero preserves fail-fast
+behavior. A finite positive budget waits for the same deployment/runtime/pipeline/
+heavy-work locks in the same order, with one shared monotonic deadline. It never
+interrupts an owner, removes a lock, starts another collection, or schedules a
+new service. Timeout releases acquired locks without source/service mutation.
+This repairs repeated ordinary publication retries starving an approved public
+source promotion. Exact canonical-main/bundle checks, healthy-service admission,
+private checkout/profile/service preservation and existing publisher rollback
+remain unchanged. Source promotion is not a publication receipt; verify the
+ordinary owner's actual public_deploy completion afterwards.
 
 ## Four-factor release — operational
 
@@ -415,22 +429,20 @@ to choose or promote candidate weights in this release.
   `shadow` mode. A fresh v3 pair makes the evidence observable; it does not by
   itself authorize non-zero live ranking changes. Rollback is `shadow` plus
   `live_max_penalty=0`.
-- Kiwoom `ka90012` lending data can publish one completed KRX session behind
-  the daily/scan close. The `post_close` public pipeline may publish that exact
-  paired snapshot only when the lag is at most one KRX session and the receipt
-  records `trading_session_ready=false`. This bounded publication exception
-  prevents deterministic after-close retry loops; it grants no trading
-  authority.
-- Startup, morning, cache-only, and trading-scheduler readiness remain strict:
-  anomaly `as_of_date` must equal the latest completed KRX session, the paired
-  hashes and membership must match, and `trading_session_ready` must be true.
-  A lagged post-close receipt must therefore be refreshed before the next
-  session can authorize a BUY.
+- Kiwoom short-sale/lending data can publish one completed KRX session behind
+  the daily/scan close. Pipeline reuse and private trading-data readiness use
+  the existing `ANOMALY_MAX_PROVIDER_SESSION_LAG` bound of one session. Exact
+  paired hashes, receipt identity, schema, membership and wall-age still apply;
+  daily/scan and required collection-stage freshness remain separate checks.
+  The receipt's `trading_session_ready=false` means the anomaly pair has a
+  provider-date lag, not that the canonical trading-data validator failed.
+  A validated pair does not itself authorize orders: account, source/profile
+  consumer, prices, budgets, risk and execution authority remain mandatory.
 - A successful lagged 16:20 publication is complete for the public lane and
   must not trigger a full retry every 15 minutes. At 19:00 KST the scheduler
   makes one bounded same-evening reconciliation attempt. Exact data is
-  republished when available; otherwise the next 06:20 run remains the strict
-  premarket recovery point.
+  republished when available; otherwise the next 06:20 run remains the ordinary
+  premarket recovery point and revalidates the bounded provider lag.
 - After a successful AWS deploy, the harness keeps the newest three timestamped
   rollback image tags per service, removes older rollback tags and dangling
   images, and bounds unused Docker build cache to 4 GB. The cleanup receipt in
