@@ -4172,6 +4172,10 @@ class LinuxTradingScheduler:
                     }
                 self.delegate._autotrade_tick(current)
                 autotrade_ticked = True
+                # Publish the completed observation before profile application
+                # or another scheduled event can block this loop. Heartbeats
+                # alone must not leave deployment reading the prior pause.
+                self._write_status(self._status_payload(current))
             self._premarket_weights_tick(current)
             self._longterm_open_tick(current)
             if (

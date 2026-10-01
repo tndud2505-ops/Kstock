@@ -682,6 +682,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
 
             self.assertEqual(events, ["startup"])
             self.assertEqual(payload["last_autotrade"]["action"], "started")
+            self.assertIs(payload["last_autotrade"]["trading_data_ready"], True)
             self.assertEqual(payload["last_autotrade"]["pipeline_finished_at"], now.isoformat())
 
     def test_failed_startup_is_retried_after_pipeline_cooldown(self) -> None:

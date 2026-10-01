@@ -1048,6 +1048,42 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(result["status"], "failed")
             self.assertEqual(result["simulation_status"], "failed_contract")
 
+    def test_autotrade_observation_is_published_before_blocking_profile_apply(self) -> None:
+        for ready in (True, False):
+            with self.subTest(ready=ready), tempfile.TemporaryDirectory() as temp_dir:
+                scheduler = _scheduler(Path(temp_dir))
+                current = datetime(2026, 10, 1, 10, 0, tzinfo=KST)
+                scheduler.now = lambda: current
+                scheduler.delegate.runtime_status["last_autotrade"] = {
+                    "action": "paused", "at": current.isoformat(),
+                }
+                observed = {
+                    "action": "already_active", "at": current.isoformat(),
+                    "trading_data_ready": ready,
+                }
+
+                def observe(_now):
+                    scheduler.delegate.runtime_status["last_autotrade"] = observed
+
+                def blocked_apply(_now):
+                    persisted = json.loads(
+                        scheduler.args.status_path.read_text(encoding="utf-8")
+                    )
+                    self.assertEqual(persisted["last_autotrade"], observed)
+                    self.assertEqual(persisted["status"], "running")
+                    self.assertEqual(persisted["heartbeat_at"], current.isoformat())
+                    raise RuntimeError("profile application is still pending")
+
+                with mock.patch.object(scheduler, "_weekly_parameter_cache_tick"), \
+                     mock.patch.object(scheduler, "_weekly_parameter_catchup_tick"), \
+                     mock.patch.object(scheduler, "_weekly_internal_canary_tick"), \
+                     mock.patch.object(scheduler, "_prepare_safe_same_session_catchup_profile"), \
+                     mock.patch.object(scheduler, "_premarket_buy_gate_status", return_value={}), \
+                     mock.patch.object(scheduler.delegate, "_autotrade_tick", side_effect=observe), \
+                     mock.patch.object(scheduler, "_premarket_weights_tick", side_effect=blocked_apply):
+                    with self.assertRaisesRegex(RuntimeError, "profile application is still pending"):
+                        scheduler.run_once(current)
+
     def test_heartbeat_refresh_preserves_runtime_evidence_during_long_event(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))

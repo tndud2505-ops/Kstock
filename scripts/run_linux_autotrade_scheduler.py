@@ -1927,6 +1927,7 @@ class LinuxAutotradeScheduler:
                 "at": now.isoformat(timespec="seconds"),
                 "engine_state": "STARTING",
                 "pipeline_finished_at": pipeline_status.get("finished_at"),
+                "trading_data_ready": ready,
                 "trading_data_readiness": reason,
                 "public_pipeline_status": pipeline_status.get("status"),
                 "public_pipeline_failed_stage": pipeline_status.get(

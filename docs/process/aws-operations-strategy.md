@@ -60,6 +60,14 @@ Completion still needs exact source and profile-consumer agreement, four healthy
 services, zero deployment-window orders, reconciled pending orders and restored
 automatic schedules. A source/profile or authority mismatch remains fail-closed.
 
+The trading scheduler publishes its completed autotrade observation before profile
+application and other scheduled work. Both `started` and `already_active` carry
+the boolean trading-data readiness consumed by the deployment harness. Heartbeat
+freshness alone does not establish readiness. A false result preserves the data
+BUY pause; a missing observation still fails deployment and retains recovery brakes.
+This status correction does not change order gates or treat an unfinished start
+request as a completed observation.
+
 R2 migration is disconnect-first: new manifests contain no simulation descriptors,
 summary, candidate-weight policy or replay references. Do not delete old R2 objects
 during this release. After the rollback generations that reference them expire,
