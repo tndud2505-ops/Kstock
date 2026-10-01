@@ -446,8 +446,14 @@ def test_general_builder_exposes_exact_private_allowlist_identity(tmp_path: Path
     client._runtime_lock.release()
 
 
+@pytest.mark.parametrize("source,status,filled,order_date,resolved", [
+    ("ka10076", "FILLED", 1, "20260715", True),
+    ("kt00007", "CANCELLED", 0, "20260715", True),
+    ("kt00007", "CANCELLED", 0, "20260716", False),
+])
 def test_general_journal_accepts_prior_session_broker_synced_terminal_order(
     tmp_path: Path,
+    source: str, status: str, filled: int, order_date: str, resolved: bool,
 ) -> None:
     client = build_kiwoom_rest_execution_client(
         environ=_general_env(tmp_path, live=False),
@@ -495,11 +501,15 @@ def test_general_journal_accepts_prior_session_broker_synced_terminal_order(
                         "broker_mode": "real",
                         "code": SYMBOL,
                         "fill_pending": False,
-                        "filled_qty": 1,
+                        "filled_qty": filled,
+                        "qty": 1,
+                        "order_qty": 1,
+                        "order_date": order_date,
+                        "metadata": {"idempotency_key": "prior-session-buy"},
                         "order_no": broker_order_no,
                         "remaining_qty": 0,
-                        "status": "FILLED",
-                        "sync_source": "ka10076",
+                        "status": status,
+                        "sync_source": source,
                         "ts": "2026-07-15T14:17:08+09:00",
                     }
                 ]
@@ -514,7 +524,28 @@ def test_general_journal_accepts_prior_session_broker_synced_terminal_order(
         AssertionError("a broker-synced terminal order must not require a current-session lookup")
     )
 
-    assert client._journal_unresolved() is False
+    if source == "kt00007" and resolved:
+        from domains.execution.order_store_infra import OrderStore
+        store_path = tmp_path / "cache" / "orders.json"
+        store = OrderStore(store_path)
+        payload = json.loads(store_path.read_text(encoding="utf-8"))
+        payload["orders"][0].update(status="SUBMITTED", fill_pending=True, remaining_qty=1)
+        payload["orders"][0].pop("order_date")
+        store_path.write_text(json.dumps(payload), encoding="utf-8")
+        store.apply_order_history([{"source": "kt00007", "account_no": ACCOUNT,
+            "order_no": "0507754", "original_order_no": broker_order_no, "code": SYMBOL,
+            "action": "BUY", "status": "CANCEL_CONFIRMED", "order_status": "CANCEL_CONFIRMED", "order_qty": 1,
+            "filled_qty_total": 0, "remaining_qty": 0, "order_date": order_date}])
+        terminal = store.list_all()[0]
+        assert terminal["order_no"] == broker_order_no
+        assert terminal["order_date"] == order_date
+        assert terminal["filled_qty"] == 0
+
+    assert client._journal_unresolved() is (not resolved)
+    # Reconciliation retains the reservation, so the same key cannot replay.
+    with sqlite3.connect(client.order_journal.path) as connection:
+        assert connection.execute("SELECT status FROM rest_pilot_order_intents WHERE idempotency_key = ?",
+                                  ("prior-session-buy",)).fetchone()[0] == "SUBMITTED"
 
 
 def test_general_journal_rejects_untrusted_local_terminal_claim(tmp_path: Path) -> None:
@@ -929,6 +960,7 @@ def _write_submitting_longterm_plan(
     daily_buy_budget_capped: bool = False,
     reference_price: int = 50_000,
     runtime_commit: str = COMMIT,
+    profile_id: str = "current-long-profile",
 ) -> tuple[str, Path]:
     identity_payload = {
         "runtime_commit": runtime_commit,
@@ -970,6 +1002,7 @@ def _write_submitting_longterm_plan(
                 "live_trading_approved": True,
                 "last_rebalance_plan": {
                     **identity_payload,
+                    "runtime_parameter_profile": {"profile_id": profile_id},
                     "strategy_scope": "longterm",
                     "plan_id": plan_id,
                     "actions": [
@@ -997,6 +1030,23 @@ def _write_submitting_longterm_plan(
         encoding="utf-8",
     )
     return action_id, state_path
+
+
+def test_longterm_scan_readiness_requires_current_profile_account_and_submitting_ledger(tmp_path: Path) -> None:
+    from dataclasses import replace
+    action_id, state_path = _write_submitting_longterm_plan(tmp_path)
+    client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False),
+        session=_QueueSession(), root=tmp_path, runtime_commit_hash=COMMIT, host_id=HOST,
+        now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
+    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=OTHER_SYMBOL, side="buy", qty=2,
+        price=51_500, hoga="00", order_no="", idempotency_key=action_id)
+    assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is True
+    assert client.longterm_buy_readiness_matches(intent, profile_id="old-profile") is False
+    assert client.longterm_buy_readiness_matches(replace(intent, account_no="9999999999"), profile_id="current-long-profile") is False
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["action_execution_ledger"][action_id]["status"] = "SUBMITTED"
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is False
 
 
 def test_general_live_path_accepts_exact_longterm_plan_buy_outside_static_allowlist(

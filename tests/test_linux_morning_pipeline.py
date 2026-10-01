@@ -312,9 +312,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
         branch = subprocess.CompletedProcess(
             args=["git", "symbolic-ref"], returncode=0, stdout="main\n", stderr=""
         )
-        origin = subprocess.CompletedProcess(
-            args=["git", "rev-parse"], returncode=0, stdout=("a" * 40) + "\n", stderr=""
-        )
         head = subprocess.CompletedProcess(
             args=["git", "rev-parse"], returncode=0, stdout=("a" * 40) + "\n", stderr=""
         )
@@ -331,7 +328,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             args=["git", "ls-remote"], returncode=0,
             stdout=("a" * 40) + "\trefs/heads/main\n", stderr="",
         )
-        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, origin, head, remote, status]):
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, head, remote, status]):
             pipeline._assert_production_source_ready(
                 Path("/app"),
                 {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
@@ -340,9 +337,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
     def test_production_source_guard_rejects_lookalike_export_staging(self) -> None:
         branch = subprocess.CompletedProcess(
             args=["git", "symbolic-ref"], returncode=0, stdout="main\n", stderr=""
-        )
-        origin = subprocess.CompletedProcess(
-            args=["git", "rev-parse"], returncode=0, stdout=("a" * 40) + "\n", stderr=""
         )
         head = subprocess.CompletedProcess(
             args=["git", "rev-parse"], returncode=0, stdout=("a" * 40) + "\n", stderr=""
@@ -357,7 +351,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             args=["git", "ls-remote"], returncode=0,
             stdout=("a" * 40) + "\trefs/heads/main\n", stderr="",
         )
-        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, origin, head, remote, status]):
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, head, remote, status]):
             with self.assertRaisesRegex(RuntimeError, "source changes outside generated public data"):
                 pipeline._assert_production_source_ready(
                     Path("/app"),
@@ -368,18 +362,36 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
         branch = subprocess.CompletedProcess(
             args=["git", "symbolic-ref"], returncode=0, stdout="main\n", stderr=""
         )
-        origin = subprocess.CompletedProcess(
-            args=["git", "rev-parse"], returncode=0, stdout=("b" * 40) + "\n", stderr=""
-        )
         head = subprocess.CompletedProcess(
             args=["git", "rev-parse"], returncode=0, stdout=("a" * 40) + "\n", stderr=""
         )
-        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, origin, head]):
-            with self.assertRaisesRegex(RuntimeError, "stale checkout"):
+        remote = subprocess.CompletedProcess(
+            [], 0, stdout=("b" * 40) + "\trefs/heads/main\n", stderr=""
+        )
+        with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, head, remote]):
+            with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
                 pipeline._assert_production_source_ready(
                     Path("/app"),
                     {"KIWOM_PUBLIC_PAGES_BRANCH": "main"},
                 )
+
+    def test_collection_source_guard_preserves_integrity_without_remote_main_probe(self) -> None:
+        branch = subprocess.CompletedProcess([], 0, stdout="main\n", stderr="")
+        commit = subprocess.CompletedProcess([], 0, stdout=("a" * 40) + "\n", stderr="")
+        clean = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+        dirty = subprocess.CompletedProcess([], 0, stdout=" M scripts/collector.py\n", stderr="")
+        with mock.patch.object(pipeline, "verify_remote_main") as remote_probe:
+            with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, commit, clean]):
+                pipeline._assert_production_source_ready(
+                    Path("/app"), {}, require_current_remote_main=False
+                )
+            diff = subprocess.CompletedProcess([], 1, stdout="", stderr="")
+            with mock.patch.object(pipeline.subprocess, "run", side_effect=[branch, commit, dirty, diff]):
+                with self.assertRaisesRegex(RuntimeError, "source changes outside generated public data"):
+                    pipeline._assert_production_source_ready(
+                        Path("/app"), {}, require_current_remote_main=False
+                    )
+            remote_probe.assert_not_called()
 
     def test_collection_resume_rebinds_all_downstream_universe_counts(self) -> None:
         self.assertIn("public_smoke", pipeline.COLLECTION_RESUME_FAILURE_STAGES)
@@ -528,11 +540,6 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                     "-qm",
                     "fixture",
                 ],
-                cwd=root,
-                check=True,
-            )
-            subprocess.run(
-                ["git", "update-ref", "refs/remotes/origin/main", "HEAD"],
                 cwd=root,
                 check=True,
             )

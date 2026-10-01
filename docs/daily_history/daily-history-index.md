@@ -1,10 +1,12 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-30
+Last updated: 2026-10-01
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-10-01 — trading review and authorized tomorrow-readiness repair](2026-10-01.md): Official unfilled SELL cancellation confirmed; stale-source collection preflight, scoped long-term freshness and dated order reconciliation repaired and locally tested. Guarded latest AWS release and data/plan receipts pending.
 
 - [2026-09-30 — AWS public publisher continuity](2026-09-30.md): Authorized the existing public-only source handoff for the completed chart-analysis UI; preserve schedules and private services, with runtime receipts as activation evidence. Simplified scanner results to a count and made 검색 필터 visible with a funnel icon and blue tint. Extended automatic chart analysis to all recommendation combinations using shared scanner predicates and visible caution states.
 

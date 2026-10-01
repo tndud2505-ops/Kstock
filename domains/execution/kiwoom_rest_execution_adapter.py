@@ -26,6 +26,7 @@ READ_API_TARGETS = frozenset(
         ("kt00018", ACCOUNT_PATH),
         ("ka10075", ACCOUNT_PATH),
         ("ka10076", ACCOUNT_PATH),
+        ("kt00007", ACCOUNT_PATH),
         ("ka10001", STOCK_INFO_PATH),
     }
 )
@@ -150,9 +151,13 @@ def _normalize_account_no(value: Any) -> str:
 def _normalize_action(*values: Any) -> str:
     texts = [_text(value).lower() for value in values if _text(value)]
     for text in texts:
-        if text.startswith("+") or "buy" in text or text in {"2", "b"}:
+        korean_buy = "\ub9e4\uc218" in text
+        korean_sell = "\ub9e4\ub3c4" in text
+        if korean_buy and korean_sell:
+            return ""
+        if text.startswith("+") or "buy" in text or korean_buy or text in {"2", "b"}:
             return "buy"
-        if text.startswith("-") or "sell" in text or text in {"1", "s"}:
+        if text.startswith("-") or "sell" in text or korean_sell or text in {"1", "s"}:
             return "sell"
     return ""
 
@@ -583,6 +588,47 @@ class KiwoomRestExecutionAdapter:
                 )
             )
         ]
+
+    def get_order_history_details(
+        self, *, account_no: str, order_date: str
+    ) -> list[dict[str, Any]]:
+        """Dated terminal evidence, including confirmed unfilled cancellations."""
+        account = _normalize_account_no(account_no)
+        requested_date = _text(order_date)
+        if len(requested_date) != 8 or not requested_date.isdigit():
+            raise KiwoomRestExecutionError("order_date must be YYYYMMDD")
+        raw_rows = self._collect_list(
+            "kt00007", ACCOUNT_PATH,
+            {"ord_dt": requested_date, "qry_tp": "1", "stk_bond_tp": "1",
+             "sell_tp": "0", "dmst_stex_tp": "KRX", "stk_cd": "", "fr_ord_no": ""},
+            "acnt_ord_cntr_prps_dtl",
+        )
+        result = []
+        for raw in raw_rows:
+            qty = _strict_nonnegative_int(raw.get("ord_qty"))
+            filled = _strict_nonnegative_int(raw.get("cntr_qty"))
+            remaining = _strict_nonnegative_int(raw.get("ord_remnq"))
+            if qty is None or qty <= 0 or filled is None or remaining is None or filled + remaining > qty:
+                raise KiwoomRestExecutionError("kt00007 returned contradictory order quantities")
+            status = ""
+            if _text(raw.get("mdfy_cncl")) == "\ucde8\uc18c\ud655\uc778":
+                confirmed = _strict_nonnegative_int(raw.get("cnfm_qty"))
+                original = _text(raw.get("ori_ord"))
+                if confirmed != qty or remaining != 0 or filled != 0 or not original.isdigit() or int(original) <= 0:
+                    continue
+                status = "CANCEL_CONFIRMED"
+            elif filled > 0 and filled + remaining == qty:
+                status = "FILLED" if remaining == 0 else "PARTIAL"
+            else:
+                # An accepted row with zero remainder alone is not a fill/cancel.
+                continue
+            payload = dict(raw)
+            payload.update(oso_qty=remaining, orig_ord_no=raw.get("ori_ord"),
+                           ord_stt=status, cntr_pric=raw.get("cntr_uv"))
+            row = self._normalize_order_row(payload, account, source="kt00007", order_date=requested_date)
+            if row:
+                result.append(row)
+        return result
 
     def get_current_price(self, code: str) -> float | None:
         normalized = _normalize_code(code)
@@ -1253,7 +1299,7 @@ class KiwoomRestExecutionAdapter:
             raise KiwoomRestExecutionError(f"{source} returned an unknown order side")
         filled_qty_total = (
             fill_qty
-            if source == "ka10076"
+            if source in {"ka10076", "kt00007"}
             else max(order_qty - remaining_qty, 0)
         )
         status = _text(raw.get("ord_stt") or raw.get("status"))

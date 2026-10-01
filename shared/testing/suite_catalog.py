@@ -170,6 +170,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_api_external_gateway_startup",
         "test_api_rest_execution_startup",
         "test_aws_deploy_harness_contract",
+        "test_enrich_private_handoff_history",
         "test_aws_release_handoff",
         "test_aws_source_handoff_contract",
         "test_retire_public_research_service",

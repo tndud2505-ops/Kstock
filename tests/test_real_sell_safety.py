@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.execution.broker_client_infra import BrokerClient, OrderResult
+from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestOrderIntent
 from domains.execution.execution_service_application import ExecutionService
 from domains.execution.order_store_infra import OrderStore
 from domains.position.position_service_application import PositionService
@@ -285,6 +286,45 @@ class RealSellSafetyTests(unittest.TestCase):
         self.assertTrue(sell.ok)
         self.assertEqual(seen_sides, ["buy", "sell"])
         self.assertEqual(client.calls[0]["side"], "sell")
+
+    def test_longterm_proof_clears_only_scan_age_and_broker_passes_typed_intent(self) -> None:
+        from unittest.mock import patch
+        old_scan = (datetime.now(_KST) - timedelta(hours=8)).isoformat(timespec="seconds")
+        service = object.__new__(WebShellService)
+        service.state_store = _StateStore({"mode": "real", "last_live_sync_status": "OK",
+            "last_live_sync_at": datetime.now(_KST).isoformat(timespec="seconds")})
+        account = {"backend": "real", "connected": True, "server_mode": "real",
+            "resolved_account_no": "0000009999", "password_configured": True,
+            "auth_status": "ready", "financial_snapshot_ready": True}
+        seen = []
+        client = _AcceptedClient()
+        client.kiwoom_rest_execution_adapter = True
+        client.longterm_buy_readiness_matches = lambda intent, profile_id: seen.append((intent, profile_id)) or True
+        service.client = client
+        service.get_gateway_status = lambda: {"connected": True, "capabilities": {"order_submit": True}}
+        service._runtime_parameter_consumers_current = lambda state: True
+        intent = KiwoomRestOrderIntent(account_no="", code="008060", side="buy", qty=1,
+            price=18_550, hoga="00", order_no="", idempotency_key="lta-exact")
+        with patch.object(_WEB_SHELL_SERVICE_MODULE, "_load_current_runtime_parameter_profile",
+                          return_value={"lanes": {"longterm": {"profile": {"profile_id": "current-profile"}}}}):
+            ready = service._build_autotrade_readiness(target_mode="real", account_payload=account,
+                order_side="buy", candidate_snapshot={"scanned_at": old_scan}, order_intent=intent)
+            self.assertNotIn("Candidate scan is older than 30 minutes.", ready["live_blockers"])
+            self.assertEqual(seen[0][0].account_no, "0000009999")
+            self.assertEqual(seen[0][1], "current-profile")
+            blocked = service._build_autotrade_readiness(target_mode="real",
+                account_payload={**account, "financial_snapshot_ready": False}, order_side="buy",
+                candidate_snapshot={"scanned_at": old_scan}, order_intent=intent)
+            self.assertFalse(blocked["live_ready"])
+        passed = []
+        def provider(*, side, order_intent=None):
+            passed.append((side, order_intent))
+            return {"account_no": "0000009999", "live_ready": True}
+        broker = BrokerClient(mode="real", client=client, account_context_provider=provider)
+        broker.place_buy(code="008060", qty=1, price=18_550, idempotency_key="lta-exact")
+        broker.place_sell(code="008060", qty=1, price=20_500)
+        self.assertEqual(passed[0], ("buy", intent))
+        self.assertEqual(passed[1], ("sell", None))
 
     def test_live_sell_submission_records_position_cost_basis(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

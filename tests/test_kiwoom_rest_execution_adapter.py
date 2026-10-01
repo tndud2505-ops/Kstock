@@ -493,6 +493,43 @@ class KiwoomRestExecutionReadTest(unittest.TestCase):
         self.assertEqual(rows[0]["remaining_qty"], 0)
         self.assertEqual(rows[0]["filled_qty_total"], 3)
 
+    def test_dated_history_requires_explicit_full_cancel_confirmation(self) -> None:
+        from domains.execution.order_store_infra import OrderStore
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        base = {"ord_no": "0000037", "stk_cd": "A012790", "io_tp_nm": "\ud604\uae08\ub9e4\ub3c4 K",
+                "ord_qty": "38", "cntr_qty": "0", "ord_remnq": "0", "acpt_tp": "\uc811\uc218"}
+        cancel = dict(base, ord_no="0000042", ori_ord="0000037", mdfy_cncl="\ucde8\uc18c\ud655\uc778", cnfm_qty="38")
+        adapter, session = _adapter([_token_response(), _FakeResponse({"return_code": 0,
+            "acnt_ord_cntr_prps_dtl": [base, dict(cancel, cnfm_qty="37"), cancel]})])
+        rows = adapter.get_order_history_details(account_no="1234567890", order_date="20261001")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["status"], "CANCEL_CONFIRMED")
+        self.assertEqual(rows[0]["filled_qty_total"], 0)
+        self.assertEqual(session.calls[1]["headers"]["api-id"], "kt00007")
+        self.assertEqual(session.calls[1]["json"]["ord_dt"], "20261001")
+        with TemporaryDirectory() as temp_dir:
+            store = OrderStore(Path(temp_dir) / "orders.json")
+            store.add({"ts": "2026-10-01T14:34:36+09:00", "broker_mode": "real",
+                       "account_no": "1234567890", "order_no": "0000037", "code": "012790",
+                       "action": "SELL", "qty": 38, "order_qty": 38, "status": "SUBMITTED",
+                       "filled_qty": 0, "remaining_qty": 38, "fill_pending": True})
+            store.apply_order_history(rows)
+            self.assertEqual(store.list_pending(), [])
+            terminal = store.list_all()[0]
+            self.assertEqual(terminal["order_no"], "0000037")
+            self.assertEqual(terminal["status"], "CANCELLED")
+            self.assertEqual(terminal["filled_qty"], 0)
+            self.assertEqual(terminal["sync_source"], "kt00007")
+            self.assertEqual(terminal["order_date"], "20261001")
+
+    def test_dated_history_rejects_contradictory_quantities(self) -> None:
+        adapter, _ = _adapter([_token_response(), _FakeResponse({"return_code": 0,
+            "acnt_ord_cntr_prps_dtl": [{"ord_qty": "38", "cntr_qty": "39", "ord_remnq": "0"}]})])
+        with self.assertRaisesRegex(KiwoomRestExecutionError, "contradictory"):
+            adapter.get_order_history_details(account_no="1234567890", order_date="20261001")
+
     def test_recent_history_rejects_impossible_fill_quantities(self) -> None:
         for fill_qty in ("11", "-1"):
             with self.subTest(fill_qty=fill_qty):

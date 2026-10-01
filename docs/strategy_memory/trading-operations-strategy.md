@@ -373,6 +373,22 @@ monitor state but does not send a protective market order.
 
 ## Evidence And Review
 
+October 1 operational repair: the generic <=30-minute candidate scan remains
+required for ordinary short-term BUY. An exact long-term BUY intent can instead
+use its current sealed lane profile, next-session plan, SUBMITTING action ledger
+and runtime identity during the existing 09:01-09:10 window. Only scan age is
+treated separately; data BUY pauses, account sync, budget, live quote, 103% price
+ceiling, broker authorization and persistent duplicate prevention still apply.
+
+When a current-session pending order is absent from the fill list, the REST
+client reads Kiwoom's dated `kt00007` order details. An accepted row with zero
+remainder does not prove a fill or cancellation. Full unfilled cancellation
+requires an explicit cancellation confirmation, original order identity,
+confirmed quantity and exact account/session/code/side/quantity match. The
+canonical OrderStore records zero fills and CANCELLED; the journal reservation
+is retained. Journal reconciliation additionally binds the dated evidence to
+the original session and idempotency key. Ambiguous evidence stays pending.
+
 The strategy is implemented and contract-tested, but its predictive edge is
 still a hypothesis. Review selected rows and blocked/shadow rows using:
 

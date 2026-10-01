@@ -1,8 +1,8 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-09-17",
-  "last_run_status": "intraday_scan_continuity_deployed_preclose_deadline_missed",
-  "review_run_count": 47,
+  "last_completed_review_date": "2026-10-01",
+  "last_run_status": "tomorrow_readiness_repairs_locally_validated_latest_aws_release_pending",
+  "review_run_count": 48,
   "current_contract": {
     "public_ui_review": "September16 implementation aligns the live public comparison surface with the four-factor score: effective lead/lag, per-type chart lookup, trend structure and ATR/volume quality feed scanner sort/filter/detail consistently. The settings panel explains every internal formula, exposes only outer weights, chart lookup scores, ATR/volume mix and research-only maximum anomaly deduction, and keeps fixed internals read-only. WEAK_MIXED, EXTENDED and NONE default to zero chart credit. Local desktop/mobile rendering, both production builds and a live-browser deployment run passed; Cloudflare bundle tree7a4a46a3 is live with1,983 scan rows and1,981 accepted detail/chart pairs.",
     "daily_model_rollout": "The four-factor model keeps the source-bound deployed weights and unchanged score threshold55. A missing lead-lag relationship caused by relationship_unconfirmed or insufficient_sample now contributes neutral50 to the total only; confirmed caught_up/departed zero remains zero. Feature tape v3 carries the status through replay, API and browser custom-score paths. This repairs a measurement-availability distortion, not a profitability claim, and RR, setup, freshness, account, risk and broker gates remain unchanged.",
@@ -94,10 +94,19 @@
     "kiwom-trading-review-agent"
   ],
   "watch_items_for_next_session": [
+    "Oct1 repaired662202807 deployment complete: primary verifies localexit0/oktrue/source_handoff_invokedtrue; owner reports matched healthyAWS/public sources, retainedweights and releaseddeployfences. Current-session publicdata BUYpause and longterm plan/consumer execution unresolved.012790 SELL38 target1 remains filled0/remain38 in14:40snapshot; deployment success is not fillproof.",
+    "Oct1 14:39-14:40 postrepair662202807 verification: active real cyclesOK,12positions with stop/target/livequote coverage, deploy pausefiles absent. Scheduler-owned public_trading_data_not_ready BUY fence retained.012790 target1 SELL38 submitted14:34:36, filled0/remain38 asof14:40; terminalfill notproved. Final owner deploymentreceipt/current-session data/longterm matching-plan execution remain open. No manualreplay/cancel/unpause or competingdeploy.",
+    "Oct1 14:11 bounded review: full harness accepts boolean false readiness but needs started/already_active plus boolean within45s. started producer omits trading_data_ready; contract omission confirmed, first failure causation unproved because polled verdict not retained. Source owner reports rollback complete and one14:05 retry.14:07 target_1 SELL twice rejected by deployment pause; verify ordinary post-deploy monitoring/target action, no replay/unpause/duplicate deployment.",
+    "AtOct1 14:02 source/UI owner reported8b07f5d85 handoff failure after intermediatehealth/audit and automaticrollback to fcdca341, logs /tmp/kstock-deploy.full.all.20261001T045255Z.log. Soleowner verifies recovery. No duplicate deployment/collection/unpause/replay; earlier13:51 monitoring is historical, currentprotection unverified duringrollback. Distinguish deploymentfailurebrakes from priorpublic-dataBUYpause.",
+    "Coordinated Oct1 follow-up: source/UI chat owns all actual deployments (follow-up8b07f5d85 announced); this review owns diagnosis only. Existing preclose prepare started13:50:08, so do not duplicate scans/collection. Morning production_preflight failed beforecollection; publication-only resume is invalid.16:20 is next scheduled owner after08:40 morning cutoff.",
+    "Long-term REST callback gives BrokerClient no lane/plan context, so generic scanner freshness runs before sealed long-term authorizer. A previous-close premarket exception exists and its historical failure cause is unproven. First verify qualifying scan/data readiness before09:01 without relaxing policy; scoped readiness and any retry change remain proposals. Existing forced-profile-replan unittest passed1test, not proof of live recovery.",
+    "October1 intraday review: four healthy services on43079d8c, but morning production_preflight failed because public publisher source is not current remote main. Preserve the data-readiness BUY pause until a canonical current-session checkpoint proves recovery; health alone is insufficient.",
+    "Final October1 13:37 observation after the separate handoff: all four services healthy on fcdca341, private scheduler running/ok, short-term PRICE_WARMUP with current sync. Morning failure and public_trading_data_not_ready BUY pause remain; long-term09:08 plan/profile guard remains. Do not present the earlier deployment STOPPED state as current or claim data/long-term recovery from source synchronization alone.",
+    "October1 long-term open ran=false with longterm_profile_changed_since_plan and zero submissions. A matching sealed plan is required before later next-session execution; verify actual close/cadence behavior rather than assume tonight repairs it. September18/22/25 batches of15/15/16 long-term BUY rows were rejected before submit for Candidate scan is older than30 minutes. Do not relax short-term freshness or replay old processed actions as a shortcut.",
     "At the next09:01 owner event, require stable action identity, current-price103%, shared budget, account scope and broker/local terminal evidence; never replay after a submitted or ambiguous result.",
     "Confirm the short-term preclose broad preparation completes with versioned insufficient-sample rows where needed, then verify a ready or evidence-backed blocked rerank and bounded order attempt without relaxing setup or score gates.",
     "The deployment holdings-goal receipt keeps40 rows per scenario without requiring a historical goal artifact. Treat below/above-goal outcomes as records only; do not turn them into forced activity.",
-    "At the next08:20 apply only the exact source-bound45/5/35/15 profile fingerprint403f4271a79a8bec77fad37ecb47a996dec13f69a705b4708b621cfff21c292e; do not force it after hours or resurrect weekly37 artifacts. Read actual API/candidate consumer identity; the legacy active-profile file alone is not current authority.",
+    "October1 08:20 applied the source-bound45/5/35/15 profile with evidence fingerprint8d5720c7ebdb9876f172f501ff65dd01d81e4af0976ef479a96560c1ecc6135f. Future reads must derive the current source-bound seal rather than pin this observed fingerprint or resurrect weekly37 artifacts. Verify actual API/candidate consumers; the legacy active-profile file alone is not current authority.",
     "50m remains planning, not deposited cash. Capacity is not a fill target. Preserve current cash, per-order/daily/risk/SELL/reservation gates and derive values from fresh policy, never old observed balances.",
     "Preserve dirty main checkout and local post-deployment documentation in .worktrees/leadlag-relationship-ui-20260908. R2 simulation references are disconnected; delete only reviewed unreferenced keys after rollback expiry. One old chart082640 is quarantined, not a reason to rebuild the accepted public subset.",
     "The Windows OpenAPI rollback lane retains three earlier failures. Linux capacity/UI tests do not prove Windows readiness or profitable strategy edge."
@@ -105,6 +114,11 @@
   "pending_cleanup_paths": [],
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
+    {
+      "date": "2026-10-01",
+      "summary": "Read-only intraday review at13:24: four healthy43079d8c services,12 short-term holdings, zero pending/current-session submissions and current monitoring; morning source preflight BUY pause and long-term plan/profile blockage. Long-term September18/22/25 BUY batches hit shared30-minute scan freshness. At13:31 a separate source handoff to fcdca341 was in progress and short engine was deployment-STOPPED behind fences; this review did not initiate it. Runtime recovery needs its terminal receipts.",
+      "review_path": "docs/strategy_reviews/2026-10-01-server-trading-runtime-review.md"
+    },
     {
       "date": "2026-09-17",
       "summary": "Deployed exact AWS source02709b2ba through guarded stage and activation with zero deployment-window orders. Four services are healthy on the exact source. A later normal stop SELL016920 filled for-5,360 KRW; final audit passed with short READY, long RUNNING,10 positions and zero pending/open orders. Preclose used a full default1,983-symbol scan, took2,567 seconds and missed15:15 with zero preclose orders; long-term plan/profile sequencing remains open.",
@@ -232,14 +246,14 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-09-17.md",
-    "last_entry": "Deployed exact02709b2ba through guarded stage and activation with zero deployment orders. Final audit passed with10 positions and zero pending/open orders after a normal stop SELL016920. Preclose full/default scan took2,567 seconds and missed15:15 with zero preclose orders; fix it before the next session."
+    "path": "docs/daily_history/2026-10-01.md",
+    "last_entry": "Preserved the intraday server/trading review: healthy processes and current position monitoring coexist with source-preflight BUY pause and long-term plan/profile execution blockage. No live changes."
   },
   "critic_verification": {
     "last_task_answered": "Continue the approved four-factor score, source-bound GPT profile and public-simulation-retirement plan through integrated deployment.",
     "last_critique": "Separating numerical factors removes direct duplicated inputs but does not establish independent predictive edge. Bounded GPT weights are an explicitly temporary ranking policy, not backtested profitability. Short/loan penalty remains0 and all existing order, sizing, risk and SELL boundaries remain separate."
   },
-  "last_review_path": "docs/strategy_reviews/2026-09-17-intraday-trading-data-continuity.md",
-  "last_memory_update_date": "2026-09-17",
+  "last_review_path": "docs/strategy_reviews/2026-10-01-server-trading-runtime-review.md",
+  "last_memory_update_date": "2026-10-01",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index."
 }

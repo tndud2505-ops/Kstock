@@ -660,7 +660,7 @@ def _production_preflight_error(
     *,
     cache_only: bool = False,
 ) -> str | None:
-    """Run the production source guard with only the authority this path needs."""
+    """Validate coherent collection source or the exact publishing source."""
     try:
         resolved_root = project_root.resolve()
         if str(resolved_root) not in sys.path:
@@ -685,7 +685,11 @@ def _production_preflight_error(
             skip_deploy=False,
             reuse_current_cache=cache_only,
         )
-        _assert_production_source_ready(project_root, environment)
+        _assert_production_source_ready(
+            project_root,
+            environment,
+            require_current_remote_main=cache_only,
+        )
     except Exception as exc:
         return str(exc)
     return None

@@ -959,6 +959,7 @@ class OrderStore:
                 "raw_order_status": raw_order_status,
                 "normalized_status": status,
                 "order_time": payload.get("order_time", row.get("order_time")),
+                "order_date": payload.get("order_date", row.get("order_date")),
                 "sync_source": payload.get("source", row.get("sync_source")),
                 "last_sync_at": _now_iso(),
             }

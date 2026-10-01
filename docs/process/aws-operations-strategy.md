@@ -1,6 +1,28 @@
 # AWS Operations Strategy
 
-Last updated: 2026-09-10 KST
+Last updated: 2026-10-01 KST
+
+## Collection and dated-order repair
+
+Collection validates the clean image-owned source, main branch, HEAD and input
+integrity without treating a cached origin/main ref as current GitHub truth.
+Production publication and cache-only upload retry still verify actual remote
+main. This prevents a stale local remote ref from blocking the data owner before
+collection, without admitting a stale source for production publication.
+
+The full private handoff retains BUY fences, scheduler stop, engine quiescence
+and exact pre/post account and working-order receipts. Before the pre receipt,
+`enrich_private_handoff_history.py` runs from the newly built sealed image with
+live orders disabled. It verifies freshly resolved broker account identity and
+applies dated terminal evidence through canonical OrderStore. The target client
+must then pass its actual account/journal preflight and WebShell account prepare
+before the ordinary receipt gate; an old ready flag is never synthesized. The
+old API is stopped after its control snapshot, and the helper owns the canonical
+runtime lock during reconciliation. No journal keys are
+deleted, replayed or reclassified. The enriched report remains private in the
+existing backup directory. Normal coherent-image rollback remains available;
+uncertain old-runtime reconciliation retains brakes rather than fabricating a
+terminal outcome.
 
 ## Four-factor release — operational
 

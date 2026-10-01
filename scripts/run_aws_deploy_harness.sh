@@ -3506,14 +3506,30 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     python scripts/today_real_trade_check.py \
     --base-url http://127.0.0.1:8200 --timeout 60 --json \
     >"$pre_handoff_prepare_log" 2>&1 || true
+  capture_private_handoff_control_state "$handoff_trading_container_id" \
+    "$handoff_pre_control_path"
+  # Release the old API's runtime ownership before the target client touches
+  # canonical stores. Captured old containers remain available for rollback.
+  docker stop --time 30 "$handoff_trading_container_id" >>"$LOG_PATH" 2>&1
+  [[ "$(docker inspect --format '{{.State.Running}}' "$handoff_trading_container_id")" == "false" ]]
+  # The old runtime may not know the dated cancellation endpoint. Use only
+  # account reads from the sealed target image behind both fences; preserve
+  # journal reservations and let canonical OrderStore apply exact evidence.
+  enriched_prepare_log="$backup_path/private-handoff-pre-prepare.enriched.json"
+  if ! docker compose run --rm --no-deps -T --entrypoint python trading-api \
+      scripts/enrich_private_handoff_history.py "$deployed_commit" <"$pre_handoff_prepare_log" \
+      >"$enriched_prepare_log" 2>>"$LOG_PATH"; then
+    echo "deploy=failed phase=pre-handoff-dated-history log=$LOG_PATH" >&2
+    exit 1
+  fi
+  chmod 600 "$enriched_prepare_log"
+  mv -- "$enriched_prepare_log" "$pre_handoff_prepare_log"
   if ! account_prepare_report_ready "$pre_handoff_prepare_log"; then
     echo "deploy=failed phase=pre-handoff-account-reconcile log=$pre_handoff_prepare_log" >&2
     exit 1
   fi
   reconcile_private_handoff_order_store "$pre_handoff_prepare_log" \
     >>"$LOG_PATH" 2>&1
-  capture_private_handoff_control_state "$handoff_trading_container_id" \
-    "$handoff_pre_control_path"
   capture_private_handoff_receipt pre "$pre_handoff_prepare_log" \
     "$handoff_pre_control_path" "$handoff_pre_receipt_path" >>"$LOG_PATH" 2>&1
   python3 scripts/seal_candidate_score_deployment_profile.py \

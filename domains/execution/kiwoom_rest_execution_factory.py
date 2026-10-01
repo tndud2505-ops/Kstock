@@ -1367,6 +1367,21 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 password=password,
                 order_date=order_date,
             )
+            requested_date = _text(order_date) or self._general_now().astimezone(KST).strftime("%Y%m%d")
+            # A partial-fill row does not prove the pending remainder is still
+            # working: dated details may contain a later cancellation.
+            observed = {_text(row.get("order_no")) for row in rows
+                        if row.get("remaining_qty") == 0 and row.get("order_qty", 0) > 0
+                        and row.get("filled_qty_total") == row.get("order_qty")}
+            pending = self._broker_order_store.list_pending()
+            if any(
+                _text(row.get("broker_mode")).lower() == "real"
+                and _text(row.get("account_no")) == self.intended_account_no
+                and _text(row.get("ts"))[:10].replace("-", "") == requested_date
+                and _text(row.get("order_no")) not in observed
+                for row in pending
+            ):
+                rows += super().get_order_history_details(account_no=account_no, order_date=requested_date)
             self._record_readiness("history")
             return rows
         except Exception as exc:
@@ -1440,7 +1455,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         reconciled: set[str] = set()
         for row in self._broker_order_store.list_all():
             sync_source = _text(row.get("sync_source")).lower()
-            if sync_source not in {"ka10075", "ka10076"}:
+            if sync_source not in {"ka10075", "ka10076", "kt00007"}:
                 continue
             order_no = _text(
                 row.get("order_id") if sync_source == "ka10075" else row.get("order_no")
@@ -1477,9 +1492,24 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 filled_qty = int(float(str(filled_raw or 0).strip().replace(",", "")))
             except (TypeError, ValueError):
                 continue
-            if sync_source == "ka10076":
+            if sync_source in {"ka10076", "kt00007"}:
                 if remaining_qty != 0 or (status == "FILLED" and filled_qty <= 0):
                     continue
+                if sync_source == "kt00007":
+                    metadata = row.get("metadata")
+                    journal_date = self._kst_session_date(journal_row.get("created_at"))
+                    evidence_date = _text(row.get("order_date")).replace("-", "")
+                    try:
+                        qty = int(row.get("qty") or 0)
+                        order_qty = int(row.get("order_qty") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if (not isinstance(metadata, Mapping)
+                        or _text(metadata.get("idempotency_key")) != _text(journal_row.get("idempotency_key"))
+                        or not journal_date or evidence_date != journal_date.strftime("%Y%m%d")
+                        or self._kst_session_date(row.get("ts")) != journal_date
+                        or qty <= 0 or order_qty != qty or filled_qty > qty):
+                        continue
             else:
                 synced_order_no = _text(row.get("order_no"))
                 if synced_order_no and synced_order_no != order_no:
@@ -1630,6 +1660,28 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         )
         digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
         return f"{prefix}_{digest}"
+
+    def longterm_buy_readiness_matches(
+        self, intent: KiwoomRestOrderIntent, *, profile_id: str
+    ) -> bool:
+        """Read-only plan proof; no reservation, order authority or submission."""
+        if (
+            not isinstance(intent, KiwoomRestOrderIntent)
+            or intent.side != "buy"
+            or not _text(profile_id)
+        ):
+            return False
+        try:
+            if _normalize_account(intent.account_no) != self.intended_account_no:
+                return False
+            if not self._longterm_plan_allows_buy(intent):
+                return False
+            state = json.loads((self.project_root / "cache" / "longterm_engine_state.json").read_text(encoding="utf-8"))
+            plan = state.get("last_rebalance_plan") or {}
+            planned_profile = plan.get("runtime_parameter_profile") or {}
+            return _text(planned_profile.get("profile_id")) == _text(profile_id)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return False
 
     def _longterm_plan_allows_buy(self, intent: KiwoomRestOrderIntent) -> bool:
         current = self._general_now()

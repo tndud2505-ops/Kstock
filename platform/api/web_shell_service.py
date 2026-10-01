@@ -15,7 +15,8 @@ import sys
 import threading
 import time
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestOrderIntent
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -13028,6 +13029,27 @@ class WebShellService:
         accounts = self.client.get_account_numbers()
         return self._resolve_account_from_hint(account_hint, accounts)
 
+    def _longterm_buy_readiness_matches(
+        self,
+        intent: KiwoomRestOrderIntent | None,
+        *,
+        account_payload: dict[str, Any],
+        state: dict[str, Any],
+    ) -> bool:
+        if not isinstance(intent, KiwoomRestOrderIntent) or intent.side != "buy":
+            return False
+        checker = getattr(getattr(self, "client", None), "longterm_buy_readiness_matches", None)
+        if not callable(checker):
+            return False
+        try:
+            if not self._runtime_parameter_consumers_current(state):
+                return False
+            profile = lane_profile(_load_current_runtime_parameter_profile(), "longterm")
+            resolved_intent = replace(intent, account_no=str(account_payload.get("resolved_account_no") or "").strip())
+            return checker(resolved_intent, profile_id=str(profile.get("profile_id") or "")) is True
+        except (OSError, TypeError, ValueError):
+            return False
+
     def _build_autotrade_readiness(
         self,
         *,
@@ -13036,6 +13058,7 @@ class WebShellService:
         order_side: str = "buy",
         candidate_snapshot: dict[str, Any] | None = None,
         buy_window_open: bool | None = None,
+        order_intent: KiwoomRestOrderIntent | None = None,
     ) -> dict[str, Any]:
         mode = self._normalize_autotrade_mode(target_mode or self.state_store.load().get("mode", "real"))
         side = str(order_side or "buy").strip().lower()
@@ -13115,7 +13138,10 @@ class WebShellService:
                     (current_candidate_snapshot or {}).get("scanned_at")
                 )
                 if not scan_fresh and scan_reason:
-                    if not (effective_buy_window_open is False and reference_snapshot_ready):
+                    longterm_plan_ready = self._longterm_buy_readiness_matches(
+                        order_intent, account_payload=overview, state=state
+                    )
+                    if not longterm_plan_ready and not (effective_buy_window_open is False and reference_snapshot_ready):
                         blockers.append(scan_reason)
             sync_context = _normalized_live_sync_context(state)
             last_live_sync_status = str(sync_context.get("status") or "").upper()
@@ -13147,12 +13173,16 @@ class WebShellService:
             "reference_snapshot_reason": reference_snapshot_reason,
         }
 
-    def _get_broker_account_context(self, *, side: str = "buy") -> dict[str, Any]:
+    def _get_broker_account_context(
+        self, *, side: str = "buy", order_intent: KiwoomRestOrderIntent | None = None
+    ) -> dict[str, Any]:
         overview = self._ensure_primary_ready_payload(
             self.get_account_auth_status(),
             timeout_sec=20.0,
         )
-        readiness = self._build_autotrade_readiness(target_mode="real", account_payload=overview, order_side=side)
+        readiness = self._build_autotrade_readiness(
+            target_mode="real", account_payload=overview, order_side=side, order_intent=order_intent
+        )
         blockers = list(readiness["live_blockers"])
         live_ready = bool(readiness["live_ready"])
         if str(side or "").strip().lower() == "buy":

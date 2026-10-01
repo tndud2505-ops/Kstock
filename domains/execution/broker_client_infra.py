@@ -6,6 +6,7 @@ import time
 from typing import Any, Callable
 
 from domains.execution.kiwoom_session_port import KiwoomSessionPort
+from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestOrderIntent
 
 
 _KST = timezone(timedelta(hours=9))
@@ -284,7 +285,18 @@ class BrokerClient:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Real broker client is not configured.", status="REJECTED")
 
         try:
-            context = self.account_context_provider(side=side) or {}
+            if side == "buy" and bool(getattr(self.client, "kiwoom_rest_execution_adapter", False)) and idempotency_key:
+                readiness_intent = KiwoomRestOrderIntent(
+                    account_no="", code=code, side=side, qty=qty, price=price,
+                    hoga=str(hoga or self.default_hoga), order_no=order_no,
+                    idempotency_key=idempotency_key,
+                )
+                try:
+                    context = self.account_context_provider(side=side, order_intent=readiness_intent) or {}
+                except TypeError:
+                    context = self.account_context_provider(side=side) or {}
+            else:
+                context = self.account_context_provider(side=side) or {}
         except TypeError:
             context = self.account_context_provider() or {}
         account_no = str(context.get("account_no") or "").strip()

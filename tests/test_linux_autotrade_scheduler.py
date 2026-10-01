@@ -1173,7 +1173,23 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 )
 
             self.assertIsNone(error)
-            source_guard.assert_called_once()
+            source_guard.assert_called_once_with(root, mock.ANY, require_current_remote_main=True)
+
+    def test_collection_preflight_keeps_credentials_and_defers_publication_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            from scripts import run_linux_morning_pipeline as morning_pipeline
+
+            root = Path(temp_dir)
+            pipeline_env = root / "public_pipeline.env"
+            pipeline_env.write_text("CLOUDFLARE_API_TOKEN=test-token\n", encoding="utf-8")
+            rest_env = root / "kiwoom.rest.env"
+            rest_env.write_text(
+                "KIWOOM_REST_APP_KEY=test-key\nKIWOOM_REST_APP_SECRET=test-secret\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(morning_pipeline, "_assert_production_source_ready") as guard:
+                self.assertIsNone(scheduler_module._production_preflight_error(root, pipeline_env, rest_env))
+            guard.assert_called_once_with(root, mock.ANY, require_current_remote_main=False)
 
     def test_pipeline_subprocess_runs_as_project_module(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
