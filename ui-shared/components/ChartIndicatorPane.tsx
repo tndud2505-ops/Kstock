@@ -66,7 +66,7 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const numbers = points.flatMap((point) => fields.map((key) => point.values?.[key]).filter((value): value is number => value != null && Number.isFinite(value)));
   const min = kind === "rsi" ? 0 : Math.min(0, ...numbers), max = kind === "rsi" ? 100 : Math.max(...numbers, kind === "bbw" ? 1 : 0);
   const span = Math.max(max - min, 0.000001);
-  const plotBottom = svgHeight - 25;
+  const plotBottom = svgHeight - 8;
   const y = (value: number) => 15 + (max - value) / span * Math.max(1, plotBottom - 15);
   const cursor = points.find((point) => point.date === cursorDate);
   const focus = cursor ?? points[points.length - 1];
@@ -142,7 +142,6 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
       {cursor ? <line className="chart-selection-guide" x1={x(cursor.x)} x2={x(cursor.x)} y1="8" y2={plotBottom + 5} /> : null}
       {numbers.length === 0 ? <text className="chart-indicator-empty" x={width / 2} y={svgHeight / 2} textAnchor="middle">계산할 과거 봉이 부족합니다</text> : null}
       {points.map((point) => <rect key={point.date} className="chart-indicator-hit" x={x(point.x - step / 2)} y="0" width={x(step)} height={plotBottom + 6} aria-hidden="true" />)}
-      <text x={x(plotLeft)} y={svgHeight - 4}>{points[0]?.date}</text><text x={x(plotWidth - plotRight)} y={svgHeight - 4} textAnchor="end">{points[points.length - 1]?.date}</text>
     </svg>
   </div>;
 }

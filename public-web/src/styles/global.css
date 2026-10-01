@@ -15916,7 +15916,6 @@ a.anomaly-hub-stock-link:hover strong {
 .chart-last-price line { stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; }
 .chart-last-price rect { fill: currentColor; }
 .chart-last-price text { fill: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.chart-session-caption { display: flex; justify-content: space-between; padding: 0.4rem 1rem; color: var(--muted); font-size: 0.68rem; border-top: 1px solid #f1f3f5; }
 .chart-tools-menu > summary:focus-visible, .chart-workspace-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .stock-full-chart-resize-handle {

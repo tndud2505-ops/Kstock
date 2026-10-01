@@ -1219,7 +1219,6 @@ export function StockPriceChart({
         </div>
         {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={PADDING.left} plotRight={PADDING.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={toggleSelectedCandle} /> : null}
       </div>
-      {workspaceMode && chartView ? <div className="chart-session-caption">{dateLabel(lastDataCandle?.date)} 기준</div> : null}
       {slopeDetail ? <RegressionSlopeDialog slope={slopeDetail.slope} steps={slopeDetail.steps} onClose={() => setSlopeDetail(null)} /> : null}
 
       {chartView ? (
