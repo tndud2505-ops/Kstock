@@ -286,8 +286,12 @@ Core public pages should be treated as product surfaces, not operator tools:
   footer always identifies the actual daily-data date.
 - The workspace reuses the existing detail and daily-chart payloads and must not
   imply realtime, intraday-bar, order, broker, or execution capability.
-- The detail advertisement uses the existing approved Kakao AdFit 320x50 unit
-  `DAN-BSqyibr7MQgFxk0p`, verified in the KSTOCK `kstockclock.com` media account.
+- The detail advertisement uses desktop 728x90 `DAN-Uv3alcRAev4IbHur` or
+  mobile/tablet 320x50 `DAN-BSqyibr7MQgFxk0p`, both approved in the KSTOCK
+  `kstockclock.com` media account. Browser device signals select the unit;
+  viewport size only determines whether it fits. Never fall back from desktop
+  to the mobile unit. Compact lists share these device-specific horizontal units;
+  wide desktop lists retain 160x600 `DAN-nAlLQwAbcgXEhRnk` on the right.
   It occupies a slim strip above the stock header, independent of the information
   rail. On mobile the strip and header remain visible while information scrolls.
   The previous 300x250 rail placement is removed; do not request a hidden 160x600

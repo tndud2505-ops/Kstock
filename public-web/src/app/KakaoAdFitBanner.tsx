@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getAdFitDevice } from "./adFitDevice";
 
 const ADFIT_SCRIPT_SRC = "https://t1.kakaocdn.net/kas/static/ba.min.js";
 const DESKTOP_MEDIA_QUERY = "(min-width: 1360px)";
@@ -16,7 +17,7 @@ declare global {
 
 function isDesktopAdVisible() {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
+  return getAdFitDevice() === "desktop" && window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
 }
 
 export function useDesktopAdFitVisibility() {
@@ -24,7 +25,7 @@ export function useDesktopAdFitVisibility() {
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(DESKTOP_MEDIA_QUERY);
-    const handleChange = () => setIsVisible(mediaQuery.matches);
+    const handleChange = () => setIsVisible(isDesktopAdVisible());
     mediaQuery.addEventListener("change", handleChange);
     return () => mediaQuery.removeEventListener("change", handleChange);
   }, []);

@@ -1,14 +1,18 @@
 # KIWOM AI Context
 
-## September 29 public ad coverage
+## October 1 public ad device separation
 
-Eligible list routes use one approved 320x50 AdFit placement below the header
-below 1360px, and retain the existing 160x600 rail on wider screens. Full stock
-charts retain their own thin placement. Query/filter changes must not remount
-ads. The inline placement collapses on no-fill and is omitted when usable
-viewport width is below 320px; never scale or crop a registered creative.
+Browser device signals select the reporting bucket, independently of viewport
+width. Desktop lists use the existing 160x600 right rail at 1360px or wider;
+compact desktop lists and desktop full charts use the approved 728x90 unit
+`DAN-Uv3alcRAev4IbHur`. Mobile/tablet lists and charts use the approved 320x50
+`DAN-BSqyibr7MQgFxk0p`. A narrow desktop must never fall back to a mobile ID.
+Omit a horizontal placement when usable width cannot fit its native size;
+collapse on no-fill. Query/filter changes must not remount ads. Do not restore
+the deleted 300x250 or obsolete 160x600 units or a shared chart-ID override.
+Old mixed reporting cannot be retrospectively split; separation starts at release.
 Cloudflare visits/soft-navigation page views are not AdFit viewable impressions.
-See `docs/daily_history/2026-09-29.md` for the diagnosis and validation scope.
+See `docs/daily_history/2026-10-01.md` for unit mapping and release evidence.
 
 ## September 21 chart static integration
 

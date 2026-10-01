@@ -10257,10 +10257,15 @@ body.is-table-column-resizing {
 }
 
 .public-list-ad-container {
-  /* Keep the approved 320px creative at its native size on small phones. */
-  width: max(100%, 320px);
-  margin-inline: min(0px, calc((100% - 320px) / 2));
+  /* Center native creatives across shell padding when the viewport can fit them. */
+  --ad-native-width: 320px;
+  width: max(100%, var(--ad-native-width));
+  margin-inline: min(0px, calc((100% - var(--ad-native-width)) / 2));
   padding-block: 8px;
+}
+
+.public-list-ad-container.is-desktop {
+  --ad-native-width: 728px;
 }
 
 .public-chart-ad-badge {
@@ -10300,7 +10305,7 @@ body.is-table-column-resizing {
     grid-template-columns: 4.7rem minmax(0, 1fr);
   }
 
-  .public-adfit-banner.is-desktop {
+  .public-adfit-banner.is-desktop:not(.is-empty) {
     position: sticky;
     top: 1rem;
     display: flex;
@@ -15600,6 +15605,10 @@ a.anomaly-hub-stock-link:hover strong {
 .stock-full-chart-view:has(> .public-chart-ad-container:not(.is-empty)) {
   --chart-top-ad-height: 59px;
   grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.stock-full-chart-view:has(> .public-chart-ad-container.is-desktop:not(.is-empty)) {
+  --chart-top-ad-height: 99px;
 }
 
 .stock-full-chart-header {

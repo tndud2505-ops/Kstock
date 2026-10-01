@@ -912,6 +912,60 @@ def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
     checks["mobile_four_factor_visibility"] = {"labels": list(labels), "ad_overlap": False}
 
 
+def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, Any]:
+    """Exercise real React selection without requesting paid ad impressions."""
+    rail = ["DAN-nAlLQwAbcgXEhRnk", "160", "600"]
+    desktop = ["DAN-Uv3alcRAev4IbHur", "728", "90"]
+    mobile = ["DAN-BSqyibr7MQgFxk0p", "320", "50"]
+    profiles = [
+        ("pc", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", 0, False),
+        ("touch-pc", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", 10, False),
+        ("android-tablet", "Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36", "Linux armv8l", 5, True),
+        ("ipad-desktop-ua", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15", "MacIntel", 5, True),
+        ("iphone", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", "iPhone", 5, True),
+    ]
+    results = {}
+    for name, ua, platform, touch, is_mobile in profiles:
+        context = browser.new_context(viewport={"width": 1440, "height": 1000}, user_agent=ua)
+        context.add_init_script("""Object.defineProperties(navigator, {
+            platform: {value: %s}, maxTouchPoints: {value: %s},
+            userAgentData: {value: {mobile: false}}
+        });""" % (json.dumps(platform), touch))
+        context.route("**/kas/static/ba.min.js", lambda route: route.fulfill(
+            status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */"))
+        page = context.new_page()
+        page.set_default_timeout(20_000)
+        records = []
+        try:
+            for path in ("/", f"/stocks/{code}"):
+                page.goto(base_url.rstrip("/") + path, wait_until="domcontentloaded")
+                page.locator(".stock-full-chart-header" if path != "/" else "#scanner-search-input").wait_for(state="visible")
+                for width in (1440, 800, 727, 390, 319, 1440):
+                    page.set_viewport_size({"width": width, "height": 1000})
+                    expected = ([mobile] if width >= 320 else []) if is_mobile else (
+                        [rail] if path == "/" and width >= 1360 else [desktop] if width >= 728 else [])
+                    page.wait_for_function("""expected => JSON.stringify([...document.querySelectorAll('ins.kakao_ad_area')]
+                        .map(el => ['data-ad-unit','data-ad-width','data-ad-height'].map(key => el.getAttribute(key))))
+                        === JSON.stringify(expected)""", arg=expected)
+                    if expected:
+                        # The frame retains its native size and remains inside the usable viewport.
+                        frame = page.locator(".public-chart-ad-frame" if expected[0] != rail else ".public-adfit-banner")
+                        box = frame.bounding_box()
+                        usable = page.evaluate("document.documentElement.clientWidth")
+                        if not box or abs(box["width"] - int(expected[0][1])) > 1 or box["x"] < -1 or box["x"] + box["width"] > usable + 1:
+                            raise RuntimeError(f"AdFit creative does not fit: {name}/{path}/{width}: {box}")
+                    records.append({"path": path, "width": width, "units": expected})
+                # No-fill reclaims the actual layout space for either device bucket.
+                page.evaluate("""() => { const el = document.querySelector('ins.kakao_ad_area');
+                    window[el.getAttribute('data-ad-onfail')](el); }""")
+                page.wait_for_function("""() => document.querySelector('ins.kakao_ad_area')
+                    .closest('aside').getBoundingClientRect().height === 0""")
+            results[name] = records
+        finally:
+            context.close()
+    return results
+
+
 def verify_site(
     *,
     base_url: str,
@@ -957,6 +1011,8 @@ def verify_site(
     with sync_playwright() as playwright:
         browser = _launch_browser(playwright)
         context = browser.new_context(viewport={"width": 1440, "height": 1000})
+        context.route("**/kas/static/ba.min.js", lambda route: route.fulfill(
+            status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */"))
         page = context.new_page()
         page.set_default_timeout(timeout_ms)
         page.on("request", lambda request: requests.append(request.url))
@@ -980,6 +1036,7 @@ def verify_site(
             console_errors.append(message.text)
         page.on("console", observe_console)
         try:
+            checks["adfit_device_separation"] = _verify_adfit_devices(browser, base_url, str(search_row["code"]))
             page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
             search = page.locator("#scanner-search-input")
             search.wait_for(state="visible")
