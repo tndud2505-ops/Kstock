@@ -1,7 +1,7 @@
 # October 1 server and trading runtime review
 
 review_date: 2026-10-01 KST, historical observations beginning13:24; later repair authorized and official cancellation confirmed17:09
-verdict: latest_aws_release_verified_bae112b7; current-session collection resumed; next-session long plan and execution still require receipts
+verdict: latest_aws_0a24a22fe_and_matching_v2_close_plan_verified; collection_running; Oct2_actual_premarket_and_execution_require_future_receipts
 
 ## Evidence and confirmed runtime facts
 
@@ -450,3 +450,39 @@ These older weekly/profile fixtures are separate from the passing changed close
 and authority paths. No live order was sent. The follow-up latest AWS receipt is
 pending; the earlier bae receipt remains historical and does not prove deployment
 of this additional fix.
+
+Final follow-up receipt: the canonical full release completed18:38:44 with exit0,
+ok=true/source_handoff_invoked=true for0a24a22fe1407dc5223ce1dd7493195c4550a4bd.
+Primary independently verified all four healthy labels and embedded source files
+match that exact revision and host HEAD. Real account connected/auth/financial
+ready, reconciliation=false and pending/working orders0 were observed18:39:25;
+the deployment/recovery markers are absent. Retained weights remain45/5/35/15,
+current sealda001105e3f3. Source handoff evidence:
+/home/ubuntu/Kstock/tmp/source-handoff.20261001T093055Z; rollback backup:
+/home/ubuntu/kstock-deploy-backups/deploy-20261001T093100Z.
+
+At18:39:39 the same evening owner replanned despite its earlier completed marker:
+READY_FOR_NEXT_SESSION, identity_version2, source_session_dateOct1, exact latest
+runtime commit,16 actions, current long laneda001105e3f31418, no cycle error.
+Primary recomputed the v2 plan ID from the actual canonical file and confirmed
+it matches. The post-close collector restarted normally under its existing owner
+at18:38:43 and entered rest_anomaly_core; the final current-session trading-data
+receipt remains incomplete. Oct2 08:20 consumer preparation and09:01 execution
+still require their actual future receipts. No forced order, broker cancel,
+journal deletion, duplicate collector or manual plan replay was performed.
+
+Full Oct2 readiness follow-up: actual boot owner and all four services are healthy;
+canonical automatic-premarket verification namesOct2 08:20. Unused build-cache
+cleanup reclaimed3.304GB without deleting images, data or rollback backups;
+free disk increased from3.53GiB to6.12GiB. Current daily receipt isOct1 complete,
+while the existing anomaly/scan/research/publication chain remains in progress.
+The generic long-lane ID in the unavailable allocation fallback is expected:
+the ready policy copies the sealed runtime lane ID. It is not a confirmed defect.
+
+The actual synchronous preclose preparation had no internal deadline and its
+3600-second HTTP wait could starve the14:40 event after a late retry. The reviewed
+repair sets a14:35 cooperative cutoff and prohibits partial/late scan publication;
+transport wait uses the fresh clock after health and the existing phase deadline.
+Relevant174 tests and37 subtests pass. A bounded same-thread `kstock` follow-up
+owns future verification only; it cannot issue/replay orders or waive readiness.
+Latest deployment of this additional deadline repair remains pending.

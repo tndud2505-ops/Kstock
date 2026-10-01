@@ -26,7 +26,7 @@ implementation belongs in
 | 08:40 | Short-term engine start/recovery | Reconciles account, positions, and working orders; no pre-09:15 new buy |
 | 09:01-09:10 | Long-term next-session execution | Separate broker live opt-in only; current-price limit BUY, stable action ID, reconciliation gates, and the current account-proportional daily/5/20-session shared BUY caps |
 | 09:15 | Normal short-term BUY window opens | Pullback, breakout, and rebound may trade only after all runtime gates |
-| 13:50-14:40 | Preclose preparation | Full read-only scan creates the near-close candidate universe; no order |
+| 13:50-14:35 | Preclose preparation | Full read-only scan creates the near-close candidate universe; no order. Stops cooperatively by 14:35; an incomplete or late scan never replaces the canonical snapshot |
 | 14:40-15:15 | Current-price rerank and constrained BUY | Reprice every eligible candidate, rerank, and allow only the selected pullback rows through the normal execution path |
 | 15:15 | All short-term BUY submissions stop | No normal or preclose new BUY may submit at or after this boundary |
 | 15:20 | Protective SELL boundary | Existing position and order monitoring may continue, but no new protective SELL submits at or after this boundary |

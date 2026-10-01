@@ -1660,6 +1660,16 @@ class LinuxAutotradeScheduler:
             health = _response_data(_http_json("GET", self._trading_api_url("health"), timeout_seconds=15))
             if health.get("ok") is False:
                 raise RuntimeError("private trading API health is not ready")
+            transport_now = self.now().astimezone(KST)
+            phase_deadline = _kst_clock(
+                transport_now,
+                "14:35" if phase == "prepare" else self.args.preclose_submit_deadline,
+            )
+            remaining_seconds = (phase_deadline - transport_now).total_seconds()
+            if remaining_seconds <= 0:
+                raise RuntimeError(f"preclose_{phase}_deadline_reached")
+            # Leave one bounded broker read to unwind cooperative preparation.
+            timeout_seconds = min(timeout_seconds, remaining_seconds + 30.0)
             payload = _response_data(
                 _http_json(
                     "POST",

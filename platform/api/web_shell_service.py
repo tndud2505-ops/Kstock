@@ -5158,6 +5158,7 @@ class WebShellService:
         scan_codes: list[str] | None = None,
         preclose_mode: bool = False,
         preclose_quote_deadline: datetime | None = None,
+        scan_deadline: datetime | None = None,
     ) -> dict[str, Any]:
         if not bool(self.client.is_connected()):
             raise RuntimeError("Existing Kiwoom session is not connected. Run account prepare before scanning.")
@@ -5360,6 +5361,9 @@ class WebShellService:
         def on_item_done(item: Any) -> None:
             scan_items_by_code[str(item.code)] = item
             done = len(scan_items_by_code)
+            if scan_deadline is not None and _now_kst() >= scan_deadline:
+                scan_service.abort_reason = "preclose_prepare_scan_deadline_reached"
+                scan_service.stop()
             if done == len(universe) or done % 10 == 0:
                 self._save_state_patch(
                     last_start_scan_refresh_progress={
@@ -5382,6 +5386,8 @@ class WebShellService:
                 )
 
         scan_service.on_item_done = on_item_done
+        if scan_deadline is not None and _now_kst() >= scan_deadline:
+            raise RuntimeError("preclose_prepare_scan_deadline_reached")
         started = time.time()
         scan_service.start(universe)
         elapsed = round(time.time() - started, 3)
@@ -5680,6 +5686,8 @@ class WebShellService:
             universe_size=len(universe),
             full_universe_size=full_universe_size,
         )
+        if scan_deadline is not None and _now_kst() >= scan_deadline:
+            raise RuntimeError("preclose_prepare_scan_deadline_reached")
         path, publish_mode = _save_runtime_scan_snapshot(
             recommendation_service,
             snapshot,
@@ -6205,7 +6213,7 @@ class WebShellService:
             else {}
         )
         minute_of_day = now.hour * 60 + now.minute
-        if not (13 * 60 + 50 <= minute_of_day < 14 * 60 + 40):
+        if not (13 * 60 + 50 <= minute_of_day < 14 * 60 + 35):
             result = {
                 "ok": False,
                 "phase": "prepare",
@@ -6258,7 +6266,11 @@ class WebShellService:
         )
         self._save_state_patch(preclose_rerank=running_result)
         try:
-            scan_result = self._run_real_scan_with_existing_session(scan_limit=0, preclose_mode=False)
+            scan_result = self._run_real_scan_with_existing_session(
+                scan_limit=0,
+                preclose_mode=False,
+                scan_deadline=now.replace(hour=14, minute=35, second=0, microsecond=0),
+            )
             result = {
                 "ok": True,
                 "strategy_id": "shortterm_preclose_current_price_rerank",

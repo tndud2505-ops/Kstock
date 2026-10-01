@@ -282,6 +282,52 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "provider overload errors"):
                 web_shell_service.WebShellService._run_real_scan_with_existing_session(service, scan_limit=0)
 
+    def test_preclose_prepare_deadline_stops_scan_without_publishing_partial_snapshot(self) -> None:
+        service = object.__new__(web_shell_service.WebShellService)
+        service.client = type("Client", (), {"is_connected": lambda self: True})()
+        service._save_state_patch = lambda **updates: None
+        universe = [type("Meta", (), {"code": code})() for code in ("000001", "000002")]
+        observed = []
+        deadline = datetime(2026, 10, 2, 14, 35, tzinfo=web_shell_service._KST)
+        clock = {"now": deadline - timedelta(seconds=1)}
+
+        class Collector:
+            def __init__(self, client):
+                pass
+
+            def build_default_universe(self):
+                return universe
+
+        class Scan:
+            def __init__(self, *args, **kwargs):
+                self.collected_cache_all = {}
+                self.collected_cache_pass = {}
+                self.abort_reason = None
+                self.running = True
+
+            def stop(self):
+                self.running = False
+
+            def start(self, metas):
+                for meta in metas:
+                    if not self.running:
+                        break
+                    observed.append(meta.code)
+                    clock["now"] = deadline
+                    self.on_item_done(meta)
+
+        with (
+            patch.object(web_shell_service, "MarketDataCollector", Collector),
+            patch.object(web_shell_service, "ScanService", Scan),
+            patch.object(web_shell_service, "_count_fresh_daily_cache_codes", return_value=2),
+            patch.object(web_shell_service, "_now_kst", side_effect=lambda: clock["now"]),
+            patch.object(web_shell_service, "_save_runtime_scan_snapshot") as publish,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "preclose_prepare_scan_deadline_reached"):
+                service._run_real_scan_with_existing_session(scan_deadline=deadline)
+        self.assertEqual(observed, ["000001"])
+        publish.assert_not_called()
+
     def test_existing_session_scan_reports_partial_refresh_scope_when_target_is_limited(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()

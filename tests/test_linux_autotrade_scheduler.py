@@ -3449,7 +3449,12 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 os.environ,
                 {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"},
                 clear=False,
-            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http):
+            ), mock.patch.object(scheduler_module, "_http_json", side_effect=fake_http), mock.patch.object(
+                scheduler, "now", side_effect=[
+                    datetime(2026, 7, 20, 13, 50, tzinfo=KST),
+                    datetime(2026, 7, 20, 14, 40, tzinfo=KST),
+                ],
+            ):
                 scheduler._run_preclose_event("prepare", datetime(2026, 7, 20, 13, 50, tzinfo=KST))
                 scheduler._run_preclose_event("rerank", datetime(2026, 7, 20, 14, 40, tzinfo=KST))
 
@@ -3458,6 +3463,32 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertNotIn("/api/order", "\n".join(calls))
             self.assertTrue((root / "tmp" / "linux_orchestrator_preclose_prepare_2026-07-20.done").is_file())
             self.assertTrue((root / "tmp" / "linux_orchestrator_preclose_rerank_2026-07-20.done").is_file())
+
+    def test_preclose_transport_uses_fresh_clock_and_cannot_start_after_deadline(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(Path(temp_dir)))
+            earlier = datetime(2026, 10, 2, 14, 30, tzinfo=KST)
+            deadline = earlier.replace(minute=35)
+            calls = []
+
+            def http(method, url, **kwargs):
+                calls.append((method, kwargs.get("timeout_seconds")))
+                return {"ok": True} if method == "GET" else {"data": {"status": "prepared"}}
+
+            with mock.patch.dict(os.environ, {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"}), mock.patch.object(
+                scheduler_module, "_http_json", side_effect=http
+            ), mock.patch.object(scheduler, "now", return_value=deadline - timedelta(seconds=10)):
+                scheduler._run_preclose_event("prepare", earlier)
+            self.assertEqual(calls, [("GET", 15), ("POST", 40.0)])
+            # A new scheduler has no success marker; its fresh clock still blocks a late POST.
+            other = scheduler_module.LinuxAutotradeScheduler(_args(Path(temp_dir) / "other"))
+            calls.clear()
+            with mock.patch.dict(os.environ, {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"}), mock.patch.object(
+                scheduler_module, "_http_json", side_effect=http
+            ), mock.patch.object(other, "now", return_value=deadline):
+                other._run_preclose_event("prepare", earlier)
+            self.assertEqual(calls, [("GET", 15)])
+            self.assertIn("preclose_prepare_deadline_reached", other.runtime_status["last_preclose"]["reason"])
 
     def test_post_close_run_never_invokes_preclose_buy_event(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
