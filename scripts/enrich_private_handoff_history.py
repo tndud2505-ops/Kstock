@@ -45,7 +45,7 @@ def target_account_checks(target, service_factory) -> list[dict]:
             {"name": "account_auth_status", "ok": auth.get("auth_status") == "ready", "data": auth}]
 
 
-def _prepare_main() -> None:
+def _prepare_main() -> dict:
     expected_commit = sys.argv[1]
     actual_commit = Path("/opt/kstock/source-commit").read_text(encoding="utf-8").strip()
     if len(expected_commit) != 40 or actual_commit != expected_commit:
@@ -95,16 +95,21 @@ def _prepare_main() -> None:
               if row.get("name") not in {"account_prepare", "account_auth_status"}]
     checks += target_checks
     report["endpoint_checks"] = checks
-    print(json.dumps(report, ensure_ascii=True))
+    return report
 
 
 def main() -> None:
     # No second API may share runtime ownership during canonical reconciliation.
     lock = _ProcessFileLock(ROOT / "cache/rest_live_runtime.lock")
     try:
-        _prepare_main()
+        # Optional Windows/OpenAPI imports can print warnings on Linux even
+        # when the explicitly supplied REST client is valid. Keep them off the
+        # machine-readable report channel, including import-time diagnostics.
+        with contextlib.redirect_stdout(sys.stderr):
+            report = _prepare_main()
     finally:
         lock.release()
+    print(json.dumps(report, ensure_ascii=True))
 
 
 if __name__ == "__main__":

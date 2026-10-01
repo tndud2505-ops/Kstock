@@ -37,3 +37,22 @@ def test_target_handoff_preserves_actual_account_prepare_failure():
     assert checks[0]["ok"] is False
     assert checks[0]["data"]["last_error"] == "broker query failed"
     assert checks[1]["ok"] is False
+
+
+def test_handoff_report_stdout_remains_json_despite_optional_import_warning(monkeypatch, capsys):
+    import json
+    import scripts.enrich_private_handoff_history as helper
+    class Lock:
+        def __init__(self, path):
+            pass
+        def release(self):
+            pass
+    def prepare():
+        print("[WARN] optional OpenAPI dependency is unavailable")
+        return {"endpoint_checks": []}
+    monkeypatch.setattr(helper, "_ProcessFileLock", Lock)
+    monkeypatch.setattr(helper, "_prepare_main", prepare)
+    helper.main()
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"endpoint_checks": []}
+    assert "[WARN]" in captured.err
