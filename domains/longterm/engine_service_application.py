@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from common.json_store_utils import load_json_dict, save_json_dict
+from domains.execution.longterm_plan_identity import longterm_plan_identity
 from domains.risk.daily_buy_budget_policy import (
     cap_buy_qty_to_remaining_budget,
     shared_buy_budget_limits,
@@ -411,22 +412,9 @@ class LongTermEngineService:
     def _identify_plan(self, plan: dict[str, Any], *, board: dict[str, Any]) -> dict[str, Any]:
         identified = dict(plan)
         source_session_date = self._source_session_date(board)
-        identity_payload = {
-            "runtime_commit": self._runtime_commit_hash or None,
-            "source_session_date": source_session_date,
-            "scenario_id": identified.get("scenario_id"),
-            "actions": [
-                {
-                    "action": row.get("action"),
-                    "code": row.get("code"),
-                    "qty": row.get("qty"),
-                    "reference_price": row.get("reference_price"),
-                    "target_weight_pct": row.get("target_weight_pct"),
-                }
-                for row in list(identified.get("actions") or [])
-                if isinstance(row, dict)
-            ],
-        }
+        identified.update(identity_version=2, runtime_commit=self._runtime_commit_hash or None,
+                          source_session_date=source_session_date)
+        identity_payload = longterm_plan_identity(identified)
         plan_id = self._stable_id(identity_payload, prefix="ltp")
         actions: list[dict[str, Any]] = []
         for raw_action in list(identified.get("actions") or []):
@@ -521,7 +509,7 @@ class LongTermEngineService:
             )
             if (
                 side != "HOLD"
-                or int(action.get("qty") or 0) > 0
+                or int(action.get("qty") or 0) != 0
                 or not code
                 or conflicting_scope
                 or not trade_decision_allows_new_buy(trade_decision)
@@ -562,6 +550,14 @@ class LongTermEngineService:
                     "target_value_krw": round(target_value_krw, 4),
                     "reason": "next_session_allocation_recovered",
                     "allocation_recovered_at_next_session": True,
+                    "deferred_allocation_proof": {
+                        "source_action_id": action.get("action_id"),
+                        "policy_id": allocation_profile.get("policy_id"),
+                        "profile_id": allocation_profile.get("longterm_profile_id"),
+                        "budget_krw": budget_krw,
+                        "total_equity_krw": total_equity_krw,
+                        "current_qty": current_qty,
+                    },
                     "action_id": self._stable_id(
                         {
                             "plan_id": plan_id,
@@ -894,8 +890,7 @@ class LongTermEngineService:
                 "rebalance_cadence": rebalance_cadence,
                 "readiness": readiness,
             }
-        plan = self._identify_plan(
-            build_rebalance_plan(
+        unidentified_plan = build_rebalance_plan(
                 board=board,
                 positions=self._positions_provider(),
                 total_equity_krw=total_equity_krw,
@@ -907,13 +902,10 @@ class LongTermEngineService:
                     portfolio_parameters.get("minimum_holding_sessions")
                     or 20
                 ),
-            ),
-            board=board,
         )
-        plan["allocation_profile"] = allocation_profile
-        plan["runtime_parameter_profile"] = board.get(
-            "runtime_parameter_profile"
-        )
+        unidentified_plan.update(allocation_profile=allocation_profile,
+                                 runtime_parameter_profile=board.get("runtime_parameter_profile"))
+        plan = self._identify_plan(unidentified_plan, board=board)
         plan["portfolio_parameters"] = portfolio_parameters
         summary = {
             "generated_at": self._now_iso(),
@@ -1378,6 +1370,10 @@ class LongTermEngineService:
                 ),
                 "updated_at": self._now_iso(),
             }
+            if action.get("allocation_recovered_at_next_session") is True:
+                ledger[action_id]["deferred_allocation_proof"] = dict(
+                    action.get("deferred_allocation_proof") or {}
+                )
             self._save_state({**self._load_state(), "action_execution_ledger": ledger})
             try:
                 result = dict(self._order_submitter(submit_action) or {})

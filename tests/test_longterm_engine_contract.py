@@ -1258,6 +1258,14 @@ class LongTermEngineContractTests(unittest.TestCase):
             result["allocation_recovery"]["recovered_codes"],
             ["005930"],
         )
+        proof = submitted[0]["deferred_allocation_proof"]
+        self.assertEqual(proof["source_action_id"], close_result["rebalance_plan"]["actions"][0]["action_id"])
+        self.assertEqual(proof["policy_id"], "ready-next-session-policy")
+        self.assertEqual(proof["budget_krw"], 2_400_000.0)
+        self.assertEqual(proof["total_equity_krw"], 10_000_000.0)
+        self.assertEqual(
+            result["action_execution_ledger"][submitted[0]["action_id"]]["deferred_allocation_proof"], proof
+        )
 
         repeated = service.run_next_session_orders()
 

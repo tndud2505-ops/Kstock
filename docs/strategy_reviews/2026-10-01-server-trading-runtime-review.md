@@ -1,7 +1,7 @@
 # October 1 server and trading runtime review
 
 review_date: 2026-10-01 KST, historical observations beginning13:24; later repair authorized and official cancellation confirmed17:09
-verdict: operational_repairs_validated_locally_aws_release_pending; current-session collection and next-session execution still require receipts
+verdict: latest_aws_release_verified_bae112b7; current-session collection resumed; next-session long plan and execution still require receipts
 
 ## Evidence and confirmed runtime facts
 
@@ -399,3 +399,54 @@ suite:204 passed,6 skipped,23 subtests; final combined validation and production
 release receipts are still pending here. Rollback uses the canonical prior
 coherent runtime/backup; uncertain reconciliation keeps brakes. No live order,
 cancellation, journal deletion or replay was initiated by this repair.
+
+## Latest authorized AWS release receipt
+
+The canonical full release completed with exit0, ok=true and
+source_handoff_invoked=true for bae112b7b0c8cc210d7626e62c15467bdc04cf80.
+Primary independently verified all four running services healthy with that exact
+image/source revision and matching host HEAD. Source handoff evidence is
+/home/ubuntu/Kstock/tmp/source-handoff.20261001T085122Z; rollback backup is
+/home/ubuntu/kstock-deploy-backups/deploy-20261001T085129Z.
+
+The first failed release left a mutation marker despite all original image tags
+and containers having been restored. Under the three existing exclusive locks,
+primary verified every saved image ID, pin, latest tag, healthy container,
+embedded source, restored managed environment and owned BUY fence, then archived
+only that image marker with a private recovery receipt. The account rollback
+marker and BUY fences stayed until the next canonical release passed its real
+pre/post reconciliation; successful release cleared them normally.
+
+At17:58:55 the actual latest API reports real account connected/auth ready,
+financial snapshot ready, reconciliation_required=false, zero local pending and
+zero broker working orders, active engine with recent OK cycle and no stall.
+012790 SELL38 is officially CANCELLED with zero fills/remaining via kt00007;
+the journal is retained. Source-bound weights remain45/5/35/15, seal845e9d839b27.
+The previously blocked post-close owner entered rest_daily_core at17:57:55;
+that proves collection resumed, not that its final current-session receipt exists.
+The old Sep24 long plan still needs the existing18:05 close owner to replace it.
+08:20 reapplies the same deployed seal and preserves its long lane ID across
+session dates; tomorrow's09:01 owner and all execution gates remain authoritative.
+
+## Deferred allocation authority follow-up
+
+The18:06:07 owner produced a current Oct1/bae/845 plan, but its16 eligible
+decisions remain HOLD0 because the current consumer allocation is not ready.
+Read-only review proved that the next-session recovered BUY action/ID would
+fail the persisted BUY-only final REST authorizer. The additional approved fix
+uses identityv2 to seal decision/score/scope, close readiness and long lane ID
+with the original close plan, and records the canonical allocation recovery
+proof in its SUBMITTING ledger. Final authorization binds policy planning equity,
+the same six-decimal allocation ratio and fresh broker holding quantity, while
+preserving exact source/date/account/profile, 103% price and down-only budget
+caps. Legacy normal BUY remains readable; legacy HOLD recovery fails closed.
+The existing evening owner preserves its completion marker but retries a
+source/profile mismatch in its normal window after a later deployment.
+
+Focused final validation:118 passed,78 deselected,3 subtests. The broader private
+scheduler suite has45 failures; replacing the changed close method with the
+committed HEAD method reproduced the same45 failures,37 passed (new test excluded).
+These older weekly/profile fixtures are separate from the passing changed close
+and authority paths. No live order was sent. The follow-up latest AWS receipt is
+pending; the earlier bae receipt remains historical and does not prove deployment
+of this additional fix.

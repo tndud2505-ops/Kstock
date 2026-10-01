@@ -2491,6 +2491,32 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 17,
             )
 
+    def test_completed_close_marker_replans_changed_source_using_the_same_bounded_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 20, 18, 20, tzinfo=KST)
+            for event in ["longterm_close", "longterm_review_capture"]:
+                marker = scheduler._marker(event, now); marker.parent.mkdir(parents=True, exist_ok=True); marker.write_text("completed")
+            state_path = scheduler.root / "cache/longterm_engine_state.json"; state_path.parent.mkdir(parents=True, exist_ok=True)
+            plan = {"identity_version": 2, "plan_id": "sealed", "runtime_commit": "old-source",
+                "runtime_parameter_profile": {"profile_id": "old-profile"}}
+            state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
+            calls = []
+            def http(method, url, **kwargs):
+                calls.append(method)
+                if method == "GET": return {"data": {"is_active": True}}
+                plan.update(runtime_commit="new-source", runtime_parameter_profile={"profile_id": "new-profile"})
+                state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
+                return {"data": {"ran": True, "engine_state": "READY_FOR_NEXT_SESSION"}}
+            with mock.patch.object(scheduler, "_current_deployment_runtime_profile", return_value={"lanes": {"longterm": {"profile_id": "new-profile"}}}), mock.patch.object(scheduler_module, "current_source_commit", return_value="new-source"), mock.patch.object(scheduler_module.base, "_http_json", side_effect=http):
+                scheduler._longterm_close_tick(now)
+                scheduler._longterm_close_tick(now + timedelta(seconds=130))
+                self.assertEqual(calls, ["GET", "POST"])
+                plan["runtime_commit"] = "old-source"; state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
+                scheduler._longterm_close_tick(now + timedelta(seconds=60))
+                self.assertEqual(calls, ["GET", "POST"])
+            self.assertTrue(scheduler._marker("longterm_close", now).exists())
+
     def test_longterm_close_deferred_cadence_still_captures_daily_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))

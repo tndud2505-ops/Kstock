@@ -380,6 +380,21 @@ and runtime identity during the existing 09:01-09:10 window. Only scan age is
 treated separately; data BUY pauses, account sync, budget, live quote, 103% price
 ceiling, broker authorization and persistent duplicate prevention still apply.
 
+New close plans use identity v2: the original decision, score action, strategy
+scope, close-time allocation readiness and long lane identity are sealed with
+the existing source/date/action/quantity/reference/weight fields. A deferred
+zero-quantity HOLD can recover BUY sizing only for its exact eligible close
+decision, deterministic recovery identity, current consumer/profile/policy,
+policy-bound planning equity and rounded allocation ratio, and freshly read
+broker holding quantity. The canonical SUBMITTING ledger carries the original
+action and sizing proof; both authorization and final pre-submit recheck it.
+Explicit daily-budget capping only reduces that derived quantity. The unchanged
+close plan and all submitted/ambiguous action identities remain preserved.
+Legacy normal BUY plans remain readable; legacy HOLD recovery fails closed.
+The existing 18:05-23:00 close owner preserves its daily marker but replans a
+source/profile-mismatched plan with the existing retry interval after a later
+deployment. It does not introduce another scheduler or replay submitted actions.
+
 When a current-session pending order is absent from the fill list, the REST
 client reads Kiwoom's dated `kt00007` order details. An accepted row with zero
 remainder does not prove a fill or cancellation. Full unfilled cancellation

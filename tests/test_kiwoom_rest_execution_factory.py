@@ -1049,6 +1049,130 @@ def test_longterm_scan_readiness_requires_current_profile_account_and_submitting
     assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is False
 
 
+def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4):
+    from domains.longterm.engine_service_application import LongTermEngineService
+    from domains.execution.longterm_plan_identity import longterm_plan_identity
+    _, path = _write_submitting_longterm_plan(tmp_path)
+    state = json.loads(path.read_text())
+    plan = state["last_rebalance_plan"]
+    original = plan["actions"][0]
+    original.update(action="HOLD", qty=0, trade_decision="buy_or_add", portfolio_score_action="add")
+    plan.update(identity_version=2, allocation_profile={"orders_ready": False})
+    identity = longterm_plan_identity(plan)
+    plan_id = KiwoomRestLiveGeneralClient._stable_longterm_id(identity, prefix="ltp")
+    original.update(plan_id=plan_id, action_id=KiwoomRestLiveGeneralClient._stable_longterm_id(
+        {"plan_id": plan_id, "action": "HOLD", "code": original["code"], "qty": 0}, prefix="lta"))
+    plan.update(plan_id=plan_id, allocation_profile={"orders_ready": False})
+    engine = LongTermEngineService.__new__(LongTermEngineService)
+    engine._allocation_policy_provider = lambda: {"orders_ready": True, "live_applied": True,
+        "policy_id": "fresh-policy", "longterm_profile_id": "current-long-profile",
+        "active_allocation_parameters": {"orders_ready": True, "target_exposure_ratio": exposure, "longterm_share_ratio": share}}
+    recovered, _ = engine._recover_deferred_buy_quantities(plan=plan, current_positions={},
+        current_account_context={"total_equity_krw": 10_000_000},
+        allocation_profile=engine._longterm_allocation(total_equity_krw=10_000_000))
+    action = recovered["actions"][0]
+    qty = action["qty"]
+    state["action_execution_ledger"] = {action["action_id"]: {"status": "SUBMITTING", "action": "BUY", "code": action["code"], "qty": qty,
+        "planned_qty": qty, "daily_buy_budget_capped": False, "deferred_allocation_proof": action["deferred_allocation_proof"]}}
+    path.write_text(json.dumps(state))
+    fingerprint = "a" * 64
+    policy = {"policy_id": "fresh-policy", "session_date": "2026-07-16", "orders_ready": True, "live_applied": True, "account_equity_krw": 10_000_000,
+        "effective": {"longterm_profile": {"profile_id": "current-long-profile"}},
+        "active_allocation_parameters": {"orders_ready": True, "target_exposure_ratio": exposure, "longterm_share_ratio": share}}
+    (tmp_path / "cache/autotrade_state.json").write_text(json.dumps({"premarket_parameter_policy": policy,
+        "premarket_parameter_policy_status": "ready", "runtime_parameter_profile_fingerprint": fingerprint,
+        "runtime_parameter_consumer_profile_fingerprint": fingerprint}))
+    (tmp_path / "cache/active_trading_parameter_profile.json").write_text(json.dumps({"session_date": "2026-07-16", "profile_fingerprint": fingerprint,
+        "lanes": {"longterm": {"profile_id": "current-long-profile"}}}))
+    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=action["code"], side="buy", qty=qty,
+        price=51_500, hoga="00", order_no="", idempotency_key=action["action_id"])
+    return intent, path
+
+
+def test_exact_deferred_close_buy_has_final_authority_without_mutating_close_plan(tmp_path: Path) -> None:
+    from dataclasses import replace
+    intent, path = _write_deferred_longterm_plan(tmp_path)
+    client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False), session=_QueueSession(), root=tmp_path,
+        runtime_commit_hash=COMMIT, host_id=HOST, now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
+    client.get_account_holdings = lambda **kwargs: []
+    assert client._longterm_plan_allows_buy(intent) is True
+    broker_state = {"holdings": [], "overview": {"orderable_cash": 1_000_000}}
+    assert client._validate_intent_against_state(intent, broker_state) is True
+    client.allow_all_symbols = True
+    assert client._validate_intent_against_state(intent, {**broker_state, "holdings": [{"code": intent.code, "qty": 1, "account_no": ACCOUNT}]}) is False
+    assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is True
+    assert json.loads(path.read_text())["last_rebalance_plan"]["actions"][0]["action"] == "HOLD"
+    assert client._longterm_plan_allows_buy(replace(intent, price=51_501)) is False
+    state = json.loads(path.read_text()); row = state["action_execution_ledger"][intent.idempotency_key]
+    row.update(qty=1, daily_buy_budget_capped=True)
+    path.write_text(json.dumps(state))
+    assert client._longterm_plan_allows_buy(replace(intent, qty=1)) is True
+    row["daily_buy_budget_capped"] = False; path.write_text(json.dumps(state))
+    assert client._longterm_plan_allows_buy(replace(intent, qty=1)) is False
+
+
+def test_deferred_authority_uses_the_engine_six_decimal_allocation_ratio(tmp_path: Path) -> None:
+    intent, _ = _write_deferred_longterm_plan(tmp_path, exposure=0.612345, share=0.414321)
+    client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False), session=_QueueSession(), root=tmp_path,
+        runtime_commit_hash=COMMIT, host_id=HOST, now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
+    client.get_account_holdings = lambda **kwargs: []
+    assert client._longterm_plan_allows_buy(intent) is True
+
+
+@pytest.mark.parametrize("source_field", ["decision", "allocation_ready", "score_action", "legacy"])
+def test_deferred_authority_cannot_escalate_a_sealed_ineligible_source(tmp_path: Path, source_field: str) -> None:
+    from dataclasses import replace
+    from domains.execution.longterm_plan_identity import longterm_plan_identity
+    intent, path = _write_deferred_longterm_plan(tmp_path)
+    state = json.loads(path.read_text()); plan = state["last_rebalance_plan"]; action = plan["actions"][0]
+    if source_field == "decision": action["trade_decision"] = "watch_only"
+    elif source_field == "allocation_ready": plan["allocation_profile"]["orders_ready"] = True
+    elif source_field == "score_action": action["portfolio_score_action"] = "hold"
+    else: plan.pop("identity_version")
+    plan_id = KiwoomRestLiveGeneralClient._stable_longterm_id(longterm_plan_identity(plan), prefix="ltp")
+    source_id = KiwoomRestLiveGeneralClient._stable_longterm_id({"plan_id": plan_id, "action": "HOLD", "code": action["code"], "qty": 0}, prefix="lta")
+    recovery_id = KiwoomRestLiveGeneralClient._stable_longterm_id({"plan_id": plan_id, "action": "BUY", "code": action["code"], "deferred_allocation_recovery": True}, prefix="lta")
+    plan["plan_id"] = action["plan_id"] = plan_id; action["action_id"] = source_id
+    row = state["action_execution_ledger"].pop(intent.idempotency_key); row["deferred_allocation_proof"]["source_action_id"] = source_id
+    state["action_execution_ledger"][recovery_id] = row
+    # Escalating these predicates must invalidate the already sealed identity.
+    action["trade_decision"] = "buy_or_add"; action["portfolio_score_action"] = "add"
+    plan["allocation_profile"]["orders_ready"] = False
+    path.write_text(json.dumps(state))
+    client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False), session=_QueueSession(), root=tmp_path,
+        runtime_commit_hash=COMMIT, host_id=HOST, now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
+    client.get_account_holdings = lambda **kwargs: []
+    assert client._longterm_plan_allows_buy(replace(intent, idempotency_key=recovery_id)) is False
+
+
+@pytest.mark.parametrize("tamper", ["source_action", "decision", "weight", "budget", "equity", "held", "live_held", "profile", "consumer", "policy", "submitted"])
+def test_deferred_close_buy_fails_closed_on_identity_quantity_or_readiness_tampering(tmp_path: Path, tamper: str) -> None:
+    intent, path = _write_deferred_longterm_plan(tmp_path)
+    client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False), session=_QueueSession(), root=tmp_path,
+        runtime_commit_hash=COMMIT, host_id=HOST, now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
+    client.get_account_holdings = lambda **kwargs: []
+    state = json.loads(path.read_text()); action = state["last_rebalance_plan"]["actions"][0]
+    row = state["action_execution_ledger"][intent.idempotency_key]; proof = row["deferred_allocation_proof"]
+    if tamper == "source_action": proof["source_action_id"] = "other"
+    elif tamper == "decision": action["trade_decision"] = "watch_only"
+    elif tamper == "weight": action["target_weight_pct"] = 20
+    elif tamper == "budget": proof["budget_krw"] *= 2
+    elif tamper == "equity":
+        proof["total_equity_krw"] *= 2; proof["budget_krw"] *= 2
+        row["planned_qty"] *= 2; row["qty"] *= 2
+    elif tamper == "held": proof["current_qty"] = 1
+    elif tamper == "live_held": client.get_account_holdings = lambda **kwargs: [{"code": intent.code, "qty": 1, "account_no": ACCOUNT}]
+    elif tamper == "profile": proof["profile_id"] = "old-profile"
+    elif tamper == "submitted": row["status"] = "SUBMITTED"
+    else:
+        runtime_path = tmp_path / "cache/autotrade_state.json"; runtime = json.loads(runtime_path.read_text())
+        if tamper == "consumer": runtime["runtime_parameter_consumer_profile_fingerprint"] = None
+        if tamper == "policy": runtime["premarket_parameter_policy"]["orders_ready"] = False
+        runtime_path.write_text(json.dumps(runtime))
+    path.write_text(json.dumps(state))
+    assert client._longterm_plan_allows_buy(intent) is False
+
+
 def test_general_live_path_accepts_exact_longterm_plan_buy_outside_static_allowlist(
     tmp_path: Path,
 ) -> None:

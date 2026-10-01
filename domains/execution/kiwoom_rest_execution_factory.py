@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
+import re
 import socket
 import sqlite3
 import subprocess
@@ -21,6 +23,7 @@ from domains.execution.kiwoom_rest_execution_adapter import (
     KiwoomRestOrderIntent,
 )
 from domains.execution.order_store_infra import OrderStore
+from domains.execution.longterm_plan_identity import longterm_plan_identity
 from domains.execution.preclose_rerank_contract import (
     STRATEGY_ID as PRECLOSE_STRATEGY_ID,
     SUBMIT_WINDOW_END as PRECLOSE_SUBMIT_WINDOW_END,
@@ -1683,7 +1686,11 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         except (OSError, ValueError, TypeError, AttributeError):
             return False
 
-    def _longterm_plan_allows_buy(self, intent: KiwoomRestOrderIntent) -> bool:
+    def _longterm_plan_allows_buy(
+        self, intent: KiwoomRestOrderIntent, account_state: Mapping[str, Any] | None = None,
+    ) -> bool:
+        if intent.side != "buy" or _normalize_account(intent.account_no) != self.intended_account_no:
+            return False
         current = self._general_now()
         if current.tzinfo is None:
             return False
@@ -1725,22 +1732,9 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         ):
             return False
         raw_actions = list(plan.get("actions") or [])
-        identity_payload = {
-            "runtime_commit": _text(plan.get("runtime_commit")) or None,
-            "source_session_date": source_session_date,
-            "scenario_id": plan.get("scenario_id"),
-            "actions": [
-                {
-                    "action": row.get("action"),
-                    "code": row.get("code"),
-                    "qty": row.get("qty"),
-                    "reference_price": row.get("reference_price"),
-                    "target_weight_pct": row.get("target_weight_pct"),
-                }
-                for row in raw_actions
-                if isinstance(row, dict)
-            ],
-        }
+        if plan.get("identity_version") not in {None, 2}:
+            return False
+        identity_payload = longterm_plan_identity(plan)
         expected_plan_id = self._stable_longterm_id(identity_payload, prefix="ltp")
         if _text(plan.get("plan_id")) != expected_plan_id:
             return False
@@ -1761,6 +1755,21 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 },
                 prefix="lta",
             )
+            if _text(action.get("action")).upper() == "HOLD":
+                recovered_id = self._stable_longterm_id(
+                    {"plan_id": expected_plan_id, "action": "BUY",
+                     "code": action.get("code"), "deferred_allocation_recovery": True},
+                    prefix="lta",
+                )
+                if intent.idempotency_key != recovered_id:
+                    continue
+                recovered_qty = self._deferred_longterm_buy_qty(
+                    plan, action, ledger.get(recovered_id), expected_action_id, current, account_state
+                )
+                if recovered_qty <= 0:
+                    continue
+                action.update(action="BUY", qty=recovered_qty, action_id=recovered_id)
+                action_id = expected_action_id = recovered_id
             reference_price = float(action.get("reference_price") or 0.0)
             ledger_row = ledger.get(action_id)
             planned_qty = int(action.get("qty") or 0)
@@ -1796,6 +1805,75 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 return True
         return False
 
+    def _deferred_longterm_buy_qty(
+        self, plan: Mapping[str, Any], action: Mapping[str, Any],
+        ledger_row: Any, source_action_id: str, current: datetime,
+        account_state: Mapping[str, Any] | None,
+    ) -> int:
+        """Bind a canonical next-session sizing proof to the unchanged close plan."""
+        from domains.longterm.state_cycle_domain import trade_decision_allows_new_buy
+
+        if (plan.get("identity_version") != 2
+            or int(action.get("qty") or 0) != 0
+            or _text(action.get("action_id")) != source_action_id
+            or not trade_decision_allows_new_buy(action.get("trade_decision"))
+            or _text(action.get("portfolio_score_action")).lower() not in {"", "add"}
+            or not isinstance(plan.get("allocation_profile"), dict)
+            or plan["allocation_profile"].get("orders_ready") is not False
+            or not isinstance(ledger_row, dict)):
+            return 0
+        proof = ledger_row.get("deferred_allocation_proof")
+        if not isinstance(proof, dict):
+            return 0
+        try:
+            runtime = json.loads((self.project_root / "cache/autotrade_state.json").read_text(encoding="utf-8"))
+            sealed = json.loads((self.project_root / "cache/active_trading_parameter_profile.json").read_text(encoding="utf-8"))
+            policy = runtime.get("premarket_parameter_policy") or {}
+            active = policy.get("active_allocation_parameters") or {}
+            fingerprint = _text(runtime.get("runtime_parameter_consumer_profile_fingerprint"))
+            profile_id = _text((plan.get("runtime_parameter_profile") or {}).get("profile_id"))
+            effective_longterm = (policy.get("effective") or {}).get("longterm_profile") or {}
+            budget = float(proof.get("budget_krw") or 0)
+            equity = float(proof.get("total_equity_krw") or 0)
+            exposure = max(0.0, min(1.0, float(active.get("target_exposure_ratio") or 0)))
+            share = max(0.0, min(1.0, float(active.get("longterm_share_ratio") or 0)))
+            if share <= 0:
+                share = 1.0 - max(0.0, min(1.0, float(active.get("shortterm_share_ratio") or 0.35)))
+            held = int(proof.get("current_qty", -1))
+            weight = float(action.get("target_weight_pct") or 0)
+            reference = float(action.get("reference_price") or 0)
+            holdings = (account_state.get("holdings") if account_state is not None
+                        else self.get_account_holdings(account_no=self.intended_account_no))
+            live_held = 0
+            for row in holdings or []:
+                if _text(row.get("code")) == _text(action.get("code")):
+                    if _normalize_account(row.get("account_no")) != self.intended_account_no:
+                        return 0
+                    live_held += int(row.get("qty") or 0)
+            if (proof.get("source_action_id") != source_action_id
+                or not profile_id or proof.get("profile_id") != profile_id
+                or effective_longterm.get("profile_id") != profile_id
+                or ((sealed.get("lanes") or {}).get("longterm") or {}).get("profile_id") != profile_id
+                or not proof.get("policy_id") or proof.get("policy_id") != policy.get("policy_id")
+                or policy.get("orders_ready") is not True or policy.get("live_applied") is not True
+                or active.get("orders_ready") is not True or active.get("display_reference_only") is True
+                or runtime.get("premarket_parameter_policy_status") not in {"ready", "fallback_ready"}
+                or not re.fullmatch(r"[0-9a-f]{64}", fingerprint)
+                or fingerprint != runtime.get("runtime_parameter_profile_fingerprint")
+                or fingerprint != sealed.get("profile_fingerprint")
+                or sealed.get("session_date") != current.date().isoformat()
+                or policy.get("session_date") != current.date().isoformat()
+                or not all(math.isfinite(v) for v in (budget, equity, weight, reference))
+                or equity <= 0 or not math.isclose(budget, equity * round(exposure * share, 6), rel_tol=1e-9, abs_tol=0.0001)
+                or not math.isclose(equity, float(policy.get("account_equity_krw") or 0), rel_tol=1e-9, abs_tol=0.0001)
+                or budget <= 0 or not 0 < weight <= 100 or reference <= 0
+                or held < 0 or held != proof.get("current_qty") or held != live_held):
+                return 0
+            recovered_qty = max(0, int((budget * weight / 100.0) // reference) - held)
+            return recovered_qty if recovered_qty == int(ledger_row.get("planned_qty") or 0) else 0
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+            return 0
+
     def _validate_intent_against_state(
         self,
         intent: KiwoomRestOrderIntent,
@@ -1807,10 +1885,13 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         if side == "buy":
             if is_autotrade_entry_blocked(intent.code):
                 return False
-            if not (
+            if intent.idempotency_key.startswith("lta_"):
+                if not self._longterm_plan_allows_buy(intent, state):
+                    return False
+            elif not (
                 self._symbol_allowed(intent.code)
                 or self._preclose_decision_allows_buy(intent)
-                or self._longterm_plan_allows_buy(intent)
+                or self._longterm_plan_allows_buy(intent, state)
             ):
                 return False
             notional = int(intent.qty) * int(intent.price)
