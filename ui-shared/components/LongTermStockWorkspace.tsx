@@ -1123,9 +1123,9 @@ export function LongTermStockWorkspace({
                       </button>
                     ) : null}
                   </div>
-                  <p className="longterm-stock-result-count" aria-live="polite">
+                  {!publicControls && <p className="longterm-stock-result-count" aria-live="polite">
                     {`${formatInteger(sortedFilteredCandidates.length)}개 검색 결과`}
-                  </p>
+                  </p>}
                 </div>
                 {sortedFilteredCandidates.length ? (
                   <>

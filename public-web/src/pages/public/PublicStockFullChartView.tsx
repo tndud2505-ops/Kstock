@@ -373,7 +373,10 @@ export function PublicStockFullChartView({
   const openRail = (tab: "info" | "analysis" | "results") => {
     document.querySelectorAll<HTMLDetailsElement>(".stock-full-chart-canvas details.chart-tools-menu[open]").forEach((menu) => { menu.open = false; });
     setInfoTab(tab); setInfoOpen(true);
-    if (window.innerWidth <= 900) requestAnimationFrame(() => railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    requestAnimationFrame(() => {
+      railRef.current?.querySelector<HTMLButtonElement>(`#stock-full-chart-${tab}-tab`)?.focus({ preventScroll: true });
+      if (window.innerWidth <= 900) railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   };
 
   const clampInfoRailWidth = (value: number) => Math.min(MAX_INFO_RAIL_WIDTH, Math.max(MIN_INFO_RAIL_WIDTH, Math.round(value)));
@@ -503,11 +506,11 @@ export function PublicStockFullChartView({
                 searchOverlays={searchOverlays}
                 focusedOverlayId={visibleFocus}
                 onFocusOverlay={setFocusedOverlayId}
-                toolbarActions={<>
+                toolbarActions={!infoOpen ? <>
                   <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과 · {searchEvidence.items.length + otherConditions.length}</button>
                   <button type="button" aria-expanded={infoOpen && infoTab === "analysis"} aria-controls="stock-full-chart-analysis-panel" onClick={() => openRail("analysis")}>차트분석</button>
                   <button type="button" aria-expanded={infoOpen && infoTab === "info"} aria-controls="stock-full-chart-info-panel" onClick={() => openRail("info")}>종목정보</button>
-                </>}
+                </> : undefined}
               />
             </>
           ) : (
@@ -560,7 +563,10 @@ export function PublicStockFullChartView({
               aria-controls="stock-full-chart-rail-body"
               title={infoOpen ? "정보 패널 접기" : "정보 패널 펼치기"}
               aria-label={infoOpen ? "정보 패널 접기" : "정보 패널 펼치기"}
-              onClick={() => setInfoOpen((open) => !open)}
+              onClick={() => {
+                setInfoOpen(false);
+                requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`.chart-workspace-actions [aria-controls="stock-full-chart-${infoTab}-panel"]`)?.focus({ preventScroll: true }));
+              }}
             >
               <span aria-hidden="true">{infoOpen ? "−" : "+"}</span>
             </button>

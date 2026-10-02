@@ -753,8 +753,7 @@ export function LongTermIndustryExplorer({
   publicMobileView?: boolean;
 }) {
   const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel | null>(null);
-  const [mobileTrendFilter, setMobileTrendFilter] = useState<MobileIndustryFilterLabel>("상승 추세");
-  const [mobileTrendFilterTouched, setMobileTrendFilterTouched] = useState(false);
+  const [mobileTrendFilter, setMobileTrendFilter] = useState<MobileIndustryFilterLabel | null>(null);
   const resizable = useResizableTableColumns(INDUSTRY_TABLE_COLUMNS);
   const normalizedBoard = normalizePublicLongTermBoard(board);
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
@@ -783,13 +782,13 @@ export function LongTermIndustryExplorer({
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter && row.samples.length > 0);
   const activeMobileTrendFilter = MOBILE_INDUSTRY_FILTERS.some((filter) => filter.label === mobileTrendFilter)
     ? mobileTrendFilter
-    : "상승 추세";
+    : null;
   const mobileRows = allRows.filter((row) => (
     row.samples.length > 0
     && MOBILE_INDUSTRY_FILTERS.find((filter) => filter.label === activeMobileTrendFilter)?.states.includes(row.trendLabel as never)
   ));
   const mobileOverviewRows = allRows.filter((row) => row.samples.length > 0);
-  const mobileResultRows = mobileTrendFilterTouched ? mobileRows : mobileOverviewRows;
+  const mobileResultRows = activeMobileTrendFilter ? mobileRows : mobileOverviewRows;
   const [mobilePageIndex, setMobilePageIndex] = useState(0);
   const mobilePageCount = Math.ceil(mobileResultRows.length / INDUSTRY_ROW_PAGE_SIZE);
   const safeMobilePage = Math.max(0, Math.min(mobilePageIndex, mobilePageCount - 1));
@@ -913,31 +912,21 @@ export function LongTermIndustryExplorer({
     <section className="shared-industry-explorer">
       <Panel title="산업군 분석">
         {publicMobileView ? <div className="longterm-mobile-industry-view">
-          <h3>흐름</h3>
-          <div className="longterm-mobile-industry-tabs" role="tablist" aria-label="산업군 흐름 필터">
-            {MOBILE_INDUSTRY_FILTERS.map((filter) => (
-              <button
-                key={filter.label}
-                type="button"
-                role="tab"
-                aria-selected={activeMobileTrendFilter === filter.label}
-                className={activeMobileTrendFilter === filter.label ? "is-active" : ""}
-                onClick={() => {
-                  setMobileTrendFilter(filter.label);
-                  setMobileTrendFilterTouched(true);
-                  setMobilePageIndex(0);
-                  setIndustryPageIndex(0);
-                  const nextMobileRow = allRows.find((row) => (
-                    row.samples.length > 0
-                    && filter.states.includes(row.trendLabel as never)
-                  ));
-                  if (nextMobileRow) onSelectIndustry?.(nextMobileRow.groupKey);
-                }}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
+          <label className="longterm-mobile-industry-filter">흐름
+            <select aria-label="산업군 흐름 필터" value={activeMobileTrendFilter || ""} onChange={(event) => {
+              const filter = MOBILE_INDUSTRY_FILTERS.find(item => item.label === event.target.value);
+              setMobileTrendFilter(filter?.label ?? null);
+              setMobilePageIndex(0);
+              setIndustryPageIndex(0);
+              if (filter) {
+                const nextMobileRow = allRows.find(row => row.samples.length > 0 && filter.states.includes(row.trendLabel as never));
+                if (nextMobileRow) onSelectIndustry?.(nextMobileRow.groupKey);
+              }
+            }}>
+              <option value="">전체</option>
+              {MOBILE_INDUSTRY_FILTERS.map(filter => <option key={filter.label} value={filter.label}>{filter.label}</option>)}
+            </select>
+          </label>
           <div className="longterm-mobile-industry-list" role="list" aria-label="산업군 선택 목록">
             {renderTargetMobileIndustryRows()}
           </div>

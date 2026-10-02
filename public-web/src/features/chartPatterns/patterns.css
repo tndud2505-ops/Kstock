@@ -2,9 +2,10 @@
 .classic-pattern-panel > summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; }
 .classic-pattern-body { display: grid; gap: 10px; padding: 0 12px 12px; }
 .pattern-family-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
-.pattern-family-grid > button { display: grid; gap: 4px; justify-items: center; min-height: 80px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 7px; cursor: pointer; }
-.pattern-family-grid > button:hover, .pattern-subtypes > button:hover { border-color: var(--info); }
-.pattern-family-grid > button.is-selected, .pattern-subtypes > button.is-selected { border-color: var(--info); box-shadow: inset 0 0 0 1px var(--info); color: var(--info); background: var(--surface-soft); }
+.pattern-family-grid > .public-info-hint { display: block; min-width: 0; }
+.pattern-family-grid > .public-info-hint > button { display: grid; gap: 4px; justify-items: center; width: 100%; height: 100%; min-height: 80px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); padding: 7px; cursor: pointer; }
+.pattern-family-grid > .public-info-hint > button:hover, .pattern-subtypes > button:hover { border-color: var(--info); }
+.pattern-family-grid > .public-info-hint > button.is-selected, .pattern-subtypes > button.is-selected { border-color: var(--info); box-shadow: inset 0 0 0 1px var(--info); color: var(--info); background: var(--surface-soft); }
 .pattern-family-grid strong { font-size: 14px; }
 .pattern-schematic { width: 100%; max-width: 260px; height: auto; display: block; overflow: visible; }
 .pattern-schematic.is-compact { height: 40px; width: 100%; }
@@ -70,7 +71,8 @@
 @media (max-width: 540px) {
   .classic-pattern-body { padding: 0 10px 10px; }
   .pattern-family-grid { gap: 6px; }
-  .pattern-family-grid > button { min-height: 80px; padding: 7px 4px; }
+  #chart-analysis-facts .pattern-family-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pattern-family-grid > .public-info-hint > button { min-height: 80px; padding: 7px 4px; }
   .pattern-family-grid strong { font-size: 12px; }
   .pattern-subtypes > button, .pattern-progress > button, .pattern-inspector button { min-height: 44px; }
   .pattern-option-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

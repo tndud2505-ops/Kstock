@@ -949,6 +949,16 @@ ATR/TR and equal-unit volume bars live in the rail; scores and volume-only
 evidence do not create price coordinates or extra chart-top blocks. Indicators,
 volume pane, colors, drawing, pan/zoom, touch behavior and ad slots remain.
 
+The open detail rail owns tab navigation; collapsed-rail shortcuts restore the
+chosen tab and keyboard focus. Active indicator/condition legends wrap in a
+bounded scroll area instead of clipping later keys. Chart-family filter buttons
+retain their selected treatment through the help wrapper; mobile structural
+choices use two columns. Scanner rows keep distinct values while repeated
+definitions live in header help. Public mobile anomaly amounts appear once.
+The mobile industry overview explicitly starts at All and offers the six existing
+flow filters in one select; filtering and return-to-All preserve the same rows and
+classifications. RS distinguishes loading from failed fetches and supports retry.
+
 `scannerMatchContext.ts` captures explicitly selected public results only. Its
 bounded local cache (eight selections, seven days) keys exact code/query, keeping
 search-time scores, history and return URL across reload/new tabs. Fresh direct

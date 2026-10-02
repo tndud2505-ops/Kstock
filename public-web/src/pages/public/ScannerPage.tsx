@@ -1493,9 +1493,7 @@ export function ScannerPage() {
               >
                 <div className="cell-stack">
                   <strong className="table-emphasis">
-                    {userScore.customActive
-                      ? `사용자 점수 ${formatNumber(finalScore, 1)}`
-                      : `${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
+                    {formatNumber(finalScore, 1)}
                   </strong>
                 </div>
               </ScannerHoverHint>
@@ -1608,19 +1606,17 @@ export function ScannerPage() {
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(row.trend_structure_score, 1)}</strong>
-                  <span className="cell-subtle">20·60일선 · 눌림·반등</span>
                 </div>
               ),
             },
             {
               header: renderSortHeader("rs_score", "선행·후행"),
               dataLabel: "선행·후행",
-              help: "공식 업종 안에서 선행 역할점수와 확인된 후행 역할점수 중 높은 하나입니다. 예: 선행 64점, 유효 후행 82점이면 82점만 한 번 반영합니다.",
+              help: "공식 업종 안에서 일봉 1~5일 시차를 분석한 선행 역할점수와 확인된 후행 역할점수 중 높은 하나입니다. 예: 선행 64점, 유효 후행 82점이면 82점만 한 번 반영합니다.",
               initialWidth: 110,
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
-                  <span className="cell-subtle">일봉 1~5일 시차</span>
                 </div>
               ),
             },
@@ -1642,7 +1638,6 @@ export function ScannerPage() {
                 return (
                   <div className="cell-stack">
                     <strong>{penalty > 0 ? `-${formatNumber(penalty, 1)}점` : "0.0점"}</strong>
-                    <span className="cell-subtle">종합점수 반영값</span>
                   </div>
                 );
               },

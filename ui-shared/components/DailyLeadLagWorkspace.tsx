@@ -163,8 +163,8 @@ function SortHeader({ sortKey, activeKey, direction, children, onSort }: {
   </button>;
 }
 
-export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, error }: {
-  rows: PublicSignalRow[]; initialSearch?: string; isLoading?: boolean; error?: boolean;
+export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, error, onRetry }: {
+  rows: PublicSignalRow[]; initialSearch?: string; isLoading?: boolean; error?: boolean; onRetry?: () => void;
 }) {
   const [search, setSearch] = useState(initialSearch);
   const [sortKey, setSortKey] = useState<SortKey>(initialSortKey);
@@ -234,7 +234,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
     <PublicControlShell
       className="ranking-control-shell"
       search={<label className="ranking-search-field"><span>검색</span><input type="search" aria-label="선행·후행 검색" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="종목명·코드·업종·선행주 검색" /></label>}
-      meta={<span>선행·후행 {isLoading ? "불러오는 중" : error ? "자료 확인 필요" : `검색 결과 ${selected.length.toLocaleString("ko-KR")}종목`}</span>}
+      meta={<span>선행·후행{!isLoading && !error ? ` 검색 결과 ${selected.length.toLocaleString("ko-KR")}종목` : ""}</span>}
       mobileSort={<label className="daily-lead-lag-mobile-sort">정렬
         <select aria-label="선행·후행 정렬 기준" value={sortKey} onChange={(event) => handleSort(event.target.value as SortKey)}>
           {Object.entries(mobileSortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -242,7 +242,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
         <button type="button" onClick={() => setSortDirection((current) => current === "asc" ? "desc" : "asc")}>{sortDirection === "asc" ? "오름차순" : "내림차순"}</button>
       </label>}
     />
-    {isLoading ? <p role="status">자료를 불러오는 중입니다.</p> : error || !compatibleRows.length ? <p role="status">선행·후행 관계 자료를 준비 중입니다.</p> : !selected.length ? <p role="status">검색 조건에 맞는 종목이 없습니다.</p> : <>
+    {isLoading ? <p role="status">자료를 불러오는 중입니다.</p> : error ? <div role="status"><p>선행·후행 자료를 불러오지 못했습니다.</p>{onRetry && <button type="button" onClick={onRetry}>다시 불러오기</button>}</div> : !compatibleRows.length ? <p role="status">선행·후행 관계 자료를 준비 중입니다.</p> : !selected.length ? <p role="status">검색 조건에 맞는 종목이 없습니다.</p> : <>
       <div className="daily-lead-lag-table daily-lead-lag-desktop" data-screen="lead-lag-desktop">
         <table className="rs-table is-resizable-data-table" style={{ ...resizable.tableStyle, "--ranking-code-width": `${resizable.widthFor("code")}px` } as CSSProperties}>
           <colgroup>{DAILY_LEAD_LAG_COLUMNS.map((column) => <col key={column.key} style={{ width: resizable.widthFor(column.key) }} />)}</colgroup>

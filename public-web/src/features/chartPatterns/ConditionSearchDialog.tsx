@@ -259,7 +259,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
         {section === "chart" && <PatternFilterPanel embedded options={pattern} onChange={classicPattern => setSelection(prev => ({ ...prev, classicPattern }))}
           legacyName={selection.patternName || undefined} onClearLegacy={() => setSelection(prev => ({ ...prev, patternName: "" }))} />}
         {count > 0 && <section className="condition-selected" aria-label="선택한 조건">
-          <div className="condition-selected-heading"><span>선택한 조건 <strong>{count}</strong></span><button type="button" onClick={() => {
+          <div className="condition-selected-heading"><span>선택한 조건</span><button type="button" onClick={() => {
             setEntries([]); setActiveId(null); setSelection({ query: "", groupKey: "", patternName: "", classicPattern: { ...DEFAULT_PATTERN_OPTIONS }, quickPatternRules: [], selectedChartConditions: [], conditionSources: {}, metricRules: [], comparisonRules: [], eventRules: [] });
           }}>전체 해제</button></div>
           {(patternConflict || volatilityConflict || conflicts.size > 0) && <p className="condition-conflict" role="status">함께 충족할 수 없는 조건이 있습니다. 선택은 유지되며 검색 결과가 없을 수 있습니다.</p>}
