@@ -11,6 +11,28 @@ const facts = { status: "ok", setups: [], source: { current_price: 119, ma20: 10
 const analysis = { status: "ok", asOf: "20260920", matches: [] };
 const options = { kind: "", facts: [], setups: [], lookback: 120, recent: 10, stage: "active", volume: false };
 
+test("classic guide extensions preserve saved trading-session geometry and named anchors", () => {
+  const points = [
+    { date: candles[2].date, price: 115, label: "왼쪽 어깨" },
+    { date: candles[5].date, price: 105, label: "목선 1" },
+    { date: candles[8].date, price: 125, label: "머리" },
+    { date: candles[11].date, price: 108, label: "목선 2" },
+    { date: candles[15].date, price: 116, label: "오른쪽 어깨" },
+  ];
+  const guide = { label: "목선", from: { date: candles[2].date, price: 103.5 }, to: { date: candles[19].date, price: 112 } };
+  const match = { id: "head", kind: "head_shoulders", stage: "forming", direction: "down", asOf: candles[19].date, eventDate: candles[19].date, barsAgo: 0, points, trace: points, guides: [guide] };
+  const item = build({ candles }, facts, { ...analysis, matches: [match] }, { ...options, kind: "head_shoulders" }, new URLSearchParams()).items[0];
+  const boundaries = item.overlay.paths.filter(path => path.boundary);
+  assert.equal(boundaries.length, 2);
+  assert.deepEqual(boundaries[0].points[0], guide.from);
+  assert.equal(boundaries[0].points[1].date, points[3].date);
+  assert.equal(boundaries[0].points[1].price, 108);
+  assert.deepEqual(boundaries[1].points[0], boundaries[0].points[1]);
+  assert.deepEqual(boundaries[1].points[1], guide.to);
+  assert.equal(boundaries[1].extension, true);
+  assert.ok(item.observations.some(entry => entry.label === "머리 · 고가" && entry.value.includes("125")));
+});
+
 test("dated search evidence switches between actual matching sessions", () => {
   const history = { dates: candles.slice(-5).map((c) => c.date), columns: {
     current_price: [115,116,117,118,119], ma20: [100,100,100,100,100], ma60: [90,90,90,90,90], gap20: [15,16,17,18,19],
@@ -40,7 +62,9 @@ test("resistance evidence explains the saved mean without moving its observed an
   const item = build({ candles }, facts, { ...analysis, matches: [match] }, { ...options, facts: ["resistance"] }, new URLSearchParams()).items[0];
   assert.match(item.explanation, /평균 121원/);
   assert.match(item.explanation, /1.65% 아래/);
-  assert.equal(item.observations.length, 2);
+  assert.deepEqual(item.observations.slice(0, 2).map(entry => entry.label), ["고가 1", "고가 2"]);
+  assert.ok(item.observations.some(entry => entry.label.includes("평균") && entry.value === "121원"));
+  assert.ok(item.observations.some(entry => entry.label === "기준일 종가" && entry.value.includes("119원")));
   assert.deepEqual(item.overlay.marks, points);
   assert.deepEqual(item.overlay.paths[0].points, [guide.from, { ...points[1], price: 121 }]);
   assert.deepEqual(item.overlay.paths[1].points, [{ ...points[1], price: 121 }, guide.to]);

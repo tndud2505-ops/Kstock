@@ -305,6 +305,7 @@ export function PublicStockFullChartView({
   const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
   const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
   const [focusedOverlayId, setFocusedOverlayId] = useState<string | null>(null);
+  const [evidenceLineColors, setEvidenceLineColors] = useState<Record<string, string>>({});
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
   const evidenceLoading = chartLoading || publishedPattern.loading;
   const patternAnalysis = publishedPattern.analysis;
@@ -349,8 +350,8 @@ export function PublicStockFullChartView({
   const analysisItems = useMemo<SearchChartEvidence[]>(() => [...availableMatches.map((match) => {
     const id = `analysis:pattern:${match.kind}`;
     const evidence = patternEvidence(match, chart);
-    return { id, label: PATTERN_LABELS[match.kind], help: PATTERN_EXPLANATIONS[match.kind], details: match.explanation, explanation: evidence.summary, observations: evidence.observations,
-      overlay: { ...observedPatternOverlay(match)!, id } };
+    return { id, label: PATTERN_LABELS[match.kind], help: PATTERN_EXPLANATIONS[match.kind], details: match.explanation, explanation: evidence.summary, compactSummary: evidence.compactSummary, observations: evidence.observations,
+      overlay: { ...observedPatternOverlay(match, chart)!, id } };
   }), ...buildRecommendationEvidence(chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback)],
     [availableMatches, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
   const overlayKey = (id: string) => id.replace(/^analysis:pattern:/, "pattern:");
@@ -360,7 +361,7 @@ export function PublicStockFullChartView({
     ...previous, ...Object.fromEntries(items.map((item) => [overlayKey(item.id), !hidden.has(item.id)])),
   }));
   const searchOverlays = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => overlayKey(search.id) === overlayKey(item.id)))]
-    .flatMap((item) => item.overlay && hasPriceGeometry(item) && isOverlayVisible(item.id) ? [{ ...item.overlay, id: overlayKey(item.id), readouts: undefined }] : []);
+    .flatMap((item) => item.overlay && hasPriceGeometry(item) && isOverlayVisible(item.id) ? [{ ...item.overlay, id: overlayKey(item.id), legendLabel: item.overlay.legendLabel || item.label, readouts: undefined }] : []);
   const visibleFocus = searchOverlays.some(overlay => overlay.id === focusedOverlayId) ? focusedOverlayId : null;
   const focusCondition = (id: string, active: boolean) => setFocusedOverlayId(previous => active ? overlayKey(id) : previous === overlayKey(id) ? null : previous);
   const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => {
@@ -489,7 +490,7 @@ export function PublicStockFullChartView({
 
       <div
         className={`stock-full-chart-layout${infoOpen ? "" : " is-info-collapsed"}${isInfoRailResizing ? " is-info-rail-resizing" : ""}`}
-        style={{ "--stock-full-chart-rail-width": `${infoRailWidth}px` } as CSSProperties}
+        style={{ "--stock-full-chart-rail-width": `${infoRailWidth}px`, ...Object.fromEntries(Object.entries(evidenceLineColors).map(([key, value]) => [`--chart-${key}-color`, value])) } as CSSProperties}
       >
         <section className="stock-full-chart-canvas" aria-label="가격 차트">
           {chartReady ? (
@@ -505,6 +506,7 @@ export function PublicStockFullChartView({
                 workspaceMode
                 searchOverlays={searchOverlays}
                 focusedOverlayId={visibleFocus}
+                onLineColorsChange={setEvidenceLineColors}
                 onFocusOverlay={setFocusedOverlayId}
                 toolbarActions={!infoOpen ? <>
                   <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과 · {searchEvidence.items.length + otherConditions.length}</button>

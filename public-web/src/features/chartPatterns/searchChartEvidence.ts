@@ -9,7 +9,7 @@ import { evaluateHistory, tokenTiming, numericRuleToken, satisfies, type SearchH
 import { buildEventEvidence, priceRangeBand } from "./searchEventEvidence";
 import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
 
-export type SearchChartEvidence = { id: string; group?: "general" | "events" | "scores"; label: string; caution?: boolean; explanation: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string;
+export type SearchChartEvidence = { id: string; group?: "general" | "events" | "scores"; label: string; caution?: boolean; explanation: string; compactSummary?: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string;
   observations?: { label: string; value: string }[]; overlay: StockChartOverlay | null };
 export const hasPriceGeometry = (item: SearchChartEvidence) => Boolean(item.overlay && (item.overlay.paths.some((path) => path.points.length) || item.overlay.marks.length || item.overlay.measurements?.length || item.overlay.bands?.length));
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -21,6 +21,16 @@ const operators: Record<string, string> = { ">=": "이상", ">": "초과", "<=":
 const colors = ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"];
 const lineColors: Record<string, string> = { current_price: "#334155", ma5: "#b45309", ma20: "#047857", ma60: "#7c3aed", ma120: "#be185d" };
 const signedPct = (value: number) => `${value > 0 ? "+" : ""}${pct(value)}`;
+function metricLegend(field: NumericField) {
+  const p = metricParameters(field);
+  if (p.family === "gap") return `${p.period}일선 거리`;
+  if (p.family === "spread") return `${p.period}·${p.second}일선 간격`;
+  if (p.family === "extreme") return `${p.period}일 ${p.extreme === "pullback" ? "최고" : "최저"} 종가`;
+  if (p.family === "regression") return `${p.period}일 회귀선`;
+  if (p.family === "range") return `${p.period}일 종가 범위`;
+  if (p.family === "maChange") return `${p.period}일선 변화`;
+  return NUMERIC_FIELD_CONFIG[field].label;
+}
 const crossingFields: Record<string, string> = {
   "ma5:cross_up:ma20": "days_since_ma5_cross_ma20",
   "ma20:cross_up:ma60": "days_since_ma20_cross_ma60",
@@ -192,8 +202,9 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
 
   for (const kind of [...new Set([options.kind, ...options.facts])].filter(Boolean) as Array<Exclude<PatternOptions["kind"], "">>) {
     const match = matchingPattern(analysis, { ...options, kind });
-    const label = PATTERN_LABELS[kind], overlay = observedPatternOverlay(match);
+    const label = PATTERN_LABELS[kind], overlay = observedPatternOverlay(match, chart);
     items.push({ id: `pattern:${kind}`, label, overlay, help: PATTERN_EXPLANATIONS[kind],
+      compactSummary: match ? patternEvidence(match, chart).compactSummary : undefined,
       observations: match ? patternEvidence(match, chart).observations : undefined,
       explanation: match ? patternEvidence(match, chart).summary
         : "검색에 해당한 패턴 좌표를 확인할 수 없습니다." });
@@ -228,7 +239,8 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const matches = (!hasScannerValue || number(scannerValue)) && value && satisfies(criterionValue, rule);
     if (matches) {
       addGeometry(`metric:${raw}`, label, value);
-      Object.assign(items[items.length - 1], { help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : field === "atr" ? "변동폭 비교" : "가격 차트" });
+      items[items.length - 1].overlay!.legendLabel = metricLegend(field as NumericField);
+      Object.assign(items[items.length - 1], { compactSummary: `${value.actual.toLocaleString("ko-KR", { maximumFractionDigits: field.startsWith("slope") ? 4 : 2 })}${definition.unit}`, help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : field === "atr" ? "변동폭 비교" : "가격 차트" });
     } else {
       const observed = hasScannerValue ? scannerValue : source[field] ?? context.values?.[field];
       const basis = hasScannerValue ? "검색 당시" : definition.unit === "점" ? "현재 값 · 검색 당시 값 없음" : "공개 자료";
@@ -302,5 +314,8 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
   }));
   return { items: items.map((item, index) => ({ ...item,
     group: item.group || (item.id.startsWith("metric:") && NUMERIC_FIELD_CONFIG[item.id.split(":")[1] as NumericField]?.unit === "점" ? "scores" : item.id.startsWith("compare:") && item.id.includes(":cross_") ? "events" : "general"),
-    overlay: item.overlay ? { ...item.overlay, id: item.id, color: item.overlay.color || colors[index % colors.length], search: true } : null })), deferred };
+    overlay: item.overlay ? { ...item.overlay, id: item.id,
+      color: item.overlay.color || item.overlay.measurements?.[0]?.color || item.overlay.slope?.color || item.overlay.paths[0]?.color || colors[index % colors.length],
+      colorLineKey: item.overlay.measurements?.[0]?.lineKey || item.overlay.paths[0]?.lineKey,
+      search: true } : null })), deferred };
 }

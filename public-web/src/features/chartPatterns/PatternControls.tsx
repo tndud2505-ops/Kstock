@@ -37,30 +37,41 @@ export function PatternSchematic({ kind, compact = false }: { kind: PatternKind;
   }
   const mirror = ["double_top", "head_shoulders", "descending_triangle", "bear_flag", "bear_pennant"].includes(kind);
   let price = "M10 20 L48 82 L93 36 L140 80 L186 25 L210 12";
-  let guides = ["M32 36 H204"];
+  let guides = ["M93 36 H140"], extensions = ["M140 36 H204"];
+  let labels = [{ x: 48, y: 82, text: mirror ? "고점 1" : "저점 1", offset: 14 }, { x: 140, y: 80, text: mirror ? "고점 2" : "저점 2", offset: 14 }, { x: 96, y: 36, text: "목선", offset: -9 }];
   if (kind === "range") {
     price = "M10 28 L45 78 L80 24 L115 78 L150 26 L185 77 L210 67";
-    guides = ["M14 78 H212", "M14 24 H212"];
+    guides = ["M45 78 H185", "M80 25 H150"];
+    extensions = ["M185 78 H212", "M150 25 H212"];
+    labels = [{ x: 116, y: 25, text: "상단", offset: -9 }, { x: 116, y: 78, text: "하단", offset: 14 }];
   } else if (kind.includes("head_shoulders")) {
     price = "M10 12 L40 60 L70 30 L106 85 L142 32 L173 60 L202 15 L216 9";
-    guides = ["M28 28 L213 35"];
+    guides = ["M70 30 L142 32"];
+    extensions = ["M142 32 L213 33.97"];
+    labels = [{ x: 40, y: 60, text: "어깨", offset: 14 }, { x: 106, y: 85, text: "머리", offset: 14 }, { x: 173, y: 60, text: "어깨", offset: 14 }, { x: 106, y: 31, text: "목선", offset: -9 }];
   } else if (kind.includes("triangle")) {
     price = kind === "symmetrical_triangle"
       ? "M12 18 L53 84 L91 36 L124 67 L154 46 L178 57 L199 26 L214 18"
       : "M12 25 L50 84 L89 25 L124 65 L155 25 L183 44 L202 13 L216 9";
-    guides = kind === "symmetrical_triangle" ? ["M12 18 L192 58", "M53 84 L192 49"] : ["M12 25 H204", "M50 84 L204 32"];
+    guides = kind === "symmetrical_triangle" ? ["M12 18 L154 46", "M53 84 L178 57"] : ["M12 25 H155", "M50 84 L183 44"];
+    extensions = kind === "symmetrical_triangle" ? ["M154 46 L192 53.49", "M178 57 L192 53.98"] : ["M155 25 H204", "M183 44 L204 37.68"];
+    labels = [{ x: 113, y: kind === "symmetrical_triangle" ? 37.9 : 25, text: kind === "symmetrical_triangle" ? "낮아지는 고점" : "수평 경계", offset: -10 }, { x: 112, y: 69.1, text: mirror ? "낮아지는 고점" : "높아지는 저점", offset: 16 }];
   } else if (kind.includes("flag") || kind.includes("pennant")) {
     const pennant = kind.includes("pennant");
     price = pennant ? "M10 87 L65 17 L94 60 L119 27 L143 49 L167 36 L188 44 L211 12"
       : "M10 87 L65 20 L94 53 L119 31 L143 64 L169 42 L190 74 L214 24";
-    guides = pennant ? ["M65 17 L194 43", "M94 60 L194 39"] : ["M65 20 L198 49", "M94 53 L198 78"];
+    guides = pennant ? ["M65 17 L167 36", "M94 60 L188 44"] : ["M65 20 L169 42", "M94 53 L190 74"];
+    extensions = pennant ? ["M167 36 L194 41.03", "M188 44 L194 42.98"] : ["M169 42 L198 48.13", "M190 74 L198 75.75"];
+    labels = [{ x: 30, y: 60, text: mirror ? "급락" : "급등", offset: -15 }, { x: 145, y: pennant ? 70 : 88, text: pennant ? "좁아지는 조정" : "평행한 조정", offset: 14 }];
   }
-  return <svg className={`pattern-schematic${compact ? " is-compact" : ""}`} viewBox="0 0 224 100" role="img" aria-label={`${PATTERN_LABELS[kind]} 학습용 개념도. 실제 종목 데이터가 아닙니다.`}>
-    <title>{PATTERN_LABELS[kind]} · 학습용 개념도</title>
+  return <svg className={`pattern-schematic${compact ? " is-compact" : ""}`} viewBox="0 0 224 116" role="img" aria-label={`${PATTERN_LABELS[kind]} 개념도. 회색은 가격 흐름, 색상 실선은 기준 구간, 점선은 연장 구간입니다. 실제 종목 데이터가 아닙니다.`}>
+    <title>{PATTERN_LABELS[kind]} · 개념도</title>
     <g transform={mirror ? "translate(0 100) scale(1 -1)" : undefined}>
-      {guides.map((d) => <path key={d} d={d} className="pattern-schematic-guide" />)}
-      <path d={price} className="pattern-schematic-price" />
+      <path d={price} className="pattern-schematic-price is-structural" />
+      {guides.map(d => <path key={d} d={d} className="pattern-schematic-guide is-observed" style={{ stroke: patternColor(kind) }} />)}
+      {extensions.map(d => <path key={d} d={d} className="pattern-schematic-guide is-extension" style={{ stroke: patternColor(kind) }} />)}
     </g>
+    {!compact && labels.map(({ x, y, text, offset }) => <text key={text + x} x={x} y={Math.max(10, Math.min(108, (mirror ? 100 - y : y) + (mirror ? -offset : offset)))} textAnchor="middle" className="pattern-schematic-label">{text}</text>)}
   </svg>;
 }
 
@@ -69,7 +80,7 @@ export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) 
   return <details className="pattern-help">
     <summary>그림으로 이해하기 · 판정 기준과 자료</summary>
     <div className="pattern-help-body">
-      <figure><PatternSchematic kind={kind} /><figcaption>{structure ? "개념도 · 회색: 가격 흐름 / 색상 실선: 근거 구간 / 색상 점선: 연장 구간" : "개념도 · 실선: 가격 흐름 / 점선: 경계"}<br />실제 종목 데이터가 아닙니다.</figcaption></figure>
+      <figure><PatternSchematic kind={kind} /><figcaption>개념도 · 회색: 가격 흐름 / 색상 실선: 근거 구간 / 색상 점선: 연장 구간<br />실제 종목 데이터가 아닙니다.</figcaption></figure>
       <div><strong>{PATTERN_LABELS[kind]}</strong><p>{PATTERN_EXPLANATIONS[kind]}</p>
         <p>공개 일봉의 실제 고가·저가·종가로 미리 계산한 결과입니다. 일반 극점은 오른쪽 3봉, 깃발·페넌트는 2봉을 기다린 뒤 인식하므로 늦게 표시될 수 있습니다.</p>
         {structure ? <p>지지·저항은 두 번째 극점, 추세는 마지막 극점의 확정 이후 20봉 이내인 구조를 표시합니다. 돌파 상태·돌파일 거래량 조건은 적용하지 않습니다.</p>
