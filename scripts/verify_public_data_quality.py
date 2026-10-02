@@ -669,8 +669,9 @@ def _validate_anomaly(
                 raw_loan_change = row.get("loan_change_5d_pct")
                 if raw_loan_change is not None:
                     loan_change = _finite_number(raw_loan_change, f"anomaly.{name}[{index}].loan_change_5d_pct")
-                    if loan_change < -100 or loan_change > 1000:
-                        raise QualityError(f"anomaly.{name}[{index}].loan_change_5d_pct is outside -100..1000")
+                    # Balance growth has no upper bound when the prior balance is small.
+                    if loan_change < -100:
+                        raise QualityError(f"anomaly.{name}[{index}].loan_change_5d_pct is below -100")
             raw_price_change = row.get("price_change_5d_pct")
             if raw_price_change is not None:
                 price_change = _finite_number(raw_price_change, f"anomaly.{name}[{index}].price_change_5d_pct")

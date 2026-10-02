@@ -1543,6 +1543,32 @@ def test_python_quality_allows_null_optional_anomaly_metrics() -> None:
     )
 
 
+def test_python_quality_validates_loan_growth_without_a_price_return_cap() -> None:
+    from scripts.verify_public_data_quality import QualityError, _validate_anomaly
+
+    for value in (-100.0, 0.0, 1001.0, 1984.89, 100_000.0):
+        payload = _anomaly_fixture()
+        payload["loan_pressure"][0]["loan_change_5d_pct"] = value
+        _validate_anomaly(
+            payload,
+            strict_freshness=False,
+            expected_universe_count=2,
+            expected_codes={"000001", "000002"},
+        )
+        assert payload["loan_pressure"][0]["loan_change_5d_pct"] == value
+
+    for value in (-100.01, float("inf"), float("nan"), "not-a-number", True):
+        payload = _anomaly_fixture()
+        payload["loan_pressure"][0]["loan_change_5d_pct"] = value
+        with pytest.raises(QualityError):
+            _validate_anomaly(
+                payload,
+                strict_freshness=False,
+                expected_universe_count=2,
+                expected_codes={"000001", "000002"},
+            )
+
+
 def test_python_quality_rejects_invalid_non_null_anomaly_price_change() -> None:
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location(
