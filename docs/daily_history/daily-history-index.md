@@ -1,10 +1,12 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-01
+Last updated: 2026-10-03
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-10-03 — detail-chart evidence clarity](2026-10-03.md): Reproduced Noroo Paint resistance/downtrend overlap and duplicated condition counts. Shared color legends, reduced default labels, actual anchor prices and mean-level distance, solid/dashed segments, visible exclusive-view controls, shared tab visibility and honest loading/retry states. Public presentation only; score/data/trading rules unchanged.
 
 - [2026-10-01 — trading review and authorized tomorrow-readiness repair](2026-10-01.md): Official unfilled SELL cancellation confirmed; stale-source collection preflight, scoped long-term freshness and dated order reconciliation repaired and locally tested. Guarded latest AWS release and data/plan receipts pending.
 

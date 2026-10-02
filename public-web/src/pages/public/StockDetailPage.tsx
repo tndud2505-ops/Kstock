@@ -113,6 +113,9 @@ export function StockDetailPage() {
         detailData={detailQuery.data}
         detailError={detailQuery.isError}
         chart={chartQuery.data}
+        chartLoading={chartQuery.isPending}
+        chartError={chartQuery.isError}
+        onChartRetry={() => { void chartQuery.refetch(); }}
         disclosures={disclosureQuery.data}
         industryPerformance={industryPerformance}
         anomalySummary={anomalyQuery.data}

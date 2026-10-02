@@ -1,6 +1,6 @@
 import type { PublicStockChart, PublicStockCandle } from "@shared/types/publicStocks";
 import type { StockChartOverlay } from "@shared/components/StockPriceChart";
-import { observedPatternOverlay } from "./patternOverlay";
+import { observedPatternOverlay, patternEvidence } from "./patternOverlay";
 import { PATTERN_LABELS, SETUP_LABELS, matchingPattern, patternStageLabel, displayPatternDate, candleDateKey,
   type PatternAnalysis, type PatternOptions } from "./patternPresentation";
 import type { ChartFacts } from "./publishedAnalysis";
@@ -194,7 +194,8 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const match = matchingPattern(analysis, { ...options, kind });
     const label = PATTERN_LABELS[kind], overlay = observedPatternOverlay(match);
     items.push({ id: `pattern:${kind}`, label, overlay, help: PATTERN_EXPLANATIONS[kind],
-      explanation: match ? `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인${match.volumeRatio !== null ? ` · 돌파일 거래량 ${match.volumeRatio.toFixed(2)}배` : ""}`
+      observations: match ? patternEvidence(match, chart).observations : undefined,
+      explanation: match ? patternEvidence(match, chart).summary
         : "검색에 해당한 패턴 좌표를 확인할 수 없습니다." });
   }
   const setupFields: Record<string, string[]> = { TIGHT_BASE: ["gap20", "pullback20"], BREAKOUT_READY: ["pullback20", "gap20"], EARLY_TURN: ["gap20", "gap60", "rebound20"], UP_CHANNEL: ["gap20"] };

@@ -130,3 +130,11 @@
 .analysis-pattern-example { margin: 12px 0 0; }
 .analysis-pattern-example svg { display: block; width: min(180px, 100%); height: auto; }
 .analysis-pattern-example figcaption { margin-top: 4px; color: #7b8ea6; font-size: 11px; }
+
+.search-result-row { position: relative; }
+.search-result-title { display: flex; align-items: baseline; gap: 6px; padding-right: 84px; }
+.search-condition-swatch { display: inline-block; flex: 0 0 18px; width: 18px; height: 3px; align-self: center; }
+.search-result-only { position: absolute; right: 0; top: 6px; min-height: 34px; padding: 4px 5px; border: 0; background: transparent; color: #245c98; font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.search-result-only:hover { text-decoration: underline; }
+.search-result-only:focus-visible { outline: 2px solid #2864f2; outline-offset: 2px; }
+@media (max-width: 600px) { .search-result-only { min-height: 44px; font-size: 12px; } }

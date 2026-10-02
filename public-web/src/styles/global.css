@@ -15912,6 +15912,10 @@ a.anomaly-hub-stock-link:hover strong {
 }
 .chart-active-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .chart-active-legend i { width: 15px; height: 1.5px; }
+.chart-active-legend button { display: inline-flex; align-items: center; gap: .35rem; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; pointer-events: auto; }
+.chart-active-legend button i { height: 3px; }
+.chart-active-legend button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 3px; }
+.chart-active-legend button:focus-visible { outline: 2px solid #2864f2; outline-offset: 2px; }
 .chart-grid { stroke: #e7ebef; stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 .chart-volume-baseline { stroke: #dce1e6; stroke-width: 1; }
 .chart-volume-label { fill: var(--muted); font-size: 11px; font-weight: 500; }

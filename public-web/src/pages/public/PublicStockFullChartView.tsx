@@ -22,7 +22,7 @@ import { DEFAULT_PATTERN_OPTIONS, availablePatternMatches, readPatternOptions, d
 import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
 import { ChartAnalysisPanel } from "../../features/chartPatterns/ChartAnalysisPanel";
 import { PATTERN_EXPLANATIONS } from "../../features/chartPatterns/patternExplanations";
-import { observedPatternOverlay } from "../../features/chartPatterns/patternOverlay";
+import { observedPatternOverlay, patternEvidence } from "../../features/chartPatterns/patternOverlay";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 import { buildSearchChartEvidence, hasPriceGeometry, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
 import { SearchResultsPanel } from "../../features/chartPatterns/SearchResultsPanel";
@@ -269,6 +269,9 @@ export function PublicStockFullChartView({
   detailData,
   detailError,
   chart,
+  chartLoading,
+  chartError,
+  onChartRetry,
   disclosures,
   industryPerformance,
   anomalySummary,
@@ -285,6 +288,9 @@ export function PublicStockFullChartView({
   detailData: PublicStockDetail | null | undefined;
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
+  chartLoading: boolean;
+  chartError: boolean;
+  onChartRetry: () => void;
   disclosures?: PublicStockDisclosurePayload | null;
   industryPerformance?: PublicStockIndustryPerformance | null;
   anomalySummary?: PublicAnomalySummary | null;
@@ -298,7 +304,9 @@ export function PublicStockFullChartView({
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
   const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
+  const [focusedOverlayId, setFocusedOverlayId] = useState<string | null>(null);
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
+  const evidenceLoading = chartLoading || publishedPattern.loading;
   const patternAnalysis = publishedPattern.analysis;
   const recommendationSnapshot = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot, enabled: Boolean(chart?.candles?.length), retry: false });
   const recommendationRow = useMemo(() => {
@@ -336,20 +344,29 @@ export function PublicStockFullChartView({
   const searchHistory = scannerMatch?.history || publishedPattern.searchHistory;
   const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
     [chart, publishedPattern.facts, searchHistory, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
-  const otherConditions = scannerMatch?.conditions.filter((condition) => !searchEvidence.items.some((item) => item.label === condition)) || [];
+  const conditionName = (condition: string) => condition.replace(/ · (60|120|240)봉$/, "").trim();
+  const otherConditions = [...new Set(scannerMatch?.conditions || [])].filter((condition) => !searchEvidence.items.some((item) => conditionName(item.label) === conditionName(condition)));
   const analysisItems = useMemo<SearchChartEvidence[]>(() => [...availableMatches.map((match) => {
     const id = `analysis:pattern:${match.kind}`;
-    return { id, label: PATTERN_LABELS[match.kind], help: PATTERN_EXPLANATIONS[match.kind], details: match.explanation, explanation: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`,
+    const evidence = patternEvidence(match, chart);
+    return { id, label: PATTERN_LABELS[match.kind], help: PATTERN_EXPLANATIONS[match.kind], details: match.explanation, explanation: evidence.summary, observations: evidence.observations,
       overlay: { ...observedPatternOverlay(match)!, id } };
   }), ...buildRecommendationEvidence(chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback)],
     [availableMatches, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
-  const isOverlayVisible = (id: string) => overlayVisibility[id] ?? (searchEvidence.items.some((item) => item.id === id && item.overlay) || (!searchEvidence.items.some(hasPriceGeometry) && analysisItems.find(hasPriceGeometry)?.id === id));
+  const overlayKey = (id: string) => id.replace(/^analysis:pattern:/, "pattern:");
+  const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!searchEvidence.items.some(hasPriceGeometry) && analysisItems.find(hasPriceGeometry)?.id === id));
   const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
   const changeVisibility = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => ({
-    ...previous, ...Object.fromEntries(items.map((item) => [item.id, !hidden.has(item.id)])),
+    ...previous, ...Object.fromEntries(items.map((item) => [overlayKey(item.id), !hidden.has(item.id)])),
   }));
-  const searchOverlays = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => search.id === item.id))]
-    .flatMap((item) => item.overlay && hasPriceGeometry(item) && isOverlayVisible(item.id) ? [{ ...item.overlay, readouts: undefined }] : []);
+  const searchOverlays = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => overlayKey(search.id) === overlayKey(item.id)))]
+    .flatMap((item) => item.overlay && hasPriceGeometry(item) && isOverlayVisible(item.id) ? [{ ...item.overlay, id: overlayKey(item.id), readouts: undefined }] : []);
+  const visibleFocus = searchOverlays.some(overlay => overlay.id === focusedOverlayId) ? focusedOverlayId : null;
+  const focusCondition = (id: string, active: boolean) => setFocusedOverlayId(previous => active ? overlayKey(id) : previous === overlayKey(id) ? null : previous);
+  const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => {
+    changeVisibility(items, hidden);
+    setFocusedOverlayId(null);
+  };
   const score = scores?.totalScore ?? null;
   const weights = parameterSettings.mainWeights;
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
@@ -484,6 +501,8 @@ export function PublicStockFullChartView({
                 availableWindows={[60, 120, 240]}
                 workspaceMode
                 searchOverlays={searchOverlays}
+                focusedOverlayId={visibleFocus}
+                onFocusOverlay={setFocusedOverlayId}
                 toolbarActions={<>
                   <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과 · {searchEvidence.items.length + otherConditions.length}</button>
                   <button type="button" aria-expanded={infoOpen && infoTab === "analysis"} aria-controls="stock-full-chart-analysis-panel" onClick={() => openRail("analysis")}>차트분석</button>
@@ -493,8 +512,8 @@ export function PublicStockFullChartView({
             </>
           ) : (
             <div className="stock-full-chart-loading">
-              <strong>일봉 차트 자료를 준비하고 있습니다</strong>
-              <span>차트에는 장 마감 후 확정된 일봉만 표시합니다.</span>
+              <strong>{chartError ? "일봉 차트 자료를 불러오지 못했습니다" : "분석 자료 불러오는 중"}</strong>
+              {chartError ? <button type="button" onClick={onChartRetry}>다시 불러오기</button> : <span>장 마감 일봉</span>}
             </div>
           )}
         </section>
@@ -551,12 +570,12 @@ export function PublicStockFullChartView({
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
                 <div id="stock-full-chart-results-panel" role="tabpanel" aria-labelledby="stock-full-chart-results-tab" hidden={infoTab !== "results"}>
-                  <SearchResultsPanel items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => changeVisibility(searchEvidence.items, hidden)}
+                  <SearchResultsPanel items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => showConditions(searchEvidence.items, hidden)} onFocusCondition={focusCondition}
                     onSelectDate={(id, date) => setSearchMatchDates((previous) => ({ ...previous, [id]: date }))}
-                    asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} saved={Boolean(scannerMatch)} loading={publishedPattern.loading} otherConditions={otherConditions} />
+                    asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} saved={Boolean(scannerMatch)} loading={evidenceLoading} error={chartError || patternAnalysis.status === "invalid"} onRetry={() => { if (chartError) onChartRetry(); else publishedPattern.retry(); }} otherConditions={otherConditions} />
                 </div>
                 <div id="stock-full-chart-analysis-panel" role="tabpanel" aria-labelledby="stock-full-chart-analysis-tab" hidden={infoTab !== "analysis"}>
-                  <ChartAnalysisPanel recommendationStatus={recommendationStatus} onRecommendationRetry={recommendationStatus && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => changeVisibility(analysisItems, hidden)} loading={publishedPattern.loading} onRetry={() => { publishedPattern.retry(); void recommendationSnapshot.refetch(); }} />
+                  <ChartAnalysisPanel recommendationStatus={evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} onFocusCondition={focusCondition} loading={evidenceLoading} onRetry={() => { publishedPattern.retry(); void recommendationSnapshot.refetch(); }} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
           <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">

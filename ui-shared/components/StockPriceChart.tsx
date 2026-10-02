@@ -30,8 +30,10 @@ export type StockChartOverlay = {
   label: string;
   color?: string;
   search?: boolean;
+  legendLabel?: string;
+  compactMarks?: boolean;
   slope?: RegressionSlope;
-  paths: { points: { date: string; price: number }[]; boundary?: boolean; label?: string; color?: string; endLabel?: string; lineKey?: MaKey }[];
+  paths: { points: { date: string; price: number }[]; boundary?: boolean; extension?: boolean; label?: string; color?: string; endLabel?: string; lineKey?: MaKey }[];
   bands?: { points: { date: string; lower: number; upper: number }[]; label: string; color: string }[];
   marks: { date: string; price: number; label: string; color?: string; barOffset?: number; kind?: "crossing" }[];
   measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey }[];
@@ -336,6 +338,8 @@ export function StockPriceChart({
   workspaceMode = false,
   patternOverlay = null,
   searchOverlays = [],
+  focusedOverlayId = null,
+  onFocusOverlay,
   toolbarActions,
 }: {
   chart: PublicStockChart | null | undefined;
@@ -348,9 +352,12 @@ export function StockPriceChart({
   workspaceMode?: boolean;
   patternOverlay?: StockChartOverlay | null;
   searchOverlays?: StockChartOverlay[];
+  focusedOverlayId?: string | null;
+  onFocusOverlay?: (id: string | null) => void;
   toolbarActions?: ReactNode;
 }) {
   const overlayClipId = `pattern-clip-${useId().replace(/:/g, "")}`;
+  const [hoveredMark, setHoveredMark] = useState<string | null>(null);
   const [slopeDetail, setSlopeDetail] = useState<{ id: string; slope: RegressionSlope; steps: number } | null>(null);
   useEffect(() => { if (slopeDetail && !searchOverlays.some((item) => item.id === slopeDetail.id)) setSlopeDetail(null); }, [searchOverlays, slopeDetail]);
   const candles = chart?.candles || [];
@@ -469,17 +476,24 @@ export function StockPriceChart({
     const seenLabels = new Set<string>(), seenPaths = new Set<string>(), seenMeasurements = new Set<string>();
     let measurementSlot = 0, pathSlot = 0;
     const ink: { x: number; y: number }[] = chartView.plotted.flatMap((bar) => [{ x: bar.x, y: bar.highY }, { x: bar.x, y: bar.lowY }, { x: bar.x, y: bar.closeY }]);
-    const overlays = [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays].map((overlay) => {
-      const labels: { label: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean }[] = [];
+    const overlays = [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays].sort((a, b) => Number(b.id === focusedOverlayId) - Number(a.id === focusedOverlayId)).map((overlay) => {
+      const labels: { label: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean; showLabel: boolean; markKey: string }[] = [];
       const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark), slopeButton = false) => {
         const key = `${mark.date}:${mark.price}:${mark.label}`;
         if (!anchor || anchor.x < PADDING.left || anchor.x > width - PADDING.right || anchor.y < PADDING.top || anchor.y > chartView.priceBottom || seenLabels.has(key)) return;
         seenLabels.add(key);
-        labels.push({ ...mark, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton });
+        const markKey = `${overlay.id}:${mark.date}:${mark.price}`;
+        const detailed = overlay.id === focusedOverlayId || hoveredMark === markKey;
+        const sameSide = overlay.marks.filter(point => point.label === mark.label);
+        const latest = sameSide[sameSide.length - 1];
+        const showLabel = !overlay.compactMarks || detailed || (!focusedOverlayId && latest?.date === mark.date && latest?.price === mark.price);
+        const name = overlay.compactMarks ? mark.label.replace("고점", "고가").replace("저점", "저가") : mark.label;
+        const label = overlay.compactMarks && detailed ? `${name} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : name;
+        labels.push({ ...mark, label, showLabel, markKey, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton });
       };
       const paths = overlay.paths.flatMap((path) => {
         path = { ...path, color: path.lineKey ? lineColors[path.lineKey] : path.color };
-        const key = JSON.stringify([path.points, path.color || overlay.color, path.boundary]);
+        const key = JSON.stringify([path.points, path.color || overlay.color, path.boundary, path.extension]);
         if (seenPaths.has(key)) return [];
         seenPaths.add(key);
         const projected = path.points.map(project).filter((point): point is { x: number; y: number } => point !== null);
@@ -540,7 +554,7 @@ export function StockPriceChart({
     const occupied: { x: number; y: number; w: number; h: number }[] = [];
     const maxWidth = Math.min(285, (width - PADDING.left - PADDING.right) * .8);
     const textWidth = (text: string) => [...text].reduce((sum, c) => sum + (/[^\x00-\x7F]/.test(c) ? 11 : 6.2), 0);
-    for (const label of overlays.flatMap((overlay) => overlay.labels)) {
+    for (const label of overlays.flatMap((overlay) => overlay.labels).filter(label => label.showLabel)) {
       let line = "";
       for (const c of label.label) {
         if (line && textWidth(line + c) > maxWidth) { label.lines.push(line); line = ""; }
@@ -561,7 +575,7 @@ export function StockPriceChart({
       occupied.push({ x: best.x, y: best.y, w, h });
     }
     return overlays;
-  }, [candles, chartView, patternOverlay, searchOverlays, lineColors]);
+  }, [candles, chartView, patternOverlay, searchOverlays, lineColors, focusedOverlayId, hoveredMark]);
   const disclosureDateKeys = useMemo(
     () => new Set(disclosureDates.map(disclosureDateKey).filter(Boolean)),
     [disclosureDates],
@@ -1050,6 +1064,10 @@ export function StockPriceChart({
         <div className="chart-price-surface">
         {workspaceMode ? <div className="chart-active-legend chart-indicator-active-legend" aria-label="표시 중인 지표">
           {availableLegendItems.filter((item) => item.active).map((item) => <span key={item.key}><i style={{ background: lineColors[item.key] }} />{item.label}</span>)}
+          {searchOverlays.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.legendLabel} 근거 강조`} aria-pressed={focusedOverlayId === overlay.id}
+            onPointerDown={event => event.stopPropagation()} onClick={() => onFocusOverlay?.(focusedOverlayId === overlay.id ? null : overlay.id)}>
+            <i style={{ background: overlay.color }} />{overlay.legendLabel}
+          </button>)}
         </div> : null}
         {showBands ? <div className="chart-band-reading" aria-live="off" style={{ color: technicalSettings.bb.color }}>
           <strong>BB {technicalSettings.bb.period}, {technicalSettings.bb.deviation}</strong>
@@ -1156,10 +1174,10 @@ export function StockPriceChart({
             {indicatorToggles.ma120 && maPaths.ma120 ? <path className="ma-line ma120" style={workspaceMode ? { stroke: lineColors.ma120 } : undefined} d={maPaths.ma120} /> : null}
             <defs><clipPath id={overlayClipId}><rect x={PADDING.left} y={PADDING.top} width={width - PADDING.left - PADDING.right} height={chartView.priceBottom - PADDING.top} /></clipPath></defs>
             {observedOverlays.map((observedOverlay) => (
-              <g key={observedOverlay.id} className="chart-pattern-overlay" data-pattern-id={observedOverlay.id} data-search-condition={observedOverlay.search ? observedOverlay.id : undefined} pointerEvents="none" clipPath={`url(#${overlayClipId})`}>
+              <g key={observedOverlay.id} className="chart-pattern-overlay" data-pattern-id={observedOverlay.id} data-search-condition={observedOverlay.search ? observedOverlay.id : undefined} opacity={focusedOverlayId && focusedOverlayId !== observedOverlay.id ? .22 : 1} pointerEvents="none" clipPath={`url(#${overlayClipId})`}>
                 <title>{observedOverlay.label}{observedOverlay.paths.length || observedOverlay.measurements.length ? " · 실제 일봉의 날짜와 가격에 맞춘 보조선" : ""}</title>
                 {observedOverlay.bands.map((band, index) => <path key={`band-${index}`} className="chart-search-range-band" d={band.d} fill={band.color} fillOpacity={0.09} stroke="none"><title>{band.label}</title></path>)}
-                {observedOverlay.paths.map((path, index) => <path key={index} style={{ stroke: path.color || observedOverlay.color }} className={path.boundary ? "pattern-observed-boundary" : "pattern-observed-path"} d={path.d}><title>{path.label || observedOverlay.label}</title></path>)}
+                {observedOverlay.paths.map((path, index) => <path key={index} style={{ stroke: path.color || observedOverlay.color, strokeDasharray: path.extension ? "5 4" : undefined }} className={path.boundary ? "pattern-observed-boundary" : "pattern-observed-path"} d={path.d}><title>{path.label || observedOverlay.label}</title></path>)}
                 {observedOverlay.measurements.map((measurement, index) => <g key={index} className="chart-price-measurement" style={{ color: measurement.color }}>
                   <title>{measurement.label} · {formatNumber(measurement.from.price, 0)} → {formatNumber(measurement.to.price, 0)}</title>
                   <path className="measurement-guide" d={`M${measurement.from.x},${measurement.from.y} H${measurement.x} M${measurement.to.x},${measurement.to.y} H${measurement.x}`} />
@@ -1174,7 +1192,12 @@ export function StockPriceChart({
                   {Math.abs(observedOverlay.slopeTriangle.to.y - observedOverlay.slopeTriangle.from.y) >= 8 ? <path className="slope-right-angle" d={`M${observedOverlay.slopeTriangle.to.x - 6},${observedOverlay.slopeTriangle.from.y} v${observedOverlay.slopeTriangle.to.y < observedOverlay.slopeTriangle.from.y ? -6 : 6} h6`} /> : null}
                 </g> : null}
                 {observedOverlay.labels.map((mark, index) => <g key={`${mark.date}-${index}`} data-date={mark.date} data-price={mark.price}>
-                  {mark.circle ? <circle style={{ fill: mark.kind === "crossing" ? "white" : mark.color, stroke: mark.color, strokeWidth: mark.kind === "crossing" ? 2.5 : undefined }} cx={mark.point.x} cy={mark.point.y} r={mark.kind === "crossing" ? 6 : 3}><title>{mark.kind === "crossing" ? `${mark.label} · 일봉 사이 선 교차 위치` : `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}`}</title></circle> : null}
+                  {mark.circle ? <circle style={{ fill: mark.kind === "crossing" ? "white" : mark.color, stroke: mark.color, strokeWidth: mark.kind === "crossing" ? 2.5 : undefined }} cx={mark.point.x} cy={mark.point.y} r={mark.kind === "crossing" ? 6 : 3}
+                    pointerEvents={observedOverlay.compactMarks ? "all" : undefined} tabIndex={observedOverlay.compactMarks ? 0 : undefined}
+                    aria-label={observedOverlay.compactMarks ? `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : undefined}
+                    onPointerEnter={() => setHoveredMark(mark.markKey)} onPointerLeave={() => setHoveredMark(null)}
+                    onFocus={() => setHoveredMark(mark.markKey)} onBlur={() => setHoveredMark(null)}><title>{mark.kind === "crossing" ? `${mark.label} · 일봉 사이 선 교차 위치` : `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원`}</title></circle> : null}
+                  {mark.showLabel ? <>
                   <path className="measurement-leader" style={{ stroke: mark.color }} d={`M${mark.point.x},${mark.point.y} L${Math.max(mark.labelX, Math.min(mark.labelX + mark.labelWidth, mark.point.x))},${Math.max(mark.labelY, Math.min(mark.labelY + mark.labelHeight, mark.point.y))}`} />
                   <g className={`chart-evidence-label${mark.slopeButton ? " is-action" : ""}`} role={mark.slopeButton ? "button" : undefined} tabIndex={mark.slopeButton ? 0 : undefined}
                     aria-label={mark.slopeButton ? `${observedOverlay.slope?.period}일 회귀선 기울기 확대 설명` : undefined}
@@ -1185,6 +1208,7 @@ export function StockPriceChart({
                     <rect x={mark.labelX} y={mark.labelY} width={mark.labelWidth} height={mark.labelHeight} />
                     <text style={{ fill: mark.color }} x={mark.labelX + 4} y={mark.labelY + 12} textAnchor="start">{mark.lines.map((line, i) => <tspan key={i} x={mark.labelX + 4} dy={i ? 15 : 0}>{line}</tspan>)}</text>
                   </g>
+                  </> : null}
                 </g>)}
               </g>
             ))}

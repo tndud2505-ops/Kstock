@@ -106,6 +106,22 @@ classification. Old URL filters remain compatible; scoring semantics are intact.
 
 ### Search evidence on the detail chart (2026-09-23)
 
+October 3 display clarification: condition rows and the chart legend share the
+saved overlay color. Structural views retain their saved high/low anchors and
+guide geometry, omit the distracting cross-side zigzag, and show only the last
+high/low labels by default. Opening evidence or selecting its legend emphasizes
+that condition, reveals dated prices, and dims the others; individual marks
+also reveal prices on hover/focus. Structural guides use solid observed segments
+and dashed extensions from their last supporting anchor. Resistance/support are
+the saved two-high/two-low mean levels, not sloped connections between those
+extrema; the current dated close distance divides by that saved level.
+Search and analysis share visibility for the same pattern. Row-level
+`이 조건만 보기` and `전체 보기` are directly available. Search labels ending in
+the same window suffix are not counted twice; applied conditions and visible
+chart conditions have separate labels. Pending candle/analysis requests render
+loading, while confirmed missing/failed analysis exposes retry. No classification,
+score, data, or trading-rule change.
+
 `검색 조건` carries the selected pattern, trend/position, setup, numeric and line
 relationship filters into the detail URL. Its independent checkboxes toggle only
 the corresponding overlays; all-on, all-off and one-condition-only controls do

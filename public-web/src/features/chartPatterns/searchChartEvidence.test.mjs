@@ -31,6 +31,23 @@ test("dated search evidence switches between actual matching sessions", () => {
   assert.equal(build({ candles }, facts, analysis, options, params).items[0].overlay, null);
 });
 
+test("resistance evidence explains the saved mean without moving its observed anchors", () => {
+  const points = [{ date: candles[2].date, price: 120, label: "고점" }, { date: candles[12].date, price: 122, label: "고점" }];
+  const guide = { label: "저항선", from: { ...points[0], price: 121 }, to: { date: candles[19].date, price: 121, label: "저항선" } };
+  const match = { id: "saved:resistance", kind: "resistance", stage: "structure", direction: "neutral", barsAgo: 0,
+    asOf: candles[19].date, eventDate: candles[19].date, points, trace: points, guides: [guide], breakout: null, volumeRatio: null };
+  const before = JSON.stringify(match);
+  const item = build({ candles }, facts, { ...analysis, matches: [match] }, { ...options, facts: ["resistance"] }, new URLSearchParams()).items[0];
+  assert.match(item.explanation, /평균 121원/);
+  assert.match(item.explanation, /1.65% 아래/);
+  assert.equal(item.observations.length, 2);
+  assert.deepEqual(item.overlay.marks, points);
+  assert.deepEqual(item.overlay.paths[0].points, [guide.from, { ...points[1], price: 121 }]);
+  assert.deepEqual(item.overlay.paths[1].points, [{ ...points[1], price: 121 }, guide.to]);
+  assert.equal(item.overlay.paths[1].extension, true);
+  assert.equal(JSON.stringify(match), before);
+});
+
 test("combined search evidence uses observed dates and each percentage's denominator", () => {
   const params = new URLSearchParams("rule=rebound20:>=:10&rule=gap20:>=:10&rule=breakout_proximity_pct:<=:5&compare=current_price:>:ma20");
   const {items} = build({candles}, facts, analysis, options, params);
