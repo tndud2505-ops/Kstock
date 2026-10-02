@@ -1,5 +1,4 @@
-import { PatternSchematic } from "./PatternControls";
-import { displayPatternDate, type PatternAnalysis, type PatternKind } from "./patternPresentation";
+import { displayPatternDate, type PatternAnalysis } from "./patternPresentation";
 import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidence";
 import { SearchEvidenceRow } from "./SearchEvidenceRow";
 
@@ -28,7 +27,7 @@ export function ChartAnalysisPanel({ analysis, items, hidden, onChange, onFocusC
         onToggle={visible => { const next = new Set(hidden); if (visible) next.delete(item.id); else next.add(item.id); onChange(next); }}
         onFocus={active => onFocusCondition?.(item.id, active)}
         onOnly={drawable.length > 1 ? () => onChange(new Set(items.filter(other => other.id !== item.id).map(other => other.id))) : undefined}
-        help={item.id.startsWith("analysis:pattern:") ? <figure className="analysis-pattern-example"><PatternSchematic kind={item.id.slice(17) as PatternKind} /><figcaption>모양 예시</figcaption></figure> : undefined} />)}
+        />)}
     </section>)}
   </div>;
 }

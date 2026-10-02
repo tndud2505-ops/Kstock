@@ -10,10 +10,19 @@
 .pattern-schematic.is-compact { height: 40px; width: 100%; }
 .pattern-schematic-price { fill: none; stroke: var(--info); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
 .pattern-schematic-guide { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.pattern-schematic-price.is-structural { stroke: #94a3b8; stroke-width: 2; }
+.pattern-schematic-guide.is-observed { stroke-dasharray: none; stroke-width: 2; }
+.pattern-schematic-guide.is-extension { stroke-width: 2; }
+.pattern-schematic-label { fill: currentColor; font-size: 9px; font-family: inherit; }
+.pattern-condition-help p { margin: 0; }
+.pattern-condition-help figure { margin: 12px 0 0; }
+.pattern-condition-help .pattern-schematic { background: #fff; color: #334155; padding: 8px; box-sizing: border-box; }
+.pattern-condition-help figcaption { margin-top: 5px; color: inherit; opacity: .8; font-size: 11px; }
 .pattern-subtypes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
 .pattern-subtypes > button, .pattern-progress > button, .pattern-inspector button { min-height: 38px; padding: 7px 10px; background: var(--surface); border: 1px solid var(--line); color: var(--text); border-radius: 7px; cursor: pointer; }
 .pattern-subtypes > .pattern-clear { margin-left: auto; color: var(--muted); }
 .pattern-option-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 0; }
+.pattern-option-row .pattern-structure-basis { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; grid-column: 1 / -1; }
 .pattern-option-row > label, .pattern-inspector > label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
 .pattern-option-row select, .pattern-inspector select { min-height: 40px; max-width: 100%; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); padding: 7px 28px 7px 9px; color: var(--text); font: inherit; }
 .pattern-option-row select:disabled { opacity: .6; }

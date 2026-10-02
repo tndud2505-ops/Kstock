@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidence";
 import { RuleHelp } from "./SearchConditionBuilders";
-import { displayPatternDate } from "./patternPresentation";
+import { displayPatternDate, PATTERN_LABELS, isStructureKind, type PatternKind } from "./patternPresentation";
+import { PatternSchematic } from "./PatternControls";
 
 export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onFocus, onSelectDate, asOf, help }: {
   item: SearchChartEvidence; checked: boolean; onToggle: (visible: boolean) => void;
@@ -9,6 +10,8 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onFocus, on
   onFocus?: (active: boolean) => void;
 }) {
   const drawable = hasPriceGeometry(item);
+  const patternId = item.id.replace(/^analysis:/, "").replace(/^pattern:/, "");
+  const kind = (item.id.startsWith("pattern:") || item.id.startsWith("analysis:pattern:")) && patternId in PATTERN_LABELS ? patternId as PatternKind : undefined;
   const latest = item.id.startsWith("pattern:") || item.id.startsWith("analysis:pattern:") ? undefined : item.observations?.[item.observations.length - 1];
   const dateLabel = item.group === "events" ? "발생일" : "충족일";
   return <article className="search-result-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
@@ -20,7 +23,9 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onFocus, on
       <div className="search-result-expanded">
         <div className="search-result-display-actions">
           <span className="search-result-numeric-only">{drawable ? "차트 근거" : "수치 근거"}</span>
-          {item.help && <RuleHelp detail={item.help} label={`${item.label} 도움말`} />}
+          {item.help && <RuleHelp detail={kind ? <div className="pattern-condition-help"><p>{item.help}</p><figure>
+            <PatternSchematic kind={kind} /><figcaption>{isStructureKind(kind) ? "개념도 · 회색: 가격 흐름 / 색상 실선: 근거 구간 / 색상 점선: 연장 구간" : "개념도 · 가격 흐름과 경계"}<br />실제 종목 데이터가 아닙니다.</figcaption>
+          </figure></div> : item.help} label={`${item.label} 도움말`} />}
         </div>
         {item.matchedDates && item.matchedDates.length > 1 && <label className="search-result-date">{dateLabel}
           <select aria-label={`${item.label} ${dateLabel}`} value={item.selectedDate} onChange={event => onSelectDate?.(item.id, event.target.value)}>

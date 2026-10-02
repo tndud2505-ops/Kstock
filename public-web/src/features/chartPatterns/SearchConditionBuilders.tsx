@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { PublicInfoHint } from "./ConditionInfoHint";
 import {
   COMPARISON_FIELD_LABELS, MA_PERIODS, METRIC_FAMILIES, metricParameters, metricField,
@@ -11,7 +12,7 @@ import {
   type SearchEventRule, type NumericEventRule, type EventWindow,
 } from "./searchEvents";
 
-export function RuleHelp({ detail, label = "계산 방법 도움말" }: { detail: string; label?: string }) {
+export function RuleHelp({ detail, label = "계산 방법 도움말" }: { detail: ReactNode; label?: string }) {
   return <PublicInfoHint label={label} detail={detail}>
     <button type="button" data-public-info-trigger="true" className="search-rule-info" aria-label={label}>?</button>
   </PublicInfoHint>;

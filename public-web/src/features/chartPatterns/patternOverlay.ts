@@ -1,6 +1,6 @@
 import type { StockChartOverlay } from "@shared/components/StockPriceChart";
 import type { PublicStockChart } from "@shared/types/publicStocks";
-import { PATTERN_LABELS, displayPatternDate, candleDateKey, isStructureKind, patternStageLabel, type PatternMatch } from "./patternPresentation";
+import { PATTERN_LABELS, displayPatternDate, candleDateKey, isStructureKind, patternStageLabel, patternColor, type PatternMatch } from "./patternPresentation";
 
 /** Explain the saved anchors; this does not detect or change a search match. */
 export function patternEvidence(match: PatternMatch, chart: PublicStockChart | null | undefined) {
@@ -36,7 +36,7 @@ export function observedPatternOverlay(match: PatternMatch | null): StockChartOv
   if (!match) return null;
   return {
     id: match.id,
-    color: ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"][Object.keys(PATTERN_LABELS).indexOf(match.kind) % 6],
+    color: patternColor(match.kind),
     label: `${PATTERN_LABELS[match.kind]} · ${patternStageLabel(match)} · ${displayPatternDate(match.asOf)} 기준`,
     legendLabel: PATTERN_LABELS[match.kind],
     compactMarks: true,

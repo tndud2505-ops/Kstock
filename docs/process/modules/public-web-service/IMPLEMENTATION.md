@@ -122,6 +122,17 @@ chart conditions have separate labels. Pending candle/analysis requests render
 loading, while confirmed missing/failed analysis exposes retry. No classification,
 score, data, or trading-rule change.
 
+Structural condition help now uses the same schematic in search results and
+chart analysis. Support/resistance examples contain one two-pivot mean level;
+trend examples label three highs and three lows and join only their last two
+same-side anchors. Colors match the overlay, supported segments are solid,
+and extensions are dashed. Captions distinguish conceptual prices from actual
+dated evidence. Generic text documents the existing 1.5% touch/2% position and
+0.5% high/low progression rules; detection and saved inputs are unchanged.
+Structural-only filter controls show the 3-bar confirmation and 20-bar recency
+basis; recent/stage/breakout-volume controls appear only for a selected
+non-structural pattern, where they actually affect the saved-result filter.
+
 `검색 조건` carries the selected pattern, trend/position, setup, numeric and line
 relationship filters into the detail URL. Its independent checkboxes toggle only
 the corresponding overlays; all-on, all-off and one-condition-only controls do

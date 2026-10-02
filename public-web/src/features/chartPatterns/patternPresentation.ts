@@ -1,5 +1,9 @@
 // Browser entrypoint: presentation and saved-result filtering, never detection.
-import { matchingPattern, type PatternAnalysis, type PatternOptions } from "./classicPatterns";
+import { matchingPattern, PATTERN_LABELS, type PatternAnalysis, type PatternOptions, type PatternKind } from "./classicPatterns";
+
+export function patternColor(kind: PatternKind) {
+  return ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"][Object.keys(PATTERN_LABELS).indexOf(kind) % 6];
+}
 
 /** Only choices supported by the verified window and the current scanner conditions. */
 export function availablePatternMatches(analysis: PatternAnalysis, options: PatternOptions) {
