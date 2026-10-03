@@ -725,15 +725,16 @@ function renderPublicMobileCandidateRow(
     ? `20일 평균 거래대금 ${formatMoneyKrw(candidate.avg_trading_value_20) ?? "미관측"}${numberValue(candidate.avg_trading_value_20) === null ? "" : "원"}`
     : sortKey === "relative" ? `기간 종합 ${formatNumber(buildRelativeFlowProfile(candidate).score, 1)}점` : judgment.label;
   return (
-    <MobileResearchRow key={candidate.code} name={candidate.name || candidate.code} code={candidate.code}
+    <MobileResearchRow className={sortKey === "judgment" ? "mobile-research-summary-repeated" : ""} key={candidate.code} name={candidate.name || candidate.code} code={candidate.code}
       value={formatSignedPercentPoint(candidate.industry_excess_return_3m_pct) ?? "미관측"}
       valueLabel="3개월 산업 평균 대비 차이" secondary={sortEvidence}
       action={href ? <a href={href} aria-label={`${candidate.name || candidate.code} 상세 차트`}>상세 차트 <span aria-hidden="true">→</span></a> : undefined}>
-      <dl className="mobile-research-metrics">
-        {COMPARISON_HORIZONS.map(horizon => <div key={horizon.label}><dt>{horizon.label} 산업 평균 대비</dt><dd>{formatSignedPercentPoint(candidate[horizon.excessKey]) ?? "미관측"}</dd></div>)}
+      <p className="mobile-research-section-label">산업 평균 대비 · %p</p>
+      <dl className="mobile-research-metrics" aria-label="기간별 산업 평균 대비 수익률 차이">
+        {COMPARISON_HORIZONS.map(horizon => <div key={horizon.label}><dt>{horizon.label}</dt><dd>{formatSignedPercentPoint(candidate[horizon.excessKey]) ?? "미관측"}</dd></div>)}
+        <div><dt>흐름</dt><dd><PublicInfoHint label={judgment.label} detail={judgment.description}>{judgment.label} ⓘ</PublicInfoHint></dd></div>
+        <div><dt>안정성</dt><dd><PublicInfoHint label="안정성" detail={<>{stability.keywords.join(" · ")} {stability.detail}</>}>{stability.label || "미관측"} ⓘ</PublicInfoHint></dd></div>
       </dl>
-      {renderJudgmentCell(candidate, trendLabel)}
-      {renderEvidenceCell(stability.label ? `안정성 ${stability.label}` : null, stability.keywords.join(" · "), stability.detail)}
     </MobileResearchRow>
   );
 }
@@ -1048,7 +1049,7 @@ export function LongTermStockWorkspace({
                   <h2>{`${selectedIndustryLabel} 종목 비교`}</h2>
                   {!publicControls ? <p>{`${formatInteger(sortedFilteredCandidates.length)} / ${formatInteger(industryCandidates.length)}개 종목`}</p> : null}
                 </div>
-                {rsIndustryHref ? (
+                {!publicControls && rsIndustryHref ? (
                   <div className="longterm-stock-comparison-actions">
                     <a className="longterm-row-action longterm-stock-comparison-link" href={rsIndustryHref}>
                       선행·후행 보기

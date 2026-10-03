@@ -236,12 +236,12 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
       className="ranking-control-shell"
       search={<label className="ranking-search-field"><span>검색</span><input type="search" aria-label="선행·후행 검색" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="종목명·코드·업종·선행주 검색" /></label>}
       meta={<span>선행·후행{!isLoading && !error ? ` 검색 결과 ${selected.length.toLocaleString("ko-KR")}종목` : ""}</span>}
-      mobileSort={<label className="daily-lead-lag-mobile-sort"><span>정렬</span>
+      mobileSort={<div className="mobile-list-toolbar"><div className="daily-lead-lag-mobile-sort">
         <select aria-label="선행·후행 정렬 기준" value={sortKey} onChange={(event) => handleSort(event.target.value as SortKey)}>
           {Object.entries(mobileSortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <button type="button" onClick={() => setSortDirection((current) => current === "asc" ? "desc" : "asc")}>{sortDirection === "asc" ? "오름차순" : "내림차순"}</button>
-      </label>}
+      </div><PublicInfoHint label="관계점수" detail={DAILY_LEAD_LAG_HELP.score}>ⓘ</PublicInfoHint></div>}
     />
     {isLoading ? <p role="status">자료를 불러오는 중입니다.</p> : error ? <div role="status"><p>선행·후행 자료를 불러오지 못했습니다.</p>{onRetry && <button type="button" onClick={onRetry}>다시 불러오기</button>}</div> : !compatibleRows.length ? <p role="status">선행·후행 관계 자료를 준비 중입니다.</p> : !selected.length ? <p role="status">검색 조건에 맞는 종목이 없습니다.</p> : <>
       <div className="daily-lead-lag-table daily-lead-lag-desktop" data-screen="lead-lag-desktop">
@@ -267,9 +267,8 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
         </table>
       </div>
       <div className="daily-lead-lag-mobile" data-screen="lead-lag-mobile">
-        <div className="mobile-list-column-head"><span>종목 · 선행 관계</span><PublicInfoHint label="관계점수" detail={DAILY_LEAD_LAG_HELP.score}>관계점수 ⓘ</PublicInfoHint></div>
         {visibleRows.map((row) => <MobileResearchRow key={row.code} name={row.name || row.code}
-          value={scoreFor(row)?.toFixed(1) ?? "미관측"} valueLabel="관계점수"
+          value={<>{scoreFor(row)?.toFixed(1) ?? "미관측"}{sortKey !== "score" ? <small className="mobile-research-value-label">관계점수</small> : null}</>} valueLabel="관계점수"
           secondary={<>{leaderLabel(row)} {isLeader(row) ? "기준주" : `선행 · ${lagLabel(row)}`}</>}
           status={statusLabel(row)} action={<a href={`/stocks/${row.code}`}>상세 차트 <span aria-hidden="true">→</span></a>}>
           <dl className="mobile-research-metrics">

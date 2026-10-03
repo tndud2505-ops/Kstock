@@ -1298,12 +1298,14 @@ export function ScannerPage() {
   const mobileSortKeyOptions = sortKeyOptions.filter((key) => (
     userScore.customActive ? key !== "total_score" : key !== "user_score"
   ));
+  const primaryScoreHelp = "선행·후행, 차트 유형, 가격·거래 안정성을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.";
   const mobileSortControls = (
-    <div className="scanner-mobile-sort-controls" aria-label="검색 결과 정렬">
+    <div className="mobile-list-toolbar"><div className="scanner-mobile-sort-controls" aria-label="검색 결과 정렬">
       <label>
         <span>정렬</span>
         <select
           value={sortBy}
+          aria-label="종목검색 정렬 기준"
           onChange={(event) => {
             const nextSort = event.target.value as SortKey;
             setSortBy(nextSort);
@@ -1326,7 +1328,7 @@ export function ScannerPage() {
       >
         {sortDirection === "desc" ? "높은 순" : "낮은 순"}
       </button>
-    </div>
+    </div><PublicInfoHint label={currentPrimaryScoreLabel} detail={primaryScoreHelp}>ⓘ</PublicInfoHint></div>
   );
 
   return (
@@ -1446,7 +1448,7 @@ export function ScannerPage() {
           headerHelp={{
             code: "거래소 종목코드입니다. 종목명과 같은 상세 화면으로 연결됩니다.",
             name: "종목명과 공식 산업 분류를 함께 표시합니다.",
-            total: "선행·후행, 차트 유형, 가격·거래 안정성을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.",
+            total: primaryScoreHelp,
             pattern: "패턴 구조 → 추세·위치 → 검색 조합 순으로 하나를 표시합니다. 항목을 누르면 모든 특징을 볼 수 있습니다. 이벤트 검색 중에는 선택한 이벤트 개수와 가장 최근 발생일을 함께 표시하며, 누르면 각 조건의 전체 날짜·당시 수치·현재 상태를 확인할 수 있습니다.",
           }}
           columnWidths={{ code: 80, name: 128, total: 140, pattern: 124 }}
@@ -1558,7 +1560,7 @@ export function ScannerPage() {
                   현재 스냅샷의 비교·정렬값입니다. 매수 신호·상승확률·수익 예측이 아닙니다.
                 </p>
                 <ScannerScoreDetail
-                  title={`비교점수 ${formatNumber(finalScore, 1)}`}
+                  title="점수 구성"
                   rows={[
                     { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.lead_lag) },
                     { label: "차트 유형", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
@@ -1570,6 +1572,7 @@ export function ScannerPage() {
                     ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${formatNumber(finalScore, 1)}`
                     : undefined}
                 />
+                <details className="mobile-research-subsection"><summary>차트·거래 지표</summary>
                 <ScannerScoreDetail
                   title={formatPatternLabel(primaryChartState(row))}
                   rows={[
@@ -1583,6 +1586,7 @@ export function ScannerPage() {
                   rows={qualityDetailRows(row, activeQualityWeights)}
                   footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
                 />
+                </details>
               </>
             );
           }}

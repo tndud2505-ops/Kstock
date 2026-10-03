@@ -578,7 +578,7 @@ export function PublicAnomalyWorkspace({
           aria-label="공매도 정렬 기준"
           onChange={(event) => handleSort(event.target.value as SortKey)}
         >
-          <option value="riskScore">위험점수 / 추천 감점</option>
+          <option value="riskScore">위험점수</option>
           <option value="shortRatio">당일 공매도 거래량 비중</option>
           <option value="shortRatio5d">5일 평균 공매도 거래량 비중</option>
           <option value="shortRatio20d">20일 평균 공매도 거래량 비중</option>
@@ -752,7 +752,11 @@ export function PublicAnomalyWorkspace({
               />
             </label>
           )}
-          mobileSort={publicMobileSortControls}
+          mobileSort={<div className="mobile-list-toolbar">
+            {publicMobileSortControls}
+            <PublicInfoHint label="위험점수·추천 감점" detail={riskScoreHelp}>ⓘ</PublicInfoHint>
+            <span className="mobile-list-sort-state">{normalizedMaxPenalty <= 0 ? "감점 미적용" : `감점 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</span>
+          </div>}
           meta={<span>공매도 검색 결과 {rankedRows.length.toLocaleString("ko-KR")}종목</span>}
         />
       ) : (
@@ -864,22 +868,21 @@ export function PublicAnomalyWorkspace({
             </table>
           </div>
           <div className="anomaly-mobile-list" role={publicControls ? "group" : "list"} aria-label="공매도·대차 모바일 종목 목록">
-            {publicControls ? <div className="mobile-list-column-head"><span>{normalizedMaxPenalty <= 0 ? "종목 · 추천 감점 미적용" : "종목"}</span><PublicInfoHint label="위험점수" detail={riskScoreHelp}>위험점수 ⓘ</PublicInfoHint></div> : null}
             {visibleRows.map(({ row, riskScore, penalty }, index) => (
               publicControls ? (
                 <MobileResearchRow key={row.code} name={row.name || row.code} code={row.code}
-                  value={riskScoreLabel(riskScore)} valueLabel="위험점수"
+                  value={<>{riskScoreLabel(riskScore)}{sortKey !== "riskScore" ? <small className="mobile-research-value-label">위험점수</small> : null}</>} valueLabel="위험점수"
                   secondary={mobileObservation(row)}
                   status={row.short_component_status !== "observed" || normalizedMaxPenalty > 0 ? <>{row.short_component_status !== "observed" ? <span>{dataStatus(row)}</span> : null}{normalizedMaxPenalty > 0 ? <span>{penaltyLabel(penalty, normalizedMaxPenalty)}</span> : null}</> : undefined}
                   action={renderStockLink({ to: `/stocks/${row.code}`, className: "anomaly-mobile-detail-link", children: <>상세 차트 <span aria-hidden="true">→</span></> })}>
                   <dl className="anomaly-mobile-observation-grid" aria-label="주요 공매도·대차 관측값">
-                    <div><dt><PublicInfoHint label="당일 공매도 거래량" detail={shortRatioHelp}>당일 거래량</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio, 2)}</dd><small>{shortQuantityLabel(row.short_trade_qty) || "수량 미집계"}</small></div>
+                    <div><dt><PublicInfoHint label="당일 공매도 거래량" detail={shortRatioHelp}>당일 비중</PublicInfoHint></dt><dd><strong>{percentLabel(row.short_trade_ratio, 2)}</strong><small>{shortQuantityLabel(row.short_trade_qty)?.replace(/^공매도 /, "") || "수량 미집계"}</small></dd></div>
                     <div><dt><PublicInfoHint label="5일 평균 공매도 거래량" detail={shortRatio5dHelp}>5일 평균</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio_5d, 2)}</dd></div>
                     <div><dt><PublicInfoHint label="20일 평균 공매도 거래량" detail={shortRatio20dHelp}>20일 평균</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio_20d, 2)}</dd></div>
                     <div><dt><PublicInfoHint label="공매도 거래대금 비중" detail={shortValueRatioHelp}>거래대금 비중</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_value_ratio, 2)}</dd></div>
-                    <div><dt><PublicInfoHint label="당일 공매도 거래대금" detail={shortValueAmountHelp}>당일 거래대금</PublicInfoHint></dt><dd>{tradeValueLabel(row.short_trade_value_krw) || "미집계"}</dd></div>
-                    <div><dt><PublicInfoHint label="공매도 거래대금 40일 대비" detail={shortValueMultipleHelp}>40일 대비</PublicInfoHint></dt><dd>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</dd><small>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)}` : "평균 미집계"}</small></div>
-                    <div><dt><PublicInfoHint label="대차잔고 5일 변화" detail={loanChangeHelp}>대차잔고 5일</PublicInfoHint></dt><dd>{loanChangeLabel(row)}</dd><small>{loanBalanceLabel(row.loan_balance) || "잔고 미집계"}</small></div>
+                    <div><dt><PublicInfoHint label="당일 공매도 거래대금" detail={shortValueAmountHelp}>당일 거래대금</PublicInfoHint></dt><dd>{tradeValueLabel(row.short_trade_value_krw)?.replace(/^공매도 /, "") || "미집계"}</dd></div>
+                    <div><dt><PublicInfoHint label="공매도 거래대금 40일 대비" detail={shortValueMultipleHelp}>40일 대비</PublicInfoHint></dt><dd><strong>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</strong><small>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)?.replace(/^공매도 /, "")}` : "평균 미집계"}</small></dd></div>
+                    <div><dt><PublicInfoHint label="대차잔고 5일 변화" detail={loanChangeHelp}>대차잔고 5일</PublicInfoHint></dt><dd><strong>{loanChangeLabel(row)}</strong><small>{loanBalanceLabel(row.loan_balance) || "잔고 미집계"}</small></dd></div>
                   </dl>
                 </MobileResearchRow>
               ) : (

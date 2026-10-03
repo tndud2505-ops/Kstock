@@ -19,12 +19,12 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
         self.assertIn('valueLabel="관계점수"', source)
         self.assertIn('scoreFor(row)?.toFixed(1)', source)
 
-    def test_anomaly_uses_two_by_three_observation_grid(self) -> None:
+    def test_anomaly_preserves_observations_in_mobile_detail(self) -> None:
         source = (ROOT / "ui-shared/components/PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
         self.assertIn("anomaly-mobile-observation-grid", source)
         self.assertNotIn("anomaly-mobile-observation-strip", source)
         for label, mobile_label in (
-            ("당일 공매도 거래량", "당일 거래량"),
+            ("당일 공매도 거래량", "당일 비중"),
             ("5일 평균 공매도 거래량", "5일 평균"),
             ("20일 평균 공매도 거래량", "20일 평균"),
             ("공매도 거래대금 비중", "거래대금 비중"),

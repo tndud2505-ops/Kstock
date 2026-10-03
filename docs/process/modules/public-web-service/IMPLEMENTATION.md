@@ -27,7 +27,14 @@ The earlier `kstock-mobile-ui-proposal.html` is historical. Public mobile lists
 share `MobileResearchRow`: identity, comparison value, and the primary condition
 precede inline observations and the chart link. Header, search, sorting and
 column labels use compact rows; routine result-count copy is omitted. Freshness,
-loading, errors and missing observations remain available. Desktop tables retain
+loading, errors and missing observations remain available. Sort, help and the
+recommendation-deduction state share one mobile row; duplicated column captions
+are omitted. Expanded observations use label/value lines with smaller secondary
+amounts; summaries already covered by those lines collapse while a row is open.
+The public industry-to-lead/lag shortcut is removed. Search expansion shows score
+composition first and retains secondary chart/quality metrics in a nested
+disclosure. Industry candidate period, flow and stability observations follow
+the same label/value pattern, with explanation in accessible help. Desktop tables retain
 their layout and search/return state stays in the existing router path.
 
 Industry overview restores five-period bars for actual industry average return
