@@ -89,7 +89,9 @@ const mobilePrimaryNavItems = primaryNavItems.map((item) => ({
 const mobileMoreItems = [
   { to: "/about", label: "소개" },
   { to: "/contact", label: "문의" },
-  { to: "/disclaimer", label: "유의" },
+  { to: "/disclaimer", label: "투자 유의사항" },
+  { to: "/privacy", label: "개인정보 처리방침" },
+  { to: "/terms", label: "이용약관" },
 ];
 
 const footerLinks = [
@@ -109,6 +111,12 @@ const footerLinks = [
     ],
   },
 ];
+
+function MobileNavIcon({ route }: { route: string }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {route === "/" ? <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></> : route === "/rs" ? <path d="m3 17 6-8 6 4 6-9" /> : route === "/anomaly" ? <path d="M5 20V11M12 20V4M19 20V8" /> : route === "/longterm" ? <><rect x="3" y="3" width="6" height="6" rx="1" /><rect x="15" y="3" width="6" height="6" rx="1" /><rect x="3" y="15" width="6" height="6" rx="1" /><rect x="15" y="15" width="6" height="6" rx="1" /></> : <><circle cx="4" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="20" cy="12" r="1" /></>}
+  </svg>;
+}
 
 export function AppLayout() {
   const location = useLocation();
@@ -166,6 +174,7 @@ export function AppLayout() {
   );
   const isScannerRoute = location.pathname === "/";
   const activeNavItems = primaryNavItems;
+  const mobilePageTitle = location.pathname === "/" ? "종목검색" : location.pathname === "/rs" ? "선행·후행" : location.pathname === "/anomaly" ? "공매도" : location.pathname === "/longterm" ? "산업" : "";
   const bodyClassName = [
     "public-body",
     isScannerRoute ? "is-scanner-route" : "",
@@ -225,7 +234,7 @@ export function AppLayout() {
   }, [isMobileMoreOpen]);
 
   return (
-    <div className="public-shell">
+    <div className={`public-shell${/^\/stocks\/[0-9]{6}$/.test(location.pathname) ? " is-stock-chart-route" : ""}`}>
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
@@ -254,6 +263,7 @@ export function AppLayout() {
           profileFingerprint={parameterProfileFingerprint}
         />
       </header>
+      {mobilePageTitle ? <h1 className="public-mobile-page-heading">{mobilePageTitle}</h1> : null}
       {showAd && !isDesktopAdVisible ? (
         <KakaoAdFitInlineBanner
           key={`compact:${location.pathname}`}
@@ -276,7 +286,7 @@ export function AppLayout() {
               aria-current={isMobileActive ? "page" : undefined}
               className={isMobileActive ? "is-active" : undefined}
             >
-              <span aria-hidden="true">{item.short}</span>
+              <MobileNavIcon route={item.to} />
               <strong>{item.mobileLabel}</strong>
             </Link>
           )})}
@@ -290,12 +300,13 @@ export function AppLayout() {
             aria-controls="public-mobile-more-menu"
             onClick={() => setIsMobileMoreOpen((current) => !current)}
           >
-            <span aria-hidden="true">•••</span>
+            <MobileNavIcon route="more" />
             <strong>더보기</strong>
           </button>
         </nav>
         {isMobileMoreOpen ? (
           <nav id="public-mobile-more-menu" className="public-mobile-more-menu" aria-label="추가 메뉴">
+            <PublicParameterSettings defaults={deployedParameterSettings} profileFingerprint={parameterProfileFingerprint} />
             {mobileMoreItems.map((item) => (
               <NavLink key={item.to} to={item.to} onClick={() => setIsMobileMoreOpen(false)}>
                 {item.label}

@@ -1,3 +1,4 @@
+import { MobileResearchRow } from "./MobileResearchRow";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { DAILY_LEAD_LAG_SCORE_VERSION } from "../utils/dailyLeadLagScore";
@@ -266,14 +267,19 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
         </table>
       </div>
       <div className="daily-lead-lag-mobile" data-screen="lead-lag-mobile">
-        {visibleRows.map((row) => <article key={row.code} className="daily-lead-lag-mobile-row">
-          <header><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><span>{row.code} · {industryLabel(row)}</span></div><div className="daily-lead-lag-score"><PublicInfoHint label="관계점수" detail={DAILY_LEAD_LAG_HELP.score}><span className="daily-lead-lag-mobile-score-label">관계점수</span><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></PublicInfoHint></div></header>
-          <dl className="daily-lead-lag-mobile-grid">
-            <div><dt><PublicInfoHint label="선행주" detail={DAILY_LEAD_LAG_HELP.leader}>선행주</PublicInfoHint></dt><dd>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</dd></div>
-            <div><dt><PublicInfoHint label="시차" detail={DAILY_LEAD_LAG_HELP.lag}>시차</PublicInfoHint></dt><dd>{lagLabel(row)}</dd></div>
-            <div><dt><PublicInfoHint label="현재 단계" detail={DAILY_LEAD_LAG_HELP.status}>현재 단계</PublicInfoHint></dt><dd>{statusLabel(row)}</dd></div>
+        <div className="mobile-list-column-head"><span>종목 · 선행 관계</span><PublicInfoHint label="관계점수" detail={DAILY_LEAD_LAG_HELP.score}>관계점수 ⓘ</PublicInfoHint></div>
+        {visibleRows.map((row) => <MobileResearchRow key={row.code} name={row.name || row.code}
+          value={scoreFor(row)?.toFixed(1) ?? "미관측"} valueLabel="관계점수"
+          secondary={<>{leaderLabel(row)} {isLeader(row) ? "기준주" : `선행 · ${lagLabel(row)}`}</>}
+          status={statusLabel(row)} action={<a href={`/stocks/${row.code}`}>상세 차트 <span aria-hidden="true">→</span></a>}>
+          <dl className="mobile-research-metrics">
+            <div><dt>종목코드</dt><dd>{row.code}</dd></div>
+            <div><dt>업종</dt><dd>{industryLabel(row)}</dd></div>
+            <div><dt><PublicInfoHint label="선행주" detail={DAILY_LEAD_LAG_HELP.leader}>선행주 ⓘ</PublicInfoHint></dt><dd>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</dd></div>
+            <div><dt><PublicInfoHint label="시차" detail={DAILY_LEAD_LAG_HELP.lag}>시차 ⓘ</PublicInfoHint></dt><dd>{lagLabel(row)}</dd></div>
+            <div><dt><PublicInfoHint label="현재 단계" detail={DAILY_LEAD_LAG_HELP.status}>현재 단계 ⓘ</PublicInfoHint></dt><dd>{statusLabel(row)}</dd></div>
           </dl>
-        </article>)}
+        </MobileResearchRow>)}
       </div>
       <PublicPagination pageIndex={safePage} pageCount={pageCount} onSelect={setPageIndex} label="선행·후행 페이지 이동" />
     </>}

@@ -148,3 +148,7 @@ These are proposal or comparison artifacts, not evergreen operator guides:
   has been produced and checked without network access. For ordinary repository
   use, keep relative guide links intact and verify the CDN-backed deck in a
   connected browser before sharing.
+
+## Mobile UI design reference (2026-10-03)
+
+- [kstock-mobile-ui-proposal.html](kstock-mobile-ui-proposal.html): approved mobile information layout and interactive concept; example data only. The actual site uses saved public observations. Current interaction and field contracts are in `../docs/process/modules/public-web-service/IMPLEMENTATION.md`.

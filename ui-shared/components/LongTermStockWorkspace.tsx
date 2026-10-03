@@ -8,6 +8,7 @@ import { PublicPagination, PUBLIC_LIST_PAGE_SIZE } from "./PublicPagination";
 import { EmptyState } from "./EmptyState";
 import { buildIndustryRows, buildTrendState, LongTermIndustryExplorer, renderSelectedIndustryFlow } from "./LongTermIndustryExplorer";
 import { PublicInfoHint } from "./PublicInfoHint";
+import { MobileResearchRow } from "./MobileResearchRow";
 import { ResizableGridHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 const LONGTERM_SCORE_WEIGHTS = {
@@ -713,39 +714,27 @@ function renderMobileCandidateRow(
 
 function renderPublicMobileCandidateRow(
   candidate: PublicLongTermCandidate,
+  trendLabel: string,
+  sortKey: StockSortKey,
   candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string,
 ) {
   const href = candidateHrefBuilder?.(candidate);
-  const periods = [
-    { label: "3M", value: numberValue(candidate.industry_excess_return_3m_pct) },
-    { label: "1M", value: numberValue(candidate.industry_excess_return_1m_pct) },
-  ].filter((item): item is { label: string; value: number } => item.value !== null);
-  const content = (
-    <>
-      <span className="longterm-mobile-compact-identity">
-        <strong>{candidate.name || candidate.code}</strong>
-        <small>{candidate.code}</small>
-      </span>
-      <span className="longterm-mobile-compact-periods" aria-label={`${candidate.name || candidate.code} 산업 평균 대비 수익률 차이`}>
-        {periods.map((item) => (
-          <span key={item.label} className={`is-${relativeValueTone(item.value)}`}>
-            <small>{item.label}</small>
-            <strong>{formatSignedPercentPoint(item.value)}</strong>
-          </span>
-        ))}
-      </span>
-      <span className="longterm-mobile-compact-arrow" aria-hidden="true">›</span>
-    </>
-  );
-
-  return href ? (
-    <a className="longterm-mobile-candidate-row is-compact" href={href} key={candidate.code} aria-label={`${candidate.name || candidate.code} 상세 보기`}>
-      {content}
-    </a>
-  ) : (
-    <article className="longterm-mobile-candidate-row is-compact" key={candidate.code}>
-      {content}
-    </article>
+  const judgment = buildJudgmentMeta(candidate, trendLabel);
+  const stability = buildStabilityProfile(candidate);
+  const sortEvidence = sortKey === "stability"
+    ? `20일 평균 거래대금 ${formatMoneyKrw(candidate.avg_trading_value_20) ?? "미관측"}${numberValue(candidate.avg_trading_value_20) === null ? "" : "원"}`
+    : sortKey === "relative" ? `기간 종합 ${formatNumber(buildRelativeFlowProfile(candidate).score, 1)}점` : judgment.label;
+  return (
+    <MobileResearchRow key={candidate.code} name={candidate.name || candidate.code} code={candidate.code}
+      value={formatSignedPercentPoint(candidate.industry_excess_return_3m_pct) ?? "미관측"}
+      valueLabel="3개월 산업 평균 대비 차이" secondary={sortEvidence}
+      action={href ? <a href={href} aria-label={`${candidate.name || candidate.code} 상세 차트`}>상세 차트 <span aria-hidden="true">→</span></a> : undefined}>
+      <dl className="mobile-research-metrics">
+        {COMPARISON_HORIZONS.map(horizon => <div key={horizon.label}><dt>{horizon.label} 산업 평균 대비</dt><dd>{formatSignedPercentPoint(candidate[horizon.excessKey]) ?? "미관측"}</dd></div>)}
+      </dl>
+      {renderJudgmentCell(candidate, trendLabel)}
+      {renderEvidenceCell(stability.label ? `안정성 ${stability.label}` : null, stability.keywords.join(" · "), stability.detail)}
+    </MobileResearchRow>
   );
 }
 
@@ -825,9 +814,10 @@ function CandidateTable({
         </div>
       </div>
       <div className="longterm-mobile-candidate-list">
+        {compactPublicMobile ? <div className="mobile-list-column-head"><span>종목</span><PublicInfoHint label="3개월 산업 대비" detail={LONGTERM_STOCK_COLUMN_HELP.relative}>3개월 산업 대비</PublicInfoHint></div> : null}
         {candidates.map((candidate) => (
           compactPublicMobile
-            ? renderPublicMobileCandidateRow(candidate, candidateHrefBuilder)
+            ? renderPublicMobileCandidateRow(candidate, trendLabel, sortKey, candidateHrefBuilder)
             : renderMobileCandidateRow(candidate, trendLabel, candidateHrefBuilder)
         ))}
       </div>
@@ -1019,7 +1009,7 @@ export function LongTermStockWorkspace({
   }
 
   return (
-    <section className="longterm-stock-workspace">
+    <section className={`longterm-stock-workspace${publicControls && selectedIndustry ? " has-mobile-industry-selection" : ""}`}>
       <div className="longterm-workspace-shell">
         {longTermDataAsOf || !showSnapshotTimestamp ? (
           <PublicPageSummary><p className="workspace-context-stamp">
@@ -1035,6 +1025,10 @@ export function LongTermStockWorkspace({
             {longTermIsStale ? <span> · 지연 데이터</span> : null}
           </p></PublicPageSummary>
         ) : null}
+        {publicControls ? <div className="public-mobile-list-meta longterm-mobile-meta">
+          <span>{selectedIndustry ? `검색 결과 ${formatInteger(sortedFilteredCandidates.length)}종목` : "산업별 흐름"}{longTermIsStale ? " · 지연 데이터" : ""}</span>
+          <PublicInfoHint label="장기점수 구성" detail="산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.">점수 기준 ⓘ</PublicInfoHint>
+        </div> : null}
         <div className="longterm-industry-helper">
           {showIndustryExplorer ? (
             <LongTermIndustryExplorer
@@ -1068,7 +1062,7 @@ export function LongTermStockWorkspace({
                     산업군 분류가 확정되지 않은 종목은 산업군 흐름 비교 차트를 생략합니다.
                   </p>
                 ) : (
-                  renderSelectedIndustryFlow(selectedIndustryFlowRow, { showLabel: false, showSummary: true })
+                  renderSelectedIndustryFlow(selectedIndustryFlowRow, { showLabel: false, showSummary: true, mobileValues: publicControls })
                 )}
                 <div className="longterm-stock-mobile-toolbar" role="search">
                   <label className="longterm-stock-search-field">

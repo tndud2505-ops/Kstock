@@ -187,58 +187,11 @@ function mobileIndustryFilterForState(state: string) {
 
 function renderMobileIndustryReturn(row: IndustryHelperRow) {
   const value = numberValue(row.industryReturn3m);
-  if (value === null) return null;
   return (
-    <span className={`longterm-mobile-industry-return is-${signedTone(value)}`} aria-label={`${row.industry} 3개월 산업 평균수익률 ${formatSignedIndustryReturn(value)}`}>
+    <span className={`longterm-mobile-industry-return is-${value === null ? "empty" : signedTone(value)}`} aria-label={`${row.industry} 3개월 산업 평균수익률`}>
       <small>3개월 평균</small>
-      <strong>{formatSignedIndustryReturn(value)}</strong>
+      <strong>{value === null ? "미관측" : formatSignedIndustryReturn(value)}</strong>
     </span>
-  );
-}
-
-function renderMobileIndustryChart(row: IndustryHelperRow) {
-  const values = [
-    { label: "12M", value: numberValue(row.industryReturn12m) },
-    { label: "6M", value: numberValue(row.industryReturn6m) },
-    { label: "3M", value: numberValue(row.industryReturn3m) },
-    { label: "1M", value: numberValue(row.industryReturn1m) },
-    { label: "5D", value: numberValue(row.industryReturn5d) },
-  ];
-  const observed = values.flatMap((item) => (item.value === null ? [] : [item.value]));
-  if (observed.length < 2) {
-    return <span className="longterm-mobile-industry-chart is-empty" aria-label={`${row.industry} 기간별 수익률 데이터 부족`} />;
-  }
-
-  const baselineY = 18;
-  const maxMagnitude = Math.max(...observed.map((value) => Math.abs(value)), 1);
-  const chartLabel = values
-    .map((item) => `${item.label} ${formatSignedIndustryReturn(item.value) || "미관측"}`)
-    .join(", ");
-
-  return (
-    <svg
-      className="longterm-mobile-industry-chart"
-      viewBox="0 0 116 36"
-      role="img"
-      aria-label={`${row.industry} 기간별 수익률 비교: ${chartLabel}`}
-    >
-      <line className="longterm-mobile-industry-chart-baseline" x1="2" y1={baselineY} x2="114" y2={baselineY} />
-      {values.map((item, index) => {
-        if (item.value === null) return null;
-        const height = Math.max(1.5, (Math.abs(item.value) / maxMagnitude) * 14);
-        return (
-          <rect
-            key={item.label}
-            className={`is-${signedTone(item.value)}`}
-            x={5 + index * 23}
-            y={item.value >= 0 ? baselineY - height : baselineY}
-            width="9"
-            height={height}
-            rx="1"
-          />
-        );
-      })}
-    </svg>
   );
 }
 
@@ -302,6 +255,7 @@ export function renderSelectedIndustryFlow(
   options?: {
     showLabel?: boolean;
     showSummary?: boolean;
+    mobileValues?: boolean;
   },
 ) {
   if (!row) return null;
@@ -335,7 +289,7 @@ export function renderSelectedIndustryFlow(
 
   return (
     <div
-      className={`longterm-selected-industry-flow is-in-analysis${showLabel ? "" : " is-compact"}${showSummary ? " has-summary" : ""}`}
+      className={`longterm-selected-industry-flow is-in-analysis${showLabel ? "" : " is-compact"}${showSummary ? " has-summary" : ""}${options?.mobileValues ? " has-mobile-values" : ""}`}
       aria-label={row.industry}
     >
       {showSummary ? (
@@ -350,6 +304,7 @@ export function renderSelectedIndustryFlow(
         </div>
       ) : null}
       <div className="longterm-selected-flow-body">
+        {options?.mobileValues ? <dl className="longterm-selected-flow-mobile-values" aria-label="산업 평균 기간별 수익률">{SELECTED_INDUSTRY_FLOW_HORIZONS.map(horizon => <div key={horizon.label}><dt>{horizon.label}</dt><dd>{formatSignedIndustryReturn(numberValue(row[horizon.key])) || "미관측"}</dd></div>)}</dl> : null}
         <svg className="longterm-selected-flow-chart" viewBox="0 0 300 122" role="img" aria-label={row.industry}>
           <line className="longterm-selected-flow-zero" x1="18" y1={zeroY} x2="286" y2={zeroY} />
           <path className="longterm-selected-flow-area" d={areaPath} />
@@ -901,7 +856,6 @@ export function LongTermIndustryExplorer({
       >
         <span className="longterm-mobile-industry-name"><strong>{row.industry}</strong></span>
         <span className={`longterm-mobile-industry-state is-${row.trendTone}`}>{mobileIndustryFilterForState(row.trendLabel)}</span>
-        {renderMobileIndustryChart(row)}
         {renderMobileIndustryReturn(row)}
         <span className="longterm-mobile-industry-arrow" aria-hidden="true">›</span>
       </button>
@@ -918,16 +872,12 @@ export function LongTermIndustryExplorer({
               setMobileTrendFilter(filter?.label ?? null);
               setMobilePageIndex(0);
               setIndustryPageIndex(0);
-              if (filter) {
-                const nextMobileRow = allRows.find(row => row.samples.length > 0 && filter.states.includes(row.trendLabel as never));
-                if (nextMobileRow) onSelectIndustry?.(nextMobileRow.groupKey);
-              }
             }}>
               <option value="">전체</option>
               {MOBILE_INDUSTRY_FILTERS.map(filter => <option key={filter.label} value={filter.label}>{filter.label}</option>)}
             </select>
           </label>
-          <div className="longterm-mobile-industry-list" role="list" aria-label="산업군 선택 목록">
+          <div className="longterm-mobile-industry-list" role="group" aria-label="산업군 선택 목록">
             {renderTargetMobileIndustryRows()}
           </div>
           {!visibleMobileRows.length ? <p className="longterm-mobile-industry-empty">현재 흐름에 해당하는 산업군이 없습니다.</p> : null}

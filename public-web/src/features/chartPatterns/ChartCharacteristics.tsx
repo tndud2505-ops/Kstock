@@ -23,12 +23,16 @@ export function chartCharacteristics(analysis: PatternAnalysis<PatternObservatio
   return groups;
 }
 
-export function ChartCharacteristics({ analysis, facts, options, loading = false }: {
-  analysis?: PatternAnalysis<PatternObservation>; facts?: ChartFacts; options: PatternOptions; loading?: boolean;
+export function ChartCharacteristics({ analysis, facts, options, loading = false, compact = false }: {
+  analysis?: PatternAnalysis<PatternObservation>; facts?: ChartFacts; options: PatternOptions; loading?: boolean; compact?: boolean;
 }) {
   const groups = chartCharacteristics(analysis, facts, options);
   const representative = groups.flatMap((group) => group.items)[0];
   const unavailable = !analysis || analysis.status !== "ok";
+  if (compact) {
+    const items = groups.flatMap(group => group.items);
+    return <span className="scanner-mobile-characteristic">{representative?.label || (loading ? "불러오는 중" : unavailable ? "분석 자료 확인 필요" : "")}{items.length > 1 ? <small> +{items.length - 1}</small> : null}</span>;
+  }
   return <PublicInfoHint label="차트 특징" detail={<div className="chart-characteristics-help">
     {groups.map((group) => <section key={group.label}>
       <strong>{group.label}</strong>

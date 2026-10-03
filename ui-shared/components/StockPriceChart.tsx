@@ -1,3 +1,4 @@
+import { anchoredChartViewport } from "./chartViewport";
 import {
   useEffect,
   useId,
@@ -408,7 +409,7 @@ export function StockPriceChart({
   const chartSvgRef = useRef<SVGSVGElement | null>(null);
   const dragStartRef = useRef<{ x: number; offset: number } | null>(null);
   const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
-  const pinchRef = useRef<{ distance: number; count: number } | null>(null);
+  const pinchRef = useRef<{ distance: number; count: number; anchorIndex: number } | null>(null);
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
   const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showVolume, showBands ? technicalValues : undefined), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showVolume, showBands, technicalValues]);
@@ -754,6 +755,13 @@ export function StockPriceChart({
 
   const annotationId = () => `chart-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
+  const plotFraction = (clientX: number) => {
+    const rect = chartSvgRef.current?.getBoundingClientRect();
+    if (!rect?.width) return 0.5;
+    const x = (clientX - rect.left) / rect.width * width;
+    return clamp((x - PADDING.left) / (width - PADDING.left - PADDING.right), 0, 1);
+  };
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!chartView) return;
     if (annotationTool === "navigate" && (event.target as Element).closest(".chart-indicator-svg")) {
@@ -763,10 +771,14 @@ export function StockPriceChart({
       touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const points = [...touchPointersRef.current.values()];
       if (points.length === 2) {
-        pinchRef.current = { distance: Math.max(1, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y)), count: chartView.shownCount };
+        const fraction = plotFraction((points[0].x + points[1].x) / 2);
+        pinchRef.current = {
+          distance: Math.max(1, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y)), count: chartView.shownCount,
+          anchorIndex: totalCandles - chartView.shownCount - offsetFromEnd + fraction * chartView.shownCount - 0.5,
+        };
         dragStartRef.current = null;
         dragMovedRef.current = true;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        touchPointersRef.current.forEach((_point, pointerId) => event.currentTarget.setPointerCapture(pointerId));
         return;
       }
     }
@@ -784,7 +796,9 @@ export function StockPriceChart({
       return;
     }
     dragStartRef.current = { x: event.clientX, offset: offsetFromEnd };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // Evidence stays tappable; a second finger or a drag takes ownership of the gesture.
+    const touchEvidence = event.pointerType === "touch" && (event.target as Element).closest('.chart-evidence-label[role="button"], .chart-pattern-overlay circle');
+    if (!touchEvidence) event.currentTarget.setPointerCapture(event.pointerId);
   };
 
   const nearestDateFromPointer = (clientX: number) => {
@@ -800,7 +814,10 @@ export function StockPriceChart({
       const points = [...touchPointersRef.current.values()];
       if (pinchRef.current && points.length >= 2) {
         const distance = Math.max(1, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y));
-        setVisibleCount(clamp(Math.round(pinchRef.current.count * pinchRef.current.distance / distance), MIN_VISIBLE, maxVisible));
+        const count = clamp(Math.round(pinchRef.current.count * pinchRef.current.distance / distance), MIN_VISIBLE, maxVisible);
+        const next = anchoredChartViewport(totalCandles, count, pinchRef.current.anchorIndex, plotFraction((points[0].x + points[1].x) / 2));
+        setVisibleCount(next.count);
+        setOffsetFromEnd(next.offset);
         return;
       }
     }
@@ -812,9 +829,12 @@ export function StockPriceChart({
     }
     const dragStart = dragStartRef.current;
     if (!dragStart || !chartView) return;
-    if (Math.abs(dragStart.x - event.clientX) > DRAG_THRESHOLD_PX) dragMovedRef.current = true;
+    if (Math.abs(dragStart.x - event.clientX) > DRAG_THRESHOLD_PX) {
+      dragMovedRef.current = true;
+      if (event.pointerType === "touch") event.currentTarget.setPointerCapture(event.pointerId);
+    }
     const svgScale = (chartSvgRef.current?.getBoundingClientRect().width ?? width) / width;
-    const bars = Math.round((dragStart.x - event.clientX) / (chartView.candleHitWidth * svgScale));
+    const bars = Math.round((event.clientX - dragStart.x) / (chartView.candleHitWidth * svgScale));
     setOffsetFromEnd(clamp(dragStart.offset + bars, 0, chartView.maxOffset));
   };
 
@@ -975,21 +995,22 @@ export function StockPriceChart({
               {chartType === "highLow" ? <label className="chart-type-setting"><input type="checkbox" checked={showRangeLabels} onChange={(event) => setShowRangeLabels(event.currentTarget.checked)} />고가·저가 표시</label> : null}
             </div>
           </details>
-          {!workspaceMode ? <div className="segmented-control" role="tablist" aria-label="차트 구간">
+          <div className="segmented-control" role={workspaceMode ? "group" : "tablist"} aria-label="차트 구간">
             {supportedWindows.map((period) => (
               <button
                 key={period}
                 type="button"
-                role="tab"
-                aria-selected={period === activePeriod}
+                role={workspaceMode ? undefined : "tab"}
+                aria-selected={workspaceMode ? undefined : period === activePeriod}
+                aria-pressed={workspaceMode ? period === activePeriod : undefined}
                 className={period === activePeriod ? "is-active" : ""}
                 onClick={() => onPeriodChange(period)}
               >
-                {period}일
+                {period}{workspaceMode ? "봉" : "일"}
               </button>
             ))}
-          </div> : null}
-          {!workspaceMode && chartView ? (
+          </div>
+          {chartView ? (
             <div className="chart-quick-actions" aria-label="차트 확대 축소">
               <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("in")} disabled={visibleCount <= MIN_VISIBLE} aria-label="차트 확대" title="확대">
                 +
@@ -997,6 +1018,7 @@ export function StockPriceChart({
               <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("out")} disabled={visibleCount >= maxVisible} aria-label="차트 축소" title="축소">
                 −
               </button>
+              {workspaceMode ? <button type="button" className="chart-reset-button" onClick={() => { setOffsetFromEnd(0); setVisibleCount(maxVisible); setSelectedCandleDate(null); }} aria-label="최신 구간으로 초기화">최근</button> : null}
             </div>
           ) : null}
           <details className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
@@ -1216,7 +1238,7 @@ export function StockPriceChart({
                   {mark.circle ? <circle style={{ fill: mark.kind === "crossing" ? "white" : mark.color, stroke: mark.detailLabel ? "transparent" : mark.color, strokeWidth: mark.detailLabel ? 14 : mark.kind === "crossing" ? 2.5 : undefined }} cx={mark.point.x} cy={mark.point.y} r={mark.kind === "crossing" ? 6 : 3}
                     pointerEvents={workspaceMode ? "all" : undefined} tabIndex={workspaceMode ? 0 : undefined}
                     aria-label={workspaceMode ? mark.detailLabel || `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : undefined}
-                    onPointerDown={mark.detailLabel ? (event) => { event.stopPropagation(); event.currentTarget.focus(); } : undefined}
+                    onPointerDown={mark.detailLabel ? (event) => { if (event.pointerType !== "touch") event.stopPropagation(); event.currentTarget.focus(); } : undefined}
                     onPointerEnter={() => setHoveredMark(mark.markKey)} onPointerLeave={(event) => { if (!mark.detailLabel || event.currentTarget !== document.activeElement) setHoveredMark(null); }}
                     onFocus={() => setHoveredMark(mark.markKey)} onBlur={() => setHoveredMark(null)}><title>{mark.detailLabel || (mark.kind === "crossing" ? `${mark.label} · 일봉 사이 선 교차 위치` : `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원`)}</title></circle> : null}
                   {mark.showLabel ? <>
@@ -1224,7 +1246,7 @@ export function StockPriceChart({
                   <g className={`chart-evidence-label${mark.slopeButton ? " is-action" : ""}`} role={mark.slopeButton ? "button" : undefined} tabIndex={mark.slopeButton ? 0 : undefined}
                     aria-label={mark.slopeButton ? `${observedOverlay.slope?.period}일 회귀선 기울기 확대 설명` : undefined}
                     pointerEvents={mark.slopeButton ? "all" : "none"}
-                    onPointerDown={mark.slopeButton ? (event) => event.stopPropagation() : undefined}
+                    onPointerDown={mark.slopeButton ? (event) => { if (event.pointerType !== "touch") event.stopPropagation(); } : undefined}
                     onClick={mark.slopeButton ? (event) => { event.stopPropagation(); if (observedOverlay.slope && observedOverlay.slopeTriangle) setSlopeDetail({ id: observedOverlay.id, slope: observedOverlay.slope, steps: observedOverlay.slopeTriangle.steps }); } : undefined}
                     onKeyDown={mark.slopeButton ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); if (observedOverlay.slope && observedOverlay.slopeTriangle) setSlopeDetail({ id: observedOverlay.id, slope: observedOverlay.slope, steps: observedOverlay.slopeTriangle.steps }); } } : undefined}>
                     <rect x={mark.labelX} y={mark.labelY} width={mark.labelWidth} height={mark.labelHeight} />

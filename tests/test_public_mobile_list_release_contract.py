@@ -12,11 +12,11 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
         source = (ROOT / "ui-shared/components/DailyLeadLagWorkspace.tsx").read_text(encoding="utf-8")
         self.assertIn('data-screen="lead-lag-mobile"', source)
         self.assertIn('aria-label="선행·후행 정렬 기준"', source)
-        self.assertIn("daily-lead-lag-mobile-grid", source)
+        self.assertIn("<MobileResearchRow", source)
         for label in ("선행주", "시차", "현재 단계"):
             self.assertIn(f'label="{label}"', source)
-            self.assertIn(f">{label}</PublicInfoHint>", source)
-        self.assertIn('className="daily-lead-lag-score"', source)
+            self.assertIn(f">{label} ⓘ</PublicInfoHint>", source)
+        self.assertIn('valueLabel="관계점수"', source)
         self.assertIn('scoreFor(row)?.toFixed(1)', source)
 
     def test_anomaly_uses_two_by_three_observation_grid(self) -> None:
@@ -37,23 +37,24 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
         self.assertIn("당일 체결 수량", source)
         self.assertIn("당일 전체 거래대금", source)
 
-    def test_industry_rows_use_discrete_period_bars(self) -> None:
+    def test_industry_overview_keeps_return_and_detail_keeps_periods(self) -> None:
         source = (ROOT / "ui-shared/components/LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
-        self.assertIn("longterm-mobile-industry-chart", source)
-        self.assertIn("기간별 수익률 비교", source)
-        self.assertIn("<rect", source)
+        self.assertNotIn("renderMobileIndustryChart", source)
+        self.assertIn("renderSelectedIndustryFlow", source)
+        self.assertIn("3개월 평균", source)
         self.assertNotIn("longterm-mobile-industry-sparkline", source)
 
-    def test_public_candidates_are_compact_mobile_links(self) -> None:
+    def test_public_candidates_keep_comparison_units_and_detail_link(self) -> None:
         source = (ROOT / "ui-shared/components/LongTermStockWorkspace.tsx").read_text(encoding="utf-8")
         self.assertIn("renderPublicMobileCandidateRow", source)
-        self.assertIn("longterm-mobile-candidate-row is-compact", source)
-        self.assertIn("longterm-mobile-compact-periods", source)
+        self.assertIn("<MobileResearchRow", source)
+        self.assertIn("formatSignedPercentPoint", source)
+        self.assertIn("sortEvidence", source)
 
     def test_industry_page_has_no_duplicate_quick_navigation(self) -> None:
         page = (ROOT / "public-web/src/pages/public/LongTermPage.tsx").read_text(encoding="utf-8")
         css = (ROOT / "public-web/src/styles/global.css").read_text(encoding="utf-8")
-        self.assertIn("longterm-mobile-page-title", page)
+        self.assertIn("longterm-mobile-detail-heading", page)
         self.assertNotIn("longterm-mobile-quick-nav", page)
         self.assertNotIn(".longterm-mobile-quick-nav", css)
 

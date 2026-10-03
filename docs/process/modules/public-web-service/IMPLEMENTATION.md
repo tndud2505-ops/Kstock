@@ -19,6 +19,36 @@ and Gateway processes stay outside this site.
 
 ## Site Structure
 
+### Unified mobile research UI (2026-10-03)
+
+The approved concept is `project-communication/kstock-mobile-ui-proposal.html`
+(example data only). Public mobile lists share `MobileResearchRow`: identity,
+comparison value, and the primary condition/status precede an inline disclosure
+for observations, explanations, and the chart link. Desktop tables retain their
+layout. Search URL, selection evidence and return state remain in the existing
+router path. Non-default sorts expose their relevant value in the row.
+
+Industry overview rows show state and the actual 3-month average return (%),
+without the five-period miniature. Filters stay on the overview until a row is
+chosen. Industry detail retains the five-period comparison; stock differences
+use %p. Judgment, relative-flow and stability ordering use their original
+comparators, with the active criterion visible. Missing observations and any
+configured research deduction remain explicit. Shared browser-local comparison
+settings are available under mobile More; they do not change live trading.
+
+At widths up to 900px, the stock route owns the viewport and opens analysis,
+search evidence and information in a content-sized bottom dialog. It supports
+Escape, focus return/trapping and inert background controls. Panels stay mounted
+so each condition remains independent. Available 60/120/240-bar view controls
+respect actual saved history, with +/− and reset to latest. Pinch zoom retains
+the data index beneath the fingers; dragging right reveals older bars. Only the
+chart gesture surface disables native touch handling. The price header shows
+the source bar's close date. No data, scoring, signal or broker behavior changes.
+
+Verification and release receipts:
+`C:/DeVelop/KIWOM_Data/ui-review/2026-10-03/mobile-unified/`.
+
+
 The September 21 chart integration supersedes the browser-job workaround:
 the exporter produces saved analysis, scanner/detail share one hash-keyed summary,
 and missing/corrupt artifacts never invoke client detection. Analysis status and

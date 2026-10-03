@@ -81,7 +81,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "!chart?.static_fallback || period <= totalCandles",
             "!chart?.static_fallback || supportedWindows.includes(activePeriod)",
             "supportedWindows.map",
-            "aria-selected={period === activePeriod}",
+            "aria-pressed={workspaceMode ? period === activePeriod : undefined}",
         ):
             self.assertIn(token, chart)
         self.assertIn("static_fallback?: boolean;", stock_types)
@@ -93,7 +93,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         chart = STOCK_PRICE_CHART.read_text(encoding="utf-8")
 
         self.assertNotIn('role="application"', chart)
-        self.assertIn('className="chart-svg" role="img"', chart)
+        self.assertIn('className="chart-svg" role={', chart)
 
     def test_mobile_scanner_sort_and_compact_decision_rows_preserve_url_contract(self) -> None:
         scanner = SCANNER_PAGE.read_text(encoding="utf-8")
@@ -129,8 +129,8 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         for token in (
             'mobileVariant?: "standard" | "decision"',
             "mobileRankOffset?: number",
-            "mobile-result-decision-head",
-            "점수 구성",
+            "<MobileResearchRow",
+            "renderMobileExplanation?.(row, normalized)",
         ):
             self.assertIn(token, results)
 

@@ -62,6 +62,7 @@ export function PublicControlShell({
       ) : header}
       {mobileSort ? <div className="public-control-mobile-sort">{mobileSort}</div> : null}
       {children}
+      {summaryTarget && meta ? <div className="public-mobile-list-meta">{meta}</div> : null}
     </section>
   );
 }

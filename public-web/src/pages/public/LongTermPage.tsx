@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
@@ -26,7 +26,7 @@ export function LongTermPage() {
           : "국내 주식 업종별 흐름과 같은 업종의 종목을 비교합니다."}
         canonicalPath={requestedIndustry ? `/longterm/${requestedIndustry}` : "/longterm"}
       />
-      <h1 className="longterm-mobile-page-title">산업군</h1>
+      {requestedIndustry ? <div className="longterm-mobile-detail-heading"><Link to="/longterm" aria-label="산업 목록으로 돌아가기">←</Link><h1>{industryLabel}</h1></div> : null}
       <section className="longterm-route-shell">
         <LongTermStockWorkspace
           board={boardQuery.data}

@@ -1503,14 +1503,20 @@ export function ScannerPage() {
             return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "table")}</div>;
           }}
           renderMobileSummary={(row) => {
-            return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "mobile")}</div>;
+            const sortMetric = sortBy === "rs_score" ? rsDisplayScoreByCode.get(row.code)
+              : sortBy === "chart_type_score" ? chartTypeScoreByCode.get(row.code)
+              : sortBy === "quality_score" ? qualityScoreByCode.get(row.code)
+              : sortBy === "trend_structure_score" ? row.trend_structure_score
+              : sortBy === "anomaly_penalty" ? anomalyPenaltyByCode.get(row.code) : undefined;
+            return ["total_score", "user_score"].includes(sortBy)
+              ? <ChartCharacteristics compact analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />
+              : <span>{mobileSortLabels[sortBy] || formatSortLabel(sortBy)} {sortMetric == null ? "미관측" : `${formatNumber(sortMetric, 1)}점`}</span>;
           }}
           renderMobileBadge={(row) => {
             const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
             const penaltySource = anomalyPenaltyByCode.get(row.code);
             return (
               <>
-                <StatusBadge tone="info">{mobileSignalLabel(row.signal_state)}</StatusBadge>
                 {penaltySource == null ? <StatusBadge tone="muted">공매도 미관측</StatusBadge> : null}
                 {penaltySource != null && appliedDeduction > 0 ? (
                   <StatusBadge tone={anomalyPenaltyTone(penaltySource, anomalySettings.maxPenalty)}>
@@ -1547,6 +1553,7 @@ export function ScannerPage() {
             const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
             return (
               <>
+                <div className="scanner-mobile-evidence"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "mobile")}</div>
                 <p className="mobile-result-score-boundary">
                   현재 스냅샷의 비교·정렬값입니다. 매수 신호·상승확률·수익 예측이 아닙니다.
                 </p>

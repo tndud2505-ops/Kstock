@@ -6,6 +6,7 @@ import "./styles/global.css";
 import "./styles/rankingTables.css";
 import "../../ui-shared/styles/stockDetailV2.css";
 import "./styles/scannerFilters.css";
+import "./styles/mobileResearch.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

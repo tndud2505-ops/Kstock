@@ -331,7 +331,8 @@ export function PublicStockFullChartView({
     .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
     .slice(0, 8);
   const fromSearch = ["q", "industry", "pattern", "quick_pattern", "condition", "rule", "compare", "event"].some((key) => originalSearch.has(key)) || Boolean(originalOptions.kind || originalOptions.facts.length || originalOptions.setups.length);
-  const [infoOpen, setInfoOpen] = useState(true);
+  const [isMobileChart, setIsMobileChart] = useState(() => window.matchMedia("(max-width: 900px)").matches);
+  const [infoOpen, setInfoOpen] = useState(() => !window.matchMedia("(max-width: 900px)").matches);
   const [infoTab, setInfoTab] = useState<"info" | "analysis" | "results">(fromSearch ? "results" : "analysis");
   const railRef = useRef<HTMLElement>(null);
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
@@ -376,9 +377,36 @@ export function PublicStockFullChartView({
     setInfoTab(tab); setInfoOpen(true);
     requestAnimationFrame(() => {
       railRef.current?.querySelector<HTMLButtonElement>(`#stock-full-chart-${tab}-tab`)?.focus({ preventScroll: true });
-      if (window.innerWidth <= 900) railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
+
+  const closeRail = () => {
+    setInfoOpen(false);
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`.chart-workspace-actions [aria-controls="stock-full-chart-${infoTab}-panel"]`)?.focus({ preventScroll: true }));
+  };
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 900px)");
+    const change = () => { setIsMobileChart(media.matches); if (media.matches) setInfoOpen(false); };
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+  useEffect(() => {
+    if (!isMobileChart || !infoOpen) return;
+    const view = railRef.current?.closest(".stock-full-chart-view");
+    const background = view?.querySelectorAll<HTMLElement>(".stock-full-chart-header, .stock-full-chart-canvas, .public-chart-ad-container");
+    background?.forEach(element => element.setAttribute("inert", ""));
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); closeRail(); return; }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(railRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select, summary, [tabindex="0"]') ?? [])
+        .filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !railRef.current?.contains(document.activeElement))) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || !railRef.current?.contains(document.activeElement))) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { background?.forEach(element => element.removeAttribute("inert")); document.removeEventListener("keydown", onKey); };
+  }, [isMobileChart, infoOpen, infoTab]);
 
   const clampInfoRailWidth = (value: number) => Math.min(MAX_INFO_RAIL_WIDTH, Math.max(MIN_INFO_RAIL_WIDTH, Math.round(value)));
   const handleInfoRailPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -471,7 +499,7 @@ export function PublicStockFullChartView({
           <span className="stock-full-chart-brand"><span className="stock-full-chart-mark" aria-hidden="true">K</span><b>KSTOCK</b></span>
           <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기">
             <span aria-hidden="true">←</span>
-            종목검색
+            <span className="stock-full-chart-exit-label">목록</span>
           </button>
           <div className="stock-full-chart-meta">
             <strong>{detail?.name || chart?.name || code}</strong>
@@ -484,6 +512,7 @@ export function PublicStockFullChartView({
                 {movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%
               </span>
             ) : null}
+            <small className="stock-full-chart-date">{displayPatternDate(latest?.date)} 종가</small>
           </div>
         </div>
       </header>
@@ -508,7 +537,7 @@ export function PublicStockFullChartView({
                 focusedOverlayId={visibleFocus}
                 onLineColorsChange={setEvidenceLineColors}
                 onFocusOverlay={setFocusedOverlayId}
-                toolbarActions={!infoOpen ? <>
+                toolbarActions={!infoOpen || isMobileChart ? <>
                   <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과 · {searchEvidence.items.length + otherConditions.length}</button>
                   <button type="button" aria-expanded={infoOpen && infoTab === "analysis"} aria-controls="stock-full-chart-analysis-panel" onClick={() => openRail("analysis")}>차트분석</button>
                   <button type="button" aria-expanded={infoOpen && infoTab === "info"} aria-controls="stock-full-chart-info-panel" onClick={() => openRail("info")}>종목정보</button>
@@ -545,7 +574,8 @@ export function PublicStockFullChartView({
           </div>
         ) : null}
 
-        <aside ref={railRef} className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} aria-label="종목정보와 차트분석 및 검색결과">
+        {isMobileChart && infoOpen ? <div className="stock-full-chart-backdrop" aria-hidden="true" onClick={closeRail} /> : null}
+        <aside ref={railRef} className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} role={isMobileChart && infoOpen ? "dialog" : undefined} aria-modal={isMobileChart && infoOpen ? true : undefined} aria-label="종목정보와 차트분석 및 검색결과">
           <div className="stock-full-chart-rail-header">
             <div className="stock-full-chart-rail-tabs" role="tablist" aria-label="종목 상세 패널" onKeyDown={(event) => {
               if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -565,16 +595,12 @@ export function PublicStockFullChartView({
               aria-controls="stock-full-chart-rail-body"
               title={infoOpen ? "정보 패널 접기" : "정보 패널 펼치기"}
               aria-label={infoOpen ? "정보 패널 접기" : "정보 패널 펼치기"}
-              onClick={() => {
-                setInfoOpen(false);
-                requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`.chart-workspace-actions [aria-controls="stock-full-chart-${infoTab}-panel"]`)?.focus({ preventScroll: true }));
-              }}
+              onClick={closeRail}
             >
-              <span aria-hidden="true">{infoOpen ? "−" : "+"}</span>
+              <span aria-hidden="true">{infoOpen ? "×" : "+"}</span>
             </button>
           </div>
 
-          {infoOpen ? (
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
                 <div id="stock-full-chart-results-panel" role="tabpanel" aria-labelledby="stock-full-chart-results-tab" hidden={infoTab !== "results"}>
@@ -712,7 +738,6 @@ export function PublicStockFullChartView({
                 </div>
               </div>
             </>
-          ) : null}
         </aside>
       </div>
     </div>
