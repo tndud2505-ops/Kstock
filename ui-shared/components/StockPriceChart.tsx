@@ -36,8 +36,8 @@ export type StockChartOverlay = {
   slope?: RegressionSlope;
   paths: { points: { date: string; price: number }[]; boundary?: boolean; extension?: boolean; label?: string; color?: string; endLabel?: string; labelMark?: { date: string; price: number }; lineKey?: MaKey }[];
   bands?: { points: { date: string; lower: number; upper: number }[]; label: string; color: string }[];
-  marks: { date: string; price: number; label: string; color?: string; barOffset?: number; kind?: "crossing" }[];
-  measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey; labelAtMark?: boolean }[];
+  marks: { date: string; price: number; label: string; detailLabel?: string; color?: string; barOffset?: number; kind?: "crossing" }[];
+  measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey; labelAtMark?: boolean; hoverOnly?: boolean }[];
   readouts?: { label: string; value: string; context?: string; barUnit?: string; bars?: { label: string; value: number }[] }[];
 };
 type IndicatorToggleKey = MaKey | "foreignAvg" | "boxUpper" | "boxLower";
@@ -482,18 +482,19 @@ export function StockPriceChart({
     const ink: { x: number; y: number }[] = chartView.plotted.flatMap((bar) => [{ x: bar.x, y: bar.highY }, { x: bar.x, y: bar.lowY }, { x: bar.x, y: bar.closeY }]);
     const activeOverlays = [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays];
     const overlays = activeOverlays.sort((a, b) => Number(b.id === focusedOverlayId) - Number(a.id === focusedOverlayId)).map((overlay) => {
-      const labels: { label: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean; showLabel: boolean; markKey: string }[] = [];
+      const labels: { label: string; detailLabel?: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean; showLabel: boolean; markKey: string }[] = [];
       const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark), slopeButton = false) => {
-        const key = `${mark.date}:${mark.price}:${mark.label}`;
+        const key = `${mark.date}:${mark.price}:${mark.label}:${mark.detailLabel || ""}`;
         if (!anchor || anchor.x < PADDING.left || anchor.x > width - PADDING.right || anchor.y < PADDING.top || anchor.y > chartView.priceBottom || seenLabels.has(key)) return;
         seenLabels.add(key);
         const markKey = `${overlay.id}:${mark.date}:${mark.price}`;
         const focused = overlay.id === focusedOverlayId;
         const detailed = hoveredMark === markKey || focused;
-        // Every enabled condition keeps its evidence, including while another is focused.
-        const showLabel = true;
         const name = overlay.compactMarks ? mark.label.replace("고점", "고가").replace("저점", "저가") : mark.label;
-        const label = overlay.compactMarks && detailed ? `${name} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : name;
+        const label = mark.detailLabel && hoveredMark === markKey ? mark.detailLabel
+          : overlay.compactMarks && detailed ? `${name} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : name;
+        // A compact event may leave a context dot uncaptioned; its full evidence stays interactive.
+        const showLabel = Boolean(label);
         labels.push({ ...mark, label, showLabel, markKey, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton });
       };
       const paths = overlay.paths.flatMap((path) => {
@@ -528,10 +529,11 @@ export function StockPriceChart({
       });
       overlay.marks.forEach((mark) => {
         const measurements = overlay.measurements?.filter((measurement) => measurement.labelAtMark
-          && disclosureDateKey(measurement.to.date) === disclosureDateKey(mark.date) && measurement.to.price === mark.price) || [];
+          && !measurement.hoverOnly && disclosureDateKey(measurement.to.date) === disclosureDateKey(mark.date) && measurement.to.price === mark.price) || [];
         addLabel({ ...mark, label: [mark.label, ...measurements.map((measurement) => measurement.label)].join("\n") }, true);
       });
       const measurements = (overlay.measurements || []).flatMap((measurement) => {
+        if (measurement.hoverOnly && hoveredMark !== `${overlay.id}:${measurement.to.date}:${measurement.to.price}`) return [];
         measurement = { ...measurement, color: measurement.lineKey ? lineColors[measurement.lineKey] : measurement.color };
         const key = JSON.stringify(measurement);
         const from = project(measurement.from), to = project(measurement.to);
@@ -1211,11 +1213,12 @@ export function StockPriceChart({
                   {Math.abs(observedOverlay.slopeTriangle.to.y - observedOverlay.slopeTriangle.from.y) >= 8 ? <path className="slope-right-angle" d={`M${observedOverlay.slopeTriangle.to.x - 6},${observedOverlay.slopeTriangle.from.y} v${observedOverlay.slopeTriangle.to.y < observedOverlay.slopeTriangle.from.y ? -6 : 6} h6`} /> : null}
                 </g> : null}
                 {observedOverlay.labels.map((mark, index) => <g key={`${mark.date}-${index}`} data-date={mark.date} data-price={mark.price}>
-                  {mark.circle ? <circle style={{ fill: mark.kind === "crossing" ? "white" : mark.color, stroke: mark.color, strokeWidth: mark.kind === "crossing" ? 2.5 : undefined }} cx={mark.point.x} cy={mark.point.y} r={mark.kind === "crossing" ? 6 : 3}
+                  {mark.circle ? <circle style={{ fill: mark.kind === "crossing" ? "white" : mark.color, stroke: mark.detailLabel ? "transparent" : mark.color, strokeWidth: mark.detailLabel ? 14 : mark.kind === "crossing" ? 2.5 : undefined }} cx={mark.point.x} cy={mark.point.y} r={mark.kind === "crossing" ? 6 : 3}
                     pointerEvents={workspaceMode ? "all" : undefined} tabIndex={workspaceMode ? 0 : undefined}
-                    aria-label={workspaceMode ? `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : undefined}
-                    onPointerEnter={() => setHoveredMark(mark.markKey)} onPointerLeave={() => setHoveredMark(null)}
-                    onFocus={() => setHoveredMark(mark.markKey)} onBlur={() => setHoveredMark(null)}><title>{mark.kind === "crossing" ? `${mark.label} · 일봉 사이 선 교차 위치` : `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원`}</title></circle> : null}
+                    aria-label={workspaceMode ? mark.detailLabel || `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : undefined}
+                    onPointerDown={mark.detailLabel ? (event) => { event.stopPropagation(); event.currentTarget.focus(); } : undefined}
+                    onPointerEnter={() => setHoveredMark(mark.markKey)} onPointerLeave={(event) => { if (!mark.detailLabel || event.currentTarget !== document.activeElement) setHoveredMark(null); }}
+                    onFocus={() => setHoveredMark(mark.markKey)} onBlur={() => setHoveredMark(null)}><title>{mark.detailLabel || (mark.kind === "crossing" ? `${mark.label} · 일봉 사이 선 교차 위치` : `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원`)}</title></circle> : null}
                   {mark.showLabel ? <>
                   <path className="measurement-leader" style={{ stroke: mark.color }} d={`M${mark.point.x},${mark.point.y} L${Math.max(mark.labelX, Math.min(mark.labelX + mark.labelWidth, mark.point.x))},${Math.max(mark.labelY, Math.min(mark.labelY + mark.labelHeight, mark.point.y))}`} />
                   <g className={`chart-evidence-label${mark.slopeButton ? " is-action" : ""}`} role={mark.slopeButton ? "button" : undefined} tabIndex={mark.slopeButton ? 0 : undefined}

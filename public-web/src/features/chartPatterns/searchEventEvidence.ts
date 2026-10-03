@@ -47,7 +47,9 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
       result.push({ id, group: "events", label, help, explanation: evaluation.insufficient ? "확인된 이벤트 없음 · 일부 날짜 자료 부족" : "선택한 기간에 확인된 이벤트가 없습니다.", overlay: null });
       continue;
     }
-    const values = (value: number, right?: number) => eventValueLabel(rule, value) + (finite(right) ? ` / ${eventValueLabel(rule, right)}` : "");
+    const distance = (value: number, right: number) => `${value > right ? "+" : ""}${((value - right) / right * 100).toFixed(2)}%`;
+    const values = (value: number, right?: number) => eventValueLabel(rule, value) + (finite(right) ? ` / ${eventValueLabel(rule, right)}`
+      + (rule.kind === "cross" && positive(right) ? ` · ${distance(value, right)}` : "") : "");
     const latest = currentHistory === history ? evaluation : evaluateEventHistory(currentHistory, rule);
     const current = selected.boundary !== undefined && latest.currentValue !== null && (rule.kind === "rebound" || rule.kind === "breakout")
       ? { ...latest, current: rule.kind === "rebound" ? latest.currentValue >= selected.boundary : latest.currentValue < selected.boundary } : latest;
@@ -91,6 +93,17 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
           overlay.measurements = selected.stages.map((p) => ({ from: { date: byDate.get(p.date)!.date, price: p.right! }, to: { date: byDate.get(p.date)!.date, price: p.value },
             label: `${COMPARISON_FIELD_LABELS[right]} 대비 ${p.value > p.right! ? "+" : ""}${((p.value - p.right!) / p.right! * 100).toFixed(2)}%`, color: colors[right], lineKey: maKey(right), labelAtMark: true }));
           details = `${COMPARISON_FIELD_LABELS[field as keyof typeof COMPARISON_FIELD_LABELS]} / ${COMPARISON_FIELD_LABELS[right]}의 종가 기준 비교입니다. 마커는 확인일 값이며 장중 교차 좌표가 아닙니다.`;
+          if (rule.kind === "cross") {
+            const leftName = field === "current_price" ? "종가" : COMPARISON_FIELD_LABELS[rule.left];
+            const rightName = COMPARISON_FIELD_LABELS[right];
+            overlay.paths = overlay.paths.map(({ endLabel: _endLabel, ...path }) => path);
+            overlay.marks = selected.stages.map((p) => ({ date: byDate.get(p.date)!.date, price: p.value,
+              label: p.date === selected.date ? `${leftName} ${rule.direction === "up" ? "↑" : "↓"} ${rightName}` : "",
+              detailLabel: `${displayPatternDate(p.date)} ${p.label}\n${leftName} ${eventValueLabel(rule, p.value)} / ${rightName} ${eventValueLabel(rule, p.right!)}\n${rightName} 대비 ${distance(p.value, p.right!)}`,
+              color: colors[field] }));
+            overlay.measurements = overlay.measurements.map(measurement => ({ ...measurement, hoverOnly: true }));
+            details = `${leftName}${field === "current_price" ? "가" : "이"} ${rightName} ${rule.direction === "up" ? "위로 올라온" : "아래로 내려온"} 날입니다. 일봉 종가로 확인하며 장중 통과 시각을 뜻하지 않습니다.`;
+          }
         } else if (rule.kind === "rebound") {
           const [peak, low, rebound] = selected.stages;
           const drop = (peak.value - low.value) / peak.value * 100, gain = (rebound.value - low.value) / low.value * 100;
