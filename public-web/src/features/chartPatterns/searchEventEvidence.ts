@@ -75,8 +75,10 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
         return positive(actual) && Math.abs(actual - p.value) < .011 && (!right || positive(other) && finite(p.right) && Math.abs(other - p.right) < .011);
       });
       if (aligned) {
-        const bars = candles.filter((bar) => candleDateKey(bar.date) <= selected.date).slice(-60);
-        const path = (key: string): StockChartOverlay["paths"][number] => ({ label: COMPARISON_FIELD_LABELS[key as keyof typeof COMPARISON_FIELD_LABELS], endLabel: COMPARISON_FIELD_LABELS[key as keyof typeof COMPARISON_FIELD_LABELS], color: colors[key], lineKey: maKey(key),
+        // Highlight the observed event sequence, rather than an unrelated 60-bar trail.
+        const startDate = points.reduce((first, point) => point.date < first ? point.date : first, selected.date);
+        const bars = candles.filter((bar) => candleDateKey(bar.date) >= startDate && candleDateKey(bar.date) <= selected.date);
+        const path = (key: string): StockChartOverlay["paths"][number] => ({ label: COMPARISON_FIELD_LABELS[key as keyof typeof COMPARISON_FIELD_LABELS], endLabel: key === "current_price" ? "당시 종가" : COMPARISON_FIELD_LABELS[key as keyof typeof COMPARISON_FIELD_LABELS], color: colors[key], lineKey: maKey(key),
           points: bars.flatMap((bar) => { const p = readPrice(bar, key); return positive(p) ? [{ date: bar.date, price: p }] : []; }) });
         overlay = { id, label, paths: [path(field), ...(right ? [path(right)] : [])],
           marks: selected.stages.map((p, index) => ({ date: byDate.get(p.date)!.date, price: p.value, label: `${displayPatternDate(p.date)} ${p.label}`, color: index === 0 ? "#047857" : "#2563eb" })), measurements: [] };
@@ -95,11 +97,23 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
         } else if (rule.kind === "breakout") {
           overlay.paths.push({ label: "돌파 당시 고정 상단", endLabel: "돌파 당시 고정 상단", color: "#a16207", boundary: true,
             points: [{ date: byDate.get(selected.stages[0].date)!.date, price: selected.boundary! }, { date: byDate.get(selected.date)!.date, price: selected.boundary! }] });
-          overlay.measurements = selected.stages.map((p) => ({ from: { date: byDate.get(p.date)!.date, price: selected.boundary! }, to: { date: byDate.get(p.date)!.date, price: p.value }, label: p.label, color: "#a16207" }));
+          overlay.measurements = selected.stages.map((p) => {
+            const distance = (p.value - selected.boundary!) / selected.boundary! * 100;
+            return { from: { date: byDate.get(p.date)!.date, price: selected.boundary! }, to: { date: byDate.get(p.date)!.date, price: p.value },
+              label: `고정 상단 대비 ${distance > 0 ? "+" : ""}${distance.toFixed(2)}%`, color: "#a16207" };
+          });
           details = `돌파 직전 ${rule.period}일 박스 상단 ${eventValueLabel(rule, selected.boundary!)}을 고정한 기준입니다.`;
         }
       } else details = "검색 이력과 일치하는 해당 날짜의 일봉이 없어 가격 좌표를 그리지 않습니다. 관측된 수치는 아래에 유지합니다.";
-      observations.splice(0, 0, ...selected.stages.map((p) => ({ label: `${p.label} ${displayPatternDate(p.date)}`, value: values(p.value, p.right) })));
+      const contains = (point: { date: string; value: number; right?: number }) => selected.stages.some(stage =>
+        stage.date === point.date && stage.value === point.value && (point.right === undefined || stage.right === point.right));
+      const timeline = selected.stages.map(p => ({ date: p.date,
+        label: `${p.date === selected.date ? "발생 · " : ""}${p.label}${p.date === selected.previous.date && !p.label.includes("직전") ? " · 직전" : ""} ${displayPatternDate(p.date)}`,
+        value: values(p.value, p.right) }));
+      if (!contains(selected.previous)) timeline.push({ ...observations[0], date: selected.previous.date });
+      if (!contains(selected)) timeline.push({ ...observations[1], date: selected.date });
+      // Current state remains separate even when its date/value equals the event.
+      observations.splice(0, 2, ...timeline.sort((a, b) => a.date.localeCompare(b.date)).map(({ label, value }) => ({ label, value })));
     }
     result.push({ id, group: "events", label, help, observations, selectedDate: selected.date, matchedDates: evaluation.matches,
       explanation: `${displayPatternDate(selected.date)} 발생${evaluation.insufficient ? " · 일부 날짜 자료 부족" : ""}`, details, overlay });

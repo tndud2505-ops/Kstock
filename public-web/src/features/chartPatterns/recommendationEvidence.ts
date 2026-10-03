@@ -16,7 +16,18 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
   const items: SearchChartEvidence[] = [];
   const evidence = (rules: NumericSearchRule[], comparisons: string[] = [], setups: string[] = []) => {
     const params = new URLSearchParams();
-    rules.forEach(rule => params.append("rule", numericRuleToken(rule)));
+    // A preset's inclusive lower/upper bounds describe one measured value.
+    // Matching still uses the original preset; only its explanation is grouped.
+    const presented = new Set<NumericSearchRule>();
+    rules.forEach(rule => {
+      if (presented.has(rule)) return;
+      const lower = rules.find(other => other.field === rule.field && other.operator === ">=");
+      const upper = rules.find(other => other.field === rule.field && other.operator === "<=");
+      if (lower && upper && lower.value <= upper.value && (rule === lower || rule === upper)) {
+        params.append("rule", numericRuleToken({ ...lower, operator: "between", upper: upper.value }));
+        presented.add(lower); presented.add(upper);
+      } else params.append("rule", numericRuleToken(rule));
+    });
     comparisons.forEach(rule => params.append("compare", rule));
     return buildSearchChartEvidence(chart, facts, analysis, { ...options, setups }, params,
       { values: row ? { ...row } : facts.source }).items;
@@ -26,7 +37,7 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
     const overlays = parts.flatMap(part => part.overlay ? [part.overlay] : []);
     const unique = <T,>(values: T[]) => [...new Map(values.map(value => [JSON.stringify(value), value])).values()];
     items.push({ id, label, help, caution, explanation: "조건 충족",
-      details: parts.map(part => `${part.label} · ${part.explanation}${part.details ? `\n${part.details}` : ""}`).join("\n"),
+      details: parts.map(part => `${part.label}\n${part.explanation}${part.details ? `\n${part.details}` : ""}`).join("\n\n"),
       overlay: overlays.length ? { id, label, search: true, color: caution ? "#a16207" : "#2563eb",
         paths: unique(overlays.flatMap(overlay => overlay.paths)), marks: unique(overlays.flatMap(overlay => overlay.marks)),
         measurements: unique(overlays.flatMap(overlay => overlay.measurements || [])),

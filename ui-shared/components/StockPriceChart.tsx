@@ -482,7 +482,6 @@ export function StockPriceChart({
     const ink: { x: number; y: number }[] = chartView.plotted.flatMap((bar) => [{ x: bar.x, y: bar.highY }, { x: bar.x, y: bar.lowY }, { x: bar.x, y: bar.closeY }]);
     const activeOverlays = [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays];
     const overlays = activeOverlays.sort((a, b) => Number(b.id === focusedOverlayId) - Number(a.id === focusedOverlayId)).map((overlay) => {
-      const detailGeometry = !workspaceMode || overlay.id === focusedOverlayId || (!focusedOverlayId && activeOverlays.length === 1);
       const labels: { label: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean; showLabel: boolean; markKey: string }[] = [];
       const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark), slopeButton = false) => {
         const key = `${mark.date}:${mark.price}:${mark.label}`;
@@ -490,13 +489,11 @@ export function StockPriceChart({
         seenLabels.add(key);
         const markKey = `${overlay.id}:${mark.date}:${mark.price}`;
         const focused = overlay.id === focusedOverlayId;
-        const detailed = hoveredMark === markKey || (focused && (!workspaceMode || width >= 600));
-        const sameSide = overlay.marks.filter(point => point.label === mark.label);
-        const latest = sameSide[sameSide.length - 1];
-        const primary = sameSide.length > 1 ? latest === mark : overlay.marks.slice(-2).includes(mark);
-        const showLabel = overlay.compactMarks ? detailed || ((!focusedOverlayId || focused) && primary) : detailGeometry || hoveredMark === markKey;
+        const detailed = hoveredMark === markKey || focused;
+        // Every enabled condition keeps its evidence, including while another is focused.
+        const showLabel = true;
         const name = overlay.compactMarks ? mark.label.replace("고점", "고가").replace("저점", "저가") : mark.label;
-        const label = overlay.compactMarks && hoveredMark === markKey ? `${name} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : name;
+        const label = overlay.compactMarks && detailed ? `${name} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : name;
         labels.push({ ...mark, label, showLabel, markKey, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton });
       };
       const paths = overlay.paths.flatMap((path) => {
@@ -511,8 +508,7 @@ export function StockPriceChart({
         }
         const visible = projected.filter((p) => p.x >= PADDING.left && p.x <= width - PADDING.right);
         const end = path.points[path.points.length - 1];
-        const labeledAnchor = end && overlay.marks.some(mark => mark.price === end.price && path.points.every(point => point.price === end.price));
-        if (end && path.endLabel && visible.length && !labeledAnchor) {
+        if (end && path.endLabel && visible.length) {
           const fraction = [.25, .65, .45, .8, .15][pathSlot++ % 5];
           const first = visible[0], last = visible[visible.length - 1];
           const anchor = projected.length === 2 ? { x: first.x + (last.x - first.x) * fraction, y: first.y + (last.y - first.y) * fraction }
@@ -528,7 +524,7 @@ export function StockPriceChart({
         return [{ ...band, d: `${buildPath([...lower, ...upper.reverse()] as { x: number; y: number }[])} Z` }];
       });
       overlay.marks.forEach((mark) => addLabel(mark, true));
-      const measurements = (detailGeometry ? overlay.measurements || [] : []).flatMap((measurement) => {
+      const measurements = (overlay.measurements || []).flatMap((measurement) => {
         measurement = { ...measurement, color: measurement.lineKey ? lineColors[measurement.lineKey] : measurement.color };
         const key = JSON.stringify(measurement);
         const from = project(measurement.from), to = project(measurement.to);
@@ -539,7 +535,7 @@ export function StockPriceChart({
         return [{ ...measurement, from: { ...from, price: measurement.from.price }, to: { ...to, price: measurement.to.price }, x }];
       });
       let slopeTriangle: { from: { x: number; y: number }; to: { x: number; y: number }; steps: number } | null = null;
-      if (overlay.slope && detailGeometry) {
+      if (overlay.slope) {
         const slope = overlay.slope, first = project(slope.from), last = project(slope.to);
         if (first && last && last.x > first.x) {
           const left = Math.max(PADDING.left + 8, first.x), right = Math.min(width - PADDING.right - 8, last.x);
