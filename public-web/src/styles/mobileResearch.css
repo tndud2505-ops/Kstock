@@ -159,6 +159,10 @@
   .public-shell .mobile-research-chevron { color: #9aa4b0; font-size: 22px; }
   .public-shell .mobile-research-row[open] > summary .mobile-research-chevron { transform: rotate(90deg); }
   .public-shell .mobile-research-body { padding: 0 0 16px; font-size: 13px; }
+  .public-shell .mobile-research-body .scanner-score-detail { margin-top: 14px; }
+  .public-shell .mobile-research-body :is(.scanner-score-detail-title, .scanner-score-detail dd, .scanner-score-detail-footer) { color: #191f28; }
+  .public-shell .mobile-research-body .scanner-score-detail dt { color: #6b7684; }
+  .public-shell .mobile-research-body :is(.scanner-score-detail dl > div, .scanner-score-detail-footer) { border-color: #edf0f3; }
   .public-shell .mobile-research-action { margin-top: 14px; }
   .public-shell .mobile-research-action > :is(a,div) { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 12px; border-radius: 7px; color: #2877e3; background: #f2f6fb; font-size: 13px; font-weight: 650; text-decoration: none; }
   .public-shell .mobile-research-action > div { color: #8b95a1; }
