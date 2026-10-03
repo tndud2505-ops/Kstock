@@ -1020,11 +1020,16 @@ def verify_site(
                 if "/api/" in request.url and request.method not in {"GET", "HEAD", "OPTIONS"}
                 else None)
         page.on("requestfailed", lambda request: failed_requests.append(request.url))
+        removed_route_404_verified = False
         def observe_console(message: Any) -> None:
             if message.type != "error":
                 return
             url = str(message.location.get("url", ""))
             if "404" in message.text and url.rstrip("/") == base_url.rstrip("/") + "/simulation":
+                return
+            # Chromium reports an empty-body404 navigation from its internal error
+            # document. Admit it only after the removed route's HTTP404 is proven.
+            if removed_route_404_verified and "404" in message.text and url == "chrome-error://chromewebdata/":
                 return
             path = urlsplit(url).path
             optional_static = re.fullmatch(r"/data/disclosures/[0-9]{6}\.json", path) and "404" in message.text
@@ -1107,6 +1112,7 @@ def verify_site(
                     "removed /simulation route must return HTTP 404: "
                     f"status={None if response is None else response.status}"
                 )
+            removed_route_404_verified = True
             try:
                 page.goto(removed_url, wait_until="domcontentloaded")
             except Exception as exc:
