@@ -39,10 +39,10 @@ class PublicMobileListReleaseContractTests(unittest.TestCase):
 
     def test_industry_overview_keeps_return_and_detail_keeps_periods(self) -> None:
         source = (ROOT / "ui-shared/components/LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
-        self.assertNotIn("renderMobileIndustryChart", source)
+        self.assertIn("<IndustryMobileBars row={row} compact", source)
         self.assertIn("renderSelectedIndustryFlow", source)
         self.assertIn("3개월 평균", source)
-        self.assertNotIn("longterm-mobile-industry-sparkline", source)
+        self.assertIn("compact ? horizon.rawKey : horizon.key", source)
 
     def test_public_candidates_keep_comparison_units_and_detail_link(self) -> None:
         source = (ROOT / "ui-shared/components/LongTermStockWorkspace.tsx").read_text(encoding="utf-8")

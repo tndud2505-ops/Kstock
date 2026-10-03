@@ -20,3 +20,7 @@
   .chart-type-menu-body { max-height: calc(100dvh - 180px); }
   .chart-type-option { min-height: 44px; }
 }
+
+/* Group mobile controls without changing shared desktop toolbar flow. */
+.chart-main-tools, .chart-secondary-tools, .chart-range-controls { display: contents; }
+.chart-select-tool { display: none; }

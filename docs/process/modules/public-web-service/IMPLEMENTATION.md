@@ -21,32 +21,39 @@ and Gateway processes stay outside this site.
 
 ### Unified mobile research UI (2026-10-03)
 
-The approved concept is `project-communication/kstock-mobile-ui-proposal.html`
-(example data only). Public mobile lists share `MobileResearchRow`: identity,
-comparison value, and the primary condition/status precede an inline disclosure
-for observations, explanations, and the chart link. Desktop tables retain their
-layout. Search URL, selection evidence and return state remain in the existing
-router path. Non-default sorts expose their relevant value in the row.
+The October 3 compact revision follows the image concepts in
+`project-communication/assets/mobile-compact-v2/` (illustrative values only).
+The earlier `kstock-mobile-ui-proposal.html` is historical. Public mobile lists
+share `MobileResearchRow`: identity, comparison value, and the primary condition
+precede inline observations and the chart link. Header, search, sorting and
+column labels use compact rows; routine result-count copy is omitted. Freshness,
+loading, errors and missing observations remain available. Desktop tables retain
+their layout and search/return state stays in the existing router path.
 
-Industry overview rows show state and the actual 3-month average return (%),
-without the five-period miniature. Filters stay on the overview until a row is
-chosen. Industry detail retains the five-period comparison; stock differences
-use %p. Judgment, relative-flow and stability ordering use their original
-comparators, with the active criterion visible. Missing observations and any
-configured research deduction remain explicit. Shared browser-local comparison
-settings are available under mobile More; they do not change live trading.
+Industry overview restores five-period bars for actual industry average return
+(%) alongside the 3-month average. Detail bars use market-relative differences
+(%p); candidate rows use industry-relative differences (%p). Missing periods are
+not zero-filled. Each graph uses its own data range including zero, so bar heights
+across different industries are not a shared magnitude scale. Sort comparators
+and active-sort evidence are unchanged.
 
-At widths up to 900px, the stock route owns the viewport and opens analysis,
-search evidence and information in a content-sized bottom dialog. It supports
-Escape, focus return/trapping and inert background controls. Panels stay mounted
-so each condition remains independent. Available 60/120/240-bar view controls
-respect actual saved history, with +/− and reset to latest. Pinch zoom retains
-the data index beneath the fingers; dragging right reveals older bars. Only the
-chart gesture surface disables native touch handling. The price header shows
-the source bar's close date. No data, scoring, signal or broker behavior changes.
+At widths up to 900px, the chart owns the viewport. Back, stock name, closing
+price and change share one 44px header. Selection, chart type, indicators and
+drawing are above the plot; period/zoom/reset controls are below it. Source code
+and close date move into stock information (also available in the quote's
+accessible label). The legend scrolls horizontally. The SVG stage and gesture
+handlers remain intact: pinch zoom anchors beneath the fingers and dragging
+right reveals older bars. Native touch handling is disabled only on the chart.
 
-Verification and release receipts:
-`C:/DeVelop/KIWOM_Data/ui-review/2026-10-03/mobile-unified/`.
+Analysis, search evidence and stock information use the existing bottom dialog
+with Escape, focus return/trapping and inert background. Information starts with
+compact score factors, then collapsed sections for chart state, price/volume,
+industry comparison, short selling/lending and disclosures, including DART links.
+Conditions remain independently selectable. Browser-local settings under More
+and all data, scoring, signal and broker behavior are unchanged.
+
+Verification evidence for this revision:
+`C:/DeVelop/KIWOM_Data/ui-review/2026-10-03/mobile-compact-v2/`.
 
 
 The September 21 chart integration supersedes the browser-job workaround:

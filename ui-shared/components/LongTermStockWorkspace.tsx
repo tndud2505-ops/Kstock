@@ -1026,8 +1026,8 @@ export function LongTermStockWorkspace({
           </p></PublicPageSummary>
         ) : null}
         {publicControls ? <div className="public-mobile-list-meta longterm-mobile-meta">
-          <span>{selectedIndustry ? `검색 결과 ${formatInteger(sortedFilteredCandidates.length)}종목` : "산업별 흐름"}{longTermIsStale ? " · 지연 데이터" : ""}</span>
-          <PublicInfoHint label="장기점수 구성" detail="산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.">점수 기준 ⓘ</PublicInfoHint>
+          {longTermIsStale ? <span>지연 데이터</span> : null}
+          <PublicInfoHint label="장기점수 구성" detail="산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.">ⓘ</PublicInfoHint>
         </div> : null}
         <div className="longterm-industry-helper">
           {showIndustryExplorer ? (

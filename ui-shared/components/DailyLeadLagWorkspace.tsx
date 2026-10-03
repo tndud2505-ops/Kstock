@@ -236,7 +236,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
       className="ranking-control-shell"
       search={<label className="ranking-search-field"><span>검색</span><input type="search" aria-label="선행·후행 검색" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="종목명·코드·업종·선행주 검색" /></label>}
       meta={<span>선행·후행{!isLoading && !error ? ` 검색 결과 ${selected.length.toLocaleString("ko-KR")}종목` : ""}</span>}
-      mobileSort={<label className="daily-lead-lag-mobile-sort">정렬
+      mobileSort={<label className="daily-lead-lag-mobile-sort"><span>정렬</span>
         <select aria-label="선행·후행 정렬 기준" value={sortKey} onChange={(event) => handleSort(event.target.value as SortKey)}>
           {Object.entries(mobileSortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>

@@ -40,6 +40,10 @@ type InfoRailResizeSession = {
   startWidth: number;
 };
 
+function MobileInfoGroup({ mobile, label, children }: { mobile: boolean; label: string; children: ReactNode }) {
+  return mobile ? <details className="stock-mobile-info-group"><summary>{label}</summary>{children}</details> : <>{children}</>;
+}
+
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -505,7 +509,7 @@ export function PublicStockFullChartView({
             <strong>{detail?.name || chart?.name || code}</strong>
             <span>{detail?.code || chart?.code || code}</span>
           </div>
-          <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
+          <div className="stock-full-chart-quote" aria-label={`${displayPatternDate(latest?.date)} 장 마감 가격`} title={`${displayPatternDate(latest?.date)} 종가`}>
             <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
             {movePct !== null ? (
               <span className={movePct >= 0 ? "is-positive" : "is-negative"}>
@@ -612,6 +616,7 @@ export function PublicStockFullChartView({
                   <ChartAnalysisPanel recommendationStatus={evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} onFocusCondition={focusCondition} loading={evidenceLoading} onRetry={() => { publishedPattern.retry(); void recommendationSnapshot.refetch(); }} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
+          {isMobileChart ? <div className="stock-mobile-info-source"><strong>{detail?.name || code}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div> : null}
           <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
             <div className="stock-full-chart-section-head">
               <div>
@@ -633,7 +638,7 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          <section className="stock-full-chart-section stock-full-chart-section-chart">
+          <MobileInfoGroup mobile={isMobileChart} label="차트 상태"><section className="stock-full-chart-section stock-full-chart-section-chart">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>CHART</span>
@@ -652,7 +657,8 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          <section className="stock-full-chart-section stock-full-chart-section-market">
+          </MobileInfoGroup>
+          <MobileInfoGroup mobile={isMobileChart} label="가격·거래량"><section className="stock-full-chart-section stock-full-chart-section-market">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>MARKET DATA</span>
@@ -672,9 +678,10 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          <StockIndustryPerformance performance={industryPerformance} />
+          </MobileInfoGroup>
+          {industryPerformance ? <MobileInfoGroup mobile={isMobileChart} label="산업 비교"><StockIndustryPerformance performance={industryPerformance} /></MobileInfoGroup> : null}
 
-          <section className="stock-full-chart-section stock-full-chart-section-risk">
+          <MobileInfoGroup mobile={isMobileChart} label="공매도·대차"><section className="stock-full-chart-section stock-full-chart-section-risk">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>RISK</span>
@@ -699,7 +706,8 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          <section className="stock-full-chart-disclosures stock-full-chart-section stock-full-chart-section-disclosures" aria-label="최근 공시">
+          </MobileInfoGroup>
+          <MobileInfoGroup mobile={isMobileChart} label="최근 공시"><section className="stock-full-chart-disclosures stock-full-chart-section stock-full-chart-section-disclosures" aria-label="최근 공시">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>DISCLOSURES</span>
@@ -735,6 +743,7 @@ export function PublicStockFullChartView({
               <p className="stock-full-chart-footnote">최근 공시 없음</p>
             )}
           </section>
+          </MobileInfoGroup>
                 </div>
               </div>
             </>

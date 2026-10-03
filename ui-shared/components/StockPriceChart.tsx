@@ -978,6 +978,8 @@ export function StockPriceChart({
         </div>
         <div className="chart-controls" ref={chartControlsRef}>
           {workspaceMode ? <span className="chart-view-status">일봉{chartView ? ` · ${chartView.shownCount}봉` : ""}</span> : null}
+          <div className="chart-main-tools">
+          {workspaceMode && annotationsEnabled ? <button type="button" className="chart-select-tool" aria-label="차트 선택·이동" aria-pressed={annotationTool === "navigate"} onClick={() => { setAnnotationTool("navigate"); setDraftLine(null); }}>선택</button> : null}
           <details ref={chartTypeMenuRef} className="chart-tools-menu chart-type-menu" onKeyDown={(event) => {
             if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
           }}>
@@ -995,6 +997,8 @@ export function StockPriceChart({
               {chartType === "highLow" ? <label className="chart-type-setting"><input type="checkbox" checked={showRangeLabels} onChange={(event) => setShowRangeLabels(event.currentTarget.checked)} />고가·저가 표시</label> : null}
             </div>
           </details>
+          </div>
+          <div className="chart-range-controls">
           <div className="segmented-control" role={workspaceMode ? "group" : "tablist"} aria-label="차트 구간">
             {supportedWindows.map((period) => (
               <button
@@ -1021,6 +1025,8 @@ export function StockPriceChart({
               {workspaceMode ? <button type="button" className="chart-reset-button" onClick={() => { setOffsetFromEnd(0); setVisibleCount(maxVisible); setSelectedCandleDate(null); }} aria-label="최신 구간으로 초기화">최근</button> : null}
             </div>
           ) : null}
+          </div>
+          <div className="chart-secondary-tools">
           <details className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
             <summary>지표</summary>
             <div className="chart-tools-menu-body">
@@ -1066,6 +1072,7 @@ export function StockPriceChart({
               </div>
             </details>
           ) : null}
+          </div>
           {toolbarActions ? <div className="chart-workspace-actions">{toolbarActions}</div> : null}
         </div>
       </div>

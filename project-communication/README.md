@@ -151,4 +151,6 @@ These are proposal or comparison artifacts, not evergreen operator guides:
 
 ## Mobile UI design reference (2026-10-03)
 
-- [kstock-mobile-ui-proposal.html](kstock-mobile-ui-proposal.html): approved mobile information layout and interactive concept; example data only. The actual site uses saved public observations. Current interaction and field contracts are in `../docs/process/modules/public-web-service/IMPLEMENTATION.md`.
+- [kstock-mobile-ui-proposal.html](kstock-mobile-ui-proposal.html): historical first mobile concept, superseded by the compact revision below; example data only. The actual site uses saved public observations. Current interaction and field contracts are in `../docs/process/modules/public-web-service/IMPLEMENTATION.md`.
+
+- October 3 compact mobile concepts: [chart](assets/mobile-compact-v2/chart.png), [lists](assets/mobile-compact-v2/list.png), [industry](assets/mobile-compact-v2/industry.png). Generated reference images with illustrative values; implementation uses saved observations, distinguishing average return (%) from relative differences (%p).
