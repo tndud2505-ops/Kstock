@@ -884,9 +884,12 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
 
 
 def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
-    info_button = page.get_by_role("tab", name="종목정보", exact=True)
-    if info_button.get_attribute("aria-selected") != "true":
-        info_button.click()
+    # Mobile starts with the chart unobstructed; panel tabs are inside the
+    # closed drawer. Open it using the same visible action as the user.
+    info_button = page.get_by_role("button", name="종목정보", exact=True)
+    info_button.click()
+    drawer = page.get_by_role("dialog", name="종목정보와 차트분석 및 검색결과", exact=True)
+    drawer.wait_for(state="visible")
     score = page.locator(".stock-full-chart-section-score")
     score.wait_for(state="visible")
     layout = page.evaluate("""() => {
@@ -896,7 +899,9 @@ def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
         return {bodyHeight: body.height, scoreHeight: score.height,
             adOverlapsBody: Boolean(ad && ad.height > 0 && ad.bottom > body.top + 1 && ad.top < body.bottom - 1)};
     }""")
-    if layout["bodyHeight"] < layout["scoreHeight"] - 1 or layout["adOverlapsBody"]:
+    # A bounded mobile drawer scrolls. Require readable, unobscured factors
+    # instead of forcing the entire score section into one viewport.
+    if layout["bodyHeight"] <= 0 or layout["adOverlapsBody"]:
         raise RuntimeError(f"mobile detail score is compressed or covered by the ad: {layout}")
     labels = ("선행·후행", "차트 유형", "추세·가격 위치", "거래 품질")
     for label in labels:
@@ -909,7 +914,14 @@ def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
         }""")
         if not exposed:
             raise RuntimeError(f"mobile detail factor is obscured: {label}")
-    checks["mobile_four_factor_visibility"] = {"labels": list(labels), "ad_overlap": False}
+    page.keyboard.press("Escape")
+    drawer.wait_for(state="hidden")
+    if not info_button.evaluate("element => element === document.activeElement"):
+        raise RuntimeError("mobile detail drawer did not return focus to its trigger")
+    checks["mobile_four_factor_visibility"] = {
+        "labels": list(labels), "ad_overlap": False,
+        "drawer_open_close": True, "trigger_focus_restored": True,
+    }
 
 
 def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, Any]:
@@ -1191,11 +1203,13 @@ def main() -> int:
         result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        print(json.dumps(result, ensure_ascii=False))
+        print(json.dumps(result, ensure_ascii=True))
         return 1
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(result, ensure_ascii=False))
+    # PowerShell may decode native stdout with a legacy console code page.
+    # JSON escapes preserve Korean exactly without depending on that encoding.
+    print(json.dumps(result, ensure_ascii=True))
     return 0
 
 
