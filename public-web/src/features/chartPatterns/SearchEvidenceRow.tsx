@@ -14,6 +14,7 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onFocus, on
   const latest = item.id.startsWith("pattern:") || item.id.startsWith("analysis:pattern:") ? undefined : item.observations?.[item.observations.length - 1];
   const dateLabel = item.group === "events" ? "발생일" : "충족일";
   const summary = latest?.value || item.compactSummary || item.explanation;
+  const barReadouts = item.overlay?.readouts?.filter(readout => readout.bars?.length) || [];
   const swatch = item.overlay?.colorLineKey ? `var(--chart-${item.overlay.colorLineKey}-color, ${item.overlay.color})` : item.overlay?.color;
   return <article className="search-result-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
     {drawable ? <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} /> : <span className="search-result-no-plot" aria-hidden="true">·</span>}
@@ -29,7 +30,7 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onFocus, on
         </label>}
         {!kind && summary !== item.explanation && <p className="search-result-summary">{item.explanation}</p>}
         {item.observations?.length ? <dl className="search-result-observations">{item.observations.map((entry, i) => <div key={i}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}</dl> : null}
-        {item.overlay?.readouts?.filter(readout => readout.bars?.length).map((readout, i) => {
+        {barReadouts.map((readout, i) => {
           const maximum = Math.max(1, ...readout.bars!.map(bar => bar.value)), unit = readout.barUnit || "주";
           return <figure className="search-result-bars" key={i} aria-label={`${readout.label} 비교 · ${item.selectedDate ? displayPatternDate(item.selectedDate) : asOf} 기준`}>
             <figcaption>{item.selectedDate ? displayPatternDate(item.selectedDate) : asOf} · 같은 {unit} 척도</figcaption>
@@ -40,7 +41,7 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onFocus, on
             {readout.context && readout.context !== item.explanation && <p>{readout.context}</p>}
           </figure>;
         })}
-        {item.details && !kind && item.details !== item.explanation && <p className="search-result-proof">{item.details}</p>}
+        {item.details && !kind && item.details !== item.explanation && !barReadouts.some(readout => readout.context === item.details) && <p className="search-result-proof">{item.details}</p>}
         {item.help && <details className="search-result-help">
           <summary>{kind ? "설명·그림" : "조건 설명"}</summary>
           {kind && <figure className="search-result-schematic"><PatternSchematic kind={kind} />

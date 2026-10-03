@@ -109,10 +109,13 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       actual = (highest.close! - lowest.close!) / highest.close! * 100;
       explanation = `${period}거래일 최고 종가 ${price(highest.close!)}원 · 최저 종가 ${price(lowest.close!)}원 · 차이 ${pct(actual)} (최고 종가 기준)`;
       paths = ([{ bar: highest, name: "최고", color: "#be123c" }, { bar: lowest, name: "최저", color: "#1d4ed8" }]).map(({bar, name, color}) => ({
-        label: `${period}일 ${name} 종가`, endLabel: `${period}일 ${name} 종가`, color,
+        label: `${period}일 ${name} 종가`, endLabel: `${period}일 ${name} 종가`, labelMark: { date: bar.date, price: bar.close! }, color,
         points: [point(bars[0], bar.close!, ""), current(bar.close!, "")],
       }));
-      marks = [point(highest, highest.close!, `${displayPatternDate(highest.date)} 최고 종가`), point(lowest, lowest.close!, `${displayPatternDate(lowest.date)} 최저 종가`)];
+      marks = [
+        { ...point(highest, highest.close!, `${displayPatternDate(highest.date)} ${period}일 최고 종가 ${price(highest.close!)}원`), color: "#be123c" },
+        { ...point(lowest, lowest.close!, `${displayPatternDate(lowest.date)} ${period}일 최저 종가 ${price(lowest.close!)}원`), color: "#1d4ed8" },
+      ];
       measurements = [{ from: current(lowest.close!, ""), to: current(highest.close!, ""), label: `${period}일 최고·최저 종가 차이 ${pct(actual)} (최고 종가 기준)`, color: "#475569" }];
     } else if (field === "atr") {
       const observed = source.atr ?? context.values?.atr;
@@ -298,7 +301,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const valid = [">", "<"].includes(operator) && aligned && positive(a) && positive(b) && (operator === ">" ? a > b : a < b);
     addGeometry(`compare:${raw}`, label, valid ? { actual: a! - b!, explanation: `${maLabels[left]} ${price(a as number)}원 · ${maLabels[right]} ${price(b as number)}원`,
       paths: [left, right].filter((field) => field !== "current_price").map((field) => line(field)), marks: [],
-      measurements: [{ from: current(b as number, ""), to: current(a as number, ""), label, color: lineColors[right], lineKey: maKey(right) }] } : null);
+      measurements: [{ from: current(b as number, ""), to: current(a as number, ""), label: `${maLabels[left]} ${operator} ${maLabels[right]}`, color: lineColors[right], lineKey: maKey(right) }] } : null);
     Object.assign(items[items.length - 1], { help: COMPARISON_OPERATOR_HELP[operator as ComparisonOperator], presentation: valid ? "가격 차트" : "자료 확인" });
   }
   if (!context.resolvedDate) items.push(...buildEventEvidence(chart, params, context, (field, selectedDate, observed) => {

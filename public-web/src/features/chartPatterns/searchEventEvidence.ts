@@ -63,7 +63,12 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
       details = geometry?.details || geometry?.explanation;
       const eventBar = byDate.get(selected.date), recordedClose = history?.columns.current_price?.[history.dates.indexOf(selected.date)];
       if (overlay && (overlay.paths.length || overlay.marks.length || overlay.measurements?.length) && eventBar && positive(eventBar.close) && positive(recordedClose) && Math.abs(eventBar.close - recordedClose) < .011) {
-        overlay.marks = [...overlay.marks, { date: eventBar.date, price: eventBar.close, label: `${displayPatternDate(selected.date)} ${rule.transition === "exit" ? "이탈" : "진입"} 확인`, color: "#2563eb" }];
+        const dateLabel = displayPatternDate(selected.date), transition = `${rule.transition === "exit" ? "이탈" : "진입"} 확인`;
+        const samePoint = (mark: StockChartOverlay["marks"][number]) => candleDateKey(mark.date) === selected.date && mark.price === eventBar.close;
+        const existing = overlay.marks.filter(samePoint);
+        const roles = [...new Set(existing.map(mark => mark.label.replace(`${dateLabel} `, "")))];
+        const eventMark = { date: eventBar.date, price: eventBar.close, label: [dateLabel, ...roles, transition].join(" · "), color: existing[0]?.color || "#2563eb" };
+        overlay.marks = [...overlay.marks.filter(mark => !samePoint(mark)), eventMark];
         if (rule.operator === "between") overlay.bands = priceRangeBand(chart, rule.field, rule.value, rule.upper!, selected.date);
       }
     } else {
@@ -84,7 +89,7 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
           marks: selected.stages.map((p, index) => ({ date: byDate.get(p.date)!.date, price: p.value, label: `${displayPatternDate(p.date)} ${p.label}`, color: index === 0 ? "#047857" : "#2563eb" })), measurements: [] };
         if (right) {
           overlay.measurements = selected.stages.map((p) => ({ from: { date: byDate.get(p.date)!.date, price: p.right! }, to: { date: byDate.get(p.date)!.date, price: p.value },
-            label: `${displayPatternDate(p.date)} ${((p.value - p.right!) / p.right! * 100).toFixed(2)}%`, color: colors[right], lineKey: maKey(right) }));
+            label: `${COMPARISON_FIELD_LABELS[right]} 대비 ${p.value > p.right! ? "+" : ""}${((p.value - p.right!) / p.right! * 100).toFixed(2)}%`, color: colors[right], lineKey: maKey(right), labelAtMark: true }));
           details = `${COMPARISON_FIELD_LABELS[field as keyof typeof COMPARISON_FIELD_LABELS]} / ${COMPARISON_FIELD_LABELS[right]}의 종가 기준 비교입니다. 마커는 확인일 값이며 장중 교차 좌표가 아닙니다.`;
         } else if (rule.kind === "rebound") {
           const [peak, low, rebound] = selected.stages;
@@ -100,7 +105,7 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
           overlay.measurements = selected.stages.map((p) => {
             const distance = (p.value - selected.boundary!) / selected.boundary! * 100;
             return { from: { date: byDate.get(p.date)!.date, price: selected.boundary! }, to: { date: byDate.get(p.date)!.date, price: p.value },
-              label: `고정 상단 대비 ${distance > 0 ? "+" : ""}${distance.toFixed(2)}%`, color: "#a16207" };
+              label: `고정 상단 대비 ${distance > 0 ? "+" : ""}${distance.toFixed(2)}%`, color: "#a16207", labelAtMark: true };
           });
           details = `돌파 직전 ${rule.period}일 박스 상단 ${eventValueLabel(rule, selected.boundary!)}을 고정한 기준입니다.`;
         }

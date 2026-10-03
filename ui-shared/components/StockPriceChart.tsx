@@ -34,10 +34,10 @@ export type StockChartOverlay = {
   legendLabel?: string;
   compactMarks?: boolean;
   slope?: RegressionSlope;
-  paths: { points: { date: string; price: number }[]; boundary?: boolean; extension?: boolean; label?: string; color?: string; endLabel?: string; lineKey?: MaKey }[];
+  paths: { points: { date: string; price: number }[]; boundary?: boolean; extension?: boolean; label?: string; color?: string; endLabel?: string; labelMark?: { date: string; price: number }; lineKey?: MaKey }[];
   bands?: { points: { date: string; lower: number; upper: number }[]; label: string; color: string }[];
   marks: { date: string; price: number; label: string; color?: string; barOffset?: number; kind?: "crossing" }[];
-  measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey }[];
+  measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey; labelAtMark?: boolean }[];
   readouts?: { label: string; value: string; context?: string; barUnit?: string; bars?: { label: string; value: number }[] }[];
 };
 type IndicatorToggleKey = MaKey | "foreignAvg" | "boxUpper" | "boxLower";
@@ -508,7 +508,10 @@ export function StockPriceChart({
         }
         const visible = projected.filter((p) => p.x >= PADDING.left && p.x <= width - PADDING.right);
         const end = path.points[path.points.length - 1];
-        if (end && path.endLabel && visible.length) {
+        const captionMark = path.labelMark && project(path.labelMark);
+        const captionVisible = captionMark && captionMark.x >= PADDING.left && captionMark.x <= width - PADDING.right
+          && captionMark.y >= PADDING.top && captionMark.y <= chartView.priceBottom;
+        if (end && path.endLabel && visible.length && !captionVisible) {
           const fraction = [.25, .65, .45, .8, .15][pathSlot++ % 5];
           const first = visible[0], last = visible[visible.length - 1];
           const anchor = projected.length === 2 ? { x: first.x + (last.x - first.x) * fraction, y: first.y + (last.y - first.y) * fraction }
@@ -523,7 +526,11 @@ export function StockPriceChart({
         if (lower.some((p) => !p) || upper.some((p) => !p)) return [];
         return [{ ...band, d: `${buildPath([...lower, ...upper.reverse()] as { x: number; y: number }[])} Z` }];
       });
-      overlay.marks.forEach((mark) => addLabel(mark, true));
+      overlay.marks.forEach((mark) => {
+        const measurements = overlay.measurements?.filter((measurement) => measurement.labelAtMark
+          && disclosureDateKey(measurement.to.date) === disclosureDateKey(mark.date) && measurement.to.price === mark.price) || [];
+        addLabel({ ...mark, label: [mark.label, ...measurements.map((measurement) => measurement.label)].join("\n") }, true);
+      });
       const measurements = (overlay.measurements || []).flatMap((measurement) => {
         measurement = { ...measurement, color: measurement.lineKey ? lineColors[measurement.lineKey] : measurement.color };
         const key = JSON.stringify(measurement);
@@ -531,7 +538,9 @@ export function StockPriceChart({
         if (!from || !to || to.x < PADDING.left || to.x > width - PADDING.right || seenMeasurements.has(key)) return [];
         seenMeasurements.add(key);
         const x = Math.max(PADDING.left + 110, to.x - 18 - measurementSlot++ * 20);
-        addLabel({ ...measurement.to, label: measurement.label, color: measurement.color }, false, { x: x - 7, y: (from.y + to.y) / 2 });
+        const captionAtMark = measurement.labelAtMark && labels.some((mark) => mark.circle
+          && disclosureDateKey(mark.date) === disclosureDateKey(measurement.to.date) && mark.price === measurement.to.price);
+        if (!captionAtMark) addLabel({ ...measurement.to, label: measurement.label, color: measurement.color }, false, { x: x - 7, y: (from.y + to.y) / 2 });
         return [{ ...measurement, from: { ...from, price: measurement.from.price }, to: { ...to, price: measurement.to.price }, x }];
       });
       let slopeTriangle: { from: { x: number; y: number }; to: { x: number; y: number }; steps: number } | null = null;
@@ -562,7 +571,12 @@ export function StockPriceChart({
     for (const label of overlays.flatMap((overlay) => overlay.labels).filter(label => label.showLabel)) {
       let line = "";
       for (const c of label.label) {
-        if (line && textWidth(line + c) > maxWidth) { label.lines.push(line); line = ""; }
+        if (c === "\n") { if (line) label.lines.push(line.trimEnd()); line = ""; continue; }
+        if (line && textWidth(line + c) > maxWidth) {
+          const boundary = line.lastIndexOf(" ");
+          label.lines.push(boundary > 0 ? line.slice(0, boundary) : line);
+          line = boundary > 0 ? line.slice(boundary + 1) : "";
+        }
         line += c;
       }
       if (line) label.lines.push(line);

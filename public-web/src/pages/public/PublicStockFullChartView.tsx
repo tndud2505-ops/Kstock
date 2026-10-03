@@ -355,7 +355,7 @@ export function PublicStockFullChartView({
   }), ...buildRecommendationEvidence(chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback)],
     [availableMatches, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
   const overlayKey = (id: string) => id.replace(/^analysis:pattern:/, "pattern:");
-  const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!searchEvidence.items.some(hasPriceGeometry) && analysisItems.find(hasPriceGeometry)?.id === id));
+  const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!fromSearch && analysisItems.find(hasPriceGeometry)?.id === id));
   const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
   const changeVisibility = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => ({
     ...previous, ...Object.fromEntries(items.map((item) => [overlayKey(item.id), !hidden.has(item.id)])),
