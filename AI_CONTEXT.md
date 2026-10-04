@@ -35,8 +35,11 @@ visibility settings. Desktop + opens the rail; mobile has one top scrolling row
 ordered search results, chart analysis, stock information, then chart tools.
 Full-chart views omit range/Recent/zoom buttons on every device; the separate
 desktop panel + remains. Mobile uses pinch (6 to all loaded candles) and pan,
-with analysis overlays initially off. Default/five-year viewing is a selector
-before chart tools so it is visible on the initial mobile toolbar. Mobile has one bottom chart ad;
+with analysis overlays initially off. Detail charts automatically load that stock's
+verified five-year history while retaining the initial recent viewport. Wheel/pinch
+can reach all loaded bars without a period selector; history arrival preserves the
+current view. Omit the redundant daily/bar-count and header close-date labels.
+Mobile has one bottom chart ad;
 desktop detail ads remain beneath the rail;
 new desktop 300x250 unit `DAN-fXD8B0aG9OwvB1aY` is registered and connected, while mobile
 retains its approved 320x50 device unit. Never resurrect the deleted rectangle

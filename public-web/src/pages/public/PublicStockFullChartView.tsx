@@ -272,7 +272,6 @@ export function PublicStockFullChartView({
   detailError,
   chart,
   displayChart,
-  historyAvailable = false,
   historyStatus,
   onHistoryRetry,
   chartLoading,
@@ -295,7 +294,6 @@ export function PublicStockFullChartView({
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
   displayChart?: PublicStockChart;
-  historyAvailable?: boolean;
   historyStatus?: "loading" | "ready" | "failed";
   onHistoryRetry?: () => void;
   chartLoading: boolean;
@@ -533,7 +531,6 @@ export function PublicStockFullChartView({
                 {movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%
               </span>
             ) : null}
-            <small className="stock-full-chart-date">{displayPatternDate(latest?.date)} 종가</small>
           </div>
         </div>
       </header>
@@ -552,7 +549,7 @@ export function PublicStockFullChartView({
                 annotationsEnabled
                 activePeriod={activePeriod}
                 onPeriodChange={onPeriodChange}
-                availableWindows={[...[60, 120, 240].filter((period) => !chart?.static_fallback || period <= (chart?.candles?.length || 0)), ...(historyAvailable ? [1827] : [])]}
+                availableWindows={[60, 120, 240].filter((period) => !chart?.static_fallback || period <= (chart?.candles?.length || 0))}
                 historyStatus={historyStatus}
                 onHistoryRetry={onHistoryRetry}
                 workspaceMode

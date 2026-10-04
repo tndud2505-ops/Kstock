@@ -15,7 +15,7 @@ import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 import { readScannerMatchContext, restoreScannerMatchContext } from "./scannerMatchContext";
 import { readPatternOptions } from "../../features/chartPatterns/patternPresentation";
-import { fetchChartHistory, fetchHistoryManifest, FIVE_YEAR_PERIOD } from "../../api/chartHistory";
+import { fetchChartHistory, fetchHistoryManifest } from "../../api/chartHistory";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -41,7 +41,9 @@ export function StockDetailPage() {
   const historyQuery = useQuery({
     queryKey: ["public", "chart-history", code, historyDescriptor?.sha256, chartQuery.data?.candles],
     queryFn: ({ signal }) => fetchChartHistory(code, historyDescriptor!, chartQuery.data!, signal),
-    enabled: period === FIVE_YEAR_PERIOD && Boolean(historyDescriptor && chartQuery.data?.candles?.length),
+    // Only this stock's immutable history loads after its recent chart is ready.
+    // Analysis continues to consume chartQuery, independently of the viewport.
+    enabled: Boolean(historyDescriptor && chartQuery.data?.candles?.length),
     staleTime: Infinity, gcTime: 5 * 60_000, retry: false,
   });
   const disclosureQuery = useQuery({
@@ -122,9 +124,8 @@ export function StockDetailPage() {
         detailData={detailQuery.data}
         detailError={detailQuery.isError}
         chart={chartQuery.data}
-        displayChart={period === FIVE_YEAR_PERIOD ? historyQuery.data : undefined}
-        historyAvailable={Boolean(historyDescriptor)}
-        historyStatus={period !== FIVE_YEAR_PERIOD ? undefined : historyQuery.isError ? "failed" : historyQuery.data ? "ready" : "loading"}
+        displayChart={historyQuery.data}
+        historyStatus={!historyDescriptor ? undefined : historyQuery.isError ? "failed" : historyQuery.data ? "ready" : "loading"}
         onHistoryRetry={() => { void historyManifest.refetch(); void historyQuery.refetch(); }}
         chartLoading={chartQuery.isPending}
         chartError={chartQuery.isError}

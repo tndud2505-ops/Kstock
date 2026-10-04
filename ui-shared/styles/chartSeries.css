@@ -25,4 +25,3 @@
 .chart-main-tools, .chart-secondary-tools, .chart-range-controls { display: contents; }
 .chart-select-tool { display: none; }
 .chart-history-status { flex-basis: 100%; grid-column: 1 / -1; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
-.chart-history-select { flex: 0 0 auto; width: auto; min-height: 36px; border: 0; background: transparent; color: inherit; font: inherit; padding: 6px; }

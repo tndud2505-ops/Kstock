@@ -371,8 +371,6 @@ export function StockPriceChart({
   const [slopeDetail, setSlopeDetail] = useState<{ id: string; slope: RegressionSlope; steps: number } | null>(null);
   useEffect(() => { if (slopeDetail && !searchOverlays.some((item) => item.id === slopeDetail.id)) setSlopeDetail(null); }, [searchOverlays, slopeDetail]);
   const candles = chart?.candles || [];
-  const recentPeriodRef = useRef(activePeriod);
-  useEffect(() => { if (activePeriod !== 1827) recentPeriodRef.current = activePeriod; }, [activePeriod]);
   const lastDataCandle = completeCandles(candles).slice(-1)[0];
   const totalCandles = completeCandles(candles).length;
   const chartDataReady = totalCandles >= MIN_RENDERABLE_CANDLES;
@@ -628,7 +626,7 @@ export function StockPriceChart({
   const latestCandle = chartView?.plotted[chartView.plotted.length - 1] ?? null;
   const latestClose = numberOrNull(latestCandle?.close);
   const latestMovePct = closeMovePct(latestCandle);
-  const maxVisible = Math.max(minVisible, mobileMode ? totalCandles || DEFAULT_VISIBLE : Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE));
+  const maxVisible = Math.max(minVisible, workspaceMode || mobileMode ? totalCandles || DEFAULT_VISIBLE : Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE));
   const foreignAvgLevels = useMemo(
     () => (
       chart?.foreign_avg_source === "scan_snapshot" && chart?.foreign_avg_method === "gross_foreign_buy_vwap_v1"
@@ -655,11 +653,20 @@ export function StockPriceChart({
     [chartView],
   );
 
+  const viewportDataRef = useRef({ identity: "", count: 0 });
   useEffect(() => {
-    setVisibleCount(Math.max(minVisible, Math.min(totalCandles || DEFAULT_VISIBLE, mobileMode && activePeriod !== 1827 ? DEFAULT_VISIBLE : activePeriod || DEFAULT_VISIBLE)));
-    setOffsetFromEnd(0);
-    setDraftLine(null);
-  }, [activePeriod, totalCandles, mobileMode, minVisible]);
+    const identity = `${stockCode}:${activePeriod}:${mobileMode}`;
+    const previous = viewportDataRef.current;
+    if (previous.identity !== identity || previous.count === 0 || !workspaceMode) {
+      setVisibleCount(Math.max(minVisible, Math.min(totalCandles || DEFAULT_VISIBLE, mobileMode ? DEFAULT_VISIBLE : activePeriod || DEFAULT_VISIBLE)));
+      setOffsetFromEnd(0);
+      setDraftLine(null);
+    } else if (totalCandles > previous.count && pinchRef.current) {
+      // Prepending history preserves both the visible dates and an active pinch anchor.
+      pinchRef.current.anchorIndex += totalCandles - previous.count;
+    }
+    viewportDataRef.current = { identity, count: totalCandles };
+  }, [activePeriod, totalCandles, mobileMode, minVisible, stockCode, workspaceMode]);
 
   useEffect(() => {
     setAnnotationTool("navigate");
@@ -989,11 +996,7 @@ export function StockPriceChart({
         </div>
         <div className="chart-controls" ref={chartControlsRef}>
           {mobileMode && toolbarActions ? <div className="chart-workspace-actions">{toolbarActions}</div> : null}
-          {workspaceMode ? <span className="chart-view-status">일봉{chartView ? ` · ${chartView.shownCount}봉` : ""}</span> : null}
           <div className="chart-main-tools">
-          {workspaceMode && supportedWindows.includes(1827) ? <select className="chart-history-select" aria-label="차트 조회 기간" value={activePeriod === 1827 ? 1827 : 0} onChange={(event) => onPeriodChange(Number(event.target.value) === 1827 ? 1827 : recentPeriodRef.current)}>
-            <option value={0}>기본</option><option value={1827}>5년</option>
-          </select> : null}
           {workspaceMode && annotationsEnabled ? <button type="button" className="chart-select-tool" aria-label="차트 선택·이동" aria-pressed={annotationTool === "navigate"} onClick={() => { setAnnotationTool("navigate"); setDraftLine(null); }}>선택</button> : null}
           <details ref={chartTypeMenuRef} className="chart-tools-menu chart-type-menu" onKeyDown={(event) => {
             if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
@@ -1122,9 +1125,8 @@ export function StockPriceChart({
             onPointerDown={event => event.stopPropagation()} onClick={() => onFocusOverlay?.(focusedOverlayId === overlay.id ? null : overlay.id)}>
             <i style={{ background: overlay.colorLineKey ? lineColors[overlay.colorLineKey] : overlay.color }} />{overlay.legendLabel}
           </button>)}
-          {historyStatus ? <span className="chart-history-status" role="status">
-            {historyStatus === "loading" ? "과거 자료 불러오는 중 · 최근 차트 표시" : historyStatus === "failed" ? <>과거 자료 오류 · 최근 차트 표시 <button type="button" onClick={onHistoryRetry}>재시도</button></>
-              : `${dateLabel(candles[0]?.date)}–${dateLabel(candles[candles.length - 1]?.date)} · 분석은 최근 구간`}
+          {historyStatus === "loading" || historyStatus === "failed" ? <span className="chart-history-status" role="status">
+            {historyStatus === "loading" ? "과거 자료 불러오는 중" : <>과거 자료를 불러오지 못했습니다. <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={onHistoryRetry}>재시도</button></>}
           </span> : null}
         </div> : null}
         {showBands ? <div className="chart-band-reading" aria-live="off" style={{ color: technicalSettings.bb.color }}>

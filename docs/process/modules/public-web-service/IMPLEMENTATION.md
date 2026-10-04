@@ -1031,7 +1031,7 @@ handoff or order/engine change is implied.
 
 ### Five-calendar-year price history (2026-10-04)
 
-**조회 기간과 분석·매매 입력 기간은 별개다.** “5년 선택”은 보이는 가격·거래량
+**조회 기간과 분석·매매 입력 기간은 별개다.** 5년까지 차트를 축소해 보는 것은 가격·거래량
 이력을 늘리는 동작이며, 기존 계산에 과거 자료를 추가하는 동작이 아니다.
 모든 기능이 공통으로 143일을 쓰는 구조도 아니다.
 
@@ -1071,7 +1071,9 @@ The exporter adds hashed `chart_history.stocks` descriptors to the existing
 manifest, quarantines an unavailable/mismatched stock's optional history, and
 leaves its recent chart untouched. Release validation and bundle sync include
 the declared history files. The browser initially reads the recent chart and
-loads one immutable history file only after selecting **5년**. It verifies its
+automatically loads that stock's immutable history file after recent data is ready.
+The recent viewport remains unchanged when older bars arrive; wheel/pinch zoom and
+pan can reach the complete saved history without a period selector. It verifies its
 hash, close date and overlapping OHLCV against the recent chart; failure keeps
 the recent display with retry. The actual available start/end dates are shown.
 
