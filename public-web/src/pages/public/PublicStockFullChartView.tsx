@@ -365,7 +365,7 @@ export function PublicStockFullChartView({
   }), ...buildRecommendationEvidence(chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback)],
     [availableMatches, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
   const overlayKey = (id: string) => id.replace(/^analysis:pattern:/, "pattern:");
-  const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!fromSearch && analysisItems.find(hasPriceGeometry)?.id === id));
+  const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? (!isMobileChart && (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!fromSearch && analysisItems.find(hasPriceGeometry)?.id === id)));
   const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
   const changeVisibility = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => ({
     ...previous, ...Object.fromEntries(items.map((item) => [overlayKey(item.id), !hidden.has(item.id)])),
@@ -545,6 +545,7 @@ export function PublicStockFullChartView({
                 onPeriodChange={onPeriodChange}
                 availableWindows={[60, 120, 240]}
                 workspaceMode
+                mobileMode={isMobileChart}
                 searchOverlays={searchOverlays}
                 focusedOverlayId={visibleFocus}
                 onLineColorsChange={setEvidenceLineColors}
@@ -588,13 +589,13 @@ export function PublicStockFullChartView({
             <div className="stock-full-chart-rail-tabs" role="tablist" aria-label="종목 상세 패널" onKeyDown={(event) => {
               if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
               event.preventDefault();
-              const tabs = ["info", "analysis", "results"] as const;
+              const tabs = ["results", "analysis", "info"] as const;
               const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[2] : tabs[(tabs.indexOf(infoTab) + (event.key === "ArrowRight" ? 1 : 2)) % tabs.length];
               setInfoTab(next); setInfoOpen(true); event.currentTarget.querySelector<HTMLButtonElement>(`#stock-full-chart-${next}-tab`)?.focus();
             }}>
-              <button type="button" id="stock-full-chart-info-tab" role="tab" aria-selected={infoTab === "info"} aria-controls="stock-full-chart-info-panel" tabIndex={infoTab === "info" ? 0 : -1} onClick={() => { setInfoTab("info"); setInfoOpen(true); }}>종목정보</button>
-              <button type="button" id="stock-full-chart-analysis-tab" role="tab" aria-selected={infoTab === "analysis"} aria-controls="stock-full-chart-analysis-panel" tabIndex={infoTab === "analysis" ? 0 : -1} onClick={() => { setInfoTab("analysis"); setInfoOpen(true); }}>차트분석</button>
               <button type="button" id="stock-full-chart-results-tab" role="tab" aria-selected={infoTab === "results"} aria-controls="stock-full-chart-results-panel" tabIndex={infoTab === "results" ? 0 : -1} onClick={() => { setInfoTab("results"); setInfoOpen(true); }}>검색결과</button>
+              <button type="button" id="stock-full-chart-analysis-tab" role="tab" aria-selected={infoTab === "analysis"} aria-controls="stock-full-chart-analysis-panel" tabIndex={infoTab === "analysis" ? 0 : -1} onClick={() => { setInfoTab("analysis"); setInfoOpen(true); }}>차트분석</button>
+              <button type="button" id="stock-full-chart-info-tab" role="tab" aria-selected={infoTab === "info"} aria-controls="stock-full-chart-info-panel" tabIndex={infoTab === "info" ? 0 : -1} onClick={() => { setInfoTab("info"); setInfoOpen(true); }}>종목정보</button>
             </div>
             <button
               type="button"

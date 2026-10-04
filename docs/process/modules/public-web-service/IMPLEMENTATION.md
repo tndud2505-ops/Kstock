@@ -46,21 +46,28 @@ and active-sort evidence are unchanged.
 
 At widths up to 900px, the chart owns the viewport. Back, stock name, closing
 price and change share one 44px header. Selection, chart type, indicators and
-drawing are above the plot; period/zoom/reset controls are below it. Source code
+drawing follow search results, chart analysis and stock information in one
+horizontally scrolling 44px toolbar. Mobile period/zoom/reset buttons are hidden.
+The single chart ad is below the plot. Initial view shows 54 candles; pinch zoom
+can show 6 candles with wider bodies or zoom out to all loaded candles. Desktop
+limits and controls are unchanged. Source code
 and close date move into stock information (also available in the quote's
 accessible label). The legend scrolls horizontally. The SVG stage and gesture
 handlers remain intact: pinch zoom anchors beneath the fingers and dragging
 right reveals older bars. Native touch handling is disabled only on the chart.
 
-Analysis, search evidence and stock information use the existing bottom dialog
+Search results, chart analysis and stock information use the same order in the
+toolbar and dialog tabs. The mobile dialog opens below the top quote row
 with Escape, focus return/trapping and inert background. Information starts with
 compact score factors, then collapsed sections for chart state, price/volume,
 industry comparison, short selling/lending and disclosures, including DART links.
-Conditions remain independently selectable. Browser-local settings under More
+Mobile analysis overlays start hidden; conditions remain independently selectable.
+Browser-local settings under More
 and all data, scoring, signal and broker behavior are unchanged.
 
 Verification evidence for this revision:
-`C:/DeVelop/KIWOM_Data/ui-review/2026-10-03/mobile-compact-v2/`.
+`C:/DeVelop/KIWOM_Data/ui-review/2026-10-04/mobile-chart-v4/` (chart refinement)
+and `C:/DeVelop/KIWOM_Data/ui-review/2026-10-03/mobile-expanded-v3/` (lists).
 
 
 The September 21 chart integration supersedes the browser-job workaround:
