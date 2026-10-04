@@ -23,3 +23,6 @@ export const HORIZONTAL_AD_UNITS = {
   desktop: { id: "DAN-Uv3alcRAev4IbHur", width: 728, height: 90 },
   "mobile-tablet": { id: "DAN-BSqyibr7MQgFxk0p", width: 320, height: 50 },
 } as const;
+
+// KSTOCK_PC_상세차트_우측하단_300x250, registered 2026-10-04.
+export const CHART_RECTANGLE_AD_UNIT = { id: "DAN-fXD8B0aG9OwvB1aY", width: 300, height: 250 } as const;

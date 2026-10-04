@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import math
 import re
 import sys
@@ -890,12 +891,13 @@ def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
     info_button.click()
     drawer = page.get_by_role("dialog", name="종목정보와 차트분석 및 검색결과", exact=True)
     drawer.wait_for(state="visible")
+    page.get_by_role("tab", name="종목정보", exact=True).click()
     score = page.locator(".stock-full-chart-section-score")
     score.wait_for(state="visible")
     layout = page.evaluate("""() => {
         const body = document.querySelector('.stock-full-chart-rail-body').getBoundingClientRect();
         const score = document.querySelector('.stock-full-chart-section-score').getBoundingClientRect();
-        const ad = document.querySelector('.public-chart-ad-container')?.getBoundingClientRect();
+        const ad = document.querySelector('.chart-rail-ad')?.getBoundingClientRect();
         return {bodyHeight: body.height, scoreHeight: score.height,
             adOverlapsBody: Boolean(ad && ad.height > 0 && ad.bottom > body.top + 1 && ad.top < body.bottom - 1)};
     }""")
@@ -929,6 +931,7 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
     rail = ["DAN-nAlLQwAbcgXEhRnk", "160", "600"]
     desktop = ["DAN-Uv3alcRAev4IbHur", "728", "90"]
     mobile = ["DAN-BSqyibr7MQgFxk0p", "320", "50"]
+    rectangle = ["DAN-fXD8B0aG9OwvB1aY", "300", "250"]
     profiles = [
         ("pc", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", 0, False),
         ("touch-pc", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", 10, False),
@@ -953,9 +956,20 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
                 page.goto(base_url.rstrip("/") + path, wait_until="domcontentloaded")
                 page.locator(".stock-full-chart-header" if path != "/" else "#scanner-search-input").wait_for(state="visible")
                 for width in (1440, 800, 727, 390, 319, 1440):
+                    entering_sheet = page.viewport_size["width"] > 900 and width <= 900
                     page.set_viewport_size({"width": width, "height": 1000})
+                    if path != "/":
+                        if entering_sheet:
+                            # React closes the rail when the responsive sheet activates.
+                            # Wait for that transition before deciding whether to reopen it.
+                            page.wait_for_function("() => document.querySelector('.stock-full-chart-rail')?.classList.contains('is-collapsed')")
+                        trigger = page.get_by_role("button", name="종목정보" if width <= 900 else "정보 패널 열기", exact=True)
+                        if trigger.get_attribute("aria-expanded") != "true":
+                            trigger.click()
                     expected = ([mobile] if width >= 320 else []) if is_mobile else (
                         [rail] if path == "/" and width >= 1360 else [desktop] if width >= 728 else [])
+                    if path != "/":
+                        expected = ([mobile] if width >= 320 else []) if is_mobile else ([rectangle] if rectangle and width >= 300 else [])
                     page.wait_for_function("""expected => JSON.stringify([...document.querySelectorAll('ins.kakao_ad_area')]
                         .map(el => ['data-ad-unit','data-ad-width','data-ad-height'].map(key => el.getAttribute(key))))
                         === JSON.stringify(expected)""", arg=expected)
@@ -968,10 +982,11 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
                             raise RuntimeError(f"AdFit creative does not fit: {name}/{path}/{width}: {box}")
                     records.append({"path": path, "width": width, "units": expected})
                 # No-fill reclaims the actual layout space for either device bucket.
-                page.evaluate("""() => { const el = document.querySelector('ins.kakao_ad_area');
-                    window[el.getAttribute('data-ad-onfail')](el); }""")
-                page.wait_for_function("""() => document.querySelector('ins.kakao_ad_area')
-                    .closest('aside').getBoundingClientRect().height === 0""")
+                if page.locator("ins.kakao_ad_area").count():
+                    page.evaluate("""() => { const el = document.querySelector('ins.kakao_ad_area');
+                        window.__qaAdContainer = el.closest('aside');
+                        window[el.getAttribute('data-ad-onfail')](el); }""")
+                    page.wait_for_function("() => window.__qaAdContainer.getBoundingClientRect().height === 0")
             results[name] = records
         finally:
             context.close()

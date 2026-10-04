@@ -46,21 +46,28 @@ and active-sort evidence are unchanged.
 
 At widths up to 900px, the chart owns the viewport. Back, stock name, closing
 price and change share one 44px header. Selection, chart type, indicators and
-drawing are above the plot; period/zoom/reset controls are below it. Source code
+drawing follow search results, chart analysis and stock information in one
+horizontally scrolling 44px toolbar. Mobile period/zoom/reset buttons are hidden.
+The single chart ad is below the plot. Initial view shows 54 candles; pinch zoom
+can show 6 candles with wider bodies or zoom out to all loaded candles. Desktop
+limits and controls are unchanged. Source code
 and close date move into stock information (also available in the quote's
 accessible label). The legend scrolls horizontally. The SVG stage and gesture
 handlers remain intact: pinch zoom anchors beneath the fingers and dragging
 right reveals older bars. Native touch handling is disabled only on the chart.
 
-Analysis, search evidence and stock information use the existing bottom dialog
+Search results, chart analysis and stock information use the same order in the
+toolbar and dialog tabs. The mobile dialog opens below the top quote row
 with Escape, focus return/trapping and inert background. Information starts with
-compact score factors, then collapsed sections for chart state, price/volume,
+compact score factors and independently hideable groups for chart state, price/volume,
 industry comparison, short selling/lending and disclosures, including DART links.
-Conditions remain independently selectable. Browser-local settings under More
+Mobile analysis overlays start hidden; conditions remain independently selectable.
+Browser-local settings under More
 and all data, scoring, signal and broker behavior are unchanged.
 
 Verification evidence for this revision:
-`C:/DeVelop/KIWOM_Data/ui-review/2026-10-03/mobile-compact-v2/`.
+`C:/DeVelop/KIWOM_Data/ui-review/2026-10-04/mobile-chart-v4/` (chart refinement)
+and `C:/DeVelop/KIWOM_Data/ui-review/2026-10-03/mobile-expanded-v3/` (lists).
 
 
 The September 21 chart integration supersedes the browser-job workaround:
@@ -348,8 +355,7 @@ Core public pages should be treated as product surfaces, not operator tools:
   reset control; drawing undo and drawing-clear remain separate tools.
 - The chart-first view initially shows candles, volume and MA20. Other moving
   averages, foreign average and box levels are selected through `지표`; drawing
-  tools live in `그리기`. `분석` and `종목정보` open the initially collapsed
-  rail. Pattern overlays require the explicit display checkbox. Visible
+  tools live in `그리기`. `+` opens the rail, which starts collapsed on mobile. Pattern overlays require the explicit display checkbox. Visible
   indicators alone contribute to the display scale; underlying values and
   analysis are unchanged. The chart measures its rendered canvas so price/date
   ticks, labels and annotation coordinates remain aligned when the rail resizes.
@@ -357,17 +363,21 @@ Core public pages should be treated as product surfaces, not operator tools:
   footer always identifies the actual daily-data date.
 - The workspace reuses the existing detail and daily-chart payloads and must not
   imply realtime, intraday-bar, order, broker, or execution capability.
-- The detail advertisement uses desktop 728x90 `DAN-Uv3alcRAev4IbHur` or
-  mobile/tablet 320x50 `DAN-BSqyibr7MQgFxk0p`, both approved in the KSTOCK
-  `kstockclock.com` media account. Browser device signals select the unit;
-  viewport size only determines whether it fits. Never fall back from desktop
-  to the mobile unit. Compact lists share these device-specific horizontal units;
-  wide desktop lists retain 160x600 `DAN-nAlLQwAbcgXEhRnk` on the right.
-  It occupies a slim strip above the stock header, independent of the information
-  rail. On mobile the strip and header remain visible while information scrolls.
-  The previous 300x250 rail placement is removed; do not request a hidden 160x600
-  unit behind the chart. Reclaim the strip when AdFit reports no fill. Changing
-  the rail or chart period must not remount or reload the advertisement.
+- Detail information retains three tabs: 종목정보, 차트분석 and 검색결과.
+  Desktop + opens the information rail. Mobile uses the top scrolling
+  search-results, analysis and information actions with a top-opening dialog. Each tab's 표시 항목 menu hides content groups independently and
+  stores the choice in browser localStorage. Hiding a group does not change
+  chart overlay selections, search predicates, scores, or data. The existing
+  chart-display checkboxes own overlays. Full-chart range shortcuts are removed;
+  desktop zoom, pan and the neutral 최근 reset remain; mobile uses pinch and pan.
+- The detail advertisement sits below the information rail without covering
+  content. Desktop uses native 300x250 unit DAN-fXD8B0aG9OwvB1aY, registered
+  as KSTOCK_PC_상세차트_우측하단_300x250 on October 4.
+  The deleted DAN-GTqJvgn78A4iTE9E is never reused. Mobile/tablet retains native
+  320x50 DAN-BSqyibr7MQgFxk0p below the mobile chart, outside the dialog. Browser device signals own
+  reporting; do not substitute mobile units for narrow desktop windows.
+  Insufficient rail width and no-fill reclaim space. Tab switches and closing
+  the rail preserve the existing ad instance. List placements remain unchanged.
 - Keep the chart copy concise. Do not restore repeated browser-setting, order,
   score/recommendation, return-methodology, raw ISO timestamp, or daily-session
   helper sentences when the adjacent labels already convey the information.

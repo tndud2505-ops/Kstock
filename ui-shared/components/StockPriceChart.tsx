@@ -217,11 +217,11 @@ function foreignAvgLabel(key: string | null | undefined) {
   return "외국인 기간 매수평균가";
 }
 
-function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>, showVolume: boolean, bands?: Map<string, IndicatorValues>) {
+function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>, showVolume: boolean, bands?: Map<string, IndicatorValues>, mobileMode = false) {
   const complete = completeCandles(candles);
   if (complete.length < MIN_RENDERABLE_CANDLES) return null;
 
-  const count = clamp(visibleCount, MIN_VISIBLE, complete.length);
+  const count = clamp(visibleCount, mobileMode ? 6 : MIN_VISIBLE, complete.length);
   const maxOffset = Math.max(0, complete.length - count);
   const offset = clamp(offsetFromEnd, 0, maxOffset);
   const end = complete.length - offset;
@@ -233,7 +233,7 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const volumeBottom = volumeTop + volumeHeight;
   const plotWidth = width - PADDING.left - PADDING.right;
   const step = plotWidth / Math.max(shownCandles.length, 1);
-  const candleBodyWidth = Math.max(1, Math.min(12, step * 0.62));
+  const candleBodyWidth = Math.max(1, Math.min(mobileMode ? 32 : 12, step * 0.62));
   const maKeys: MaKey[] = ["ma5", "ma20", "ma60", "ma120"];
   const foreignAvgValues =
     indicators.foreignAvg && chart?.foreign_avg_source === "scan_snapshot" && chart?.foreign_avg_method === "gross_foreign_buy_vwap_v1"
@@ -340,6 +340,7 @@ export function StockPriceChart({
   historyStatus,
   onHistoryRetry,
   workspaceMode = false,
+  mobileMode = false,
   patternOverlay = null,
   searchOverlays = [],
   focusedOverlayId = null,
@@ -357,6 +358,7 @@ export function StockPriceChart({
   historyStatus?: "loading" | "ready" | "failed";
   onHistoryRetry?: () => void;
   workspaceMode?: boolean;
+  mobileMode?: boolean;
   patternOverlay?: StockChartOverlay | null;
   searchOverlays?: StockChartOverlay[];
   focusedOverlayId?: string | null;
@@ -369,6 +371,8 @@ export function StockPriceChart({
   const [slopeDetail, setSlopeDetail] = useState<{ id: string; slope: RegressionSlope; steps: number } | null>(null);
   useEffect(() => { if (slopeDetail && !searchOverlays.some((item) => item.id === slopeDetail.id)) setSlopeDetail(null); }, [searchOverlays, slopeDetail]);
   const candles = chart?.candles || [];
+  const recentPeriodRef = useRef(activePeriod);
+  useEffect(() => { if (activePeriod !== 1827) recentPeriodRef.current = activePeriod; }, [activePeriod]);
   const lastDataCandle = completeCandles(candles).slice(-1)[0];
   const totalCandles = completeCandles(candles).length;
   const chartDataReady = totalCandles >= MIN_RENDERABLE_CANDLES;
@@ -378,6 +382,7 @@ export function StockPriceChart({
     )))),
     [availableWindows, chart?.static_fallback, totalCandles],
   );
+  const minVisible = mobileMode ? 6 : MIN_VISIBLE;
   const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE);
   const [offsetFromEnd, setOffsetFromEnd] = useState(0);
   const [indicatorToggles, setIndicatorToggles] = useState(DEFAULT_INDICATOR_TOGGLES);
@@ -416,7 +421,7 @@ export function StockPriceChart({
   const pinchRef = useRef<{ distance: number; count: number; anchorIndex: number } | null>(null);
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
-  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showVolume, showBands ? technicalValues : undefined), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showVolume, showBands, technicalValues]);
+  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showVolume, showBands ? technicalValues : undefined, mobileMode), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showVolume, showBands, technicalValues, mobileMode]);
   useEffect(() => {
     if (!workspaceMode) return;
     try { window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, chartType); } catch { /* Browser storage is optional. */ }
@@ -623,7 +628,7 @@ export function StockPriceChart({
   const latestCandle = chartView?.plotted[chartView.plotted.length - 1] ?? null;
   const latestClose = numberOrNull(latestCandle?.close);
   const latestMovePct = closeMovePct(latestCandle);
-  const maxVisible = Math.max(MIN_VISIBLE, Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE));
+  const maxVisible = Math.max(minVisible, mobileMode ? totalCandles || DEFAULT_VISIBLE : Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE));
   const foreignAvgLevels = useMemo(
     () => (
       chart?.foreign_avg_source === "scan_snapshot" && chart?.foreign_avg_method === "gross_foreign_buy_vwap_v1"
@@ -635,7 +640,9 @@ export function StockPriceChart({
   const primaryForeignAvg = useMemo(() => pickPrimaryForeignAvg(foreignAvgLevels), [foreignAvgLevels]);
   const chartForeignAvgY = chartView && primaryForeignAvg ? chartView.priceY(primaryForeignAvg.value) : null;
   const showForeignAvgLine = Boolean(chartView && indicatorToggles.foreignAvg && primaryForeignAvg && chartForeignAvgY != null);
-  const chartInteractionLabel = annotationsEnabled
+  const chartInteractionLabel = mobileMode
+    ? `${chartTypeLabel} 차트. 두 손가락으로 확대·축소하고 한 손가락으로 좌우 이동합니다. 방향키로 이동하고 +·- 키로 확대·축소할 수 있습니다.`
+    : annotationsEnabled
     ? `${chartTypeLabel} 차트. 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다. 선과 점은 그리기 도구로 표시할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`
     : `${chartTypeLabel} 차트. 차트를 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`;
   const maPaths = useMemo(
@@ -649,10 +656,10 @@ export function StockPriceChart({
   );
 
   useEffect(() => {
-    setVisibleCount(Math.max(MIN_VISIBLE, Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE)));
+    setVisibleCount(Math.max(minVisible, Math.min(totalCandles || DEFAULT_VISIBLE, mobileMode ? DEFAULT_VISIBLE : activePeriod || DEFAULT_VISIBLE)));
     setOffsetFromEnd(0);
     setDraftLine(null);
-  }, [activePeriod, totalCandles]);
+  }, [activePeriod, totalCandles, mobileMode, minVisible]);
 
   useEffect(() => {
     setAnnotationTool("navigate");
@@ -721,12 +728,12 @@ export function StockPriceChart({
         return;
       }
       const nextCount = event.deltaY < 0 ? Math.round(visibleCount * 0.86) : Math.round(visibleCount * 1.16);
-      setVisibleCount(clamp(nextCount, MIN_VISIBLE, maxVisible));
+      setVisibleCount(clamp(nextCount, minVisible, maxVisible));
     };
 
     element.addEventListener("wheel", handleNativeWheel, { passive: false });
     return () => element.removeEventListener("wheel", handleNativeWheel);
-  }, [chartDataReady, maxVisible, totalCandles, visibleCount]);
+  }, [chartDataReady, maxVisible, totalCandles, visibleCount, minVisible]);
 
   const annotationAnchorFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!annotationsEnabled || !chartView || !chartSvgRef.current) return null;
@@ -818,7 +825,7 @@ export function StockPriceChart({
       const points = [...touchPointersRef.current.values()];
       if (pinchRef.current && points.length >= 2) {
         const distance = Math.max(1, Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y));
-        const count = clamp(Math.round(pinchRef.current.count * pinchRef.current.distance / distance), MIN_VISIBLE, maxVisible);
+        const count = clamp(Math.round(pinchRef.current.count * pinchRef.current.distance / distance), minVisible, maxVisible);
         const next = anchoredChartViewport(totalCandles, count, pinchRef.current.anchorIndex, plotFraction((points[0].x + points[1].x) / 2));
         setVisibleCount(next.count);
         setOffsetFromEnd(next.offset);
@@ -935,7 +942,7 @@ export function StockPriceChart({
   const zoomStep = Math.max(6, Math.round(maxVisible / 8));
   const zoomChart = (direction: "in" | "out") => {
     const nextCount = direction === "in" ? visibleCount - zoomStep : visibleCount + zoomStep;
-    setVisibleCount(clamp(nextCount, MIN_VISIBLE, maxVisible));
+    setVisibleCount(clamp(nextCount, minVisible, maxVisible));
   };
 
   const legendItems: Array<{
@@ -981,6 +988,7 @@ export function StockPriceChart({
           {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
         </div>
         <div className="chart-controls" ref={chartControlsRef}>
+          {mobileMode && toolbarActions ? <div className="chart-workspace-actions">{toolbarActions}</div> : null}
           {workspaceMode ? <span className="chart-view-status">일봉{chartView ? ` · ${chartView.shownCount}봉` : ""}</span> : null}
           <div className="chart-main-tools">
           {workspaceMode && annotationsEnabled ? <button type="button" className="chart-select-tool" aria-label="차트 선택·이동" aria-pressed={annotationTool === "navigate"} onClick={() => { setAnnotationTool("navigate"); setDraftLine(null); }}>선택</button> : null}
@@ -1001,9 +1009,12 @@ export function StockPriceChart({
               {chartType === "highLow" ? <label className="chart-type-setting"><input type="checkbox" checked={showRangeLabels} onChange={(event) => setShowRangeLabels(event.currentTarget.checked)} />고가·저가 표시</label> : null}
             </div>
           </details>
+          {workspaceMode && supportedWindows.includes(1827) ? <select className="chart-history-select" aria-label="차트 조회 기간" value={activePeriod === 1827 ? 1827 : 0} onChange={(event) => onPeriodChange(Number(event.target.value) === 1827 ? 1827 : recentPeriodRef.current)}>
+            <option value={0}>최근</option><option value={1827}>5년</option>
+          </select> : null}
           </div>
           <div className="chart-range-controls">
-          <div className="segmented-control" role={workspaceMode ? "group" : "tablist"} aria-label="차트 구간">
+          {!workspaceMode ? <div className="segmented-control" role={workspaceMode ? "group" : "tablist"} aria-label="차트 구간">
             {supportedWindows.map((period) => (
               <button
                 key={period}
@@ -1017,22 +1028,19 @@ export function StockPriceChart({
                 {period === 1827 ? "5년" : `${period}${workspaceMode ? "봉" : "일"}`}
               </button>
             ))}
-          </div>
+          </div> : null}
           {chartView ? (
             <div className="chart-quick-actions" aria-label="차트 확대 축소">
-              <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("in")} disabled={visibleCount <= MIN_VISIBLE} aria-label="차트 확대" title="확대">
+              <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("in")} disabled={visibleCount <= minVisible} aria-label="차트 확대" title="확대">
                 +
               </button>
               <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("out")} disabled={visibleCount >= maxVisible} aria-label="차트 축소" title="축소">
                 −
               </button>
-              {workspaceMode ? <button type="button" className="chart-reset-button" onClick={() => { setOffsetFromEnd(0); setVisibleCount(maxVisible); setSelectedCandleDate(null); }} aria-label="최신 구간으로 초기화">최근</button> : null}
+              {workspaceMode ? <button type="button" className="chart-reset-button chart-latest-button" onClick={() => { setOffsetFromEnd(0); setVisibleCount(maxVisible); setSelectedCandleDate(null); }} aria-label="최신 구간으로 초기화">최근</button> : null}
             </div>
           ) : null}
-          {historyStatus ? <span className="chart-history-status" role="status">
-            {historyStatus === "loading" ? "과거 자료 불러오는 중 · 최근 차트 표시" : historyStatus === "failed" ? <>과거 자료 오류 · 최근 차트 표시 <button type="button" onClick={onHistoryRetry}>재시도</button></>
-              : `${dateLabel(candles[0]?.date)}–${dateLabel(candles[candles.length - 1]?.date)} · 분석은 최근 구간`}
-          </span> : null}
+
           </div>
           <div className="chart-secondary-tools">
           <details className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
@@ -1081,7 +1089,7 @@ export function StockPriceChart({
             </details>
           ) : null}
           </div>
-          {toolbarActions ? <div className="chart-workspace-actions">{toolbarActions}</div> : null}
+          {!mobileMode && toolbarActions ? <div className="chart-workspace-actions">{toolbarActions}</div> : null}
         </div>
       </div>
 
@@ -1126,6 +1134,10 @@ export function StockPriceChart({
             onPointerDown={event => event.stopPropagation()} onClick={() => onFocusOverlay?.(focusedOverlayId === overlay.id ? null : overlay.id)}>
             <i style={{ background: overlay.colorLineKey ? lineColors[overlay.colorLineKey] : overlay.color }} />{overlay.legendLabel}
           </button>)}
+          {historyStatus ? <span className="chart-history-status" role="status">
+            {historyStatus === "loading" ? "과거 자료 불러오는 중 · 최근 차트 표시" : historyStatus === "failed" ? <>과거 자료 오류 · 최근 차트 표시 <button type="button" onClick={onHistoryRetry}>재시도</button></>
+              : `${dateLabel(candles[0]?.date)}–${dateLabel(candles[candles.length - 1]?.date)} · 분석은 최근 구간`}
+          </span> : null}
         </div> : null}
         {showBands ? <div className="chart-band-reading" aria-live="off" style={{ color: technicalSettings.bb.color }}>
           <strong>BB {technicalSettings.bb.period}, {technicalSettings.bb.deviation}</strong>
