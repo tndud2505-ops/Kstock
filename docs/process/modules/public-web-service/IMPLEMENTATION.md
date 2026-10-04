@@ -364,8 +364,8 @@ Core public pages should be treated as product surfaces, not operator tools:
   chart-display checkboxes own overlays. Full-chart range shortcuts are removed;
   zoom, pan and the neutral 최근 reset remain.
 - The detail advertisement sits below the information rail without covering
-  content. Desktop accepts a newly issued native 300x250 unit through
-  VITE_PUBLIC_ADFIT_CHART_RECTANGLE_UNIT_ID; until issued/configured it is omitted.
+  content. Desktop uses native 300x250 unit DAN-fXD8B0aG9OwvB1aY, registered
+  as KSTOCK_PC_상세차트_우측하단_300x250 on October 4.
   The deleted DAN-GTqJvgn78A4iTE9E is never reused. Mobile/tablet retains native
   320x50 DAN-BSqyibr7MQgFxk0p at the sheet's bottom. Browser device signals own
   reporting; do not substitute mobile units for narrow desktop windows.

@@ -931,8 +931,7 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
     rail = ["DAN-nAlLQwAbcgXEhRnk", "160", "600"]
     desktop = ["DAN-Uv3alcRAev4IbHur", "728", "90"]
     mobile = ["DAN-BSqyibr7MQgFxk0p", "320", "50"]
-    rectangle_id = os.environ.get("VITE_PUBLIC_ADFIT_CHART_RECTANGLE_UNIT_ID", "").strip()
-    rectangle = [rectangle_id, "300", "250"] if rectangle_id else None
+    rectangle = ["DAN-fXD8B0aG9OwvB1aY", "300", "250"]
     profiles = [
         ("pc", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", 0, False),
         ("touch-pc", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", 10, False),

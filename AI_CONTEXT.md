@@ -19,7 +19,7 @@ See `docs/daily_history/2026-10-01.md` for unit mapping and release evidence.
 The approved image keeps three information tabs and adds per-tab content-group
 visibility settings. The single + opens the rail; full-chart range shortcuts
 are removed and Recent is visually neutral. Detail ads move beneath the rail;
-new desktop 300x250 registration/configuration is pending login, while mobile
+new desktop 300x250 unit `DAN-fXD8B0aG9OwvB1aY` is registered and connected, while mobile
 retains its approved 320x50 device unit. Never resurrect the deleted rectangle
 ID. See `docs/daily_history/2026-10-04.md` for verification/publication status.
 

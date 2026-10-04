@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { getAdFitDevice, HORIZONTAL_AD_UNITS } from "./adFitDevice";
+import { CHART_RECTANGLE_AD_UNIT, getAdFitDevice, HORIZONTAL_AD_UNITS } from "./adFitDevice";
 
 export function KakaoAdFitChartBanner({ stockCode, className = "" }: {
   stockCode: string;
@@ -7,7 +7,7 @@ export function KakaoAdFitChartBanner({ stockCode, className = "" }: {
 }) {
   const [device] = useState(getAdFitDevice);
   const unit = device === "desktop"
-    ? { id: import.meta.env.VITE_PUBLIC_ADFIT_CHART_RECTANGLE_UNIT_ID?.trim() || "", width: 300, height: 250 }
+    ? CHART_RECTANGLE_AD_UNIT
     : HORIZONTAL_AD_UNITS[device];
   const ref = useRef<HTMLElement>(null);
   const [fits, setFits] = useState(false);
