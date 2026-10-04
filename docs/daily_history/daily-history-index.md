@@ -6,6 +6,8 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
+- [2026-10-04 — 상세차트 표시 항목](2026-10-04.md): 세 탭 유지, 탭 내부 정보 표시 선택, + 진입 버튼, 하단 광고 배치.
+
 - [2026-10-03 — detail-chart evidence clarity](2026-10-03.md): Reproduced Noroo Paint resistance/downtrend overlap and duplicated condition counts. Shared color legends, reduced default labels, actual anchor prices and mean-level distance, solid/dashed segments, visible exclusive-view controls, shared tab visibility and honest loading/retry states. Public presentation only; score/data/trading rules unchanged.
 
 - [2026-10-01 — trading review and authorized tomorrow-readiness repair](2026-10-01.md): Official unfilled SELL cancellation confirmed; stale-source collection preflight, scoped long-term freshness and dated order reconciliation repaired and locally tested. Guarded latest AWS release and data/plan receipts pending.

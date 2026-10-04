@@ -32,27 +32,16 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertNotIn("DAN-BSqyibr7MQgFxk0p", banner)
         self.assertNotIn("public-adfit-banner.is-mobile", stylesheet)
 
-    def test_stock_chart_ad_is_above_the_header_and_requires_a_thin_unit(self) -> None:
-        banner = (PUBLIC_WEB / "src" / "app" / "KakaoAdFitChartBanner.tsx").read_text(encoding="utf-8")
-        inline = (PUBLIC_WEB / "src" / "app" / "KakaoAdFitInlineBanner.tsx").read_text(encoding="utf-8")
-        devices = (PUBLIC_WEB / "src" / "app" / "adFitDevice.ts").read_text(encoding="utf-8")
-        full_chart = (PUBLIC_WEB / "src" / "pages" / "public" / "PublicStockFullChartView.tsx").read_text(encoding="utf-8")
-        stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-
-        self.assertIn('placement="chart"', banner)
-        self.assertIn('HORIZONTAL_AD_UNITS[device]', inline)
-        self.assertIn('data-ad-onfail={callbackName}', inline)
-        self.assertIn('if (!fits || !unitId) return null;', inline)
-        self.assertNotIn('VITE_PUBLIC_ADFIT_CHART_TOP_UNIT_ID', banner + inline)
-        self.assertIn('desktop: { id: "DAN-Uv3alcRAev4IbHur", width: 728, height: 90 }', devices)
-        self.assertIn('"mobile-tablet": { id: "DAN-BSqyibr7MQgFxk0p", width: 320, height: 50 }', devices)
-        self.assertIn("KakaoAdFitChartBanner", full_chart)
+    def test_stock_chart_ad_preserves_native_size_and_device_identity(self) -> None:
+        banner = (PUBLIC_WEB / "src/app/KakaoAdFitChartBanner.tsx").read_text(encoding="utf-8")
+        full_chart = (PUBLIC_WEB / "src/pages/public/PublicStockFullChartView.tsx").read_text(encoding="utf-8")
+        self.assertIn('HORIZONTAL_AD_UNITS[device]', banner)
+        self.assertIn('width: 300, height: 250', banner)
+        self.assertIn('data-ad-onfail={callbackName}', banner)
+        self.assertIn('if (!fits || !unit.id) return;', banner)
         self.assertNotIn('DAN-GTqJvgn78A4iTE9E', banner)
-        self.assertLess(full_chart.index('<KakaoAdFitChartBanner'), full_chart.index('<header className="stock-full-chart-header"'))
-        self.assertNotIn('stock-full-chart-rail-ad', full_chart)
-        self.assertIn(".public-chart-ad-container", stylesheet)
-        self.assertIn(".public-chart-ad-container.is-empty", stylesheet)
-        self.assertIn(".stock-full-chart-view:has(> .public-chart-ad-container:not(.is-empty))", stylesheet)
+        self.assertGreater(full_chart.index('<KakaoAdFitChartBanner'), full_chart.index('id="stock-full-chart-rail-body"'))
+
 
     def test_scanner_groups_filters_and_integrates_the_score_tab(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")

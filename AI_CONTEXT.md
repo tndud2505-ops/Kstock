@@ -4,7 +4,7 @@
 
 Browser device signals select the reporting bucket, independently of viewport
 width. Desktop lists use the existing 160x600 right rail at 1360px or wider;
-compact desktop lists and desktop full charts use the approved 728x90 unit
+compact desktop lists use the approved 728x90 unit
 `DAN-Uv3alcRAev4IbHur`. Mobile/tablet lists and charts use the approved 320x50
 `DAN-BSqyibr7MQgFxk0p`. A narrow desktop must never fall back to a mobile ID.
 Omit a horizontal placement when usable width cannot fit its native size;
@@ -13,6 +13,15 @@ the deleted 300x250 or obsolete 160x600 units or a shared chart-ID override.
 Old mixed reporting cannot be retrospectively split; separation starts at release.
 Cloudflare visits/soft-navigation page views are not AdFit viewable impressions.
 See `docs/daily_history/2026-10-01.md` for unit mapping and release evidence.
+
+## October 4 detail workspace display
+
+The approved image keeps three information tabs and adds per-tab content-group
+visibility settings. The single + opens the rail; full-chart range shortcuts
+are removed and Recent is visually neutral. Detail ads move beneath the rail;
+new desktop 300x250 registration/configuration is pending login, while mobile
+retains its approved 320x50 device unit. Never resurrect the deleted rectangle
+ID. See `docs/daily_history/2026-10-04.md` for verification/publication status.
 
 ## September 21 chart static integration
 

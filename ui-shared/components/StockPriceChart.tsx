@@ -999,7 +999,7 @@ export function StockPriceChart({
           </details>
           </div>
           <div className="chart-range-controls">
-          <div className="segmented-control" role={workspaceMode ? "group" : "tablist"} aria-label="차트 구간">
+          {!workspaceMode ? <div className="segmented-control" role={workspaceMode ? "group" : "tablist"} aria-label="차트 구간">
             {supportedWindows.map((period) => (
               <button
                 key={period}
@@ -1013,7 +1013,7 @@ export function StockPriceChart({
                 {period}{workspaceMode ? "봉" : "일"}
               </button>
             ))}
-          </div>
+          </div> : null}
           {chartView ? (
             <div className="chart-quick-actions" aria-label="차트 확대 축소">
               <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("in")} disabled={visibleCount <= MIN_VISIBLE} aria-label="차트 확대" title="확대">
@@ -1022,7 +1022,7 @@ export function StockPriceChart({
               <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("out")} disabled={visibleCount >= maxVisible} aria-label="차트 축소" title="축소">
                 −
               </button>
-              {workspaceMode ? <button type="button" className="chart-reset-button" onClick={() => { setOffsetFromEnd(0); setVisibleCount(maxVisible); setSelectedCandleDate(null); }} aria-label="최신 구간으로 초기화">최근</button> : null}
+              {workspaceMode ? <button type="button" className="chart-reset-button chart-latest-button" onClick={() => { setOffsetFromEnd(0); setVisibleCount(maxVisible); setSelectedCandleDate(null); }} aria-label="최신 구간으로 초기화">최근</button> : null}
             </div>
           ) : null}
           </div>

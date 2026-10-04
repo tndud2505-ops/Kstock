@@ -16,6 +16,7 @@ import {
 import { PUBLIC_PARAMETER_SETTINGS_EVENT, effectivePublicScore, readPublicParameterSettings, type PublicParameterSettings } from "@shared/utils/publicParameterSettings";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
+import { PanelDisplayOptions, usePanelDisplayOptions } from "../../features/chartPatterns/PanelDisplayOptions";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
 import { DEFAULT_PATTERN_OPTIONS, availablePatternMatches, readPatternOptions, displayPatternDate, PATTERN_LABELS, patternStageLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
@@ -30,7 +31,7 @@ import { NUMERIC_FIELD_CONFIG } from "../../features/chartPatterns/searchConditi
 
 const MIN_RENDERABLE_CANDLES = 20;
 const DEFAULT_INFO_RAIL_WIDTH = 384;
-const MIN_INFO_RAIL_WIDTH = 288;
+const MIN_INFO_RAIL_WIDTH = 320;
 const MAX_INFO_RAIL_WIDTH = 576;
 const INFO_RAIL_WIDTH_STEP = 16;
 
@@ -40,9 +41,6 @@ type InfoRailResizeSession = {
   startWidth: number;
 };
 
-function MobileInfoGroup({ mobile, label, children }: { mobile: boolean; label: string; children: ReactNode }) {
-  return mobile ? <details className="stock-mobile-info-group"><summary>{label}</summary>{children}</details> : <>{children}</>;
-}
 
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -339,6 +337,13 @@ export function PublicStockFullChartView({
   const [infoOpen, setInfoOpen] = useState(() => !window.matchMedia("(max-width: 900px)").matches);
   const [infoTab, setInfoTab] = useState<"info" | "analysis" | "results">(fromSearch ? "results" : "analysis");
   const railRef = useRef<HTMLElement>(null);
+  const infoDisplay = usePanelDisplayOptions("info");
+  const infoOptions = [
+    { id: "score", label: "비교 점수" }, { id: "chart", label: "차트 상태" },
+    { id: "market", label: "객관 지표" },
+    ...(industryPerformance ? [{ id: "industry", label: "산업 비교" }] : []),
+    { id: "risk", label: "공매도·대차" }, { id: "disclosures", label: "최근 공시" },
+  ];
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
   const [parameterSettings, setParameterSettings] = useState(
@@ -386,8 +391,12 @@ export function PublicStockFullChartView({
 
   const closeRail = () => {
     setInfoOpen(false);
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`.chart-workspace-actions [aria-controls="stock-full-chart-${infoTab}-panel"]`)?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.chart-workspace-actions [aria-controls="stock-full-chart-rail-body"]')?.focus({ preventScroll: true }));
   };
+  useEffect(() => {
+    railRef.current?.scrollTo({ top: 0 });
+    railRef.current?.querySelector(".stock-full-chart-rail-body")?.scrollTo({ top: 0 });
+  }, [infoTab]);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 900px)");
     const change = () => { setIsMobileChart(media.matches); if (media.matches) setInfoOpen(false); };
@@ -497,7 +506,6 @@ export function PublicStockFullChartView({
       aria-busy={!detail && !detailError}
       data-detail-error={detailError ? "true" : undefined}
     >
-      <KakaoAdFitChartBanner stockCode={code} />
       <header className="stock-full-chart-header">
         <div className="stock-full-chart-identity">
           <span className="stock-full-chart-brand"><span className="stock-full-chart-mark" aria-hidden="true">K</span><b>KSTOCK</b></span>
@@ -541,11 +549,7 @@ export function PublicStockFullChartView({
                 focusedOverlayId={visibleFocus}
                 onLineColorsChange={setEvidenceLineColors}
                 onFocusOverlay={setFocusedOverlayId}
-                toolbarActions={!infoOpen || isMobileChart ? <>
-                  <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과 · {searchEvidence.items.length + otherConditions.length}</button>
-                  <button type="button" aria-expanded={infoOpen && infoTab === "analysis"} aria-controls="stock-full-chart-analysis-panel" onClick={() => openRail("analysis")}>차트분석</button>
-                  <button type="button" aria-expanded={infoOpen && infoTab === "info"} aria-controls="stock-full-chart-info-panel" onClick={() => openRail("info")}>종목정보</button>
-                </> : undefined}
+                toolbarActions={<button type="button" className="chart-panel-trigger" aria-label="정보 패널 열기" title="종목정보·차트분석·검색결과" aria-expanded={infoOpen} aria-controls="stock-full-chart-rail-body" onClick={() => openRail(infoTab)}><span aria-hidden="true">+</span></button>}
               />
             </>
           ) : (
@@ -616,8 +620,9 @@ export function PublicStockFullChartView({
                   <ChartAnalysisPanel recommendationStatus={evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} onFocusCondition={focusCondition} loading={evidenceLoading} onRetry={() => { publishedPattern.retry(); void recommendationSnapshot.refetch(); }} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
+          <PanelDisplayOptions options={infoOptions} {...infoDisplay} />
           {isMobileChart ? <div className="stock-mobile-info-source"><strong>{detail?.name || code}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div> : null}
-          <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
+          <section hidden={infoDisplay.hidden.includes("score")} className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>KSTOCK</span>
@@ -638,7 +643,7 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          <MobileInfoGroup mobile={isMobileChart} label="차트 상태"><section className="stock-full-chart-section stock-full-chart-section-chart">
+          <div hidden={infoDisplay.hidden.includes("chart")} className="stock-info-section"><section className="stock-full-chart-section stock-full-chart-section-chart">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>CHART</span>
@@ -657,8 +662,8 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          </MobileInfoGroup>
-          <MobileInfoGroup mobile={isMobileChart} label="가격·거래량"><section className="stock-full-chart-section stock-full-chart-section-market">
+          </div>
+          <div hidden={infoDisplay.hidden.includes("market")} className="stock-info-section"><section className="stock-full-chart-section stock-full-chart-section-market">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>MARKET DATA</span>
@@ -678,10 +683,10 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          </MobileInfoGroup>
-          {industryPerformance ? <MobileInfoGroup mobile={isMobileChart} label="산업 비교"><StockIndustryPerformance performance={industryPerformance} /></MobileInfoGroup> : null}
+          </div>
+          {industryPerformance ? <div hidden={infoDisplay.hidden.includes("industry")} className="stock-info-section"><StockIndustryPerformance performance={industryPerformance} /></div> : null}
 
-          <MobileInfoGroup mobile={isMobileChart} label="공매도·대차"><section className="stock-full-chart-section stock-full-chart-section-risk">
+          <div hidden={infoDisplay.hidden.includes("risk")} className="stock-info-section"><section className="stock-full-chart-section stock-full-chart-section-risk">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>RISK</span>
@@ -706,8 +711,8 @@ export function PublicStockFullChartView({
             />
           </section>
 
-          </MobileInfoGroup>
-          <MobileInfoGroup mobile={isMobileChart} label="최근 공시"><section className="stock-full-chart-disclosures stock-full-chart-section stock-full-chart-section-disclosures" aria-label="최근 공시">
+          </div>
+          <div hidden={infoDisplay.hidden.includes("disclosures")} className="stock-info-section"><section className="stock-full-chart-disclosures stock-full-chart-section stock-full-chart-section-disclosures" aria-label="최근 공시">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>DISCLOSURES</span>
@@ -743,10 +748,11 @@ export function PublicStockFullChartView({
               <p className="stock-full-chart-footnote">최근 공시 없음</p>
             )}
           </section>
-          </MobileInfoGroup>
+          </div>
                 </div>
               </div>
             </>
+          <KakaoAdFitChartBanner stockCode={code} />
         </aside>
       </div>
     </div>

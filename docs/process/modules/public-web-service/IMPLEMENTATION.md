@@ -348,8 +348,7 @@ Core public pages should be treated as product surfaces, not operator tools:
   reset control; drawing undo and drawing-clear remain separate tools.
 - The chart-first view initially shows candles, volume and MA20. Other moving
   averages, foreign average and box levels are selected through `지표`; drawing
-  tools live in `그리기`. `분석` and `종목정보` open the initially collapsed
-  rail. Pattern overlays require the explicit display checkbox. Visible
+  tools live in `그리기`. `+` opens the rail, which starts collapsed on mobile. Pattern overlays require the explicit display checkbox. Visible
   indicators alone contribute to the display scale; underlying values and
   analysis are unchanged. The chart measures its rendered canvas so price/date
   ticks, labels and annotation coordinates remain aligned when the rail resizes.
@@ -357,17 +356,21 @@ Core public pages should be treated as product surfaces, not operator tools:
   footer always identifies the actual daily-data date.
 - The workspace reuses the existing detail and daily-chart payloads and must not
   imply realtime, intraday-bar, order, broker, or execution capability.
-- The detail advertisement uses desktop 728x90 `DAN-Uv3alcRAev4IbHur` or
-  mobile/tablet 320x50 `DAN-BSqyibr7MQgFxk0p`, both approved in the KSTOCK
-  `kstockclock.com` media account. Browser device signals select the unit;
-  viewport size only determines whether it fits. Never fall back from desktop
-  to the mobile unit. Compact lists share these device-specific horizontal units;
-  wide desktop lists retain 160x600 `DAN-nAlLQwAbcgXEhRnk` on the right.
-  It occupies a slim strip above the stock header, independent of the information
-  rail. On mobile the strip and header remain visible while information scrolls.
-  The previous 300x250 rail placement is removed; do not request a hidden 160x600
-  unit behind the chart. Reclaim the strip when AdFit reports no fill. Changing
-  the rail or chart period must not remount or reload the advertisement.
+- Detail information retains three tabs: 종목정보, 차트분석 and 검색결과.
+  The single + button opens the information rail (a bottom sheet on
+  mobile). Each tab's 표시 항목 menu hides content groups independently and
+  stores the choice in browser localStorage. Hiding a group does not change
+  chart overlay selections, search predicates, scores, or data. The existing
+  chart-display checkboxes own overlays. Full-chart range shortcuts are removed;
+  zoom, pan and the neutral 최근 reset remain.
+- The detail advertisement sits below the information rail without covering
+  content. Desktop accepts a newly issued native 300x250 unit through
+  VITE_PUBLIC_ADFIT_CHART_RECTANGLE_UNIT_ID; until issued/configured it is omitted.
+  The deleted DAN-GTqJvgn78A4iTE9E is never reused. Mobile/tablet retains native
+  320x50 DAN-BSqyibr7MQgFxk0p at the sheet's bottom. Browser device signals own
+  reporting; do not substitute mobile units for narrow desktop windows.
+  Insufficient rail width and no-fill reclaim space. Tab switches and closing
+  the rail preserve the existing ad instance. List placements remain unchanged.
 - Keep the chart copy concise. Do not restore repeated browser-setting, order,
   score/recommendation, return-methodology, raw ISO timestamp, or daily-session
   helper sentences when the adjacent labels already convey the information.
