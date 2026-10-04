@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -43,6 +44,34 @@ def atomic_report(path: Path, payload: dict) -> None:
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     temp.replace(path)
+
+
+def published_recent_window(public_root: Path, code: str, recent: list[dict], expected_hash: str) -> list[dict]:
+    """An older trading-cache prefix is not authoritative public chart history.
+
+    Narrow only to the sealed published chart (including indicator preparation),
+    with identical identity, close and OHLCV in the canonical daily input. If any
+    proof is missing, retain the original strict full-cache comparison.
+    """
+    if not expected_hash:
+        return recent
+    try:
+        content = (public_root / 'stocks' / f'{code}-chart.json').read_bytes()
+        if hashlib.sha256(content).hexdigest() != expected_hash:
+            return recent
+        chart = json.loads(content)
+        if not isinstance(chart, dict) or not chart.get('candles'):
+            return recent
+        raw_rows = [*chart.get('indicator_history', []), *chart['candles']]
+        rows = normalize(raw_rows)
+        if chart.get('code') != code or not rows or rows[-1]['date'] != recent[-1]['date']:
+            return recent
+        suffix = [row for row in recent if row['date'] >= rows[0]['date']]
+        if rows != suffix or len(rows) != len(raw_rows):
+            return recent
+        return suffix
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        return recent
 
 
 def run_worker(args) -> dict:
@@ -89,6 +118,11 @@ def run_worker(args) -> dict:
     result["last_network_code"] = last_network_code
     codes.sort(key=lambda code: (not (archive / f"{code}.json.gz").exists(), code <= (last_processed_code if (archive / f"{code}.json.gz").exists() else last_network_code), code))
     public_root = root / "public-web" / "public" / "data"
+    try:
+        manifest = json.loads((public_root / 'manifest.json').read_text(encoding='utf-8-sig'))
+        chart_hashes = {item['code']: item.get('chart_sha256', '') for item in manifest['stock_exports']}
+    except (OSError, ValueError, TypeError, KeyError):
+        chart_hashes = {}
     public_bytes = sum(p.stat().st_size for p in public_root.rglob("*.json") if p.is_file()) if public_root.exists() else 0
     for code in codes:
         if stopped or time.monotonic() >= deadline:
@@ -110,6 +144,7 @@ def run_worker(args) -> dict:
                 result["last_processed_code"] = code
                 daily = pd.read_pickle(root / "cache" / "daily" / f"{code}.pkl")
                 recent = normalize(daily.to_dict("records"))
+                recent = published_recent_window(public_root, code, recent, chart_hashes.get(code, ''))
                 end = recent[-1]["date"]
                 previous = None
                 try:

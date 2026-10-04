@@ -1060,6 +1060,13 @@ REST `ka10081` is read sequentially until that prefix is verified or the provide
 reports exhaustion (shorter listed history). An incomplete page limit cannot
 be promoted. Atomic per-stock replacement preserves the last good archive.
 
+The worker may narrow its merge input to the existing published chart plus its
+indicator preparation only when the manifest SHA-256, symbol, final date and
+entire row sequence prove an exact suffix of the daily cache. Older cache-only
+rows then remain untouched in trading storage while the history provider supplies
+that older display period. Missing/stale/malformed proof retains the strict full
+daily-cache comparison. Current published overlap and export checks are unchanged.
+
 The exporter adds hashed `chart_history.stocks` descriptors to the existing
 manifest, quarantines an unavailable/mismatched stock's optional history, and
 leaves its recent chart untouched. Release validation and bundle sync include

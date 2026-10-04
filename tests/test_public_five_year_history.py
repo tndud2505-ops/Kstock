@@ -140,6 +140,62 @@ def test_daily_archive_refresh_preserves_trading_features_and_scan_bytes(tmp_pat
     client.assert_not_called()
 
 
+@pytest.mark.parametrize('proof', ['sealed', 'wrong_hash', 'different_daily', 'stale_close', 'wrong_code', 'missing_row', 'duplicate_row', 'malformed'])
+def test_bootstrap_uses_only_proven_public_window_without_rewriting_older_trading_cache(tmp_path, monkeypatch, proof):
+    import hashlib
+    import pandas as pd
+    from domains.market_data import provider_factory
+    from scripts import refresh_public_chart_history as worker
+
+    rows = bars()
+    daily_rows = [dict(row) for row in rows[-650:]]
+    # A cache-only prefix is older than the entire public chart + indicator input.
+    for field in history.FIELDS:
+        daily_rows[0][field] *= 2
+    daily_root = tmp_path / 'cache/daily'
+    daily_root.mkdir(parents=True)
+    daily = daily_root / '005930.pkl'
+    pd.DataFrame(daily_rows).to_pickle(daily)
+    before = daily.read_bytes()
+    (tmp_path / 'cache/latest_scan.json').write_text(json.dumps({'items': [{'code': '005930'}]}))
+    public_root = tmp_path / 'public-web/public/data'
+    (public_root / 'stocks').mkdir(parents=True)
+    chart = {'code': '005930', 'candles': [dict(row) for row in rows[-120:]], 'indicator_history': rows[-420:-120]}
+    if proof == 'different_daily':
+        chart['candles'][0]['close'] += 1
+    elif proof == 'stale_close':
+        chart['candles'].pop()
+    elif proof == 'wrong_code':
+        chart['code'] = '000660'
+    elif proof == 'missing_row':
+        chart['indicator_history'] = chart['indicator_history'][1:100] + chart['indicator_history'][101:]
+    elif proof == 'duplicate_row':
+        chart['candles'].append(chart['candles'][-1])
+    elif proof == 'malformed':
+        chart = []
+    content = json.dumps(chart).encode()
+    (public_root / 'stocks/005930-chart.json').write_bytes(content)
+    digest = '0' * 64 if proof == 'wrong_hash' else hashlib.sha256(content).hexdigest()
+    (public_root / 'manifest.json').write_text(json.dumps({'stock_exports': [{'code': '005930', 'chart_sha256': digest}]}))
+    provider = Mock()
+    provider.get_public_chart_history.return_value = (rows, False, 3)
+    monkeypatch.setattr(provider_factory, 'create_market_data_client', lambda *_, **__: provider)
+    monkeypatch.setattr(worker, 'available_mib', lambda: 4096)
+    monkeypatch.setattr(worker.signal, 'signal', lambda *_: None)
+    monkeypatch.setattr(worker.shutil, 'disk_usage', lambda _: SimpleNamespace(free=20 * 1024**3))
+    result = worker.run_worker(SimpleNamespace(project_root=tmp_path, codes='005930',
+        env_file=tmp_path / 'unused.env', max_seconds=30, max_network_symbols=1))
+    assert daily.read_bytes() == before
+    if proof == 'sealed':
+        assert result['updated'] == 1 and result['warnings'] == []
+        archive = history.read_history(tmp_path / 'cache/public-chart-history', '005930')
+        history.chart_payload('005930', archive, chart)
+        assert next(row for row in archive['rows'] if row['date'] == daily_rows[0]['date'])['close'] == rows[-650]['close']
+    else:
+        assert result['updated'] == 0 and result['warnings'] == [{'code': '005930', 'reason': 'ValueError'}]
+        assert not (tmp_path / 'cache/public-chart-history/005930.json.gz').exists()
+
+
 def test_memory_pressure_does_not_start_optional_worker(tmp_path, monkeypatch):
     from scripts import refresh_public_chart_history as worker
     monkeypatch.setattr(worker, 'available_mib', lambda: 1500)
