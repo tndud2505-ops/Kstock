@@ -956,8 +956,13 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
                 page.goto(base_url.rstrip("/") + path, wait_until="domcontentloaded")
                 page.locator(".stock-full-chart-header" if path != "/" else "#scanner-search-input").wait_for(state="visible")
                 for width in (1440, 800, 727, 390, 319, 1440):
+                    entering_sheet = page.viewport_size["width"] > 900 and width <= 900
                     page.set_viewport_size({"width": width, "height": 1000})
                     if path != "/":
+                        if entering_sheet:
+                            # React closes the rail when the responsive sheet activates.
+                            # Wait for that transition before deciding whether to reopen it.
+                            page.wait_for_function("() => document.querySelector('.stock-full-chart-rail')?.classList.contains('is-collapsed')")
                         trigger = page.get_by_role("button", name="종목정보" if width <= 900 else "정보 패널 열기", exact=True)
                         if trigger.get_attribute("aria-expanded") != "true":
                             trigger.click()
