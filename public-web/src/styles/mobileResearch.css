@@ -39,10 +39,13 @@
 }
 @media (max-width: 900px) {
   .stock-full-chart-view,
-  .stock-full-chart-view:has(> .public-chart-ad-container:not(.is-empty)) { display: grid; grid-template-rows: 44px minmax(0,1fr) auto; background: #fff; overflow: hidden; }
+  .stock-full-chart-view:has(> .mobile-chart-bottom-ad:not(.is-empty)) { --chart-bottom-ad-height: 0px; display: grid; grid-template-rows: 44px minmax(0,1fr) auto; background: #fff; overflow: hidden; }
+  .stock-full-chart-view:has(> .mobile-chart-bottom-ad:not(.is-empty)) { --chart-bottom-ad-height: 59px; }
+  .stock-full-chart-view:has(> .mobile-chart-bottom-ad[data-ad-device="desktop"]:not(.is-empty)) { --chart-bottom-ad-height: 259px; }
+  .stock-full-chart-view > .mobile-chart-bottom-ad.is-empty { height: 0; padding: 0; border: 0; }
   .stock-full-chart-view > .stock-full-chart-header { grid-row: 1; }
   .stock-full-chart-view > .stock-full-chart-layout { grid-row: 2; }
-  .stock-full-chart-view > .public-chart-ad-container { grid-row: 3; position: relative; padding-bottom: max(4px, env(safe-area-inset-bottom)); border-top: 1px solid #edf0f3; border-bottom: 0; }
+  .stock-full-chart-view > .mobile-chart-bottom-ad { grid-row: 3; position: relative; padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); border-top: 1px solid #edf0f3; border-bottom: 0; }
   .stock-full-chart-header { position: static; min-height: 44px; height: 44px; padding: 0 10px; border: 0; }
   .stock-full-chart-identity { display: grid; width: 100%; grid-template-columns: 30px minmax(0,1fr) auto; gap: 6px; overflow: visible; }
   .stock-full-chart-identity > .stock-full-chart-brand { display: none; }
@@ -78,7 +81,7 @@
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu-body { position: fixed; top: 88px; bottom: auto; left: 8px; right: 8px; width: auto; min-width: 0; max-width: none; max-height: calc(100dvh - 160px); overflow-y: auto; z-index: 6; border-radius: 8px; }
   .stock-full-chart-canvas .chart-indicator-active-legend { top: 4px; flex-wrap: nowrap; max-height: 24px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .stock-full-chart-canvas .chart-indicator-active-legend > * { white-space: nowrap; }
-  .stock-full-chart-rail:not(.is-collapsed) { position: fixed; z-index: 10; inset: 44px 0 auto; display: flex; flex-direction: column; max-height: calc(100dvh - 44px - var(--chart-top-ad-height) - env(safe-area-inset-bottom)); height: auto; min-height: 260px; border: 0; border-radius: 0 0 16px 16px; overflow: hidden; background: #fff; padding-bottom: env(safe-area-inset-bottom); }
+  .stock-full-chart-rail:not(.is-collapsed) { position: fixed; z-index: 10; inset: 44px 0 auto; display: flex; flex-direction: column; max-height: calc(100dvh - 44px - var(--chart-bottom-ad-height) - env(safe-area-inset-bottom)); height: auto; min-height: 260px; border: 0; border-radius: 0 0 16px 16px; overflow: hidden; background: #fff; padding-bottom: env(safe-area-inset-bottom); }
   .stock-full-chart-rail-header { flex: 0 0 auto; padding: 0 8px; min-height: 44px; border-bottom: 1px solid #edf0f3; }
   .stock-full-chart-rail-tabs { display: flex; gap: 0; overflow-x: auto; flex-wrap: nowrap; min-width: 0; scrollbar-width: none; }
   .stock-full-chart-rail-tabs button { flex-shrink: 0; white-space: nowrap; min-height: 44px; padding: 8px; font-size: 13px; }

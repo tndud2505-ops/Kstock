@@ -17,8 +17,11 @@ See `docs/daily_history/2026-10-01.md` for unit mapping and release evidence.
 ## October 4 detail workspace display
 
 The approved image keeps three information tabs and adds per-tab content-group
-visibility settings. The single + opens the rail; full-chart range shortcuts
-are removed and Recent is visually neutral. Detail ads move beneath the rail;
+visibility settings. Desktop + opens the rail; mobile has one top scrolling row
+ordered search results, chart analysis, stock information, then chart tools.
+Mobile hides range/Recent/zoom buttons and uses pinch (6 to all loaded candles)
+and pan, with analysis overlays initially off. Mobile has one bottom chart ad;
+desktop detail ads remain beneath the rail;
 new desktop 300x250 unit `DAN-fXD8B0aG9OwvB1aY` is registered and connected, while mobile
 retains its approved 320x50 device unit. Never resurrect the deleted rectangle
 ID. See `docs/daily_history/2026-10-04.md` for verification/publication status.

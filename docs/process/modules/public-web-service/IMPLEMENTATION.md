@@ -59,7 +59,7 @@ right reveals older bars. Native touch handling is disabled only on the chart.
 Search results, chart analysis and stock information use the same order in the
 toolbar and dialog tabs. The mobile dialog opens below the top quote row
 with Escape, focus return/trapping and inert background. Information starts with
-compact score factors, then collapsed sections for chart state, price/volume,
+compact score factors and independently hideable groups for chart state, price/volume,
 industry comparison, short selling/lending and disclosures, including DART links.
 Mobile analysis overlays start hidden; conditions remain independently selectable.
 Browser-local settings under More
@@ -364,17 +364,17 @@ Core public pages should be treated as product surfaces, not operator tools:
 - The workspace reuses the existing detail and daily-chart payloads and must not
   imply realtime, intraday-bar, order, broker, or execution capability.
 - Detail information retains three tabs: 종목정보, 차트분석 and 검색결과.
-  The single + button opens the information rail (a bottom sheet on
-  mobile). Each tab's 표시 항목 menu hides content groups independently and
+  Desktop + opens the information rail. Mobile uses the top scrolling
+  search-results, analysis and information actions with a top-opening dialog. Each tab's 표시 항목 menu hides content groups independently and
   stores the choice in browser localStorage. Hiding a group does not change
   chart overlay selections, search predicates, scores, or data. The existing
   chart-display checkboxes own overlays. Full-chart range shortcuts are removed;
-  zoom, pan and the neutral 최근 reset remain.
+  desktop zoom, pan and the neutral 최근 reset remain; mobile uses pinch and pan.
 - The detail advertisement sits below the information rail without covering
   content. Desktop uses native 300x250 unit DAN-fXD8B0aG9OwvB1aY, registered
   as KSTOCK_PC_상세차트_우측하단_300x250 on October 4.
   The deleted DAN-GTqJvgn78A4iTE9E is never reused. Mobile/tablet retains native
-  320x50 DAN-BSqyibr7MQgFxk0p at the sheet's bottom. Browser device signals own
+  320x50 DAN-BSqyibr7MQgFxk0p below the mobile chart, outside the dialog. Browser device signals own
   reporting; do not substitute mobile units for narrow desktop windows.
   Insufficient rail width and no-fill reclaim space. Tab switches and closing
   the rail preserve the existing ad instance. List placements remain unchanged.

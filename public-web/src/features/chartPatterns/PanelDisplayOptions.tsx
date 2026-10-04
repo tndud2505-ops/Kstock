@@ -32,7 +32,7 @@ export function PanelDisplayOptions({ options, hidden, toggle }: {
   return <div className="panel-display-toolbar">
     <span>표시 항목</span>
     <details ref={ref} className="panel-display-options" onKeyDown={event => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && event.currentTarget.open) {
         event.stopPropagation(); event.currentTarget.open = false;
         event.currentTarget.querySelector("summary")?.focus();
       }

@@ -42,7 +42,8 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertIn('data-ad-onfail={callbackName}', banner)
         self.assertIn('if (!fits || !unit.id) return;', banner)
         self.assertNotIn('DAN-GTqJvgn78A4iTE9E', banner)
-        self.assertGreater(full_chart.index('<KakaoAdFitChartBanner'), full_chart.index('id="stock-full-chart-rail-body"'))
+        self.assertIn('className="mobile-chart-bottom-ad"', full_chart)
+        self.assertGreater(full_chart.rindex('<KakaoAdFitChartBanner'), full_chart.index('id="stock-full-chart-rail-body"'))
 
 
     def test_scanner_groups_filters_and_integrates_the_score_tab(self) -> None:

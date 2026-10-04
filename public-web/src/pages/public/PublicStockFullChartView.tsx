@@ -391,7 +391,7 @@ export function PublicStockFullChartView({
 
   const closeRail = () => {
     setInfoOpen(false);
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.chart-workspace-actions [aria-controls="stock-full-chart-rail-body"]')?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(isMobileChart ? `.chart-workspace-actions [aria-controls="stock-full-chart-${infoTab}-panel"]` : '.chart-workspace-actions [aria-controls="stock-full-chart-rail-body"]')?.focus({ preventScroll: true }));
   };
   useEffect(() => {
     railRef.current?.scrollTo({ top: 0 });
@@ -406,7 +406,7 @@ export function PublicStockFullChartView({
   useEffect(() => {
     if (!isMobileChart || !infoOpen) return;
     const view = railRef.current?.closest(".stock-full-chart-view");
-    const background = view?.querySelectorAll<HTMLElement>(".stock-full-chart-header, .stock-full-chart-canvas");
+    const background = view?.querySelectorAll<HTMLElement>(".stock-full-chart-header, .stock-full-chart-canvas, .mobile-chart-bottom-ad");
     background?.forEach(element => element.setAttribute("inert", ""));
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); closeRail(); return; }
@@ -506,6 +506,7 @@ export function PublicStockFullChartView({
       aria-busy={!detail && !detailError}
       data-detail-error={detailError ? "true" : undefined}
     >
+      {isMobileChart ? <KakaoAdFitChartBanner stockCode={code} className="mobile-chart-bottom-ad" /> : null}
       <header className="stock-full-chart-header">
         <div className="stock-full-chart-identity">
           <span className="stock-full-chart-brand"><span className="stock-full-chart-mark" aria-hidden="true">K</span><b>KSTOCK</b></span>
@@ -550,7 +551,11 @@ export function PublicStockFullChartView({
                 focusedOverlayId={visibleFocus}
                 onLineColorsChange={setEvidenceLineColors}
                 onFocusOverlay={setFocusedOverlayId}
-                toolbarActions={<button type="button" className="chart-panel-trigger" aria-label="정보 패널 열기" title="종목정보·차트분석·검색결과" aria-expanded={infoOpen} aria-controls="stock-full-chart-rail-body" onClick={() => openRail(infoTab)}><span aria-hidden="true">+</span></button>}
+                toolbarActions={isMobileChart ? <>
+                  <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과 · {searchEvidence.items.length + otherConditions.length}</button>
+                  <button type="button" aria-expanded={infoOpen && infoTab === "analysis"} aria-controls="stock-full-chart-analysis-panel" onClick={() => openRail("analysis")}>차트분석</button>
+                  <button type="button" aria-expanded={infoOpen && infoTab === "info"} aria-controls="stock-full-chart-info-panel" onClick={() => openRail("info")}>종목정보</button>
+                </> : <button type="button" className="chart-panel-trigger" aria-label="정보 패널 열기" title="종목정보·차트분석·검색결과" aria-expanded={infoOpen} aria-controls="stock-full-chart-rail-body" onClick={() => openRail(infoTab)}><span aria-hidden="true">+</span></button>}
               />
             </>
           ) : (
@@ -753,7 +758,7 @@ export function PublicStockFullChartView({
                 </div>
               </div>
             </>
-          <KakaoAdFitChartBanner stockCode={code} />
+          {!isMobileChart ? <KakaoAdFitChartBanner stockCode={code} /> : null}
         </aside>
       </div>
     </div>

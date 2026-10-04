@@ -887,7 +887,7 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
 def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
     # Mobile starts with the chart unobstructed; panel tabs are inside the
     # closed drawer. Open it using the same visible action as the user.
-    info_button = page.get_by_role("button", name="정보 패널 열기", exact=True)
+    info_button = page.get_by_role("button", name="종목정보", exact=True)
     info_button.click()
     drawer = page.get_by_role("dialog", name="종목정보와 차트분석 및 검색결과", exact=True)
     drawer.wait_for(state="visible")
@@ -958,7 +958,7 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
                 for width in (1440, 800, 727, 390, 319, 1440):
                     page.set_viewport_size({"width": width, "height": 1000})
                     if path != "/":
-                        trigger = page.get_by_role("button", name="정보 패널 열기", exact=True)
+                        trigger = page.get_by_role("button", name="종목정보" if width <= 900 else "정보 패널 열기", exact=True)
                         if trigger.get_attribute("aria-expanded") != "true":
                             trigger.click()
                     expected = ([mobile] if width >= 320 else []) if is_mobile else (
