@@ -15,6 +15,7 @@ import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 import { readScannerMatchContext, restoreScannerMatchContext } from "./scannerMatchContext";
 import { readPatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { fetchChartHistory, fetchHistoryManifest, FIVE_YEAR_PERIOD } from "../../api/chartHistory";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -24,7 +25,7 @@ export function StockDetailPage() {
   const patternOptions = useMemo(() => readPatternOptions(searchParams), [searchParams]);
   const [period, setPeriod] = useState<number>(() => patternOptions.lookback);
   // Keep the same calculation history across the supported 60/120/240-bar views.
-  const fetchedPeriod = Math.max(240, period, patternOptions.lookback);
+  const fetchedPeriod = Math.max(240, patternOptions.lookback);
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),
@@ -34,6 +35,14 @@ export function StockDetailPage() {
     queryKey: ["public", "stock-chart", code, fetchedPeriod],
     queryFn: () => fetchStockChart(code, fetchedPeriod),
     enabled: Boolean(code),
+  });
+  const historyManifest = useQuery({ queryKey: ["public", "history-manifest"], queryFn: fetchHistoryManifest, staleTime: 60_000, retry: false });
+  const historyDescriptor = historyManifest.data?.chart_history?.stocks?.[code];
+  const historyQuery = useQuery({
+    queryKey: ["public", "chart-history", code, historyDescriptor?.sha256, chartQuery.data?.candles],
+    queryFn: ({ signal }) => fetchChartHistory(code, historyDescriptor!, chartQuery.data!, signal),
+    enabled: period === FIVE_YEAR_PERIOD && Boolean(historyDescriptor && chartQuery.data?.candles?.length),
+    staleTime: Infinity, gcTime: 5 * 60_000, retry: false,
   });
   const disclosureQuery = useQuery({
     queryKey: ["public", "stock-disclosures", code],
@@ -113,6 +122,10 @@ export function StockDetailPage() {
         detailData={detailQuery.data}
         detailError={detailQuery.isError}
         chart={chartQuery.data}
+        displayChart={period === FIVE_YEAR_PERIOD ? historyQuery.data : undefined}
+        historyAvailable={Boolean(historyDescriptor)}
+        historyStatus={period !== FIVE_YEAR_PERIOD ? undefined : historyQuery.isError ? "failed" : historyQuery.data ? "ready" : "loading"}
+        onHistoryRetry={() => { void historyManifest.refetch(); void historyQuery.refetch(); }}
         chartLoading={chartQuery.isPending}
         chartError={chartQuery.isError}
         onChartRetry={() => { void chartQuery.refetch(); }}

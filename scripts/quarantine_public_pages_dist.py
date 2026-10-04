@@ -75,6 +75,22 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         raise ValueError("quarantine would leave zero stock exports")
 
     removed_files: list[str] = []
+    history = manifest.get("chart_history")
+    if history is not None:
+        for code in sorted(rejected_codes):
+            descriptor = history.get("stocks", {}).pop(code, None)
+            if descriptor is None:
+                continue
+            digest = descriptor.get("sha256", "")
+            expected = f"data/chart-history/{code}-{digest}.json"
+            if not re.fullmatch(r"[a-f0-9]{64}", digest) or descriptor.get("path") != expected:
+                raise ValueError("invalid quarantined history path")
+            path = dist_root / expected
+            if path.is_symlink():
+                raise ValueError("quarantined history must not be a symlink")
+            path.unlink(missing_ok=True)
+            removed_files.append(expected)
+            history.setdefault("warnings", []).append({"code": code, "reason": "recent_chart_quarantined"})
     for code in sorted(rejected_codes):
         for suffix in (".json", "-chart.json"):
             path = data_root / "stocks" / f"{code}{suffix}"

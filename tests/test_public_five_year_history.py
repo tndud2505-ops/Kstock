@@ -1,0 +1,125 @@
+from datetime import date, timedelta
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from domains.market_data import public_chart_history as history
+
+
+def bars(count=1700, start=date(2019, 1, 1)):
+    rows = []
+    day = start
+    while len(rows) < count:
+        if day.weekday() < 5:
+            rows.append(dict(date=day.strftime('%Y%m%d'), open=100, high=110, low=90, close=105, volume=1000))
+        day += timedelta(days=1)
+    return rows
+
+
+def test_rollover_retains_calendar_window_and_only_300_warmup(tmp_path):
+    rows = bars()
+    payload = history.write_history(tmp_path, '005930', rows, exhausted=False)
+    cutoff = history.five_year_start(rows[-1]['date'])
+    assert len([r for r in payload['rows'] if r['date'] < cutoff]) == 300
+    assert history.five_year_start('20240229') == '20190228'
+    before = (tmp_path / '005930.json.gz').read_bytes()
+    history.write_history(tmp_path, '005930', rows, exhausted=False)
+    assert (tmp_path / '005930.json.gz').read_bytes() == before
+    assert history.read_history(tmp_path, '005930') == payload
+
+
+def test_merge_repairs_duplicates_provisional_close_and_rejects_adjustment():
+    rows = bars(20)
+    latest = {**rows[-1], 'close': 106}
+    merged = history.merge_history(rows, [*rows[-5:-1], latest, latest])
+    assert len(merged) == 20 and merged[-1]['close'] == 106
+    with pytest.raises(ValueError, match='repair'):
+        history.merge_history(rows, [{**rows[-3], 'close': 106}, *rows[-2:]])
+    with pytest.raises(ValueError, match='overlap'):
+        history.merge_history(rows, bars(5, date(2025, 1, 1)))
+    with pytest.raises(ValueError, match='duplicate'):
+        history.normalize([rows[0], {**rows[0], 'close': 106}])
+
+
+def test_failed_replace_preserves_last_good_file(tmp_path, monkeypatch):
+    history.write_history(tmp_path, '005930', bars(20), exhausted=True)
+    original = (tmp_path / '005930.json.gz').read_bytes()
+    def interrupted(*_):
+        raise OSError('interrupted')
+    monkeypatch.setattr(Path, 'replace', interrupted)
+    with pytest.raises(OSError):
+        history.write_history(tmp_path, '005930', bars(21), exhausted=True)
+    assert (tmp_path / '005930.json.gz').read_bytes() == original
+    assert not list(tmp_path.glob('*.tmp'))
+
+
+def test_optional_export_preserves_recent_bytes_and_quarantines_mismatch(tmp_path):
+    rows = bars()
+    archive, data = tmp_path / 'archive', tmp_path / 'data'
+    (data / 'stocks').mkdir(parents=True)
+    history.write_history(archive, '005930', rows, exhausted=False)
+    recent = {'code': '005930', 'candles': rows[-240:], 'indicator_history': rows[-540:-240]}
+    chart = data / 'stocks/005930-chart.json'
+    chart.write_text(json.dumps(recent))
+    original = chart.read_bytes()
+    manifest = {'stock_exports': [{'code': '005930'}], 'chart_history': history.export_histories(data, archive, ['005930', '000001'])}
+    paths = history.validate_exported_histories(data, manifest)
+    assert len(paths) == 1 and chart.read_bytes() == original
+    assert manifest['chart_history']['warnings'] == [{'code': '000001', 'reason': 'history_pending'}]
+    published = json.loads((data / next(iter(paths))).read_text())
+    assert published['candles'][0]['ma120'] == 105
+    recent['candles'][0]['close'] = 106
+    chart.write_text(json.dumps(recent))
+    quarantined = history.export_histories(data, archive, ['005930'])
+    assert quarantined['stocks'] == {} and quarantined['warnings'][0]['reason'] == 'history_quarantined'
+    chart.write_bytes(original)
+    (data / next(iter(paths))).write_text('{}')
+    with pytest.raises(ValueError, match='integrity'):
+        history.validate_exported_histories(data, manifest)
+
+
+def test_provider_incomplete_pagination_never_claims_complete_or_writes_cache():
+    from domains.market_data.kiwoom_rest_client import KiwoomRestMarketDataClient
+    client = object.__new__(KiwoomRestMarketDataClient)
+    client.transport = Mock()
+    client.transport.iter_pages.return_value = [SimpleNamespace(body={'stk_dt_pole_chart_qry': []}, has_next=True)]
+    with pytest.raises(ValueError, match='advance'):
+        client.get_public_chart_history('005930', '20261002', '20211002')
+    client.transport.iter_pages.return_value = []
+    with pytest.raises(ValueError, match='coverage'):
+        client.get_public_chart_history('005930', '20261002', '20211002')
+
+
+def test_memory_pressure_does_not_start_optional_worker(tmp_path, monkeypatch):
+    from scripts import refresh_public_chart_history as worker
+    monkeypatch.setattr(worker, 'available_mib', lambda: 1500)
+    spawn = Mock(side_effect=AssertionError('must not launch'))
+    monkeypatch.setattr(worker.subprocess, 'Popen', spawn)
+    assert worker.run_bounded(tmp_path, tmp_path / 'unused.env')['status'] == 'memory_deferred'
+    spawn.assert_not_called()
+
+
+def test_history_is_queued_after_publish_and_never_runs_with_embedded_trading(tmp_path, monkeypatch):
+    from scripts.run_linux_autotrade_scheduler import LinuxAutotradeScheduler
+    scheduler = object.__new__(LinuxAutotradeScheduler)
+    scheduler.args = SimpleNamespace(deployment_mode='production', skip_deploy=False, rest_env_file=tmp_path / 'rest.env')
+    scheduler.runtime_status = {}
+    scheduler._refresh_optional_chart_history('post_close', {'stages': {'public_deploy': {'exit_code': 1}}})
+    assert not getattr(scheduler, '_pending_chart_history', False)
+    scheduler._refresh_optional_chart_history('post_close', {'stages': {'public_deploy': {'exit_code': 0}}})
+    assert scheduler._pending_chart_history
+    monkeypatch.setenv('KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED', '1')
+    scheduler._run_pending_chart_history()
+    assert scheduler.runtime_status['chart_history']['status'] == 'embedded_trading_deferred'
+
+
+def test_corrupt_optional_archive_is_quarantined(tmp_path):
+    import gzip
+    (tmp_path / 'stocks').mkdir()
+    (tmp_path / '005930.json.gz').write_bytes(gzip.compress(b'null'))
+    result = history.export_histories(tmp_path, tmp_path, ['005930'])
+    assert result['stocks'] == {}
+    assert result['warnings'][0]['reason'] == 'history_quarantined'

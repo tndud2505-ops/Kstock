@@ -134,6 +134,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_partitioned_research_pipeline",
         "test_shadow_universe",
         "test_public_static_release_receipt",
+        "test_public_five_year_history",
         "test_public_static_export_contract",
         "test_public_stock_disclosures",
         "test_recommendation_query_cache",

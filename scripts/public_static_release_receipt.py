@@ -170,6 +170,8 @@ def build_receipt(
     files = _static_files(root)
     actual_paths = {path.relative_to(root).as_posix() for path in files}
     expected_paths = set(ROOT_DATA_FILES)
+    from domains.market_data.public_chart_history import validate_exported_histories
+    expected_paths.update(validate_exported_histories(root, manifest))
     if manifest.get("chart_analysis") is not None:
         from scripts.verify_chart_analysis import validate_chart_analysis
         from scripts.verify_public_data_quality import _validate_artifact_descriptor

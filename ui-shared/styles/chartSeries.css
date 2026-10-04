@@ -24,3 +24,4 @@
 /* Group mobile controls without changing shared desktop toolbar flow. */
 .chart-main-tools, .chart-secondary-tools, .chart-range-controls { display: contents; }
 .chart-select-tool { display: none; }
+.chart-history-status { flex-basis: 100%; grid-column: 1 / -1; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }

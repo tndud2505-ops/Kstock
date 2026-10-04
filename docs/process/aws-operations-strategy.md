@@ -4,6 +4,35 @@ Last updated: 2026-10-02 KST
 
 ## Collection and dated-order repair
 
+### Optional public chart archive (2026-10-04)
+
+Keep the current 8 GB host and 06:20/16:20/conditional 19:00 owner. After a
+successful public publication and due regular actions, the public-only morning
+scheduler performs a bounded sequential chart-history pass. Its own compressed
+archive is under `cache/public-chart-history`; recent trading daily files are
+read-only inputs. Partial/failure receipts stay informational and cannot turn a
+completed publication into a failure. The next export publishes verified history.
+
+The child RSS limit is 700 MiB and available host memory below 2 GiB defers this
+optional work. Disk free space below 10 GiB is a warning, not a service shutdown.
+Before a symbol, reserve at least 256 MiB or twice the current public JSON tree
+plus 64 MiB, whichever is greater, for replacement/recovery. Insufficient space
+defers history. This is a bounded workspace estimate, not proof of total peak
+host capacity. Do not make daily copies of the complete archive.
+
+The 2026-10-04 pilot tried 20 scanner members: 19 passed, one was quarantined;
+60 REST pages, 17.02 seconds, measured child peak RSS 117.19 MiB, compressed
+archive directory 466,400 bytes. All canonical daily files and latest scan
+matched their pre-run SHA-256. This observation excludes concurrent peak load;
+measure later receipts rather than treating the pilot as a whole-host guarantee.
+
+Owned backup dry-run with the existing keep-three policy found only three
+matching deploy generations and reclaimed zero bytes. Manual backups and other
+projects are preserved. Shared Docker prune is outside this task. The separate
+USED WEB prompt is `used-web-storage-handoff-2026-10-04.txt`; it is not sent by
+this task. Use the public-only data/source handoff and ordinary full publication,
+not the UI-only completion lane, for this change.
+
 Collection validates the clean image-owned source, main branch, HEAD and input
 integrity without treating a cached origin/main ref as current GitHub truth.
 Production publication and cache-only upload retry still verify actual remote

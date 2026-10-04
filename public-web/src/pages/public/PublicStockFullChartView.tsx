@@ -273,6 +273,10 @@ export function PublicStockFullChartView({
   detailData,
   detailError,
   chart,
+  displayChart,
+  historyAvailable = false,
+  historyStatus,
+  onHistoryRetry,
   chartLoading,
   chartError,
   onChartRetry,
@@ -292,6 +296,10 @@ export function PublicStockFullChartView({
   detailData: PublicStockDetail | null | undefined;
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
+  displayChart?: PublicStockChart;
+  historyAvailable?: boolean;
+  historyStatus?: "loading" | "ready" | "failed";
+  onHistoryRetry?: () => void;
   chartLoading: boolean;
   chartError: boolean;
   onChartRetry: () => void;
@@ -529,13 +537,15 @@ export function PublicStockFullChartView({
           {chartReady ? (
             <>
               <StockPriceChart
-                chart={{ ...chart, box_upper: numberValue(detail?.box_upper), box_lower: numberValue(detail?.box_lower) }}
+                chart={{ ...(displayChart || chart), box_upper: numberValue(detail?.box_upper), box_lower: numberValue(detail?.box_lower) }}
                 disclosureDates={disclosureRows.map((item) => item.received_at)}
                 stockCode={code}
                 annotationsEnabled
                 activePeriod={activePeriod}
                 onPeriodChange={onPeriodChange}
-                availableWindows={[60, 120, 240]}
+                availableWindows={[...[60, 120, 240].filter((period) => !chart?.static_fallback || period <= (chart?.candles?.length || 0)), ...(historyAvailable ? [1827] : [])]}
+                historyStatus={historyStatus}
+                onHistoryRetry={onHistoryRetry}
                 workspaceMode
                 searchOverlays={searchOverlays}
                 focusedOverlayId={visibleFocus}

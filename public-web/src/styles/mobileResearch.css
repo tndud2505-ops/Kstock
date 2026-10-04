@@ -66,6 +66,9 @@
   .stock-full-chart-canvas .chart-select-tool { display: block; border: 0; background: none; min-height: 40px; padding: 0 10px; font-size: 12px; }
   .stock-full-chart-canvas .chart-select-tool[aria-pressed="true"] { color: #2877df; }
   .stock-full-chart-canvas .chart-range-controls { display: flex; grid-row: 4; grid-column: 1 / -1; align-items: center; justify-content: space-between; padding: 0 10px; border-top: 1px solid #edf0f3; }
+  .stock-full-chart-canvas .stock-price-chart-workspace:has(.chart-history-status) { grid-template-rows: 40px auto minmax(0,1fr) auto auto; }
+  .stock-full-chart-canvas .chart-range-controls:has(.chart-history-status) { flex-wrap: wrap; }
+  .stock-full-chart-canvas .chart-history-status { order: 3; flex: 0 0 100%; padding: 2px 0 6px; line-height: 18px; }
   .stock-full-chart-canvas .chart-evidence-readings { grid-row: 2; grid-column: 1 / -1; max-height: 48px; padding: 4px 12px; font-size: 11px; }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-view-status { display: none; }
   .stock-full-chart-canvas .stock-price-chart-workspace .segmented-control { order: 0; flex: 1 1 auto; }

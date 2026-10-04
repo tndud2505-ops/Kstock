@@ -16,6 +16,20 @@ PUBLIC_FILES = frozenset({
     'scripts/run_linux_morning_pipeline.py', 'scripts/verify_chart_analysis.py',
     'scripts/verify_kstock_public_site_browser.py', 'scripts/public_release_source.py',
     'scripts/aws_public_source_snapshot.py', 'scripts/run_aws_public_source_handoff.py',
+    'domains/market_data/kiwoom_rest_client.py', 'domains/market_data/public_chart_history.py',
+    'scripts/refresh_public_chart_history.py', 'scripts/run_linux_autotrade_scheduler.py',
+    'scripts/public_static_release_receipt.py', 'scripts/verify_public_data_quality.py',
+    'scripts/sync_kstock_public_bundle.py', 'shared/testing/suite_catalog.py',
+    'ui-shared/styles/chartSeries.css',
+    'scripts/run_public_ui_release.py',
+    'ui-shared/components/DailyLeadLagWorkspace.tsx',
+    'ui-shared/components/LongTermIndustryExplorer.tsx',
+    'ui-shared/components/LongTermStockWorkspace.tsx',
+    'ui-shared/components/MobileResearchRow.tsx',
+    'ui-shared/components/PublicAnomalyWorkspace.tsx',
+    'ui-shared/components/PublicControlShell.tsx',
+    'ui-shared/components/ScannerResultsTable.tsx',
+    'ui-shared/components/chartViewport.test.mjs', 'ui-shared/components/chartViewport.ts',
 })
 
 

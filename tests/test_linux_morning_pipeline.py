@@ -1521,6 +1521,10 @@ class PublicOnlySourceSnapshotTest(unittest.TestCase):
     def test_public_path_boundary_rejects_private_formula_and_runtime_changes(self):
         from scripts.aws_public_source_snapshot import validate_public_paths
         validate_public_paths(["public-web/src/page.ts", "scripts/public_search_history.py"])
+        validate_public_paths(["domains/market_data/public_chart_history.py",
+                               "domains/market_data/kiwoom_rest_client.py",
+                               "scripts/refresh_public_chart_history.py",
+                               "scripts/run_linux_autotrade_scheduler.py"])
         for path in ("domains/orders/submit.py", "shared/analysis/price_features.py", "compose.yaml",
                      "Dockerfile", "linux_autotrade.env", "scripts/run_linux_trading_scheduler.py"):
             with self.subTest(path=path), self.assertRaisesRegex(RuntimeError, "Not a public-only source change"):

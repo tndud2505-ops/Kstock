@@ -710,6 +710,33 @@ class KiwoomRestMarketDataClient:
         self._write_daily_cache_atomic(cache_path, frame)
         return frame
 
+    def get_public_chart_history(self, code: str, end_date: str, start_date: str, *, warmup: int = 300) -> tuple[list[dict], bool, int]:
+        """Read an isolated archive prefix; never write the shared daily cache."""
+        rows: list[dict] = []
+        seen: set[str] = set()
+        pages = 0
+        exhausted = False
+        for response in self.transport.iter_pages(
+            "ka10081", "/api/dostk/chart",
+            {"stk_cd": self._normalize_code(code), "base_dt": end_date, "upd_stkpc_tp": "1"},
+            max_pages=50,
+        ):
+            pages += 1
+            raw = response.body.get("stk_dt_pole_chart_qry") or []
+            frame = self._normalize_daily_rows(raw)
+            current = frame.to_dict("records") if not frame.empty else []
+            new_dates = {r["date"] for r in current} - seen
+            if not new_dates and response.has_next:
+                raise ValueError("history pagination did not advance")
+            seen.update(new_dates)
+            rows.extend(current)
+            exhausted = not response.has_next
+            if exhausted or (seen and min(seen) <= start_date and len({d for d in seen if d < start_date}) >= warmup):
+                break
+        if not exhausted and not (seen and min(seen) <= start_date and len({d for d in seen if d < start_date}) >= warmup):
+            raise ValueError("history pagination limit reached before coverage was verified")
+        return rows, exhausted, pages
+
     def get_foreign_avg_price_source(
         self,
         code: str,

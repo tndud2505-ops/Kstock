@@ -1175,6 +1175,31 @@ class LinuxAutotradeScheduler:
         age = _age_minutes(previous, now=now)
         return age is None or age >= float(self.args.pipeline_retry_seconds) / 60.0
 
+    def _refresh_optional_chart_history(self, event: str, status: dict) -> None:
+        if (event not in {"morning", "post_close", "post_close_reconcile"}
+                or self.args.deployment_mode != "production" or self.args.skip_deploy
+                or status.get("stages", {}).get("public_deploy", {}).get("exit_code") != 0
+                or os.environ.get("KIWOM_PUBLIC_CHART_HISTORY_ENABLED", "1") == "0"):
+            return
+        self._pending_chart_history = True
+
+    def _run_pending_chart_history(self) -> None:
+        if not getattr(self, "_pending_chart_history", False):
+            return
+        self._pending_chart_history = False
+        # Optional history follows all due regular/private actions in this tick.
+        # Public production has embedded trading disabled; legacy owners defer
+        # history rather than holding up any trading event in a later tick.
+        if _truthy(os.environ.get("KIWOM_LINUX_EMBEDDED_TRADING_EVENTS_ENABLED", "1")):
+            self.runtime_status["chart_history"] = {"status": "embedded_trading_deferred"}
+            return
+        try:
+            from scripts.refresh_public_chart_history import run_bounded
+            self.runtime_status["chart_history"] = run_bounded(self.root, self.args.rest_env_file.resolve())
+        except Exception as exc:
+            self.runtime_status["chart_history"] = {"status": "failed", "reason": type(exc).__name__}
+        self._write_scheduler_status(self._status_payload(self.now()))
+
     def _run_scheduled_pipeline(
         self,
         event: str,
@@ -1209,6 +1234,7 @@ class LinuxAutotradeScheduler:
                 marker = _marker_path(self.root, event, now)
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+                self._refresh_optional_chart_history(event, status)
             return bool(deploy_retry)
         if not force and not self._pipeline_due(
             event,
@@ -1269,6 +1295,7 @@ class LinuxAutotradeScheduler:
             marker = _marker_path(self.root, event, now)
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+            self._refresh_optional_chart_history(event, status)
         return bool(success)
 
     def _reuse_startup_as_post_close(self, event: str, now: datetime) -> bool | None:
@@ -2071,6 +2098,7 @@ class LinuxAutotradeScheduler:
                 self._refresh_private_account(current, pipeline_ok=bool(post_close_status.get("ok")))
         if embedded_trading_events:
             self._autotrade_tick(current)
+        self._run_pending_chart_history()
         payload = self._status_payload(current)
         self._write_scheduler_status(payload)
         return payload

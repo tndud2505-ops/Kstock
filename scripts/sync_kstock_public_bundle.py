@@ -102,6 +102,16 @@ def _manifest_descriptors(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]
             if not re.fullmatch(r"data/chart-analysis/[0-9]{6}-[a-f0-9]{64}\.json", item["path"]) or item["path"] in descriptors:
                 raise RuntimeError("chart analysis artifact path is invalid or duplicated")
             descriptors[item["path"]] = item
+    history = manifest.get("chart_history")
+    if history is not None:
+        if not isinstance(history, dict) or history.get("schema_version") != 1 or not isinstance(history.get("stocks"), dict):
+            raise RuntimeError("chart history inventory is invalid")
+        accepted = {row["code"] for row in stock_exports}
+        for code, raw in history["stocks"].items():
+            item = _descriptor(raw.get("path"), raw.get("bytes"), raw.get("sha256"))
+            if code not in accepted or not re.fullmatch(r"[0-9]{6}", code) or item["path"] != f"data/chart-history/{code}-{item['sha256']}.json" or item["path"] in descriptors:
+                raise RuntimeError("chart history artifact path is invalid or duplicated")
+            descriptors[item["path"]] = item
     expected_roots = {f"data/{name}" for name in ROOT_FILES if name != "manifest.json"}
     missing_roots = expected_roots - set(descriptors)
     if missing_roots:

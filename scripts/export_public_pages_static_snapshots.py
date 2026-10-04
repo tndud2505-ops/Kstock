@@ -775,6 +775,9 @@ def export_bundle(
             daily_cache_root=project_root / "cache" / "daily",
         )
         generated_at = datetime.now(timezone.utc).isoformat()
+        from domains.market_data.public_chart_history import export_histories
+        chart_history = export_histories(staging, project_root / "cache" / "public-chart-history",
+                                         [str(export["code"]) for export in stock_exports])
         scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
         longterm = json.loads((staging / "longterm-summary.json").read_text(encoding="utf-8"))
         data_as_of = {
@@ -823,6 +826,7 @@ def export_bundle(
             },
             "chart_period": chart_period,
             "chart_analysis": chart_analysis,
+            "chart_history": chart_history,
             "scan_snapshot_scanned_at": data_as_of["scanner"],
             "longterm_snapshot_scanned_at": data_as_of["longterm"],
             "scan_snapshot_is_stale": False,

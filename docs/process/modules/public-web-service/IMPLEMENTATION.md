@@ -1019,6 +1019,45 @@ dates, grouping, navigation, controls and mobile widths. Release uses full seale
 build/browser/publication gates with verified production data; no AWS/runtime
 handoff or order/engine change is implied.
 
+### Five-calendar-year price history (2026-10-04)
+
+The public chart archive lives in `cache/public-chart-history/<code>.json.gz`,
+separate from the trading/scoring `cache/daily` input. It retains five calendar
+years ending at the published close plus up to 300 preceding indicator bars.
+REST `ka10081` is read sequentially until that prefix is verified or the provider
+reports exhaustion (shorter listed history). An incomplete page limit cannot
+be promoted. Atomic per-stock replacement preserves the last good archive.
+
+The exporter adds hashed `chart_history.stocks` descriptors to the existing
+manifest, quarantines an unavailable/mismatched stock's optional history, and
+leaves its recent chart untouched. Release validation and bundle sync include
+the declared history files. The browser initially reads the recent chart and
+loads one immutable history file only after selecting **5년**. It verifies its
+hash, close date and overlapping OHLCV against the recent chart; failure keeps
+the recent display with retry. The actual available start/end dates are shown.
+
+The longer viewport does not enlarge analysis. Saved condition/event evidence,
+60/120/240-bar shapes, 141-session lead/lag inputs and 120-session correlations,
+short selling/lending, trading, recommendation, simulation and long-term inputs
+retain their existing contracts. Saved overlays are validated using the recent
+chart and attached only to their real dates in the longer viewport. The archive
+is not injected into the canonical daily cache or any scoring consumer.
+
+`scripts/refresh_public_chart_history.py` runs after successful publication under
+the existing public scheduler, with one worker, a 700 MiB RSS monitor, 2 GiB
+available-memory floor and per-symbol shared pipeline/heavy-work locks. Normal
+actions run first; owners with embedded trading enabled defer history. Collection
+reuses the current daily cache with at least five overlapping sessions where
+available, fetching a complete replacement only for initial/gapped/adjusted
+history. The default bounded pass is 300 seconds and at most 100 network symbols;
+unfinished symbols resume from the archive and the last receipt. This pass feeds
+the **next** normal public export. No new service or schedule is added.
+
+Rollback: disable `KIWOM_PUBLIC_CHART_HISTORY_ENABLED` on the existing public
+owner or restore its previous sealed publisher image through public source
+handoff recovery. The existing recent chart/API remains available; preserve
+archives for retry. No shared Docker cleanup or USED WEB changes belong here.
+
 ### Public-only source promotion and canonical search history (2026-09-24)
 
 `scripts/run_aws_public_source_handoff.py` is the bounded source-activation path

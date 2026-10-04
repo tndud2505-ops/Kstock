@@ -337,6 +337,8 @@ export function StockPriceChart({
   activePeriod,
   onPeriodChange,
   availableWindows = DEFAULT_AVAILABLE_WINDOWS,
+  historyStatus,
+  onHistoryRetry,
   workspaceMode = false,
   patternOverlay = null,
   searchOverlays = [],
@@ -352,6 +354,8 @@ export function StockPriceChart({
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   availableWindows?: number[];
+  historyStatus?: "loading" | "ready" | "failed";
+  onHistoryRetry?: () => void;
   workspaceMode?: boolean;
   patternOverlay?: StockChartOverlay | null;
   searchOverlays?: StockChartOverlay[];
@@ -370,7 +374,7 @@ export function StockPriceChart({
   const chartDataReady = totalCandles >= MIN_RENDERABLE_CANDLES;
   const supportedWindows = useMemo(
     () => Array.from(new Set(availableWindows.filter((period) => (
-      Number.isFinite(period) && period > 0 && (!chart?.static_fallback || period <= totalCandles)
+      Number.isFinite(period) && period > 0 && (period === 1827 || !chart?.static_fallback || period <= totalCandles)
     )))),
     [availableWindows, chart?.static_fallback, totalCandles],
   );
@@ -1010,7 +1014,7 @@ export function StockPriceChart({
                 className={period === activePeriod ? "is-active" : ""}
                 onClick={() => onPeriodChange(period)}
               >
-                {period}{workspaceMode ? "봉" : "일"}
+                {period === 1827 ? "5년" : `${period}${workspaceMode ? "봉" : "일"}`}
               </button>
             ))}
           </div>
@@ -1025,6 +1029,10 @@ export function StockPriceChart({
               {workspaceMode ? <button type="button" className="chart-reset-button" onClick={() => { setOffsetFromEnd(0); setVisibleCount(maxVisible); setSelectedCandleDate(null); }} aria-label="최신 구간으로 초기화">최근</button> : null}
             </div>
           ) : null}
+          {historyStatus ? <span className="chart-history-status" role="status">
+            {historyStatus === "loading" ? "과거 자료 불러오는 중 · 최근 차트 표시" : historyStatus === "failed" ? <>과거 자료 오류 · 최근 차트 표시 <button type="button" onClick={onHistoryRetry}>재시도</button></>
+              : `${dateLabel(candles[0]?.date)}–${dateLabel(candles[candles.length - 1]?.date)} · 분석은 최근 구간`}
+          </span> : null}
           </div>
           <div className="chart-secondary-tools">
           <details className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
@@ -1281,7 +1289,7 @@ export function StockPriceChart({
             })() : null}
             <g className="chart-axis" aria-hidden="true">
               {chartView.priceTicks.map((tick) => <text key={tick.value} className="chart-axis-label" x={width - PADDING.right + 10} y={tick.y + 4}>{formatNumber(tick.value, 0)}</text>)}
-              {chartView.dateTicks.map((tick) => <text key={tick.date} className="chart-axis-label" textAnchor="middle" x={Math.max(32, tick.x)} y={height - 10}>{disclosureDateKey(tick.date).slice(4, 6)}.{disclosureDateKey(tick.date).slice(6, 8)}</text>)}
+              {chartView.dateTicks.map((tick) => <text key={tick.date} className="chart-axis-label" textAnchor="middle" x={Math.max(32, tick.x)} y={height - 10}>{disclosureDateKey(chartView.firstDate).slice(0, 4) !== disclosureDateKey(chartView.lastDate).slice(0, 4) ? `${disclosureDateKey(tick.date).slice(0, 4)}.${disclosureDateKey(tick.date).slice(4, 6)}` : `${disclosureDateKey(tick.date).slice(4, 6)}.${disclosureDateKey(tick.date).slice(6, 8)}`}</text>)}
             </g>
             {latestCandle && latestCandle.date === lastDataCandle?.date ? <g className={`chart-last-price ${(previousCloseMovePct(latestCandle) ?? 0) >= 0 ? "is-up" : "is-down"}`} pointerEvents="none">
               <title>{`최근 종가 · ${dateLabel(latestCandle.date)} · ${displayPrice(latestCandle.close)}원`}</title>
