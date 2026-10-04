@@ -696,12 +696,19 @@ def _verify_ui_fast_surfaces(
 
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload(wait_until="domcontentloaded")
-    mobile_rising_button = candle_button(rising[1])
-    mobile_falling_button = candle_button(falling[1])
+    page.locator(".candle-selectable").first.wait_for(state="visible")
+    visible_labels = set(page.locator(".candle-selectable").evaluate_all(
+        "nodes => nodes.map(node => node.getAttribute('aria-label'))"))
+    mobile_selectable = [item for item in selectable
+                         if f"{_chart_date_label(item[1].get('date'))} 가격 선택" in visible_labels]
+    mobile_rising = next(item for item in mobile_selectable if item[2])
+    mobile_falling = next(item for item in mobile_selectable if not item[2])
+    mobile_rising_button = candle_button(mobile_rising[1])
+    mobile_falling_button = candle_button(mobile_falling[1])
     mobile_rising_button.click()
-    mobile_rising_detail = assert_detail_matches(rising[0], rising[1])
+    mobile_rising_detail = assert_detail_matches(mobile_rising[0], mobile_rising[1])
     mobile_falling_button.click()
-    mobile_falling_detail = assert_detail_matches(falling[0], falling[1])
+    mobile_falling_detail = assert_detail_matches(mobile_falling[0], mobile_falling[1])
     mobile_up_fill = page.locator(".candle-body.candle-up").first.evaluate(
         "element => getComputedStyle(element).fill"
     )
