@@ -123,3 +123,18 @@ def test_corrupt_optional_archive_is_quarantined(tmp_path):
     result = history.export_histories(tmp_path, tmp_path, ['005930'])
     assert result['stocks'] == {}
     assert result['warnings'][0]['reason'] == 'history_quarantined'
+
+
+def test_dist_quarantine_removes_matching_optional_history(tmp_path):
+    from scripts.quarantine_public_pages_dist import quarantine_dist
+    root = tmp_path / 'data'
+    (root / 'chart-history').mkdir(parents=True)
+    digest = 'a' * 64
+    relative = f'data/chart-history/000001-{digest}.json'
+    (tmp_path / relative).write_text('{}')
+    (root / 'manifest.json').write_text(json.dumps({'stock_exports': [{'code': '000001'}, {'code': '000002'}], 'chart_history': {'stocks': {'000001': {'path': relative, 'sha256': digest}}}}))
+    report = tmp_path / 'quality.json'
+    report.write_text(json.dumps({'ok': True, 'partial_release': {'accepted_count': 1, 'accepted_codes': ['000002']}}))
+    result = quarantine_dist(tmp_path, report)
+    assert relative in result['removed_files'] and not (tmp_path / relative).exists()
+    assert not json.loads((root / 'manifest.json').read_text())['chart_history']['stocks']
