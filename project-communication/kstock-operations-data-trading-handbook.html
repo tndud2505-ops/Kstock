@@ -152,6 +152,9 @@
       .clock-event strong { display: inline-block; min-width: 155px; }
       table { width: 100%; margin-top: 0.5rem; border-collapse: collapse; font-size: 0.37em; }
       .scenario-table { font-size: 0.43em; }
+      .history-guide p { font-size: 0.7em; line-height: 1.5; }
+      .history-guide table { font-size: 0.58em; table-layout: fixed; }
+      .history-guide th:first-child, .history-guide td:first-child { width: 25%; }
       th, td { padding: 0.3rem 0.36rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
       th { color: var(--muted); font-size: 0.92em; letter-spacing: 0.04em; }
       tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.42); }
@@ -795,7 +798,7 @@
           </div>
         </section>
 
-        <section data-group="운영" data-tab="5년 차트와 용량">
+        <section class="history-guide" data-group="운영" data-tab="5년 차트와 용량">
           <div class="eyebrow">2026-10-04 · 공개 차트 이력</div>
           <h2>5년 일봉은 차트 조회용으로 따로 보관합니다</h2>
           <p>기본 화면은 최근 차트입니다. <strong>5년</strong>을 선택하면 해당 종목의 검증된 과거 일봉·거래량만 추가로 읽습니다. 실제 제공 시작일과 종료일을 표시하며, 자료가 부족하거나 검증에 실패하면 최근 차트를 유지합니다.</p>
