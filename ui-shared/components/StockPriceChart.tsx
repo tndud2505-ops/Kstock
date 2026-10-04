@@ -656,7 +656,7 @@ export function StockPriceChart({
   );
 
   useEffect(() => {
-    setVisibleCount(Math.max(minVisible, Math.min(totalCandles || DEFAULT_VISIBLE, mobileMode ? DEFAULT_VISIBLE : activePeriod || DEFAULT_VISIBLE)));
+    setVisibleCount(Math.max(minVisible, Math.min(totalCandles || DEFAULT_VISIBLE, mobileMode && activePeriod !== 1827 ? DEFAULT_VISIBLE : activePeriod || DEFAULT_VISIBLE)));
     setOffsetFromEnd(0);
     setDraftLine(null);
   }, [activePeriod, totalCandles, mobileMode, minVisible]);
