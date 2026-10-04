@@ -1,12 +1,12 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-03
+Last updated: 2026-10-04
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
-- [2026-10-04 — 상세차트 표시 항목](2026-10-04.md): 세 탭 유지, 탭 내부 정보 표시 선택, + 진입 버튼, 하단 광고 배치.
+- [2026-10-04 — 상세차트·5년 조회와 운영 경계](2026-10-04.md): 세 탭·모바일·광고 통합 배포, 19종목 5년 차트 공개, 기존 분석·매매 입력 분리. 위키/운영 안내와 `chart-history` 검증 묶음 연결. 최초 정규 자동 실행과 중단 복구 보완점은 별도 확인 대상.
 
 - [2026-10-03 — detail-chart evidence clarity](2026-10-03.md): Reproduced Noroo Paint resistance/downtrend overlap and duplicated condition counts. Shared color legends, reduced default labels, actual anchor prices and mean-level distance, solid/dashed segments, visible exclusive-view controls, shared tab visibility and honest loading/retry states. Public presentation only; score/data/trading rules unchanged.
 

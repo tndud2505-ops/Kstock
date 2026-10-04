@@ -165,6 +165,11 @@ type, read the listed docs, then inspect only the relevant code paths.
   separate operator runtime.
 - `docs/process/modules/public-web-service/`: Cloudflare Pages public-service
   module docs for product boundary, implementation, reality checks, and tasks.
+- Five-year chart viewing versus recent analysis: use the five-calendar-year
+  section of that module's `IMPLEMENTATION.md`, `domains/market_data/public_chart_history.py`,
+  `scripts/refresh_public_chart_history.py` and `tests/test_public_five_year_history.py`.
+  `python scripts/run_test_suite.py chart-history` reuses the existing test runner;
+  see `docs/process/task-validation-matrix.md#public-chart-history-bundle`.
 - `.workbench/sites/kiwom-public-web/`: site-specific validation and review
   artifacts for the public Pages product.
 - `ui-shared/`: public read-only UI components, formatters, and public data

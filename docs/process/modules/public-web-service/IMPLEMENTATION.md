@@ -1031,6 +1031,28 @@ handoff or order/engine change is implied.
 
 ### Five-calendar-year price history (2026-10-04)
 
+**조회 기간과 분석·매매 입력 기간은 별개다.** “5년 선택”은 보이는 가격·거래량
+이력을 늘리는 동작이며, 기존 계산에 과거 자료를 추가하는 동작이 아니다.
+모든 기능이 공통으로 143일을 쓰는 구조도 아니다.
+
+| 기능 | 유지할 의미와 범위 |
+| --- | --- |
+| 공개 차트 | 확보·검증된 종목만 최대 5달력년 표시. 화면 밖 이전 300봉은 차트 지표 준비용 |
+| 조건·이벤트 / 모양 | 기존 최근 자료와 저장된 분석 결과 / 60·120·240봉 유지 |
+| 선행·후행 | 기존 최소 141거래일 자료 기준, 120일 상관·60일 안정성 구간 유지 |
+| 공매도·대차 | 기존 수집·분석 유지. 이번 변경에 5년 확장 없음 |
+| 점수·ATR·추천·매매·시뮬레이션·장기 분석 | 각 소비자의 기존 입력·산식·주문 권한 유지 |
+
+제공 여부는 현재 `manifest.json`의 `chart_history.stocks`로 판단한다. 초기 검증
+19종목은 2026-10-04의 관측값이며 전체 종목 수나 영구적인 통과 기준이 아니다.
+신규 상장·미수집·오류 종목은 실제 확보 구간 또는 최근 차트만 제공한다.
+
+60·120·240봉은 기존 모양 분석의 설정 범위이지, 모든 공개 자료가 240봉을
+확보했다는 뜻은 아니다. 현재 정적 게시의 최근 차트는 120봉과 별도 지표 준비용
+300봉을 제공한다. 정적 조회는 이 최근 차트를 그대로 반환하며, 240봉 분석은
+최근 봉이 부족하면 기존 `insufficient` 결과를 유지한다. 준비용 300봉이나 5년
+이력을 붙여 분석 입력을 늘리지 않는다.
+
 The public chart archive lives in `cache/public-chart-history/<code>.json.gz`,
 separate from the trading/scoring `cache/daily` input. It retains five calendar
 years ending at the published close plus up to 300 preceding indicator bars.
@@ -1062,6 +1084,19 @@ available, fetching a complete replacement only for initial/gapped/adjusted
 history. The default bounded pass is 300 seconds and at most 100 network symbols;
 unfinished symbols resume from the archive and the last receipt. This pass feeds
 the **next** normal public export. No new service or schedule is added.
+
+The exporter merges current recent candles before generating the public history,
+so an existing archive need not be a session ahead of publication. It validates
+overlap without mutating the archive, recent chart or trading cache. A newly
+bootstrapped symbol becomes visible on the next export. The pending scheduler
+trigger is in memory: restart may defer that pass to the next successful publish,
+while completed per-stock archives persist. The RSS threshold is a sampled stop
+guard, not a Docker hard limit. See the AWS operations guide for resource policy.
+
+Verification: `python scripts/run_test_suite.py chart-history`. The
+[validation matrix](../../task-validation-matrix.md#public-chart-history-bundle)
+separates offline contracts from browser checks, production markers and the first
+actual scheduled-run receipt. Tests must not pin today's accepted stock count.
 
 Rollback: disable `KIWOM_PUBLIC_CHART_HISTORY_ENABLED` on the existing public
 owner or restore its previous sealed publisher image through public source

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import pytest
 
 from shared.testing.suite_catalog import (
     QUICK_TEST_FILES,
@@ -44,18 +45,19 @@ def test_static_public_artifact_checks_are_ops_not_ui() -> None:
     assert "contract" not in markers
 
 
-def test_leadlag_bundle_reuses_existing_tests_without_a_new_primary_lane(monkeypatch) -> None:
+@pytest.mark.parametrize("bundle", ["leadlag", "chart-history"])
+def test_focused_bundle_reuses_existing_tests_without_a_new_primary_lane(monkeypatch, bundle) -> None:
     from scripts import run_test_suite as runner
     from shared.testing.suite_catalog import FOCUSED_TEST_BUNDLES, SUITE_NAMES
 
-    files = FOCUSED_TEST_BUNDLES["leadlag"]
+    files = FOCUSED_TEST_BUNDLES[bundle]
     assert files and len(files) == len(set(files))
-    assert "leadlag" not in SUITE_NAMES
+    assert bundle not in SUITE_NAMES
     for relative in files:
         path = ROOT / relative
         assert path.is_file(), relative
         assert len(classify_test_stem(path.stem).difference({"slow"})) == 1
     commands = []
     monkeypatch.setattr(runner, "_run", lambda command: commands.append(command) or 0)
-    assert runner.main(["leadlag", "--", "--collect-only"]) == 0
+    assert runner.main([bundle, "--", "--collect-only"]) == 0
     assert commands == [[runner.sys.executable, "-m", "pytest", "-q", *files, "--collect-only"]]

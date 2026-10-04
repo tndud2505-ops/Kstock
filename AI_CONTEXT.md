@@ -1,5 +1,19 @@
 # KIWOM AI Context
 
+## October 4 five-year chart boundary
+
+Five years expands public price/volume viewing only. It does not expand saved
+condition/pattern analysis, lead/lag, short/lending, scoring or trading inputs.
+History lives in `cache/public-chart-history`, separate from `cache/daily`.
+Availability is per stock in the current public manifest; rollout is gradual,
+not a promise that every stock already has five years. Use the
+[public history contract](docs/process/modules/public-web-service/IMPLEMENTATION.md#five-calendar-year-price-history-2026-10-04)
+and [chart-history verification bundle](docs/process/task-validation-matrix.md#public-chart-history-bundle).
+The wiki's [runtime flow](wiki/flows/linux-docker-pages-autotrade.md) routes the
+same distinction. Do not treat the old shorthand “143 days” as a common window
+for all features. Actual publication/automatic-run evidence belongs in dated
+history; a local test pass alone is not AWS deployment or scheduled-run proof.
+
 ## October 1 public ad device separation
 
 Browser device signals select the reporting bucket, independently of viewport

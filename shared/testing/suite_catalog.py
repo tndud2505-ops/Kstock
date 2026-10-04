@@ -9,6 +9,15 @@ SUITE_NAMES = ("safety", "strategy", "contract", "ui", "ops", "tooling", "slow")
 
 # Task bundles reuse existing evidence; they are not new markers or live gates.
 FOCUSED_TEST_BUNDLES = {
+    "chart-history": (
+        "tests/test_public_five_year_history.py",
+        "tests/test_kiwoom_rest_client.py",
+        "tests/test_public_static_release_receipt.py",
+        "tests/test_linux_autotrade_scheduler.py",
+        "tests/test_linux_morning_pipeline.py",
+        "tests/test_chart_analysis_precompute.py",
+        "tests/test_rs_lead_lag.py",
+    ),
     "leadlag": (
         "tests/test_daily_lead_lag_score.py",
         "tests/test_daily_lead_lag_cache.py",

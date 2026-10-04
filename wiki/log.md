@@ -2,6 +2,21 @@
 
 Newest entries first.
 
+## 2026-10-04
+
+### type: public-history-boundary-routing
+
+summary: Distinguished five-year chart viewing from unchanged recent analysis
+and trading inputs; availability is per stock, not a completed full-universe claim.
+Linked the existing public-service contract and named `chart-history` test bundle.
+Corrected the runtime flow to four services (the research service is retired).
+
+touched: `wiki/flows/linux-docker-pages-autotrade.md`, `wiki/maps/docs-map.md`
+
+source: Approved five-year scope, deployed public archive, code-backed operating
+review and existing lead/lag configuration. Canonical docs own the contract;
+daily history owns the dated 19-stock rollout and automatic-run limitations.
+
 ## 2026-09-08
 
 ### type: agreement-routing-correction

@@ -40,6 +40,7 @@ smallest doc path that matches the real code or runtime surface.
 | UI or frontend | `docs/process/modules/module-docs-index.md`, relevant module folder, and `docs/strategy_memory/strategy-catalog.md` when UI meaning depends on strategy wording | Keeps UI wording, boundary, and strategy meaning aligned |
 | Research, news, disclosures, official evidence | `docs/research/source-registry.md`, relevant long-term or event code paths from `docs/project-map.md` | Keeps source trust and current code route together |
 | Public web service | `docs/process/modules/public-web-service/ROLE.md`, `IMPLEMENTATION.md`, `reality-check.md`, `TASKS.md` | This surface has its own boundary and launchability checks |
+| 5년 차트와 기존 분석·매매 입력 | [조회/분석 계약](../../docs/process/modules/public-web-service/IMPLEMENTATION.md#five-calendar-year-price-history-2026-10-04), [차트 이력 검증](../../docs/process/task-validation-matrix.md#public-chart-history-bundle) | 종목별 조회 확대와 기존 분석 범위를 구분하고 같은 하네스로 재검증 |
 
 ## Module Docs
 

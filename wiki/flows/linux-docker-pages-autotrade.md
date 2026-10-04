@@ -25,6 +25,18 @@ GitHub 소스 반영           ── 자료·가중치 갱신과 별도 설정
 
 ## 역할과 읽을 문서
 
+### 5년 조회와 기존 분석의 구분
+
+5년은 차트에서 보는 가격·거래량 이력이다. 분석·매매 데이터는 기존 입력을
+유지하며, 모두가 143일을 쓰는 것은 아니다. 모양의 60·120·240봉과 선행·후행의
+최소 141거래일 자료·120일 상관 기준은 서로 다른 범위다. 공매도·대차와 매매
+규칙도 이번 차트 확장으로 늘어나지 않는다. 종목별 수집·검증이 끝난 만큼만
+제공하므로 “기능 배포 완료”와 “전 종목 5년 확보 완료”도 구분한다.
+
+범위의 원본은 [공개 차트 계약](../../docs/process/modules/public-web-service/IMPLEMENTATION.md#five-calendar-year-price-history-2026-10-04),
+다음 작업의 검증 경로는 [차트 이력 하네스](../../docs/process/task-validation-matrix.md#public-chart-history-bundle)다.
+운영 상태·첫 자동 실행 여부는 [날짜별 기록](../../docs/daily_history/daily-history-index.md)을 확인한다.
+
 | 질문 | 먼저 읽을 원본 |
 | --- | --- |
 | RS 대신 무엇을 바꾸기로 했나? | [전략 합의](../../docs/strategy_memory/strategy-catalog.md#agreed-contract-and-evidence-routing) |
@@ -38,13 +50,15 @@ GitHub 소스 반영           ── 자료·가중치 갱신과 별도 설정
 
 ## 서버의 주체
 
-부팅 시 기존 systemd/Compose가 다섯 서비스를 복구한다.
+부팅 시 기존 systemd/Compose가 네 서비스를 복구한다.
 
 - `morning-pipeline`: 공개 자료 수집·검증·사이트 배포.
-- `public-research-scheduler`: 공개 연구 후보 계산. 실전 가중치 채택 권한 없음.
 - `trading-scheduler`: 실전 준비·프로필 적용·매매 시계. 다시간 수집과 별도.
 - `trading-api`: 비공개 계좌·보유·주문·엔진 경계.
 - `public-api`: 공개 읽기 전용 데이터 경계.
+
+별도 `public-research-scheduler` 서비스는 퇴역했다. 이력 작업은 기존 공개
+수집 주체의 제한된 후속 작업이며 새 상시 서비스를 만들지 않는다.
 
 정확한 일정·명령은 [AWS 운영 기준](../../docs/process/aws-operations-strategy.md#scheduled-owners)과
 [매매 시계](../../docs/strategy_memory/trading-operations-strategy.md)만 따른다.

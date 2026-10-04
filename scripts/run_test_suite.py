@@ -44,7 +44,7 @@ def _pytest_command(suite: str, extra_args: list[str]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run KSTOCK test suites or the leadlag regression bundle. The default is quick."
+        description="Run KSTOCK test suites or a focused regression bundle. The default is quick."
     )
     parser.add_argument("suite", nargs="?", choices=SUITE_CHOICES, default="quick")
     args, pytest_args = parser.parse_known_args(argv)

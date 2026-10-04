@@ -2,6 +2,14 @@
   "version": 1,
   "scenarios": [
     {
+      "id": "public-five-year-viewing-boundary",
+      "query": "public stock detail chart history five year ui",
+      "expected_route": "web-ui",
+      "expected_docs_any": ["docs/process/modules/public-web-service/IMPLEMENTATION.md"],
+      "expected_code_any": ["public-web/src/pages/public/StockDetailPage.tsx"],
+      "expected_tests_any": ["tests/test_public_five_year_history.py"]
+    },
+    {
       "id": "daily-leadlag-simulation-agreement",
       "query": "simulation daily leadlag score cache replay surface",
       "expected_route": "short-term-simulation-replay-public-summary",

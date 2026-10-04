@@ -93,6 +93,53 @@ def test_provider_incomplete_pagination_never_claims_complete_or_writes_cache():
         client.get_public_chart_history('005930', '20261002', '20211002')
 
 
+def test_next_session_export_merges_recent_without_mutating_either_input(tmp_path):
+    from copy import deepcopy
+    rows = bars()
+    archive = history.write_history(tmp_path, '005930', rows[:-1], exhausted=False)
+    recent = {'code': '005930', 'candles': rows[-240:], 'indicator_history': rows[-540:-240]}
+    before_archive, before_recent = deepcopy(archive), deepcopy(recent)
+    file_before = (tmp_path / '005930.json.gz').read_bytes()
+    published = history.chart_payload('005930', archive, recent)
+    assert published['history_end'] == rows[-1]['date']
+    assert len(published['candles']) > len(recent['candles'])
+    assert {key: published['candles'][-1][key] for key in rows[-1]} == rows[-1]
+    assert archive == before_archive and recent == before_recent
+    assert (tmp_path / '005930.json.gz').read_bytes() == file_before
+
+
+def test_daily_archive_refresh_preserves_trading_features_and_scan_bytes(tmp_path, monkeypatch):
+    import pandas as pd
+    from domains.market_data import provider_factory
+    from scripts import refresh_public_chart_history as worker
+    from shared.analysis.price_features import compute_feature_bundle
+
+    rows = bars()
+    daily_root = tmp_path / 'cache' / 'daily'
+    daily_root.mkdir(parents=True)
+    daily = daily_root / '005930.pkl'
+    pd.DataFrame(rows[-240:]).to_pickle(daily)
+    scan = tmp_path / 'cache' / 'latest_scan.json'
+    scan.write_text(json.dumps({'items': [{'code': '005930', 'score': 73}]}))
+    archive = tmp_path / 'cache' / 'public-chart-history'
+    history.write_history(archive, '005930', rows[:-1], exhausted=False)
+    original_daily, original_scan = daily.read_bytes(), scan.read_bytes()
+    before_features = compute_feature_bundle(pd.read_pickle(daily))
+    monkeypatch.setattr(worker, 'available_mib', lambda: 4096)
+    monkeypatch.setattr(worker.signal, 'signal', lambda *_: None)
+    monkeypatch.setattr(worker.shutil, 'disk_usage', lambda _: SimpleNamespace(free=20 * 1024**3))
+    client = Mock(side_effect=AssertionError('local overlap must not call provider'))
+    monkeypatch.setattr(provider_factory, 'create_market_data_client', client)
+    result = worker.run_worker(SimpleNamespace(project_root=tmp_path, codes='005930',
+        env_file=tmp_path / 'unused.env', max_seconds=30, max_network_symbols=0))
+    assert result['status'] == 'complete' and result['updated'] == 1
+    assert result['api_pages'] == 0 and result['warnings'] == []
+    assert history.read_history(archive, '005930')['as_of'] == rows[-1]['date']
+    assert daily.read_bytes() == original_daily and scan.read_bytes() == original_scan
+    assert compute_feature_bundle(pd.read_pickle(daily)) == before_features
+    client.assert_not_called()
+
+
 def test_memory_pressure_does_not_start_optional_worker(tmp_path, monkeypatch):
     from scripts import refresh_public_chart_history as worker
     monkeypatch.setattr(worker, 'available_mib', lambda: 1500)

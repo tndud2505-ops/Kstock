@@ -13,7 +13,8 @@ archive is under `cache/public-chart-history`; recent trading daily files are
 read-only inputs. Partial/failure receipts stay informational and cannot turn a
 completed publication into a failure. The next export publishes verified history.
 
-The child RSS limit is 700 MiB and available host memory below 2 GiB defers this
+The child RSS monitor stops optional work above 700 MiB; its 0.5-second sampling
+is not a cgroup hard cap. Available host memory below 2 GiB defers/stops this
 optional work. Disk free space below 10 GiB is a warning, not a service shutdown.
 Before a symbol, reserve at least 256 MiB or twice the current public JSON tree
 plus 64 MiB, whichever is greater, for replacement/recovery. Insufficient space

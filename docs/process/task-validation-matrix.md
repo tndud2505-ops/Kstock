@@ -38,6 +38,41 @@ for durable docs.
 
 ## Test Suite Lanes
 
+### Public chart history bundle
+
+For five-year chart changes, first read the
+[public history contract](modules/public-web-service/IMPLEMENTATION.md#five-calendar-year-price-history-2026-10-04)
+and [AWS archive operation](aws-operations-strategy.md#optional-public-chart-archive-2026-10-04).
+Run from the intended checkout using its configured project Python:
+
+```powershell
+python scripts/run_test_suite.py chart-history
+```
+
+This reuses `FOCUSED_TEST_BUNDLES` in `shared/testing/suite_catalog.py`; there is
+no new scheduler, production gate or fixed expected pass/stock count.
+
+| Boundary | Evidence included | What remains separate |
+| --- | --- | --- |
+| Five calendar years + 300 warmup; atomic archive and per-stock quarantine | `test_public_five_year_history.py` | Real provider coverage varies by symbol |
+| New-session merge without changing recent/daily/scan input or derived price features | `test_public_five_year_history.py` | Not proof of every live trade outcome |
+| REST pagination and public artifact hashes | `test_kiwoom_rest_client.py`, `test_public_static_release_receipt.py` | Current AWS connectivity and actual release receipts |
+| Optional work after successful publish; resource deferral and existing pipeline behavior | `test_linux_autotrade_scheduler.py`, `test_linux_morning_pipeline.py` | First real scheduled history receipt, restart/OOM health |
+| Saved analysis uses canonical recent data; unchanged lead/lag rules | `test_chart_analysis_precompute.py`, `test_rs_lead_lag.py` | Full scoring changes require their own strategy checks |
+
+For a changed frontend, also use the existing `run_kstock_site_harness.ps1` and
+targeted browser checks: recent first; lazy one-stock history request; recent ↔
+five-year switch; failure fallback; saved overlays on actual analysis dates.
+Do not infer five-year analysis from five-year viewing or substitute historical
+files for `cache/daily`. A passing bundle is not a publication or an automatic
+AWS run. For requested source/data deployment use the existing public-source
+handoff and full data release lane, not UI-only publication. Check actual www/apex
+markers, publisher image identity and scheduler receipts afterwards.
+
+Documentation/test-only maintenance does not require a production rebuild.
+Keep its commit for the next normal source handoff if pushing it alone would
+make remote main diverge from the deployed publisher and block regular posting.
+
 ### Daily leadlag agreement bundle
 
 Meaning is owned by the [strategy agreement](../strategy_memory/strategy-catalog.md#agreed-contract-and-evidence-routing);
