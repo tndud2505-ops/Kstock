@@ -7,9 +7,10 @@ from pathlib import Path
 import subprocess
 import tarfile
 
-PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/')
+PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/', 'wiki/')
 PUBLIC_FILES = frozenset({
     'AI_CONTEXT.md', 'ui-shared/components/StockPriceChart.tsx',
+    'scripts/run_test_suite.py', 'config/wiki_code_rag_scenarios.json',
     'scripts/export_public_pages_static_snapshots.py',
     'scripts/precompute_public_chart_analysis.py', 'scripts/precompute_public_chart_analysis.mjs',
     'scripts/public_search_history.py', 'scripts/quarantine_public_pages_dist.py',

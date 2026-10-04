@@ -991,6 +991,9 @@ export function StockPriceChart({
           {mobileMode && toolbarActions ? <div className="chart-workspace-actions">{toolbarActions}</div> : null}
           {workspaceMode ? <span className="chart-view-status">일봉{chartView ? ` · ${chartView.shownCount}봉` : ""}</span> : null}
           <div className="chart-main-tools">
+          {workspaceMode && supportedWindows.includes(1827) ? <select className="chart-history-select" aria-label="차트 조회 기간" value={activePeriod === 1827 ? 1827 : 0} onChange={(event) => onPeriodChange(Number(event.target.value) === 1827 ? 1827 : recentPeriodRef.current)}>
+            <option value={0}>기본</option><option value={1827}>5년</option>
+          </select> : null}
           {workspaceMode && annotationsEnabled ? <button type="button" className="chart-select-tool" aria-label="차트 선택·이동" aria-pressed={annotationTool === "navigate"} onClick={() => { setAnnotationTool("navigate"); setDraftLine(null); }}>선택</button> : null}
           <details ref={chartTypeMenuRef} className="chart-tools-menu chart-type-menu" onKeyDown={(event) => {
             if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
@@ -1009,12 +1012,9 @@ export function StockPriceChart({
               {chartType === "highLow" ? <label className="chart-type-setting"><input type="checkbox" checked={showRangeLabels} onChange={(event) => setShowRangeLabels(event.currentTarget.checked)} />고가·저가 표시</label> : null}
             </div>
           </details>
-          {workspaceMode && supportedWindows.includes(1827) ? <select className="chart-history-select" aria-label="차트 조회 기간" value={activePeriod === 1827 ? 1827 : 0} onChange={(event) => onPeriodChange(Number(event.target.value) === 1827 ? 1827 : recentPeriodRef.current)}>
-            <option value={0}>최근</option><option value={1827}>5년</option>
-          </select> : null}
           </div>
-          <div className="chart-range-controls">
-          {!workspaceMode ? <div className="segmented-control" role={workspaceMode ? "group" : "tablist"} aria-label="차트 구간">
+          {!workspaceMode ? <div className="chart-range-controls">
+          <div className="segmented-control" role="tablist" aria-label="차트 구간">
             {supportedWindows.map((period) => (
               <button
                 key={period}
@@ -1028,20 +1028,8 @@ export function StockPriceChart({
                 {period === 1827 ? "5년" : `${period}${workspaceMode ? "봉" : "일"}`}
               </button>
             ))}
-          </div> : null}
-          {chartView ? (
-            <div className="chart-quick-actions" aria-label="차트 확대 축소">
-              <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("in")} disabled={visibleCount <= minVisible} aria-label="차트 확대" title="확대">
-                +
-              </button>
-              <button type="button" className="chart-reset-button chart-zoom-button" onClick={() => zoomChart("out")} disabled={visibleCount >= maxVisible} aria-label="차트 축소" title="축소">
-                −
-              </button>
-              {workspaceMode ? <button type="button" className="chart-reset-button chart-latest-button" onClick={() => { setOffsetFromEnd(0); setVisibleCount(maxVisible); setSelectedCandleDate(null); }} aria-label="최신 구간으로 초기화">최근</button> : null}
-            </div>
-          ) : null}
-
           </div>
+          </div> : null}
           <div className="chart-secondary-tools">
           <details className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
             <summary>지표</summary>

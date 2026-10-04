@@ -78,12 +78,12 @@ class StockPriceChartInteractionContractTests(unittest.TestCase):
         source = CHART.read_text(encoding="utf-8")
 
         self.assertIn('className="chart-controls"', source)
-        self.assertIn('aria-label="차트 확대 축소"', source)
+        self.assertNotIn('aria-label="차트 확대 축소"', source)
         self.assertIn("availableLegendItems.map", source)
         self.assertNotIn('<i className="legend-swatch is-candle" /> 캔들', source)
         self.assertNotIn("\n              전체\n", source)
         self.assertNotIn("toggleCandleOnly", source)
-        self.assertIn('aria-label="최신 구간으로 초기화"', source)
+        self.assertNotIn('aria-label="최신 구간으로 초기화"', source)
 
 
 if __name__ == "__main__":
