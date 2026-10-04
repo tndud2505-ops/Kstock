@@ -15568,7 +15568,6 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-view {
-  --chart-top-ad-height: 0px;
   position: fixed;
   inset: 0;
   z-index: 1000;
@@ -15579,15 +15578,6 @@ a.anomaly-hub-stock-link:hover strong {
   overflow: hidden;
   background: #f4f6f8;
   color: var(--text);
-}
-
-.stock-full-chart-view:has(> .public-chart-ad-container:not(.is-empty)) {
-  --chart-top-ad-height: 59px;
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-
-.stock-full-chart-view:has(> .public-chart-ad-container.is-desktop:not(.is-empty)) {
-  --chart-top-ad-height: 99px;
 }
 
 .stock-full-chart-header {
@@ -16521,7 +16511,7 @@ a.anomaly-hub-stock-link:hover strong {
 
   .stock-full-chart-header {
     position: sticky;
-    top: var(--chart-top-ad-height);
+    top: 0;
     z-index: 2;
     min-height: 4rem;
   }
@@ -16534,13 +16524,7 @@ a.anomaly-hub-stock-link:hover strong {
 
   .stock-full-chart-layout.is-info-collapsed {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: calc(100dvh - 4rem - var(--chart-top-ad-height));
-  }
-
-  .stock-full-chart-view > .public-chart-ad-container {
-    position: sticky;
-    top: 0;
-    z-index: 3;
+    grid-template-rows: calc(100dvh - 4rem);
   }
 
   .stock-full-chart-canvas {

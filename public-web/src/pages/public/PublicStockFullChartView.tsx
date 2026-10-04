@@ -406,7 +406,7 @@ export function PublicStockFullChartView({
   useEffect(() => {
     if (!isMobileChart || !infoOpen) return;
     const view = railRef.current?.closest(".stock-full-chart-view");
-    const background = view?.querySelectorAll<HTMLElement>(".stock-full-chart-header, .stock-full-chart-canvas, .public-chart-ad-container");
+    const background = view?.querySelectorAll<HTMLElement>(".stock-full-chart-header, .stock-full-chart-canvas");
     background?.forEach(element => element.setAttribute("inert", ""));
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); closeRail(); return; }

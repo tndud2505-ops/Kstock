@@ -3,9 +3,8 @@ import { getAdFitDevice, HORIZONTAL_AD_UNITS } from "./adFitDevice";
 
 const canFitAd = (width: number) => typeof document !== "undefined" && document.documentElement.clientWidth >= width;
 
-export function KakaoAdFitInlineBanner({ pageKey, placement = "list", className = "" }: {
+export function KakaoAdFitInlineBanner({ pageKey, className = "" }: {
   pageKey: string;
-  placement?: "list" | "chart";
   className?: string;
 }) {
   const [device] = useState(getAdFitDevice);
@@ -49,7 +48,7 @@ export function KakaoAdFitInlineBanner({ pageKey, placement = "list", className 
   if (!fits || !unitId) return null;
   return (
     <aside
-      className={`public-chart-ad-container${placement === "list" ? " public-list-ad-container" : ""} is-${device} ${className}${isEmpty ? " is-empty" : ""}`}
+      className={`public-chart-ad-container public-list-ad-container is-${device} ${className}${isEmpty ? " is-empty" : ""}`}
       data-ad-device={device}
       aria-label="스폰서 광고"
       aria-hidden={isEmpty || undefined}
