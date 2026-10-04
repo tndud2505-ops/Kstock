@@ -123,6 +123,12 @@ def test_corrupt_optional_archive_is_quarantined(tmp_path):
     result = history.export_histories(tmp_path, tmp_path, ['005930'])
     assert result['stocks'] == {}
     assert result['warnings'][0]['reason'] == 'history_quarantined'
+    broken = bytearray(gzip.compress(b'{"schema_version":1}'))
+    broken[12] = 255
+    (tmp_path / '005930.json.gz').write_bytes(broken)
+    result = history.export_histories(tmp_path, tmp_path, ['005930'])
+    assert result['stocks'] == {}
+    assert result['warnings'][0]['reason'] == 'history_quarantined'
 
 
 def test_dist_quarantine_removes_matching_optional_history(tmp_path):

@@ -8,6 +8,7 @@ import math
 import os
 import re
 import uuid
+import zlib
 from datetime import date, datetime
 from pathlib import Path
 
@@ -81,8 +82,11 @@ def read_history(root: Path, code: str) -> dict:
     path = history_path(root, code)
     if path.is_symlink():
         raise ValueError("history must be a regular owned file")
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        payload = json.load(stream)
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as stream:
+            payload = json.load(stream)
+    except zlib.error:
+        raise ValueError("damaged compressed history") from None
     if not isinstance(payload, dict) or payload.get("schema_version") != SCHEMA or payload.get("code") != code or payload.get("complete") is not True:
         raise ValueError("invalid history identity")
     payload["rows"] = normalize(payload["rows"])
