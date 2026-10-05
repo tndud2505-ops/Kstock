@@ -17,6 +17,7 @@ class PublicUiReleaseTests(unittest.TestCase):
                          "tests/test_public_web_scaffold_contract.py",
                          "tests/test_shared_public_ui_contract.py",
                          "public-web/scripts/check-chart-display.mjs",
+                         "public-web/scripts/verify-adsense-readiness.mjs",
                          "ui-shared/styles/chartSeries.css"])
 
     def test_publication_identity_includes_source_data_and_assets(self):
