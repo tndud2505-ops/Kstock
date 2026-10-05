@@ -1,5 +1,12 @@
 # KIWOM AI Context
 
+## October 5 desktop advertising trial
+
+The desktop right rail (viewport >=1360px) now uses the approved Adsterra
+160x600 placement for kstockclock.com. Compact/list and chart placements retain
+AdFit. The provider snippet runs in its own iframe document and filtering does
+not recreate it. See `docs/daily_history/2026-10-05.md` for verification and rollback.
+
 ## October 4 five-year chart boundary
 
 Five years expands public price/volume viewing only. It does not expand saved

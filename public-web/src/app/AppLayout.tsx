@@ -6,7 +6,7 @@ import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { PublicPageSummaryTarget } from "@shared/components/PublicPageSummary";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
-import { KakaoAdFitBanner, useDesktopAdFitVisibility } from "./KakaoAdFitBanner";
+import { AdsterraBanner, useDesktopAdVisibility } from "./AdsterraBanner";
 import { KakaoAdFitInlineBanner } from "./KakaoAdFitInlineBanner";
 import { fetchPublicDataManifest, formatPublicDataDate, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
 import { fetchAnomalySummary } from "../api/anomalyApi";
@@ -126,7 +126,7 @@ export function AppLayout() {
   const mobileMoreButtonRef = useRef<HTMLButtonElement>(null);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const [summaryTarget, setSummaryTarget] = useState<HTMLDivElement | null>(null);
-  const isDesktopAdVisible = useDesktopAdFitVisibility();
+  const isDesktopAdVisible = useDesktopAdVisibility();
   const showAd = isAdEligibleRoute(location.pathname);
   const showDesktopAd = showAd && isDesktopAdVisible;
   const parameterDefaultsQuery = useQuery({
@@ -335,7 +335,7 @@ export function AppLayout() {
           </PublicPageSummaryTarget.Provider>
         </main>
         {showDesktopAd ? (
-          <KakaoAdFitBanner key={`desktop:${location.pathname}`} pageKey={location.pathname} />
+          <AdsterraBanner key={`desktop:${location.pathname}`} />
         ) : null}
       </div>
       <footer className="public-footer">

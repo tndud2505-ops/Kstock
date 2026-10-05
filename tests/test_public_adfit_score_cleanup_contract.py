@@ -9,18 +9,18 @@ PUBLIC_WEB = ROOT / "public-web"
 
 
 class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
-    def test_desktop_adfit_uses_the_approved_right_rail_unit(self) -> None:
-        banner = (PUBLIC_WEB / "src" / "app" / "KakaoAdFitBanner.tsx").read_text(encoding="utf-8")
+    def test_desktop_banner_uses_the_approved_right_rail_unit(self) -> None:
+        banner = (PUBLIC_WEB / "src" / "app" / "AdsterraBanner.tsx").read_text(encoding="utf-8")
         layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
         stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            'id: "DAN-nAlLQwAbcgXEhRnk"',
-            'width: "160"',
-            'height: "600"',
-            '"https://t1.kakaocdn.net/kas/static/ba.min.js"',
+            'https://bauval.org/22/4c008a283dbf9b9394d7a3307914761b',
+            'width={160}',
+            'height={600}',
+            'sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"',
             '"(min-width: 1360px)"',
-            "useDesktopAdFitVisibility",
+            "useDesktopAdVisibility",
         ):
             self.assertIn(token, banner)
         self.assertIn("showDesktopAd", layout)
