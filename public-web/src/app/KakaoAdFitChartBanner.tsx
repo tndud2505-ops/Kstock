@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { CHART_RECTANGLE_AD_UNIT, getAdFitDevice, HORIZONTAL_AD_UNITS } from "./adFitDevice";
+import { getAdFitDevice, HORIZONTAL_AD_UNITS } from "./adFitDevice";
+import { AdcashBanner, ADCASH_RECTANGLE } from "./AdcashBanner";
 
 export function KakaoAdFitChartBanner({ stockCode, className = "" }: {
   stockCode: string;
@@ -7,7 +8,7 @@ export function KakaoAdFitChartBanner({ stockCode, className = "" }: {
 }) {
   const [device] = useState(getAdFitDevice);
   const unit = device === "desktop"
-    ? CHART_RECTANGLE_AD_UNIT
+    ? ADCASH_RECTANGLE
     : HORIZONTAL_AD_UNITS[device];
   const ref = useRef<HTMLElement>(null);
   const [fits, setFits] = useState(false);
@@ -26,7 +27,7 @@ export function KakaoAdFitChartBanner({ stockCode, className = "" }: {
     return () => observer.disconnect();
   }, [unit.width]);
   useEffect(() => {
-    if (!fits || !unit.id) return;
+    if (device === "desktop" || !fits || !unit.id) return;
     setEmpty(false);
     const callbacks = window as unknown as Record<string, unknown>;
     const onFail = () => setEmpty(true);
@@ -40,10 +41,10 @@ export function KakaoAdFitChartBanner({ stockCode, className = "" }: {
       script.remove();
       if (callbacks[callbackName] === onFail) delete callbacks[callbackName];
     };
-  }, [fits, stockCode, unit.id, callbackName]);
+  }, [device, fits, stockCode, unit.id, callbackName]);
   return <aside ref={ref} className={`chart-rail-ad ${className}${empty || !fits || !unit.id ? " is-empty" : ""}`} aria-label="차트 스폰서 광고" aria-hidden={empty || !fits || !unit.id || undefined} data-ad-device={device}>
     {fits && !empty && unit.id ? <><span className="public-chart-ad-badge">AD</span><div className="public-chart-ad-frame" style={{ width: unit.width, height: unit.height, flexBasis: unit.width }}>
-      <ins key={`${stockCode}:${unit.id}`} className="kakao_ad_area" style={{ display: "none" }} data-ad-unit={unit.id} data-ad-width={unit.width} data-ad-height={unit.height} data-ad-onfail={callbackName} />
+      {device === "desktop" ? <AdcashBanner /> : <ins key={`${stockCode}:${unit.id}`} className="kakao_ad_area" style={{ display: "none" }} data-ad-unit={unit.id} data-ad-width={unit.width} data-ad-height={unit.height} data-ad-onfail={callbackName} />}
     </div></> : null}
   </aside>;
 }

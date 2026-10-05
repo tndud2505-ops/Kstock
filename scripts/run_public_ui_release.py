@@ -42,6 +42,7 @@ HARNESS_FILES = {
     "tests/test_public_ui_release.py",
     "public-web/scripts/check-chart-display.mjs",
     "public-web/scripts/verify-adsense-readiness.mjs",
+    "public-web/public/ads/adcash-300x250.html",
 }
 
 
