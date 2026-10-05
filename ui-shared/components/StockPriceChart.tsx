@@ -500,7 +500,7 @@ export function StockPriceChart({
         const detailed = hoveredMark === markKey || focused;
         const name = overlay.compactMarks ? mark.label.replace("고점", "고가").replace("저점", "저가") : mark.label;
         const label = mark.detailLabel && hoveredMark === markKey ? mark.detailLabel
-          : overlay.compactMarks && detailed ? `${name} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : name;
+          : overlay.compactMarks && detailed && circle ? `${name} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : name;
         // A compact event may leave a context dot uncaptioned; its full evidence stays interactive.
         const showLabel = Boolean(label);
         labels.push({ ...mark, label, showLabel, markKey, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton });

@@ -81,7 +81,9 @@ See the chart contract and September 21 history for publication evidence.
 
 The header's `최근 자료` is the latest valid manifest `data_as_of` value across
 public data families, not a promise of candle coverage. Click/hover/keyboard help
-explains this distinction. Search results include the saved-analysis population
+explains this distinction. The badge date and help timestamp both use
+`Asia/Seoul`, regardless of the browser timezone; the help explicitly names
+Korean time. Search results include the saved-analysis population
 and its earliest/latest last-candle dates; the chart filter no longer repeats
 match counts or status. These dates cover the base analysis population, not only
 the final matched rows. Each setup has an independent help button reusing

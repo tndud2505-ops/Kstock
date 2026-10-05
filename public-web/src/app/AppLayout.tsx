@@ -8,12 +8,11 @@ import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulati
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { AdsterraBanner, useDesktopAdVisibility } from "./AdsterraBanner";
 import { KakaoAdFitInlineBanner } from "./KakaoAdFitInlineBanner";
-import { fetchPublicDataManifest, formatPublicDataDate, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
+import { fetchPublicDataManifest, formatPublicDataDate, formatPublicDataDateTime, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
 import { fetchAnomalySummary } from "../api/anomalyApi";
 import { fetchLongTermBoard } from "../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../api/signalsApi";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
-import { formatDateTime } from "@shared/utils/formatters";
 
 const scrollPositionsByLocationKey = new Map<string, number>();
 const MAX_SAVED_SCROLL_POSITIONS = 50;
@@ -250,7 +249,7 @@ export function AppLayout() {
           <div className="brand-page-summary" ref={setSummaryTarget} aria-live="polite" />
           {recentDataAt ? (
             <PublicInfoHint label="최근 자료 기준일" focusable={false}
-              detail={`공개 자료별 기준 시각 중 가장 최근 값은 ${formatDateTime(recentDataAt)}입니다. 모든 종목의 일봉이 이 날짜까지 있다는 뜻은 아닙니다. 차트 검색에 사용한 실제 일봉 날짜는 검색 결과의 ‘종목별 일봉’에서 확인하세요. 실시간 시세가 아닙니다.`}>
+              detail={`공개 자료 중 가장 최근 기준 시각은 ${formatPublicDataDateTime(recentDataAt)} (한국시간)입니다. 실제 일봉 날짜는 검색 결과의 ‘종목별 일봉’에서 확인하세요. 실시간 시세가 아닙니다.`}>
               <button type="button" className="brand-recent-data" data-public-info-trigger="true"
                 aria-label={`최근 자료 ${formatPublicDataDate(recentDataAt)} 기준일 도움말${dateMismatch ? `. ${dateMismatch.label} ${formatPublicDataDate(dateMismatch.at)}` : ""}`}>
                 <span><span className="brand-date-prefix">최근 자료 </span>{formatPublicDataDate(recentDataAt)} <span aria-hidden="true">ⓘ</span></span>

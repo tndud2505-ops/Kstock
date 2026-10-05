@@ -1,6 +1,12 @@
 // Browser entrypoint: presentation and saved-result filtering, never detection.
 import { matchingPattern, PATTERN_LABELS, type PatternAnalysis, type PatternOptions, type PatternKind } from "./classicPatterns";
 
+export function patternChipLabel(kind: PatternKind, options: PatternOptions, shape = false) {
+  return shape
+    ? `모양: ${PATTERN_LABELS[kind]} · ${options.lookback}봉 / 최근 ${options.recent}봉${options.volume ? " · 거래량 1.5배" : ""}`
+    : `${PATTERN_LABELS[kind]} · ${options.lookback}봉`;
+}
+
 export function patternColor(kind: PatternKind) {
   return ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"][Object.keys(PATTERN_LABELS).indexOf(kind) % 6];
 }

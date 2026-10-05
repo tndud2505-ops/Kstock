@@ -27,6 +27,7 @@ import { observedPatternOverlay, patternEvidence } from "../../features/chartPat
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 import { buildSearchChartEvidence, hasPriceGeometry, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
 import { SearchResultsPanel } from "../../features/chartPatterns/SearchResultsPanel";
+import { remainingSearchConditions } from "../../features/chartPatterns/searchConditionSummary";
 import { NUMERIC_FIELD_CONFIG } from "../../features/chartPatterns/searchConditionDefinitions";
 
 const MIN_RENDERABLE_CANDLES = 20;
@@ -361,8 +362,7 @@ export function PublicStockFullChartView({
   const searchHistory = scannerMatch?.history || publishedPattern.searchHistory;
   const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
     [chart, publishedPattern.facts, searchHistory, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
-  const conditionName = (condition: string) => condition.replace(/ · (60|120|240)봉$/, "").trim();
-  const otherConditions = [...new Set(scannerMatch?.conditions || [])].filter((condition) => !searchEvidence.items.some((item) => conditionName(item.label) === conditionName(condition)));
+  const otherConditions = remainingSearchConditions(originalOptions, originalSearch, searchEvidence.items, scannerMatch?.conditions);
   const analysisItems = useMemo<SearchChartEvidence[]>(() => [...availableMatches.map((match) => {
     const id = `analysis:pattern:${match.kind}`;
     const evidence = patternEvidence(match, chart);

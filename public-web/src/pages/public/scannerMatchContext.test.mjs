@@ -18,6 +18,14 @@ test("only eight recent explicit selections are kept; no provenance for direct u
   const items=JSON.parse(values.get(key));items[0].savedAt=Date.now()-8*86400000;values.set(key,JSON.stringify(items));
   assert.equal(restore("000009",context().query),null);
 });
+test("same stock and chart conditions retain distinct industry and text-query snapshots",()=>{
+  fresh();
+  const first={...context(),query:"shape=double_bottom&industry=consumer&q=에이스",conditions:["산업군: 소비재","검색: 에이스"]};
+  const second={...first,query:"shape=double_bottom&q=003800",conditions:["검색: 003800"]};
+  save(first,"/?"+first.query);save(second,"/?"+second.query);
+  assert.deepEqual(restore(first.code,first.query).context.conditions,first.conditions);
+  assert.deepEqual(restore(second.code,second.query).context.conditions,second.conditions);
+});
 test("storage denial, corruption, invalid history and unsafe return paths fail safely",()=>{
   const values=fresh();save(context(),"//other.example");assert.equal(values.size,0);
   values.set(key,"{broken");assert.equal(restore("005930",context().query),null);

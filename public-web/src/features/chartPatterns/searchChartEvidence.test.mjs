@@ -6,10 +6,26 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const compiled = buildSync({ entryPoints: [resolve(here, "searchChartEvidence.ts")], bundle: true, write: false, platform: "node", format: "esm" });
 const { buildSearchChartEvidence: build } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`);
+const summaryCompiled = buildSync({ entryPoints: [resolve(here, "searchConditionSummary.ts")], bundle: true, write: false, platform: "node", format: "esm", alias: { "@shared": resolve(here, "../../../../ui-shared") } });
+const { remainingSearchConditions } = await import(`data:text/javascript;base64,${Buffer.from(summaryCompiled.outputFiles[0].text).toString("base64")}`);
 const candles = Array.from({length: 20}, (_, i) => ({ date: `202609${String(i + 1).padStart(2, "0")}`, close: 100 + i, open: 100+i, high: 102+i, low: 99+i, volume: 100, ma20: 100, ma60: 90 }));
 const facts = { status: "ok", setups: [], source: { current_price: 119, ma20: 100, ma60: 90, rebound20: 19, pullback20: 0, gap20: 19, box_upper: 125, box_lower: 80 } };
 const analysis = { status: "ok", asOf: "20260920", matches: [] };
 const options = { kind: "", facts: [], setups: [], lookback: 120, recent: 10, stage: "active", volume: false };
+
+test("list and detail count one shape, one fact and one industry with or without saved labels", () => {
+  const selected = { ...options, kind: "double_bottom", facts: ["support"] };
+  const params = new URLSearchParams("industry=consumer&shape=double_bottom&chart_fact=support&shape_window=120&shape_recent=10");
+  const evidence = build({ candles }, facts, analysis, selected, params).items;
+  const labels = ["지지대 근처 · 120봉", "모양: 쌍바닥 W · 120봉 / 최근 10봉", "산업군: 소비재"];
+  for (const saved of [undefined, labels]) {
+    const remaining = remainingSearchConditions(selected, params, evidence, saved);
+    assert.deepEqual(remaining, ["산업군: 소비재"]);
+    assert.equal(evidence.length + remaining.length, 3);
+  }
+  assert.deepEqual(remainingSearchConditions({ ...selected, volume: true }, params, evidence,
+    ["모양: 쌍바닥 W · 120봉 / 최근 10봉 · 거래량 1.5배", "산업군: 소비재"]), ["산업군: 소비재"]);
+});
 
 test("classic guide extensions preserve saved trading-session geometry and named anchors", () => {
   const points = [
@@ -69,6 +85,7 @@ test("resistance evidence explains the saved mean without moving its observed an
   assert.deepEqual(item.overlay.paths[0].points, [guide.from, { ...points[1], price: 121 }]);
   assert.deepEqual(item.overlay.paths[1].points, [{ ...points[1], price: 121 }, guide.to]);
   assert.equal(item.overlay.paths[1].extension, true);
+  assert.equal(item.overlay.paths[1].endLabel, "저항대 121원");
   assert.equal(JSON.stringify(match), before);
 });
 

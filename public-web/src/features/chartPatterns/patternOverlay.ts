@@ -56,8 +56,13 @@ export function observedPatternOverlay(match: PatternMatch | null, chart?: Publi
     compactMarks: true,
     paths: [
       ...(isStructureKind(match.kind) ? [] : [{ points: match.trace, label: "실제 극점과 관측 종가 연결" }]),
-      ...match.guides.flatMap((guide) => {
+      ...match.guides.flatMap((guide): StockChartOverlay["paths"] => {
         const structural = isStructureKind(match.kind);
+        const role = match.kind === "support" ? "지지대" : match.kind === "resistance" ? "저항대"
+          : `${match.kind === "double_bottom" ? "W" : match.kind === "double_top" ? "M" : PATTERN_LABELS[match.kind]} ${guide.label}`;
+        // Caption saved horizontal levels once; the chart places labels with leaders.
+        const endLabel = guide.from.price === guide.to.price
+          ? `${role} ${guide.to.price.toLocaleString("ko-KR", { maximumFractionDigits: 0 })}원` : undefined;
         const anchors = match.points.filter(point => {
           if (guide.label === "목선") return point.label.includes("목선");
           if (point.label.includes(guide.label === "저항선" ? "고점" : "저점")) return true;
@@ -65,19 +70,19 @@ export function observedPatternOverlay(match: PatternMatch | null, chart?: Publi
           return match.kind.includes("head_shoulders") && (point.label.includes("어깨") || point.label === "머리");
         });
         const last = anchors[anchors.length - 1];
-        if (!last || candleDateKey(last.date) >= candleDateKey(guide.to.date)) return [{ points: [guide.from, guide.to], boundary: true, label: `${guide.label} · 관측 구간` }];
+        if (!last || candleDateKey(last.date) >= candleDateKey(guide.to.date)) return [{ points: [guide.from, guide.to], boundary: true, label: `${guide.label} · 관측 구간`, endLabel }];
         // Use the saved guide, preserving its trading-session slope and all prices.
         let endPrice = match.kind === "support" || match.kind === "resistance" ? guide.from.price : last.price;
         if (!structural) {
           const index = (date: string) => chart?.candles?.findIndex(bar => candleDateKey(bar.date) === candleDateKey(date)) ?? -1;
           const from = index(guide.from.date), to = index(guide.to.date), end = index(last.date);
-          if (from < 0 || to <= from || end <= from || end >= to) return [{ points: [guide.from, guide.to], boundary: true, label: guide.label }];
+          if (from < 0 || to <= from || end <= from || end >= to) return [{ points: [guide.from, guide.to], boundary: true, label: guide.label, endLabel }];
           endPrice = guide.from.price + (guide.to.price - guide.from.price) * (end - from) / (to - from);
         }
         const end = { ...last, price: endPrice };
         return [
           { points: [guide.from, end], boundary: true, label: `${guide.label} · 관측 구간` },
-          { points: [end, guide.to], boundary: true, extension: true, label: `${guide.label} · 연장 구간` },
+          { points: [end, guide.to], boundary: true, extension: true, label: `${guide.label} · 연장 구간`, endLabel },
         ];
       }),
     ],

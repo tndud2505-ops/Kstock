@@ -10,7 +10,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
-import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, SETUP_LABELS, hasChartSelection, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, SETUP_LABELS, hasChartSelection, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, patternChipLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePatternScan } from "../../features/chartPatterns/usePatternScan";
 import { rememberScannerMatchContext } from "./scannerMatchContext";
 import { PatternProgress } from "../../features/chartPatterns/PatternControls";
@@ -1082,9 +1082,9 @@ export function ScannerPage() {
   const activeChips = [
     ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "추천 조합", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, setups: prev.setups.filter((value) => value !== setup) })) })),
-    ...classicPattern.facts.map((fact) => ({ key: `fact-${fact}`, label: `${CLASSIC_PATTERN_LABELS[fact]} · ${classicPattern.lookback}봉`, sourceLabel: "추세·위치", tone: "chart" as const,
+    ...classicPattern.facts.map((fact) => ({ key: `fact-${fact}`, label: patternChipLabel(fact, classicPattern), sourceLabel: "추세·위치", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, facts: prev.facts.filter((value) => value !== fact) })) })),
-    classicPattern.kind ? { key: "classic-pattern", label: `모양: ${CLASSIC_PATTERN_LABELS[classicPattern.kind]} · ${classicPattern.lookback}봉 / 최근 ${classicPattern.recent}봉${classicPattern.volume ? " · 거래량 1.5배" : ""}`, sourceLabel: "패턴", tone: "chart" as const, clear: () => setClassicPattern((prev) => ({ ...prev, kind: "", volume: false })) } : null,
+    classicPattern.kind ? { key: "classic-pattern", label: patternChipLabel(classicPattern.kind, classicPattern, true), sourceLabel: "패턴", tone: "chart" as const, clear: () => setClassicPattern((prev) => ({ ...prev, kind: "", volume: false })) } : null,
     groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKey("") } : null,
     deferredQuery ? { key: "query", label: selectedTheme ? `테마: ${selectedTheme.label}` : `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
     patternName ? { key: "pattern", label: `이전 검색 조건: ${formatPatternLabel(patternName)}`, sourceLabel: "호환", tone: "chart" as const, clear: () => setPatternName("") } : null,
@@ -1171,6 +1171,8 @@ export function ScannerPage() {
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
   const stockChartSearchParams = () => {
     const params = writePatternOptions(new URLSearchParams(), classicPattern);
+    if (groupKey) params.set("industry", groupKey);
+    if (deferredQuery) params.set("q", deferredQuery);
     metricRules.forEach((rule) => params.append("rule", numericRuleToken(rule)));
     comparisonRules.forEach((rule) => params.append("compare", lineRuleToken(rule)));
     eventRules.forEach((rule) => params.append("event", eventRuleToken(rule)));

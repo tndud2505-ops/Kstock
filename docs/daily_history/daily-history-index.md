@@ -1,12 +1,14 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-05
+Last updated: 2026-10-06
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
-- [2026-10-05 — Adsterra desktop banner trial](2026-10-05.md): Approved 160x600 right-rail placement, existing compact/chart AdFit retained, rollback and publication evidence routing.
+- [2026-10-06 — 공개 화면 표시 후속 수정](2026-10-06.md): 한국시간 통일, 패턴 조건 중복 제거와 산업군·검색어 링크 보존, 수평 가이드의 가격·역할 표시.
+
+- [2026-10-05 — 5년 자동 조회와 Adsterra 배너](2026-10-05.md): 공개 1,977종목 이력 연결과 휠·핀치 과거 조회, AWS 공개 게시 소스 통합. 승인된 160×600 PC 우측 배너 전환과 기존 소형/차트 AdFit 유지, 롤백·게시 증거 연결.
 
 - [2026-10-04 — 상세차트·5년 조회와 운영 경계](2026-10-04.md): 세 탭·모바일·광고 통합 배포, 19종목 5년 차트 공개, 기존 분석·매매 입력 분리. 위키/운영 안내와 `chart-history` 검증 묶음 연결. 최초 정규 자동 실행과 중단 복구 보완점은 별도 확인 대상.
 

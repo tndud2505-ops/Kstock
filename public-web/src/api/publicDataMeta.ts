@@ -37,6 +37,14 @@ export function formatPublicDataDate(value?: string | null) {
   }).format(new Date(value!));
 }
 
+export function formatPublicDataDateTime(value?: string | null) {
+  if (!publicDataDay(value)) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(new Date(value!));
+}
+
 export function publicDataDateMismatch(
   manifest: PublicDataManifest | null | undefined,
   pathname: string,
