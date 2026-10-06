@@ -1,5 +1,6 @@
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockCandle } from "@shared/types/publicStocks";
+import { fetchPublicDataManifest } from "../../api/publicDataMeta";
 import { validSearchHistory, type SearchHistory } from "./searchRuleHistory";
 import {
   PATTERN_LABELS, candleDateKey, matchingPattern,
@@ -102,7 +103,11 @@ export function parseAnalysisRelease(value: unknown): PublishedAnalysisRelease {
   return { descriptor: descriptor as AnalysisDescriptor, scannerSha256: String(scanner.sha256) };
 }
 export async function fetchAnalysisRelease(signal?: AbortSignal) {
-  return parseAnalysisRelease(parseBytes(await fetchBytes("/data/manifest.json", signal)));
+  if (signal?.aborted) throw signal.reason;
+  const manifest = await fetchPublicDataManifest(signal);
+  if (signal?.aborted) throw signal.reason;
+  if (!manifest) throw new Error("사전 분석 자료를 불러오지 못했습니다 · 연결을 확인하고 다시 불러오세요");
+  return parseAnalysisRelease(manifest);
 }
 export async function fetchPublishedIndex(release: PublishedAnalysisRelease, signal?: AbortSignal) {
   const bytes = await fetchBytes(`/${release.descriptor.path}`, signal);

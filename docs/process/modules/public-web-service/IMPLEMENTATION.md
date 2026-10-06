@@ -19,6 +19,27 @@ and Gateway processes stay outside this site.
 
 ## Site Structure
 
+### Mobile chart space and progressive startup (2026-10-06)
+
+Mobile chart axes reserve at least 52px for full KRW prices, expanding with the
+number of digits; the left inset is 10px. Price labels use 10px type. Desktop
+geometry stays at 82px/16px. The same padding drives candles, overlays, hit
+targets, zoom/pan bounds and the lower indicator pane.
+
+Public pages load as separate React lazy chunks. The shell/navigation and a
+compact loading placeholder render while the requested page arrives. Page-chunk
+failures retain the shell and expose a reload action. A missing
+accepted-stock manifest cannot fall back to the scanner's full unfiltered rows.
+Stock detail starts recent candles and stock identity first; disclosure, anomaly and
+industry queries start after the chart request settles, so each section fills
+independently. Concurrent header/history/scanner/analysis manifest reads share
+one pending request, with no persistent manifest cache. Consumer cancellation
+does not cancel other readers; the existing timeout/size and content-integrity
+checks remain. The scanner still waits for its existing group bridge and saved
+analysis when those are required by the active filters. Public data and scoring
+are unchanged. These changes reduce startup work; actual handset speed depends
+on network, cache and device performance.
+
 ### Unified mobile research UI (2026-10-03)
 
 The October 3 compact revision follows the image concepts in

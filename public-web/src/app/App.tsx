@@ -1,16 +1,18 @@
+import { lazy } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./AppLayout";
-import { ScannerPage } from "../pages/public/ScannerPage";
-import { LongTermPage } from "../pages/public/LongTermPage";
-import { RsLeaderboardPage } from "../pages/public/RsLeaderboardPage";
-import { StockDetailPage } from "../pages/public/StockDetailPage";
-import { AnomalyPage } from "../pages/public/AnomalyPage";
 import { NotFoundPage } from "../pages/public/NotFoundPage";
-import { AboutPage } from "../pages/public/AboutPage";
-import { ContactPage } from "../pages/public/ContactPage";
-import { PrivacyPage } from "../pages/public/PrivacyPage";
-import { TermsPage } from "../pages/public/TermsPage";
-import { DisclaimerPage } from "../pages/public/DisclaimerPage";
+
+const ScannerPage = lazy(() => import("../pages/public/ScannerPage").then((m) => ({ default: m.ScannerPage })));
+const LongTermPage = lazy(() => import("../pages/public/LongTermPage").then((m) => ({ default: m.LongTermPage })));
+const RsLeaderboardPage = lazy(() => import("../pages/public/RsLeaderboardPage").then((m) => ({ default: m.RsLeaderboardPage })));
+const StockDetailPage = lazy(() => import("../pages/public/StockDetailPage").then((m) => ({ default: m.StockDetailPage })));
+const AnomalyPage = lazy(() => import("../pages/public/AnomalyPage").then((m) => ({ default: m.AnomalyPage })));
+const AboutPage = lazy(() => import("../pages/public/AboutPage").then((m) => ({ default: m.AboutPage })));
+const ContactPage = lazy(() => import("../pages/public/ContactPage").then((m) => ({ default: m.ContactPage })));
+const PrivacyPage = lazy(() => import("../pages/public/PrivacyPage").then((m) => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => import("../pages/public/TermsPage").then((m) => ({ default: m.TermsPage })));
+const DisclaimerPage = lazy(() => import("../pages/public/DisclaimerPage").then((m) => ({ default: m.DisclaimerPage })));
 
 export default function App() {
   return (

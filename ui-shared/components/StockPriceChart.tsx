@@ -80,7 +80,7 @@ type PlottedCandle = PublicStockCandle & {
 
 const WIDTH = 860;
 const HEIGHT = 390;
-const PADDING = { top: 32, right: 82, bottom: 32, left: 16 };
+const DEFAULT_PADDING = { top: 32, right: 82, bottom: 32, left: 16 };
 const MIN_RENDERABLE_CANDLES = 20;
 const MIN_VISIBLE = 18;
 const DEFAULT_VISIBLE = 54;
@@ -217,7 +217,7 @@ function foreignAvgLabel(key: string | null | undefined) {
   return "외국인 기간 매수평균가";
 }
 
-function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>, showVolume: boolean, bands?: Map<string, IndicatorValues>, mobileMode = false) {
+function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>, showVolume: boolean, bands?: Map<string, IndicatorValues>, mobileMode = false, padding = DEFAULT_PADDING) {
   const complete = completeCandles(candles);
   if (complete.length < MIN_RENDERABLE_CANDLES) return null;
 
@@ -228,10 +228,10 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const start = Math.max(0, end - count);
   const shownCandles = complete.slice(start, end);
   const volumeHeight = showVolume ? Math.min(110, Math.max(44, height * 0.17)) : 0;
-  const priceHeight = height - PADDING.top - PADDING.bottom - volumeHeight - (showVolume ? 24 : 4);
-  const volumeTop = PADDING.top + priceHeight + (showVolume ? 20 : 0);
+  const priceHeight = height - padding.top - padding.bottom - volumeHeight - (showVolume ? 24 : 4);
+  const volumeTop = padding.top + priceHeight + (showVolume ? 20 : 0);
   const volumeBottom = volumeTop + volumeHeight;
-  const plotWidth = width - PADDING.left - PADDING.right;
+  const plotWidth = width - padding.left - padding.right;
   const step = plotWidth / Math.max(shownCandles.length, 1);
   const candleBodyWidth = Math.max(1, Math.min(mobileMode ? 32 : 12, step * 0.62));
   const maKeys: MaKey[] = ["ma5", "ma20", "ma60", "ma120"];
@@ -260,7 +260,7 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   const priceY = (value: number | null | undefined) => {
     const numeric = numberOrNull(value);
     if (numeric === null) return null;
-    return PADDING.top + ((scaleMax - numeric) / priceRange) * priceHeight;
+    return padding.top + ((scaleMax - numeric) / priceRange) * priceHeight;
   };
   const volumeY = (value: number | null | undefined) => {
     const numeric = numberOrNull(value) ?? 0;
@@ -268,15 +268,15 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   };
 
   const plotted = shownCandles.map((candle, index): PlottedCandle => {
-    const x = PADDING.left + step * index + step / 2;
+    const x = padding.left + step * index + step / 2;
     const close = numberOrNull(candle.close) ?? 0;
     return {
       ...candle,
       x,
-      openY: priceY(candle.open) ?? priceY(close) ?? PADDING.top,
-      highY: priceY(candle.high) ?? priceY(close) ?? PADDING.top,
-      lowY: priceY(candle.low) ?? priceY(close) ?? PADDING.top + priceHeight,
-      closeY: priceY(close) ?? PADDING.top,
+      openY: priceY(candle.open) ?? priceY(close) ?? padding.top,
+      highY: priceY(candle.high) ?? priceY(close) ?? padding.top,
+      lowY: priceY(candle.low) ?? priceY(close) ?? padding.top + priceHeight,
+      closeY: priceY(close) ?? padding.top,
       volumeY: volumeY(candle.volume),
       previousClose: numberOrNull(complete[start + index - 1]?.close),
       maY: {
@@ -315,13 +315,13 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
     plotted,
     shownCount: shownCandles.length,
     totalCount: complete.length,
-    priceBottom: PADDING.top + priceHeight,
+    priceBottom: padding.top + priceHeight,
     volumeBottom,
     volumeTop,
     priceY,
     priceFromY: (rawY: number) => {
-      const y = clamp(rawY, PADDING.top, PADDING.top + priceHeight);
-      return scaleMax - ((y - PADDING.top) / priceHeight) * priceRange;
+      const y = clamp(rawY, padding.top, padding.top + priceHeight);
+      return scaleMax - ((y - padding.top) / priceHeight) * priceRange;
     },
     boxUpperY: priceY(boxUpper),
     boxLowerY: priceY(boxLower),
@@ -413,13 +413,21 @@ export function StockPriceChart({
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const [dimensions, setDimensions] = useState({ width: WIDTH, height: HEIGHT });
   const { width, height } = dimensions;
+  const padding = useMemo(() => {
+    if (!mobileMode) return DEFAULT_PADDING;
+    const values = candles.flatMap((bar) => [bar.high, bar.ma5, bar.ma20, bar.ma60, bar.ma120]);
+    const maxPrice = Math.max(0, ...values.filter((value): value is number => typeof value === "number" && Number.isFinite(value)), chart?.box_upper || 0);
+    // Full KRW labels remain readable, including million-won stocks.
+    const right = Math.max(52, formatNumber(maxPrice * 1.1, 0).length * 6 + 10);
+    return { ...DEFAULT_PADDING, left: 10, right };
+  }, [candles, chart?.box_upper, mobileMode]);
   const chartSvgRef = useRef<SVGSVGElement | null>(null);
   const dragStartRef = useRef<{ x: number; offset: number } | null>(null);
   const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<{ distance: number; count: number; anchorIndex: number } | null>(null);
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
-  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showVolume, showBands ? technicalValues : undefined, mobileMode), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showVolume, showBands, technicalValues, mobileMode]);
+  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showVolume, showBands ? technicalValues : undefined, mobileMode, padding), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showVolume, showBands, technicalValues, mobileMode, padding]);
   useEffect(() => {
     if (!workspaceMode) return;
     try { window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, chartType); } catch { /* Browser storage is optional. */ }
@@ -493,7 +501,7 @@ export function StockPriceChart({
       const labels: { label: string; detailLabel?: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean; showLabel: boolean; markKey: string }[] = [];
       const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark), slopeButton = false) => {
         const key = `${mark.date}:${mark.price}:${mark.label}:${mark.detailLabel || ""}`;
-        if (!anchor || anchor.x < PADDING.left || anchor.x > width - PADDING.right || anchor.y < PADDING.top || anchor.y > chartView.priceBottom || seenLabels.has(key)) return;
+        if (!anchor || anchor.x < padding.left || anchor.x > width - padding.right || anchor.y < padding.top || anchor.y > chartView.priceBottom || seenLabels.has(key)) return;
         seenLabels.add(key);
         const markKey = `${overlay.id}:${mark.date}:${mark.price}`;
         const focused = overlay.id === focusedOverlayId;
@@ -515,11 +523,11 @@ export function StockPriceChart({
           const a = projected[i - 1], b = projected[i], steps = Math.max(1, Math.ceil(Math.abs(b.x - a.x) / 24));
           for (let j = 0; j <= steps; j++) ink.push({ x: a.x + (b.x - a.x) * j / steps, y: a.y + (b.y - a.y) * j / steps });
         }
-        const visible = projected.filter((p) => p.x >= PADDING.left && p.x <= width - PADDING.right);
+        const visible = projected.filter((p) => p.x >= padding.left && p.x <= width - padding.right);
         const end = path.points[path.points.length - 1];
         const captionMark = path.labelMark && project(path.labelMark);
-        const captionVisible = captionMark && captionMark.x >= PADDING.left && captionMark.x <= width - PADDING.right
-          && captionMark.y >= PADDING.top && captionMark.y <= chartView.priceBottom;
+        const captionVisible = captionMark && captionMark.x >= padding.left && captionMark.x <= width - padding.right
+          && captionMark.y >= padding.top && captionMark.y <= chartView.priceBottom;
         if (end && path.endLabel && visible.length && !captionVisible) {
           const fraction = [.25, .65, .45, .8, .15][pathSlot++ % 5];
           const first = visible[0], last = visible[visible.length - 1];
@@ -545,9 +553,9 @@ export function StockPriceChart({
         measurement = { ...measurement, color: measurement.lineKey ? lineColors[measurement.lineKey] : measurement.color };
         const key = JSON.stringify(measurement);
         const from = project(measurement.from), to = project(measurement.to);
-        if (!from || !to || to.x < PADDING.left || to.x > width - PADDING.right || seenMeasurements.has(key)) return [];
+        if (!from || !to || to.x < padding.left || to.x > width - padding.right || seenMeasurements.has(key)) return [];
         seenMeasurements.add(key);
-        const x = Math.max(PADDING.left + 110, to.x - 18 - measurementSlot++ * 20);
+        const x = Math.max(padding.left + 110, to.x - 18 - measurementSlot++ * 20);
         const captionAtMark = measurement.labelAtMark && labels.some((mark) => mark.circle
           && disclosureDateKey(mark.date) === disclosureDateKey(measurement.to.date) && mark.price === measurement.to.price);
         if (!captionAtMark) addLabel({ ...measurement.to, label: measurement.label, color: measurement.color }, false, { x: x - 7, y: (from.y + to.y) / 2 });
@@ -557,7 +565,7 @@ export function StockPriceChart({
       if (overlay.slope) {
         const slope = overlay.slope, first = project(slope.from), last = project(slope.to);
         if (first && last && last.x > first.x) {
-          const left = Math.max(PADDING.left + 8, first.x), right = Math.min(width - PADDING.right - 8, last.x);
+          const left = Math.max(padding.left + 8, first.x), right = Math.min(width - padding.right - 8, last.x);
           const available = Math.floor((right - left) / chartView.candleHitWidth);
           if (available >= 1) {
             const steps = Math.min(available, slope.period === 20 ? 5 : 10);
@@ -576,7 +584,7 @@ export function StockPriceChart({
     });
     // Place explanations in two dimensions; leaders preserve the real price anchors.
     const occupied: { x: number; y: number; w: number; h: number }[] = [];
-    const maxWidth = Math.min(285, (width - PADDING.left - PADDING.right) * .8);
+    const maxWidth = Math.min(285, (width - padding.left - padding.right) * .8);
     const textWidth = (text: string) => [...text].reduce((sum, c) => sum + (/[^\x00-\x7F]/.test(c) ? 11 : 6.2), 0);
     for (const label of overlays.flatMap((overlay) => overlay.labels).filter(label => label.showLabel)) {
       let line = "";
@@ -593,8 +601,8 @@ export function StockPriceChart({
       const w = Math.max(...label.lines.map(textWidth)) + 8, h = label.lines.length * 15 + 4;
       let best = { x: 0, y: 0, score: Infinity };
       for (const dy of [-24, 24, -52, 52, -84, 84, -120, 120, -160, 160]) for (const dx of [0, -90, 90, -180, 180, -280, 280]) {
-        const x = Math.max(PADDING.left + 2, Math.min(width - PADDING.right - w - 2, label.point.x - w / 2 + dx));
-        const y = Math.max(PADDING.top + 2, Math.min(chartView.priceBottom - h - 2, label.point.y + dy - h / 2));
+        const x = Math.max(padding.left + 2, Math.min(width - padding.right - w - 2, label.point.x - w / 2 + dx));
+        const y = Math.max(padding.top + 2, Math.min(chartView.priceBottom - h - 2, label.point.y + dy - h / 2));
         const overlap = occupied.reduce((sum, box) => sum + Math.max(0, Math.min(x + w + 5, box.x + box.w) - Math.max(x - 5, box.x)) * Math.max(0, Math.min(y + h + 4, box.y + box.h) - Math.max(y - 4, box.y)), 0);
         const crossed = ink.filter((p) => p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).length;
         const score = overlap * 1000 + crossed * 28 + Math.hypot(x + w / 2 - label.point.x, y + h / 2 - label.point.y);
@@ -748,9 +756,9 @@ export function StockPriceChart({
     if (!rect.width || !rect.height) return null;
     const x = ((event.clientX - rect.left) / rect.width) * width;
     const y = ((event.clientY - rect.top) / rect.height) * height;
-    if (y < PADDING.top || y > chartView.priceBottom) return null;
-    if (x < PADDING.left || x > width - PADDING.right) return null;
-    const clampedX = clamp(x, PADDING.left, width - PADDING.right);
+    if (y < padding.top || y > chartView.priceBottom) return null;
+    if (x < padding.left || x > width - padding.right) return null;
+    const clampedX = clamp(x, padding.left, width - padding.right);
     const candle = chartView.plotted.reduce<PlottedCandle | null>((nearest, candidate) => {
       if (!nearest) return candidate;
       return Math.abs(candidate.x - clampedX) < Math.abs(nearest.x - clampedX) ? candidate : nearest;
@@ -763,7 +771,7 @@ export function StockPriceChart({
     if (!anchor || !chartView) return null;
     const candle = chartView.plotted.find((item) => item.date === anchor.date);
     const y = chartView.priceY(anchor.price);
-    if (!candle || y === null || y < PADDING.top || y > chartView.priceBottom) return null;
+    if (!candle || y === null || y < padding.top || y > chartView.priceBottom) return null;
     return { x: candle.x, y };
   };
 
@@ -777,7 +785,7 @@ export function StockPriceChart({
     const rect = chartSvgRef.current?.getBoundingClientRect();
     if (!rect?.width) return 0.5;
     const x = (clientX - rect.left) / rect.width * width;
-    return clamp((x - PADDING.left) / (width - PADDING.left - PADDING.right), 0, 1);
+    return clamp((x - padding.left) / (width - padding.left - padding.right), 0, 1);
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -977,7 +985,7 @@ export function StockPriceChart({
 
 
   return (
-    <section className={`chart-shell${workspaceMode ? " stock-price-chart-workspace" : ""}`}>
+    <section className={`chart-shell${workspaceMode ? " stock-price-chart-workspace" : ""}${mobileMode ? " is-mobile-chart" : ""}`}>
       <div className="chart-toolbar">
         <div className="chart-summary">
           <strong>{chart?.name || chart?.code || "가격 흐름"}</strong>
@@ -1178,19 +1186,19 @@ export function StockPriceChart({
               <path d={bandPaths.middle} className="chart-indicator-line is-signal" />
               <path d={bandPaths.lower} className="chart-indicator-line" />
             </g> : null}
-            {showVolume ? <rect className="chart-volume-surface" x={PADDING.left} y={chartView.volumeTop - 20} width={width - PADDING.left - PADDING.right} height={chartView.volumeBottom - chartView.volumeTop + 20} aria-hidden="true" /> : null}
+            {showVolume ? <rect className="chart-volume-surface" x={padding.left} y={chartView.volumeTop - 20} width={width - padding.left - padding.right} height={chartView.volumeBottom - chartView.volumeTop + 20} aria-hidden="true" /> : null}
             <g className="chart-grid" aria-hidden="true">
-              {chartView.priceTicks.map((tick) => <line key={tick.value} x1={PADDING.left} x2={width - PADDING.right} y1={tick.y} y2={tick.y} />)}
-              {chartView.dateTicks.map((tick) => <line key={tick.date} x1={tick.x} x2={tick.x} y1={PADDING.top} y2={chartView.volumeBottom} />)}
+              {chartView.priceTicks.map((tick) => <line key={tick.value} x1={padding.left} x2={width - padding.right} y1={tick.y} y2={tick.y} />)}
+              {chartView.dateTicks.map((tick) => <line key={tick.date} x1={tick.x} x2={tick.x} y1={padding.top} y2={chartView.volumeBottom} />)}
             </g>
             {showVolume ? <>
-              <line className="chart-volume-baseline" x1={PADDING.left} y1={chartView.volumeBottom} x2={width - PADDING.right} y2={chartView.volumeBottom} aria-hidden="true" />
-              <text className="chart-volume-label" x={PADDING.left} y={chartView.volumeTop - 6} aria-hidden="true">거래량</text>
+              <line className="chart-volume-baseline" x1={padding.left} y1={chartView.volumeBottom} x2={width - padding.right} y2={chartView.volumeBottom} aria-hidden="true" />
+              <text className="chart-volume-label" x={padding.left} y={chartView.volumeTop - 6} aria-hidden="true">거래량</text>
             </> : null}
-            {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" style={workspaceMode ? { stroke: lineColors.boxUpper } : undefined} x1={PADDING.left} y1={chartView.boxUpperY} x2={width - PADDING.right} y2={chartView.boxUpperY} /> : null}
-            {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" style={workspaceMode ? { stroke: lineColors.boxLower } : undefined} x1={PADDING.left} y1={chartView.boxLowerY} x2={width - PADDING.right} y2={chartView.boxLowerY} /> : null}
-            {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" style={workspaceMode ? { stroke: lineColors.foreignAvg } : undefined} x1={PADDING.left} y1={chartForeignAvgY} x2={width - PADDING.right} y2={chartForeignAvgY} /> : null}
-            {cursorCandle ? <line className="chart-selection-guide" x1={cursorCandle.x} y1={PADDING.top} x2={cursorCandle.x} y2={chartView.volumeBottom} /> : null}
+            {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" style={workspaceMode ? { stroke: lineColors.boxUpper } : undefined} x1={padding.left} y1={chartView.boxUpperY} x2={width - padding.right} y2={chartView.boxUpperY} /> : null}
+            {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" style={workspaceMode ? { stroke: lineColors.boxLower } : undefined} x1={padding.left} y1={chartView.boxLowerY} x2={width - padding.right} y2={chartView.boxLowerY} /> : null}
+            {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" style={workspaceMode ? { stroke: lineColors.foreignAvg } : undefined} x1={padding.left} y1={chartForeignAvgY} x2={width - padding.right} y2={chartForeignAvgY} /> : null}
+            {cursorCandle ? <line className="chart-selection-guide" x1={cursorCandle.x} y1={padding.top} x2={cursorCandle.x} y2={chartView.volumeBottom} /> : null}
             {visibleDisclosureMarkers.map((marker) => {
               const markerLabel = marker.dates.length === 1
                 ? `${dateLabel(marker.dates[0])} 공시`
@@ -1198,14 +1206,14 @@ export function StockPriceChart({
               return (
                 <g key={`disclosure-${marker.dates.join("-")}`} className="chart-disclosure-marker" aria-label={markerLabel}>
                   <title>{markerLabel}</title>
-                  <line x1={marker.x} y1={PADDING.top + 19} x2={marker.x} y2={chartView.priceY(chartView.minPrice) ?? chartView.volumeTop} />
-                  <rect x={marker.x - 8} y={PADDING.top + 1} width="16" height="16" rx="3" />
-                  <text x={marker.x} y={PADDING.top + 13}>D</text>
+                  <line x1={marker.x} y1={padding.top + 19} x2={marker.x} y2={chartView.priceY(chartView.minPrice) ?? chartView.volumeTop} />
+                  <rect x={marker.x - 8} y={padding.top + 1} width="16" height="16" rx="3" />
+                  <text x={marker.x} y={padding.top + 13}>D</text>
                 </g>
               );
             })}
             <StockChartSeries bars={chartView.plotted} type={chartType} bodyWidth={chartView.candleBodyWidth}
-              top={PADDING.top} bottom={chartView.priceBottom} left={PADDING.left} right={width - PADDING.right}
+              top={padding.top} bottom={chartView.priceBottom} left={padding.left} right={width - padding.right}
               id={`${overlayClipId}-series`} baselinePercent={baselinePercent} showRangeLabels={showRangeLabels} />
             {chartView.plotted.map((candle) => {
               const open = numberOrNull(candle.open) ?? numberOrNull(candle.close) ?? 0;
@@ -1223,7 +1231,7 @@ export function StockPriceChart({
                   }}
                   onKeyDown={(event) => handleCandleKeyDown(event, candle)}
                 >
-                  <rect className="candle-hit-area" x={candle.x - chartView.candleHitWidth / 2} y={PADDING.top} width={chartView.candleHitWidth} height={chartView.volumeBottom - PADDING.top} />
+                  <rect className="candle-hit-area" x={candle.x - chartView.candleHitWidth / 2} y={padding.top} width={chartView.candleHitWidth} height={chartView.volumeBottom - padding.top} />
                   {showVolume ? <rect className={`volume-bar ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={candle.volumeY} width={chartView.candleBodyWidth} height={chartView.volumeBottom - candle.volumeY} /> : null}
                 </g>
               );
@@ -1232,7 +1240,7 @@ export function StockPriceChart({
             {indicatorToggles.ma20 && maPaths.ma20 ? <path className="ma-line ma20" style={workspaceMode ? { stroke: lineColors.ma20 } : undefined} d={maPaths.ma20} /> : null}
             {indicatorToggles.ma60 && maPaths.ma60 ? <path className="ma-line ma60" style={workspaceMode ? { stroke: lineColors.ma60 } : undefined} d={maPaths.ma60} /> : null}
             {indicatorToggles.ma120 && maPaths.ma120 ? <path className="ma-line ma120" style={workspaceMode ? { stroke: lineColors.ma120 } : undefined} d={maPaths.ma120} /> : null}
-            <defs><clipPath id={overlayClipId}><rect x={PADDING.left} y={PADDING.top} width={width - PADDING.left - PADDING.right} height={chartView.priceBottom - PADDING.top} /></clipPath></defs>
+            <defs><clipPath id={overlayClipId}><rect x={padding.left} y={padding.top} width={width - padding.left - padding.right} height={chartView.priceBottom - padding.top} /></clipPath></defs>
             {observedOverlays.map((observedOverlay) => (
               <g key={observedOverlay.id} className="chart-pattern-overlay" data-pattern-id={observedOverlay.id} data-search-condition={observedOverlay.search ? observedOverlay.id : undefined} opacity={focusedOverlayId && focusedOverlayId !== observedOverlay.id ? .22 : 1} pointerEvents="none" clipPath={`url(#${overlayClipId})`}>
                 <title>{observedOverlay.label}{observedOverlay.paths.length || observedOverlay.measurements.length ? " · 실제 일봉의 날짜와 가격에 맞춘 보조선" : ""}</title>
@@ -1290,19 +1298,19 @@ export function StockPriceChart({
               return start && end ? <line className="chart-annotation-line is-draft" style={draftLine.color ? { stroke: draftLine.color } : undefined} x1={start.x} y1={start.y} x2={end.x} y2={end.y} /> : null;
             })() : null}
             <g className="chart-axis" aria-hidden="true">
-              {chartView.priceTicks.map((tick) => <text key={tick.value} className="chart-axis-label" x={width - PADDING.right + 10} y={tick.y + 4}>{formatNumber(tick.value, 0)}</text>)}
+              {chartView.priceTicks.map((tick) => <text key={tick.value} className="chart-axis-label" x={width - padding.right + (mobileMode ? 5 : 10)} y={tick.y + 4}>{formatNumber(tick.value, 0)}</text>)}
               {chartView.dateTicks.map((tick) => <text key={tick.date} className="chart-axis-label" textAnchor="middle" x={Math.max(32, tick.x)} y={height - 10}>{disclosureDateKey(chartView.firstDate).slice(0, 4) !== disclosureDateKey(chartView.lastDate).slice(0, 4) ? `${disclosureDateKey(tick.date).slice(0, 4)}.${disclosureDateKey(tick.date).slice(4, 6)}` : `${disclosureDateKey(tick.date).slice(4, 6)}.${disclosureDateKey(tick.date).slice(6, 8)}`}</text>)}
             </g>
             {latestCandle && latestCandle.date === lastDataCandle?.date ? <g className={`chart-last-price ${(previousCloseMovePct(latestCandle) ?? 0) >= 0 ? "is-up" : "is-down"}`} pointerEvents="none">
               <title>{`최근 종가 · ${dateLabel(latestCandle.date)} · ${displayPrice(latestCandle.close)}원`}</title>
-              <line x1={PADDING.left} x2={width - PADDING.right} y1={latestCandle.closeY} y2={latestCandle.closeY} />
-              <rect x={width - PADDING.right + 3} y={latestCandle.closeY - 11} width={PADDING.right - 6} height="22" />
-              <text x={width - PADDING.right / 2} y={latestCandle.closeY + 4} textAnchor="middle">{displayPrice(latestCandle.close)}</text>
+              <line x1={padding.left} x2={width - padding.right} y1={latestCandle.closeY} y2={latestCandle.closeY} />
+              <rect x={width - padding.right + 3} y={latestCandle.closeY - (mobileMode ? 9 : 11)} width={padding.right - 6} height={mobileMode ? 18 : 22} />
+              <text x={width - padding.right / 2} y={latestCandle.closeY + 4} textAnchor="middle">{displayPrice(latestCandle.close)}</text>
             </g> : null}
           </svg>
         ) : null}
         </div>
-        {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={PADDING.left} plotRight={PADDING.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={toggleSelectedCandle} /> : null}
+        {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={toggleSelectedCandle} /> : null}
       </div>
       {slopeDetail ? <RegressionSlopeDialog slope={slopeDetail.slope} steps={slopeDetail.steps} onClose={() => setSlopeDetail(null)} /> : null}
 

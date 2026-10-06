@@ -1,13 +1,14 @@
 import type { PublicStockChart } from "@shared/types/publicStocks";
+import { fetchPublicDataManifest } from "./publicDataMeta";
 
 export const FIVE_YEAR_PERIOD = 1827;
 export type HistoryDescriptor = { path: string; sha256: string; bytes: number; start: string; end: string; bars: number };
 export type HistoryManifest = { chart_history?: { stocks: Record<string, HistoryDescriptor> } };
 
 export async function fetchHistoryManifest(): Promise<HistoryManifest> {
-  const response = await fetch("/data/manifest.json", { cache: "no-cache" });
-  if (!response.ok) throw new Error("과거 자료 목록을 불러오지 못했습니다");
-  return response.json();
+  const manifest = await fetchPublicDataManifest();
+  if (!manifest) throw new Error("과거 자료 목록을 불러오지 못했습니다");
+  return manifest as HistoryManifest;
 }
 
 const dateKey = (date: string) => date.replace(/-/g, "").slice(0, 8);

@@ -2,16 +2,41 @@ export type PublicDataManifest = {
   data_as_of?: Record<string, string | null>;
 };
 
-export async function fetchPublicDataManifest(): Promise<PublicDataManifest | null> {
+let pendingManifest: Promise<PublicDataManifest | null> | null = null;
+
+// Share only concurrent reads; the next request still checks the current release.
+export function fetchPublicDataManifest(signal?: AbortSignal): Promise<PublicDataManifest | null> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (!pendingManifest) {
+    pendingManifest = readPublicDataManifest().finally(() => { pendingManifest = null; });
+  }
+  const shared = pendingManifest;
+  if (!signal) return shared;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    shared.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+async function readPublicDataManifest(): Promise<PublicDataManifest | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
   try {
     const response = await fetch("/data/manifest.json", {
       cache: "no-store",
+      signal: controller.signal,
       headers: { Accept: "application/json" },
     });
     if (!response.ok) return null;
-    return await response.json() as PublicDataManifest;
+    if (Number(response.headers.get("content-length") || 0) > 64 * 1024 * 1024) return null;
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > 64 * 1024 * 1024) return null;
+    return JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, "")) as PublicDataManifest;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

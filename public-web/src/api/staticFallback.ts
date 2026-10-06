@@ -3,6 +3,7 @@ import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
+import { fetchPublicDataManifest } from "./publicDataMeta";
 
 type StaticPayload =
   | PublicAnomalySummary
@@ -97,6 +98,7 @@ function bridgeScannerSnapshotWithLongtermGroups(snapshot: PublicScannerSnapshot
 }
 
 async function fetchStaticJson<T>(path: string): Promise<T | null> {
+  if (path === "/data/manifest.json") return await fetchPublicDataManifest() as T | null;
   try {
     const response = await fetch(path, { headers: { Accept: "application/json" } });
     if (!response.ok) return null;
@@ -290,15 +292,14 @@ async function loadStaticScannerSnapshot() {
     fetchStaticJson<PublicLongTermBoard>("/data/longterm-summary.json"),
     fetchStaticJson<StaticReleaseManifest>("/data/manifest.json"),
   ]);
-  if (!rawSnapshot) return null;
+  if (!rawSnapshot || !manifest?.stock_exports?.length) return null;
   const publishableCodes = new Set(
     (manifest?.stock_exports || [])
       .map((item) => String(item?.code || "").trim())
       .filter((code) => /^[0-9]{6}$/.test(code)),
   );
-  const visibleRows = publishableCodes.size > 0
-    ? (rawSnapshot.rows || []).filter((row) => publishableCodes.has(row.code))
-    : (rawSnapshot.rows || []);
+  if (!publishableCodes.size) return null;
+  const visibleRows = (rawSnapshot.rows || []).filter((row) => publishableCodes.has(row.code));
   const versionedSnapshot: PublicScannerSnapshot = {
     ...rawSnapshot,
     rows: visibleRows.map((row) => ({

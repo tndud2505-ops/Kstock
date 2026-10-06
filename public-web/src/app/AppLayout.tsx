@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { PublicParameterSettings } from "@shared/components/PublicParameterSettings";
@@ -17,6 +17,19 @@ import { loadStaticParameterDefaults } from "../api/staticFallback";
 const scrollPositionsByLocationKey = new Map<string, number>();
 const MAX_SAVED_SCROLL_POSITIONS = 50;
 const SCROLL_RESTORE_TIMEOUT_MS = 5_000;
+
+class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (this.state.failed) return <div className="public-route-loading" role="alert">
+      <Link to="/">종목검색으로 돌아가기</Link>
+      <p>화면을 불러오지 못했습니다.</p>
+      <button type="button" onClick={() => window.location.reload()}>다시 불러오기</button>
+    </div>;
+    return this.props.children;
+  }
+}
 
 function restoreScrollPositionWhenReady(savedPosition: number) {
   let frame = 0;
@@ -136,7 +149,7 @@ export function AppLayout() {
   });
   const publicDataManifestQuery = useQuery({
     queryKey: ["public", "data-manifest"],
-    queryFn: fetchPublicDataManifest,
+    queryFn: ({ signal }) => fetchPublicDataManifest(signal),
     staleTime: Infinity,
     retry: false,
   });
@@ -330,7 +343,18 @@ export function AppLayout() {
         </aside>
         <main id="main-content" className="public-content">
           <PublicPageSummaryTarget.Provider value={summaryTarget}>
-            <Outlet />
+            <RouteErrorBoundary key={location.pathname}>
+            <Suspense fallback={<div className="public-route-loading" role="status" aria-live="polite">
+              {/^\/stocks\/[0-9]{6}$/.test(location.pathname) ? <div className="public-loading-chart-heading">
+                <Link to="/" aria-label="종목검색으로 돌아가기">←</Link>
+                <strong>{location.pathname.split("/").pop()}</strong>
+              </div> : null}
+              <span>화면 불러오는 중…</span>
+              <div className="public-loading-rows" aria-hidden="true" />
+            </div>}>
+              <Outlet />
+            </Suspense>
+            </RouteErrorBoundary>
           </PublicPageSummaryTarget.Provider>
         </main>
         {showDesktopAd ? (

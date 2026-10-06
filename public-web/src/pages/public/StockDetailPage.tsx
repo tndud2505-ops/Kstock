@@ -36,6 +36,8 @@ export function StockDetailPage() {
     queryFn: () => fetchStockChart(code, fetchedPeriod),
     enabled: Boolean(code),
   });
+  // Give recent candles the first network slot; auxiliary sections fill in next.
+  const chartSettled = !chartQuery.isPending;
   const historyManifest = useQuery({ queryKey: ["public", "history-manifest"], queryFn: fetchHistoryManifest, staleTime: 60_000, retry: false });
   const historyDescriptor = historyManifest.data?.chart_history?.stocks?.[code];
   const historyQuery = useQuery({
@@ -49,13 +51,13 @@ export function StockDetailPage() {
   const disclosureQuery = useQuery({
     queryKey: ["public", "stock-disclosures", code],
     queryFn: () => fetchStockDisclosures(code),
-    enabled: Boolean(code),
+    enabled: Boolean(code) && chartSettled,
     staleTime: 5 * 60 * 1000,
   });
   const anomalyQuery = useQuery({
     queryKey: ["public", "anomaly", "summary"],
     queryFn: fetchAnomalySummary,
-    enabled: Boolean(code),
+    enabled: Boolean(code) && chartSettled,
     staleTime: 5 * 60 * 1000,
   });
   const parameterDefaultsQuery = useQuery({
@@ -67,13 +69,13 @@ export function StockDetailPage() {
   const longTermBoardQuery = useQuery({
     queryKey: ["public", "longterm", "summary"],
     queryFn: fetchLongTermBoard,
-    enabled: Boolean(code),
+    enabled: Boolean(code) && chartSettled,
     staleTime: 5 * 60 * 1000,
   });
   const longTermTaxonomyQuery = useQuery({
     queryKey: ["public", "longterm", "taxonomy"],
     queryFn: fetchLongTermTaxonomy,
-    enabled: Boolean(code),
+    enabled: Boolean(code) && chartSettled,
     staleTime: 5 * 60 * 1000,
   });
 

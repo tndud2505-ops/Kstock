@@ -15901,6 +15901,8 @@ a.anomaly-hub-stock-link:hover strong {
 .chart-last-price line { stroke: currentColor; stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; }
 .chart-last-price rect { fill: currentColor; }
 .chart-last-price text { fill: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stock-price-chart-workspace.is-mobile-chart .chart-axis-label,
+.stock-price-chart-workspace.is-mobile-chart .chart-last-price text { font-size: 10px; }
 .chart-tools-menu > summary:focus-visible, .chart-workspace-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .stock-full-chart-resize-handle {
@@ -16989,3 +16991,7 @@ a.anomaly-hub-stock-link:hover strong {
   .public-pagination .scanner-page-number-group { gap: 0.2rem; }
   .public-pagination :is(.scanner-page-number, .scanner-page-nav) { min-width: 2rem; padding: 0.4rem; }
 }
+.public-route-loading { padding: 1rem 0; color: var(--muted); font-size: 0.85rem; }
+.public-loading-chart-heading { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; color: var(--text); font-size: 1rem; }
+.public-loading-chart-heading a { display: grid; place-items: center; width: 2rem; height: 2rem; font-size: 1.5rem; }
+.public-loading-rows { margin-top: 1rem; height: 15rem; background: repeating-linear-gradient(to bottom, #f2f4f7 0, #f2f4f7 1px, transparent 1px, transparent 3rem); }
