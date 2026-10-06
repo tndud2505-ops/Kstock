@@ -184,3 +184,77 @@ def test_comparison_uses_completed_session_not_calendar_scan_date():
     assert comparison_session_date("2026-09-21T16:00:00+09:00") == "20260921"
     assert comparison_session_date("2026-09-20T16:00:00+09:00") == "20260918"
     assert comparison_session_date(None) is None
+
+
+def test_shared_factors_completed_cutoff_cache_and_missing(tmp_path):
+    import pandas as pd
+    from shared.analysis.chart_factors import compute_chart_factor_batch
+    bars = [{"date": day.strftime("%Y%m%d"), "open": 100 + i, "high": 103 + i,
+             "low": 98 + i, "close": 101 + i, "volume": 1000 + i}
+            for i, day in enumerate(pd.bdate_range("2025-01-01", periods=121))]
+    day = bars[-2]["date"]
+    result = compute_chart_factor_batch({"full": bars, "short": bars[1:]}, as_of=day, cache_root=tmp_path)
+    assert result["full"]["status"] == "ok"
+    assert result["short"]["status"] == "insufficient" and result["short"]["chartScore"] is None
+    altered_future = [*bars[:-1], {**bars[-1], "close": 999999}]
+    assert compute_chart_factor_batch({"x": altered_future}, as_of=day, cache_root=tmp_path)["x"] == result["full"]
+    corrected = [dict(bar) for bar in bars]
+    corrected[-3]["close"] += 1
+    assert compute_chart_factor_batch({"x": corrected}, as_of=day, cache_root=tmp_path)["x"]["input_id"] != result["full"]["input_id"]
+    stale = compute_chart_factor_batch({"x": bars[:-2]}, as_of=day, cache_root=tmp_path)["x"]
+    assert stale["chartScore"] is None
+    # A corrupt cache must be repaired from bars, never accepted as a live score.
+    for file in tmp_path.glob("*.json"):
+        file.write_text("{}", encoding="utf-8")
+    assert compute_chart_factor_batch({"x": bars}, as_of=day, cache_root=tmp_path)["x"] == result["full"]
+
+
+def test_chart_policy_identity_is_portable_between_windows_and_linux(tmp_path, monkeypatch):
+    from shared.analysis import chart_factors
+    monkeypatch.setattr(chart_factors, "ROOT", tmp_path)
+    monkeypatch.setattr(chart_factors, "SOURCE_PATHS", ("policy.ts",))
+    source = tmp_path / "policy.ts"
+    source.write_bytes(b"first\r\nsecond\r\n")
+    windows = chart_factors.scoring_identity()
+    source.write_bytes(b"first\nsecond\n")
+    assert chart_factors.scoring_identity() == windows
+    source.write_bytes(b"changed\nsecond\n")
+    assert chart_factors.scoring_identity() != windows
+
+
+def test_scan_recommendation_snapshot_replay_factor_parity(tmp_path, monkeypatch):
+    import pandas as pd
+    from domains.scan.scan_service_application import ScanService
+    from domains.recommendation.recommendation_service_application import RecommendationService
+    from shared.models import CollectedSymbolData, SymbolMeta
+    from shared.analysis.chart_factors import has_chart_factors
+    from shared.testing.strategy_replay import replay_dataframe
+    from storage.snapshot_store import save_snapshot_json, load_snapshot_json
+    bars = pd.DataFrame([{"date": day.strftime("%Y%m%d"), "open": 100 + i, "high": 103 + i,
+                         "low": 98 + i, "close": 101 + i, "volume": 1000 + i}
+                        for i, day in enumerate(pd.bdate_range("2025-01-01", periods=125))])
+    day = bars.iloc[-1]["date"]
+    monkeypatch.setattr("domains.scan.scan_service_application.latest_completed_session_date", lambda now: day)
+    scan = ScanService(None, include_foreign_metrics=False)
+    collected = CollectedSymbolData(code="000001", name="fixture", meta=SymbolMeta(code="000001", name="fixture"), daily_df=bars, ok=True)
+    item = scan.build_scan_item_result(collected)
+    row = scan.build_all_main_rows({"000001": item})[0]
+    assert has_chart_factors(row)
+    row.rs_scoring_version = "industry-lead-lag-daily-role-max-v1"
+    row.rs_score = 60.0
+    service = RecommendationService(watchlist_store=object())
+    recommendations = service.build_recommendations([row], watchlist_codes=set())
+    result = recommendations[0]
+    assert (result.chart_type_score, result.trend_structure_score) == (row.chart_type_score, row.trend_structure_score)
+    path = tmp_path / "snapshot.json"
+    save_snapshot_json(service.build_snapshot(recommendations), path)
+    loaded = load_snapshot_json(path).items[0]
+    assert has_chart_factors(loaded)
+    replay = replay_dataframe(df=bars, code="000001", name="fixture", group_key="test", target_sessions={day})
+    assert replay.rows[0].chart_type_score == row.chart_type_score
+    assert replay.rows[0].trend_structure_score == row.trend_structure_score
+    row.chart_type_score = None
+    unavailable = service.build_recommendations([row], watchlist_codes=set())[0]
+    assert unavailable.total_score is None
+    row.score_model_version = "candidate-four-factor-v1"
+    assert not has_chart_factors(row)

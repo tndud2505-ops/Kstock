@@ -4,6 +4,7 @@ from datetime import datetime
 import json
 
 import pytest
+from tests.chart_factor_fixtures import factor_fields
 
 from domains.risk.premarket_parameter_policy import build_premarket_parameter_policy
 from domains.strategy_parameters.deployment_profile import (
@@ -17,10 +18,31 @@ SOURCE_COMMIT = "a" * 40
 GENERATED_AT = datetime.fromisoformat("2026-09-08T08:00:00+09:00")
 
 
+def test_first_v2_deployment_rebuilds_old_scan_from_completed_bars(tmp_path, monkeypatch):
+    import pandas as pd
+    import scripts.generate_candidate_score_deployment_profile as generator
+    from shared.analysis.chart_factors import compute_chart_factor_batch, has_chart_factors
+    bars = [{"date": day.strftime("%Y%m%d"), "open": 100 + i, "high": 103 + i,
+             "low": 98 + i, "close": 101 + i, "volume": 1000}
+            for i, day in enumerate(pd.bdate_range(end="2026-09-07", periods=120))]
+    monkeypatch.setattr(generator, "compute_chart_factor_batch", lambda sources, **kwargs:
+                        compute_chart_factor_batch(sources, cache_root=tmp_path, **kwargs))
+    old = json.dumps({"scanned_at": "2026-09-07T16:30:00+09:00", "items": [{
+        "code": "000001", "score_model_version": "candidate-four-factor-v1", "chart_type_score": 90,
+        "trend_structure_score": 99, "rs_scoring_version": "industry-lead-lag-daily-role-max-v1"}]}).encode()
+    rebuilt = json.loads(generator.rebuild_decision_snapshot(old, {"000001": bars}, now=GENERATED_AT))
+    row = rebuilt["items"][0]
+    assert has_chart_factors(row, as_of="20260907")
+    assert row["chart_type_score"] == 50 and row["trend_structure_score"] == 50
+    assert not has_chart_factors(row, as_of="20260908")
+    with pytest.raises(ValueError, match="membership"):
+        generator.rebuild_decision_snapshot(old, {}, now=GENERATED_AT)
+
+
 def _proposal(**weights: float) -> dict[str, object]:
     return {
         "schema_version": 1,
-        "score_model_version": "candidate-four-factor-v1",
+        "score_model_version": "candidate-four-factor-v2",
         "weights": weights
         or {
             "lead_lag": 45,
@@ -119,7 +141,7 @@ def test_deployment_profile_never_accepts_account_or_order_authority() -> None:
 
 def _decision_scan() -> bytes:
     return json.dumps({"scanned_at": "2026-09-07T16:20:00+09:00", "items": [
-        {"code": "000001", "group": "industry:A", "gap20": 2, "rs_score": 80,
+        {**factor_fields(), "code": "000001", "group": "industry:A", "gap20": 2, "rs_score": 80,
          "market_risk_off_score": 20, "pattern_name": "TIGHT_BASE", "signal_state": "BULLISH_CANDIDATE"},
     ], "account_cash": 987654321, "positions": [{"code": "PRIVATE"}]}).encode()
 

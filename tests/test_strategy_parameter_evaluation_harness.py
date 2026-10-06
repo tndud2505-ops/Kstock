@@ -49,7 +49,11 @@ def _short_row(
     execution_status: str = "NOW",
     risk_reward: float = 2.0,
 ) -> dict:
+    from tests.chart_factor_fixtures import factor_fields
     return {
+        **factor_fields(pattern, pattern, as_of=session.replace("-", "")),
+        "lead_lag_score": rs,
+        "lead_lag_status": "waiting",
         "session": session,
         "code": code,
         "rs_score": rs,
@@ -97,6 +101,7 @@ def test_harness_keeps_blank_or_unknown_anomaly_version_on_legacy_formula(
 
 
 def _canonical_shortterm_base() -> dict:
+    from tests.chart_factor_fixtures import factor_fields
     dates = [f"202601{day:02d}" for day in range(2, 10)]
     replays = []
     anomaly_history = []
@@ -111,6 +116,9 @@ def _canonical_shortterm_base() -> dict:
             active = index in {1, 2, 4, 5}
             rows.append(
                 {
+                    **factor_fields(pattern, pattern, as_of=date),
+                    "lead_lag_score": rs_score,
+                    "lead_lag_status": "waiting",
                     "date": date,
                     "open": base_price,
                     "high": base_price + 3.0,
@@ -153,6 +161,7 @@ def _canonical_shortterm_base() -> dict:
         "replays": replays,
         "anomaly_history": anomaly_history,
         "meta": {
+            "simulation_logic_version": "shortterm-pit-chart-factors-v3",
             "anomaly_history_mode": "derived_unverified_scored",
             "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
         },
@@ -163,7 +172,7 @@ def test_canonical_shortterm_profile_uses_browser_lifecycle_and_separate_net_cos
     base = _canonical_shortterm_base()
     profile = {
         "profile_id": "canonical",
-        "outer_weights": {"rs": 70, "pattern": 20, "quality": 10},
+        "outer_weights": {"lead_lag": 70, "chart_type": 10.0, "trend_structure": 10.0, "quality": 10},
         "rs_parameters": {
             "gap_weight": 65,
             "similarity_weight": 35,
@@ -187,7 +196,7 @@ def test_canonical_shortterm_profile_uses_browser_lifecycle_and_separate_net_cos
         top_n=1,
         min_total_score=50,
         score_preset="custom",
-        score_weights={"rs": 70, "chart": 20, "quality": 10},
+        score_weights={"lead_lag": 70, "chart_type": 10, "trend_structure": 10, "quality": 10},
         quality_weights={"atr": 20, "gap20": 30, "gap60": 30, "vol_ratio": 20},
         rs_score_parameters=profile["rs_parameters"],
         anomaly_risk_weights={"max_penalty": 8},
@@ -252,7 +261,7 @@ def test_canonical_shortterm_profile_scores_exactly_63_union_sessions() -> None:
     result = evaluate_shortterm_public_base_profile(
         base,
         {
-            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "outer_weights": {"lead_lag": 50, "chart_type": 17.5, "trend_structure": 17.5, "quality": 15},
             "top_k": 1,
             "round_trip_cost_bps": 40,
         },
@@ -300,7 +309,7 @@ def test_canonical_shortterm_profile_accepts_an_exact_explicit_session_slice() -
     result = evaluate_shortterm_public_base_profile(
         None,
         {
-            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "outer_weights": {"lead_lag": 50, "chart_type": 17.5, "trend_structure": 17.5, "quality": 15},
             "top_k": 1,
             "round_trip_cost_bps": 40,
         },
@@ -316,7 +325,7 @@ def test_canonical_shortterm_profile_rejects_noncanonical_explicit_sessions() ->
     with pytest.raises(ValueError, match="ordered and unique"):
         evaluate_shortterm_public_base_profile(
             None,
-            {"outer_weights": {"rs": 50, "pattern": 35, "quality": 15}},
+            {"outer_weights": {"lead_lag": 50, "chart_type": 17.5, "trend_structure": 17.5, "quality": 15}},
             prepared_base={"window": "1y"},
             session_dates=["20260102", "20260101"],
         )
@@ -326,7 +335,7 @@ def test_canonical_profile_maps_internal_anomaly_window_names_to_browser_contrac
     result = evaluate_shortterm_public_base_profile(
         _canonical_shortterm_base(),
         {
-            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "outer_weights": {"lead_lag": 50, "chart_type": 17.5, "trend_structure": 17.5, "quality": 15},
             "top_k": 1,
             "minimum_total_score": 0,
             "anomaly_parameters": {
@@ -547,18 +556,18 @@ def test_recent_window_search_fails_closed_when_exact_fallback_is_missing() -> N
     expected_baseline = {
         "profile_id": "checked-in-50-35-15",
         "mutation_paths": [],
-        "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+        "outer_weights": {"lead_lag": 50, "chart_type": 17.5, "trend_structure": 17.5, "quality": 15},
     }
     profiles = [
         {
             "profile_id": "55-30-15",
             "mutation_paths": ["shortterm.scoring.final.outer_weights"],
-            "outer_weights": {"rs": 55, "pattern": 30, "quality": 15},
+            "outer_weights": {"lead_lag": 55, "chart_type": 15.0, "trend_structure": 15.0, "quality": 15},
         },
         {
             "profile_id": "60-25-15",
             "mutation_paths": ["shortterm.scoring.final.outer_weights"],
-            "outer_weights": {"rs": 60, "pattern": 25, "quality": 15},
+            "outer_weights": {"lead_lag": 60, "chart_type": 12.5, "trend_structure": 12.5, "quality": 15},
         },
     ]
 
@@ -645,7 +654,7 @@ def test_shortterm_evaluation_applies_now_rr_cost_and_no_trade_metrics() -> None
         rows,
         {
             "profile_id": "safe",
-            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "outer_weights": {"lead_lag": 50, "chart_type": 17.5, "trend_structure": 17.5, "quality": 15},
             "minimum_total_score": 55,
             "minimum_risk_reward": 1.5,
             "top_k": 1,
@@ -774,9 +783,9 @@ def test_shortterm_harness_consumes_inner_score_and_anomaly_parameters() -> None
             quality=0,
             result=2,
         ),
-        "rs_gap": 10,
-        "similarity": 0.8,
-        "rs_scoring_version": None,
+        "rs_gap": None,
+        "similarity": None,
+        "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
         "pattern_name": "TIGHT_BASE",
         "ma_status": "BULLISH",
         "slope20": 0.10,
@@ -798,7 +807,7 @@ def test_shortterm_harness_consumes_inner_score_and_anomaly_parameters() -> None
     baseline = evaluate_shortterm_profile(
         [row],
         {
-            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "outer_weights": {"lead_lag": 50, "chart_type": 17.5, "trend_structure": 17.5, "quality": 15},
             "minimum_total_score": 0,
             "max_penalty": 10,
         },
@@ -806,7 +815,7 @@ def test_shortterm_harness_consumes_inner_score_and_anomaly_parameters() -> None
     mutated = evaluate_shortterm_profile(
         [row],
         {
-            "outer_weights": {"rs": 50, "pattern": 35, "quality": 15},
+            "outer_weights": {"lead_lag": 50, "chart_type": 17.5, "trend_structure": 17.5, "quality": 15},
             "minimum_total_score": 0,
             "max_penalty": 10,
             "rs_parameters": {
@@ -1936,7 +1945,7 @@ def test_shared_overlay_source_from_first_or_holdout_session_is_blocked() -> Non
     ]
 
 
-def test_effectiveness_audit_observes_pattern_parameter_through_raw_path() -> None:
+def test_effectiveness_audit_rejects_retired_pattern_weight_coordinate() -> None:
     row = {
         **_short_row(
             "2026-01-01",
@@ -1984,18 +1993,8 @@ def test_effectiveness_audit_observes_pattern_parameter_through_raw_path() -> No
         evaluator=evaluate_shortterm_profile,
     )
 
-    assert result["dead_parameter_paths"] == []
-    assert result["paths"] == [
-        {
-            "parameter_path": (
-                "shortterm.scoring.pattern.component_weights.slope20"
-                ),
-                "status": "effective",
-                "effect_level": "score_changed",
-                "candidate_profile_count": 1,
-            "distinct_result_count": 1,
-        }
-    ]
+    assert result["dead_parameter_paths"] == ["shortterm.scoring.pattern.component_weights.slope20"]
+    assert result["paths"][0]["status"] == "no_observed_effect"
 
 
 def test_incomplete_order_lifecycle_is_reported_and_blocks_promotion() -> None:
@@ -2127,7 +2126,7 @@ def test_walk_forward_selects_on_validation_and_reports_unseen_test() -> None:
     profiles = [
         {
             "profile_id": "rs",
-            "outer_weights": {"rs": 80, "pattern": 10, "quality": 10},
+            "outer_weights": {"lead_lag": 80, "chart_type": 5.0, "trend_structure": 5.0, "quality": 10},
             "minimum_total_score": 0,
             "top_k": 1,
             "round_trip_cost_bps": 0,
@@ -2135,7 +2134,7 @@ def test_walk_forward_selects_on_validation_and_reports_unseen_test() -> None:
         },
         {
             "profile_id": "pattern",
-            "outer_weights": {"rs": 10, "pattern": 80, "quality": 10},
+            "outer_weights": {"lead_lag": 10, "chart_type": 40.0, "trend_structure": 40.0, "quality": 10},
             "minimum_total_score": 0,
             "top_k": 1,
             "round_trip_cost_bps": 0,

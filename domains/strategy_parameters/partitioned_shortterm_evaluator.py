@@ -34,6 +34,8 @@ from domains.strategy_parameters.evaluation_harness import (
 from domains.strategy_parameters.profile_search import build_default_shortterm_profile
 from domains.rs.daily_lead_lag_score import DAILY_LEAD_LAG_SCORE_VERSION
 from shared.testing.strategy_replay import ReplayRow
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION
+from domains.recommendation.simulation_service import SHORTTERM_SIMULATION_LOGIC_VERSION
 
 
 EVALUATOR_CONTRACT = "partitioned_global_single_portfolio_v1"
@@ -74,7 +76,7 @@ def _replay_row(row: Mapping[str, Any]) -> ReplayRow:
         trade_setup=str(row.get("trade_setup") or "none"),
         trade_side=str(row.get("trade_side") or ""),
         execution_status="",
-        total_score=float(row.get("total_score") or 0.0),
+        total_score=row.get("total_score"),
         pattern_score=float(row.get("pattern_score") or 0.0),
         bullish_score=0.0,
         bearish_score=0.0,
@@ -83,6 +85,11 @@ def _replay_row(row: Mapping[str, Any]) -> ReplayRow:
         rs_gap=row.get("rs_gap"),
         similarity=row.get("similarity"),
         quality_score=row.get("quality_score"),
+        lead_lag_score=row.get("lead_lag_score"),
+        lead_lag_status=row.get("lead_lag_status"),
+        chart_type_score=row.get("chart_type_score"),
+        trend_structure_score=row.get("trend_structure_score"),
+        score_model_version=row.get("score_model_version"),
         gap20=row.get("gap20"),
         gap60=row.get("gap60"),
         atr=row.get("atr"),
@@ -131,6 +138,7 @@ def _selected_for_session(
             meta is None
             or str(raw.get("trade_side") or "") != "long"
             or str(raw.get("trade_setup") or "") not in _ACTIONABLE_SETUPS
+            or raw.get("chart_type_score") is None or raw.get("trend_structure_score") is None
         ):
             continue
         replay = _replay_row(raw)
@@ -572,8 +580,11 @@ def evaluate_partitioned_shortterm_profile_batch(
     manifest = read_feature_tape_set_manifest(
         Path(manifest_path), expected_set_id=expected_set_id
     )
+    if manifest["global_base_identity"].get("simulation_logic_version") != SHORTTERM_SIMULATION_LOGIC_VERSION:
+        raise ValueError("chart-factor tape must be rebuilt from completed historical bars")
     if manifest["global_base_identity"].get("rs_scoring_version") != DAILY_LEAD_LAG_SCORE_VERSION or any(
         profile.get("rs_scoring_version") != DAILY_LEAD_LAG_SCORE_VERSION
+        or profile.get("score_model_version") != SCORE_MODEL_VERSION
         for profile in profiles
     ):
         raise ValueError("daily lead/lag tape and profile model identity must match")

@@ -58,13 +58,14 @@ export type PatternPoint = { date: string; price: number; label: string };
 export type PatternGuide = { label: string; from: PatternPoint; to: PatternPoint };
 export type PatternMatch = {
   comparisonState?: string;
+  scoreContribution?: number;
   id: string; kind: PatternKind; stage: PatternStage; direction: "up" | "down" | "neutral";
   asOf: string; startDate: string; knownAt: string; eventDate: string;
   barsAgo: number; breakoutDate: string | null; volumeRatio: number | null;
   points: PatternPoint[]; trace: PatternPoint[]; guides: PatternGuide[]; breakout: PatternPoint | null;
   explanation: string;
 };
-export type PatternObservation = Pick<PatternMatch, "id" | "kind" | "stage" | "direction" | "asOf" | "startDate" | "knownAt" | "eventDate" | "barsAgo" | "breakoutDate" | "volumeRatio" | "comparisonState">;
+export type PatternObservation = Pick<PatternMatch, "id" | "kind" | "stage" | "direction" | "asOf" | "startDate" | "knownAt" | "eventDate" | "barsAgo" | "breakoutDate" | "volumeRatio" | "comparisonState" | "scoreContribution">;
 export type PatternAnalysis<T extends PatternObservation = PatternMatch> = {
   status: "ok" | "insufficient" | "invalid"; reason: string; bars: number;
   asOf: string | null; matches: T[];

@@ -7,6 +7,7 @@ from copy import deepcopy
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Mapping
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION
 
 from domains.anomaly.scoring_policy import (
     normalize_anomaly_risk_weights,
@@ -367,7 +368,7 @@ def load_premarket_parameter_config_from_payload(
     normalized = deepcopy(payload)
     if int(normalized.get("schema_version") or 0) != 3:
         raise ValueError("Premarket parameter config schema_version must be 3.")
-    if normalized.get("score_model_version") != "candidate-four-factor-v1":
+    if normalized.get("score_model_version") != SCORE_MODEL_VERSION:
         raise ValueError("Premarket score model version is invalid.")
     if str(normalized.get("mode") or "") != "automatic":
         raise ValueError("Premarket parameter config mode must remain automatic.")

@@ -60,10 +60,8 @@ from domains.recommendation.query_service_application import (
 )
 from domains.recommendation.recommendation_service_application import RecommendationService
 from domains.recommendation.scoring_logic_domain import (
-    compute_chart_type_score,
     compute_quality_score,
     compute_total_score,
-    compute_trend_structure_score,
 )
 from domains.recommendation.strategy_runtime_version import next_runtime_generation, runtime_metadata, strategy_code_version
 from domains.universe.tradable_core import load_tradable_core_codes, tradable_core_count
@@ -4896,7 +4894,11 @@ class WebShellService:
             == source_universe_membership_fingerprint
             and bool(re.fullmatch(r"[0-9a-f]{64}", str(meta.get("scan_fingerprint") or "")))
         )
+        from scripts.market_data_lifecycle import latest_completed_session_date
+        from shared.analysis.chart_factors import has_chart_factors, scoring_identity
         now = _now_kst()
+        chart_session = latest_completed_session_date(now)
+        chart_calculation_id = scoring_identity()
         cached_age = _age_minutes((cached or {}).get("built_at"), now=now) if isinstance(cached, dict) else None
         cached_candidates = list((cached or {}).get("candidates") or []) if isinstance(cached, dict) else []
         legacy_warning_block_cache = any(
@@ -4933,6 +4935,8 @@ class WebShellService:
             or cached.get("rs_scoring_version") != DAILY_LEAD_LAG_SCORE_VERSION
             or cached.get("score_model_version") != SCORING_VERSION
             or cached.get("deployment_score_identity") != deployment_score_identity
+            or cached.get("chart_session") != chart_session
+            or cached.get("chart_calculation_id") != chart_calculation_id
             or cached.get("source_scan_fingerprint") != meta.get("scan_fingerprint")
             or cached.get("source_scan_complete") is not source_scan_complete
             or cached.get("source_universe_membership_fingerprint")
@@ -4945,6 +4949,9 @@ class WebShellService:
 
         candidate_limit = max(int(limit or 0), bullish_available, 100)
         rows = get_top_recommendations(n=candidate_limit, signal_filter="bullish", path=snapshot_path)
+        # Stale daily factors must not become fresh BUY evidence when a scan or
+        # intraday rerank timestamp advances. Held-position monitoring is separate.
+        rows = [row for row in rows if has_chart_factors(row, as_of=chart_session)]
         weights_model = _candidate_score_weights_model(candidate_score_weights)
         scoring_model_mismatch = any(
             getattr(row, "rs_scoring_version", None) != DAILY_LEAD_LAG_SCORE_VERSION
@@ -4960,19 +4967,7 @@ class WebShellService:
             source_scan_complete = False
         for row in rows:
             row.lead_lag_score = float(getattr(row, "rs_score", 0.0) or 0.0)
-            row.chart_type_score = compute_chart_type_score(
-                getattr(row, "pattern_name", None),
-                parameters=shortterm_profile.get("chart_type_parameters"),
-            )
-            row.trend_structure_score = compute_trend_structure_score(
-                slope20=getattr(row, "ma20_slope", None),
-                slope60=getattr(row, "ma60_slope", None),
-                gap20=getattr(row, "gap20", None),
-                gap60=getattr(row, "gap60", None),
-                pullback20=getattr(row, "pullback20", None),
-                rebound20=getattr(row, "rebound20", None),
-                parameters=shortterm_profile.get("trend_structure_parameters"),
-            )
+            # Chart/trend are the completed-session vector produced by scan.
             row.quality_score = compute_quality_score(
                 atr=getattr(row, "atr", None),
                 gap20=getattr(row, "gap20", None),
@@ -5036,6 +5031,8 @@ class WebShellService:
             "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
             "score_model_version": SCORING_VERSION,
             "deployment_score_identity": deployment_score_identity,
+            "chart_session": chart_session,
+            "chart_calculation_id": chart_calculation_id,
             "source_scan_fingerprint": meta.get("scan_fingerprint"),
             "scoring_model_mismatch": scoring_model_mismatch,
             "candidate_score_weights_applied_at": state.get("candidate_score_weights_applied_at"),

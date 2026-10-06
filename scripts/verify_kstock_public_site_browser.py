@@ -820,7 +820,7 @@ def _verify_ui_fast_surfaces(
 def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, Any]], checks: dict[str, Any], data_root: Path) -> None:
     comparisons = _load_object(data_root / "chart-analysis.json")["rows"]
     eligible = [row for row in rows if row.get("atr_definition") == "wilder_true_range_14_v1"
-                and row.get("score_model_version") == "candidate-four-factor-v1"
+                and row.get("score_model_version") in {"candidate-four-factor-v1", "candidate-four-factor-v2"}
                 and comparisons.get(row["code"], {}).get("comparison", {}).get("status") == "ok"
                 and all(_finite(comparisons[row["code"]]["comparison"].get(key)) is not None for key in ("chartScore", "trendScore"))
                 and all(_finite(row.get(key)) is not None for key in (

@@ -113,7 +113,16 @@ export function evaluateCandidate(bars: Bar[], c: GeometryCandidate): Comparison
     }
     if (breakoutIndex === null) {
       if ((evaluator === "triangle" || evaluator === "pennant") && c.upper && c.lower && at(c.upper, i) <= at(c.lower, i)) phase = "expired";
-      if (evaluator === "flag" && (p[0].price - close) * c.expected > fit.height * limits.rollbackFraction) phase = "failed";
+      if (evaluator === "flag") {
+        // Only earlier candles define the correction extremum. Including today's
+        // low/high would make a completed-close breach impossible to observe.
+        const correction = bars.slice(p[0].i, i);
+        const extreme = c.expected === 1 ? Math.min(...correction.map(b => b.low)) : Math.max(...correction.map(b => b.high));
+        if ((close - extreme) * c.expected < 0
+          || (p[0].price - close) * c.expected > fit.height * limits.rollbackFraction) {
+          failureLevel = extreme; phase = "failed";
+        }
+      }
       // Reversal failure is the second extremum / right shoulder, not the old outer boundary.
       if ((evaluator === "double" || evaluator === "shoulders") && (close - last.price) * c.expected < 0) phase = "failed";
       if (!terminal()) {
@@ -184,7 +193,7 @@ export function evaluateLevel(bars: Bar[], level: Level, atr = wilderATR(bars)):
   const e = baseEvidence(kind, `${kind}|${bars[level.first.i].date}:${level.first.price}|${bars[level.second.i].date}:${level.second.price}|origin:${level.sign}`, bars[known].date, "reaction");
   const distance = (bars[n].close - price) * sign, a = atr[n];
   const strength = clamp(Math.min(distance / a, (3 * a - distance) / (2 * a)));
-  e.direction = sign; e.phase = n - known >= 20 ? "expired" : reaction === null ? "near" : "reacted";
+  e.direction = sign; e.phase = n - known > 20 ? "expired" : reaction === null ? "near" : "reacted";
   e.quality = Number.isFinite(strength) ? strength : null;
   e.stagePoints = e.phase === "reacted" ? 20 : 0;
   e.contribution = e.quality === null ? null : sign * strength * e.stagePoints;
@@ -228,9 +237,9 @@ export function aggregateEvidence(evidence: ComparisonEvidence[], buckets: Compa
   return clamp(score, 100);
 }
 
-export function computeChartComparison(raw: PublicStockCandle[] | undefined, asOf?: string): ChartComparison {
+export function computeChartFactors(raw: PublicStockCandle[] | undefined, asOf?: string): Omit<ChartComparison, "score_effect"> {
   const check = analyzeClassicPatterns(raw, 120, asOf);
-  const result: ChartComparison = { policy: COMPARISON_POLICY, score_effect: "public_comparison_only", window: 120,
+  const result: Omit<ChartComparison, "score_effect"> = { policy: COMPARISON_POLICY, window: 120,
     asOf: check.asOf, status: check.status, reason: check.reason, chartScore: null, trendScore: null, evidence: [] };
   if (check.status !== "ok") return result;
   if (asOf && candleDateKey(check.asOf!) !== candleDateKey(asOf)) return { ...result, status: "invalid", reason: "비교 기준일과 마지막 일봉 불일치" };
@@ -265,4 +274,9 @@ export function computeChartComparison(raw: PublicStockCandle[] | undefined, asO
     ? aggregateEvidence(result.evidence, ["direction", "reaction"]) : null;
   if (result.chartScore === null || result.trendScore === null) result.reason = "필수 관측값 또는 ATR 계산 불가";
   return result;
+}
+
+/** Authority belongs to the consumer, never to the mathematics. */
+export function computeChartComparison(raw: PublicStockCandle[] | undefined, asOf?: string): ChartComparison {
+  return { ...computeChartFactors(raw, asOf), score_effect: "public_comparison_only" };
 }

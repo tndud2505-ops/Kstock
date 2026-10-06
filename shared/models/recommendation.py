@@ -80,7 +80,7 @@ class RecommendationWeights:
 @dataclass
 class RecommendationRowData:
     rank: int
-    total_score: float
+    total_score: float | None
     signal_state: str
     code: str
     name: str
@@ -91,9 +91,10 @@ class RecommendationRowData:
     quality_score: float
     reason: str
     lead_lag_score: float = 0.0
-    chart_type_score: float = 0.0
-    trend_structure_score: float = 0.0
-    score_model_version: str | None = "candidate-four-factor-v1"
+    chart_type_score: float | None = None
+    trend_structure_score: float | None = None
+    score_model_version: str | None = None
+    chart_factor_evidence: dict = field(default_factory=dict)
     rs_group_key: str | None = None
     primary_chart_state: str = "NONE"
     chart_conditions: list[str] = field(default_factory=list)

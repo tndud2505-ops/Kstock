@@ -264,7 +264,10 @@ def compute_total_score(
     lead_lag_status: str | None = None,
     rs_score: float | None = None,
     pattern_score: float | None = None,
-) -> float:
+) -> float | None:
+    # Missing evidence is not a neutral/zero score or a legacy setup score.
+    if chart_type_score is None or trend_structure_score is None or quality_score is None:
+        return None
     w_lead_lag, w_chart_type, w_trend, w_quality = weights.normalized()
     lead_lag = float(
         resolve_lead_lag_score(
@@ -273,17 +276,8 @@ def compute_total_score(
         )
         or 0.0
     )
-    if (
-        getattr(weights, "_legacy_three_factor", False)
-        and chart_type_score is None
-        and trend_structure_score is None
-        and pattern_score is not None
-    ):
-        chart_type = 0.0
-        trend = float(pattern_score)
-    else:
-        chart_type = float(chart_type_score or 0.0)
-        trend = float(trend_structure_score or 0.0)
+    chart_type = float(chart_type_score)
+    trend = float(trend_structure_score)
     qual = float(quality_score or 0.0)
     penalty = max(0.0, min(10.0, float(anomaly_risk_penalty or 0.0)))
     return round(

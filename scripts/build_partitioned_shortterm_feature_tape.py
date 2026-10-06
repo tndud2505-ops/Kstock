@@ -77,6 +77,9 @@ _REPLAY_FLOAT_FIELDS = (
     "rs_gap",
     "similarity",
     "quality_score",
+    "lead_lag_score",
+    "chart_type_score",
+    "trend_structure_score",
     "atr",
     "gap20",
     "gap60",
@@ -84,7 +87,7 @@ _REPLAY_FLOAT_FIELDS = (
     "stop_loss",
     "target_1",
 )
-_REPLAY_TEXT_FIELDS = ("trade_setup", "trade_side")
+_REPLAY_TEXT_FIELDS = ("trade_setup", "trade_side", "lead_lag_status", "score_model_version")
 _OHLC_FIELDS = ("open", "high", "low", "close")
 _PRICE_SCALE_FIELDS = (*_OHLC_FIELDS, "stop_loss", "target_1")
 _POINT_IN_TIME_BOUNDARY_DRIFT_FIELDS = frozenset(

@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 from shared.analysis.chart_setups import evaluate_chart_setups
 from scripts.public_search_history import build_search_history
 from scripts.market_data_lifecycle import latest_completed_session_date, KST
+from shared.analysis.chart_factors import compute_chart_factor_batch, SOURCE_PATHS
 
 FACT_NUMBERS = (
     "current_price", "ma5", "ma20", "ma60", "ma120", "slope20", "slope60",
@@ -106,6 +107,7 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
                ROOT / "scripts/market_data_lifecycle.py",
                ROOT / "shared/analysis/chart_setups.py", ROOT / "shared/analysis/price_features.py", ROOT / "scripts/public_search_history.py", Path(__file__)]
     identity = hashlib.sha256()
+    sources.extend(ROOT / name for name in SOURCE_PATHS)
     for path in sources:
         identity.update(path.read_bytes())
     node = shutil.which("node")
@@ -113,6 +115,7 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
         raise RuntimeError("Node is required by the existing public data factory")
     facts = {}
     histories = {}
+    factor_sources = {}
     accepted = set(accepted_codes)
     for row in rows:
         candles = None
@@ -125,15 +128,18 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
                 pass  # Node records the individual stock's unavailable state.
         facts[row["code"]] = project_chart_facts(row, candles)
         if chart and chart.get("code") == row["code"]:
+            factor_sources[row["code"]] = [*(chart.get("indicator_history") or []), *(candles or [])]
             try:
                 scanner_date = str(scan.get("snapshot", {}).get("scanned_at") or "")[:10].replace("-", "")
                 histories[row["code"]] = build_search_history(chart, facts[row["code"]]["source"], daily_cache=(daily_cache_root or ROOT / "cache/daily") / f"{row['code']}.pkl", scanner_date=scanner_date or None)
             except (ValueError, KeyError, TypeError, OSError):
                 histories[row["code"]] = {"dates": [], "columns": {}}
+    completed = comparison_session_date(scan.get("snapshot", {}).get("scanned_at"))
+    comparisons = compute_chart_factor_batch(factor_sources, as_of=completed) if completed else {}
     payload = {"data_root": str(data_root), "previous_root": str(previous_root.resolve()) if previous_root else None,
                "accepted_codes": accepted_codes, "logic_sha256": identity.hexdigest(),
-               "facts": facts, "histories": histories,
-               "comparison_as_of": comparison_session_date(scan.get("snapshot", {}).get("scanned_at"))}
+               "facts": facts, "histories": histories, "comparisons": comparisons,
+               "comparison_as_of": completed}
     result = subprocess.run(
         [node, "--experimental-strip-types", str(ROOT / "scripts/precompute_public_chart_analysis.mjs")],
         input=json.dumps(payload, allow_nan=False), text=True, encoding="utf-8",

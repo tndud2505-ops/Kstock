@@ -397,7 +397,7 @@ def prepare_local_deployment_profile(
     ssh_host: str, ssh_key: Path, remote_project_root: str,
     retain_candidate_weights: bool = False,
 ) -> dict[str, Any]:
-    from scripts.generate_candidate_score_deployment_profile import generate_deployment_profile
+    from scripts.generate_candidate_score_deployment_profile import generate_deployment_profile, rebuild_decision_snapshot
     from domains.strategy_parameters.deployment_profile import write_sealed_deployment_score_profile
 
     head = _run(["git", "rev-parse", "HEAD"], cwd=project_root, timeout=30).stdout.strip()
@@ -410,21 +410,51 @@ def prepare_local_deployment_profile(
     if _run(["git", "ls-files", "--others", "--exclude-standard", "--", *source_paths],
             cwd=project_root, timeout=30).stdout.strip():
         raise RuntimeError("source deployment cannot use untracked implementation files")
-    read_inputs = """import json,sys
+    read_inputs = """import json,sys,math,re
 from pathlib import Path
+import pandas as pd
+from datetime import datetime
+from scripts.market_data_lifecycle import latest_completed_session_date,KST
 root=Path(sys.argv[1])
 path=root/'cache/latest_scan.json'
-if not path.is_file(): path=root/'public-web/public/data/scan-snapshot.json'
 if not path.is_file() or path.stat().st_size>33554432: raise SystemExit('missing or oversized decision scan')
+snapshot_text=path.read_text(encoding='utf-8')
+snapshot=json.loads(snapshot_text)
+rows=snapshot.get('rows',snapshot.get('items',[]))
+asof=latest_completed_session_date(datetime.now(KST))
+bars={}
+for row in rows:
+    code=str(row.get('code') or '')
+    if not re.fullmatch(r'[0-9]{6}',code) or code in bars: raise SystemExit('invalid scan membership')
+    bars[code]=[]
+    try:
+        frame=pd.read_pickle(root/'cache/daily'/f'{code}.pkl')
+        frame=frame.copy()
+        frame['date']=frame['date'].astype(str).str.replace('-','',regex=False).str[:8]
+        frame=frame[frame['date']<=asof].sort_values('date').tail(120)
+        fields=['date','open','high','low','close','volume']
+        records=frame[fields].to_dict('records')
+        bars[code]=[{key: (str(value) if key=='date' else float(value) if pd.notna(value) and math.isfinite(float(value)) else None)
+                     for key,value in item.items()} for item in records]
+    except (OSError,ValueError,TypeError,KeyError,EOFError): pass
 previous=root/'cache/candidate_score_deployment_profile.json'
 try: previous_data=json.loads(previous.read_text(encoding='utf-8')) if previous.is_file() else None
 except (ValueError,OSError): previous_data=None
-print(json.dumps({'snapshot_text':path.read_text(encoding='utf-8'), 'previous_profile':previous_data}))
+print(json.dumps({'snapshot_text':snapshot_text, 'daily_bars':bars, 'previous_profile':previous_data},allow_nan=False))
 """
-    result = _remote(["sudo", "-n", "python3", "-c", read_inputs, remote_project_root],
-                     ssh_host=ssh_host, ssh_key=ssh_key, timeout=60)
+    # The public reader shares the market cache but has no broker credentials.
+    # Resolve its running Compose identity before deserializing trusted daily caches.
+    containers = _remote(["sudo", "-n", "docker", "ps", "--filter", "label=com.docker.compose.project=kstock",
+                          "--filter", "label=com.docker.compose.service=public-api", "--format", "{{.ID}}"],
+                         ssh_host=ssh_host, ssh_key=ssh_key, timeout=30).stdout.split()
+    if len(containers) != 1 or not re.fullmatch(r"[0-9a-f]{12,64}", containers[0]):
+        raise RuntimeError("deployment inputs require one running public-api service")
+    result = _remote(["sudo", "-n", "docker", "exec", "-i", containers[0], "python", "-c", read_inputs, "/app"],
+                     ssh_host=ssh_host, ssh_key=ssh_key, timeout=180)
     inputs = json.loads(result.stdout)
-    sealed = generate_deployment_profile(inputs["snapshot_text"].encode("utf-8"),
+    decision_bytes = rebuild_decision_snapshot(inputs["snapshot_text"].encode("utf-8"), inputs["daily_bars"])
+    (workspace / "decision-snapshot.json").write_bytes(decision_bytes)
+    sealed = generate_deployment_profile(decision_bytes,
         source_commit=target_commit, previous=inputs.get("previous_profile"),
         retain_previous_weights=retain_candidate_weights)
     local_path = workspace / "candidate-score-profile.json"

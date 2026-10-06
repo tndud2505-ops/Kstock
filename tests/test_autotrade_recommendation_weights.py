@@ -181,7 +181,10 @@ def _candidate(
     rs_score: float,
     pattern_score: float,
 ) -> RecommendationRowData:
+    from tests.chart_factor_fixtures import factor_fields
+    from scripts.market_data_lifecycle import latest_completed_session_date
     return RecommendationRowData(
+        **factor_fields(pattern_score, pattern_score, latest_completed_session_date(web_shell_service._now_kst())),
         rank=0,
         total_score=0.0,
         signal_state="BULLISH_CANDIDATE",
@@ -213,6 +216,7 @@ def _candidate(
 
 
 def _deployed_profile(tmp_path: Path, monkeypatch) -> dict:
+    from tests.chart_factor_fixtures import factor_fields
     from scripts import generate_candidate_score_deployment_profile as generator
     from domains.strategy_parameters.deployment_profile import (
         build_deployment_runtime_profile, write_sealed_deployment_score_profile,
@@ -222,13 +226,13 @@ def _deployed_profile(tmp_path: Path, monkeypatch) -> dict:
     now = web_shell_service._now_kst()
     monkeypatch.setenv("KSTOCK_SOURCE_COMMIT", "a" * 40)
     monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {
-        "schema_version": 1, "score_model_version": "candidate-four-factor-v1",
+        "schema_version": 1, "score_model_version": "candidate-four-factor-v2",
         "weights": {"lead_lag": 45, "chart_type": 10, "trend_structure": 30, "quality": 15},
         "rationale": ["Fixture selection"], "uses_account_state": False, "orders_authorized": False,
         "generator_model": "gpt-test",
     })
     scan = json.dumps({"scanned_at": now.isoformat(), "as_of_date": latest_completed_session_date(now),
-                       "items": [{"code": "000001", "gap20": 2}]}).encode()
+                       "items": [{**factor_fields(as_of=latest_completed_session_date(now)), "code": "000001", "gap20": 2}]}).encode()
     seal = generator.generate_deployment_profile(scan, source_commit="a" * 40, now=now)
     seal_path = tmp_path / "deployment.json"
     write_sealed_deployment_score_profile(seal, seal_path)
@@ -1106,11 +1110,7 @@ def test_manual_outer_weights_are_rejected_and_user_max_penalty_stays_shadowed(
 def test_runtime_profile_parameters_reach_actual_scan_service_constructors() -> None:
     shortterm = lane_profile(_runtime_profile(), "shortterm")
     # Daily lead/lag internals are fixed; legacy RS parameters are not a
-    # runtime constructor override. Pattern/quality still own their inputs.
-    shortterm["pattern_parameters"] = {
-        **shortterm["pattern_parameters"],
-        "slope20_weight": 15.0,
-    }
+    # runtime constructor override. Legacy setup context stays fixed; quality is configurable.
     shortterm["quality_parameters"] = {
         **shortterm["quality_parameters"],
         "atr_weight": 30.0,
@@ -1159,7 +1159,7 @@ def test_runtime_profile_parameters_reach_actual_scan_service_constructors() -> 
         service._run_real_scan_with_existing_session()
 
     assert captured["rs"] == ()
-    assert captured["pattern"]["slope20_weight"] == 15.0
+    assert captured["pattern"] == shortterm["pattern_parameters"]
     assert captured["quality"]["atr_weight"] == 30.0
 
 

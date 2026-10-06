@@ -179,7 +179,7 @@ def test_feature_tape_is_deterministic_and_preserves_nulls_and_source_floats(
     assert restored[0]["short_trade_value_40d_multiple"] == 0.0
     assert first_manifest["schema_version"] == FEATURE_TAPE_SCHEMA_VERSION
     assert first_manifest["column_contract"]["block_layout"]["magic_hex"] == (
-        "4b53544654423300"
+        "4b53544654423400"
     )
     assert first_manifest["research_only"] is True
     assert first_manifest["live_authority"] is False

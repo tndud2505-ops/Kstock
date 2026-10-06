@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from common.json_store_utils import load_json_dict, save_json_dict
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION
 
 from shared.models import (
     RecommendationRowData,
@@ -22,7 +23,7 @@ from shared.models import (
 
 DEFAULT_SNAPSHOT_PATH = Path("cache/latest_scan.json")
 _SCHEMA_VERSION = 4
-SCORING_VERSION = "candidate-four-factor-v1"
+SCORING_VERSION = SCORE_MODEL_VERSION
 
 
 def _normalize_snapshot_code(value: Any) -> str:
@@ -75,6 +76,7 @@ def _row_to_dict(row: RecommendationRowData, scanned_at: str) -> dict[str, Any]:
         "pattern_score": _safe_float_json(row.pattern_score),
         "rs_score": _safe_float_json(row.rs_score),
         "score_model_version": getattr(row, "score_model_version", None),
+        "chart_factor_evidence": getattr(row, "chart_factor_evidence", {}),
         "lead_lag_score": _safe_float_json(getattr(row, "lead_lag_score", row.rs_score)),
         "chart_type_score": _safe_float_json(getattr(row, "chart_type_score", None)),
         "trend_structure_score": _safe_float_json(getattr(row, "trend_structure_score", None)),
@@ -195,7 +197,7 @@ def _dict_to_row(d: dict[str, Any]) -> RecommendationRowData:
         )
     return RecommendationRowData(
         rank=0,
-        total_score=d.get("total_score") or 0.0,
+        total_score=_safe_float_json(d.get("total_score")),
         signal_state=d.get("signal_state", d.get("grade", "NEUTRAL")),
         code=d.get("code", ""),
         name=d.get("name", ""),
@@ -208,9 +210,10 @@ def _dict_to_row(d: dict[str, Any]) -> RecommendationRowData:
         quality_score=d.get("quality_score") or 0.0,
         reason=d.get("reason", ""),
         lead_lag_score=d.get("lead_lag_score", d.get("rs_score")) or 0.0,
-        chart_type_score=d.get("chart_type_score") or 0.0,
-        trend_structure_score=d.get("trend_structure_score") or 0.0,
+        chart_type_score=_safe_float_json(d.get("chart_type_score")),
+        trend_structure_score=_safe_float_json(d.get("trend_structure_score")),
         score_model_version=d.get("score_model_version"),
+        chart_factor_evidence=dict(d.get("chart_factor_evidence") or {}),
         slope20=_safe_float_json(d.get("slope20")),
         slope60=_safe_float_json(d.get("slope60")),
         ma20_slope=_safe_float_json(d.get("ma20_slope")),
@@ -335,7 +338,7 @@ def dict_to_snapshot(data: dict[str, Any]) -> RecommendationSnapshot:
             quality=w.get("quality", 15.0),
         )
     items = [_dict_to_row(d) for d in data.get("items", [])]
-    items.sort(key=lambda r: r.total_score, reverse=True)
+    items.sort(key=lambda r: r.total_score if r.total_score is not None else -1.0, reverse=True)
     for i, r in enumerate(items, 1):
         r.rank = i
     return RecommendationSnapshot(

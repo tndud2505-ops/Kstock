@@ -1,5 +1,5 @@
-/** Public research policy only. New entries remain display-only unless explicitly enabled. */
-export const COMPARISON_POLICY = "chart-comparison-v2";
+/** Shared scoring policy; consumers own authority. New entries default to display-only. */
+export const COMPARISON_POLICY = "chart-comparison-v3";
 export type EvidenceDefinition = {
   label: string; group: string; score: "trend" | "pattern";
   evaluator: "trend" | "reaction" | "double" | "shoulders" | "triangle" | "flag" | "pennant" | "range";

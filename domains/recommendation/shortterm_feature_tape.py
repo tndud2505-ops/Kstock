@@ -17,16 +17,19 @@ from typing import Any, Iterable, Iterator, Mapping
 
 LEGACY_SCHEMA_VERSION = "shortterm-feature-tape-v1"
 ANOMALY_VALUE_SCHEMA_VERSION = "shortterm-feature-tape-v2"
-SCHEMA_VERSION = "shortterm-feature-tape-v3"
+DAILY_SCHEMA_VERSION = "shortterm-feature-tape-v3"
+SCHEMA_VERSION = "shortterm-feature-tape-v4"
 SUPPORTED_SCHEMA_VERSIONS = {
     LEGACY_SCHEMA_VERSION,
     ANOMALY_VALUE_SCHEMA_VERSION,
+    DAILY_SCHEMA_VERSION,
     SCHEMA_VERSION,
 }
 BLOCK_MAGIC_BY_SCHEMA = {
     LEGACY_SCHEMA_VERSION: b"KSTFTB1\0",
     ANOMALY_VALUE_SCHEMA_VERSION: b"KSTFTB2\0",
-    SCHEMA_VERSION: b"KSTFTB3\0",
+    DAILY_SCHEMA_VERSION: b"KSTFTB3\0",
+    SCHEMA_VERSION: b"KSTFTB4\0",
 }
 BLOCK_MAGIC = BLOCK_MAGIC_BY_SCHEMA[SCHEMA_VERSION]
 MAX_TAPE_UNIVERSE_COUNT = 2_500
@@ -50,7 +53,7 @@ ANOMALY_RAW_COLUMNS = (
     "loan_change_5d_pct",
 )
 
-REQUIRED_FLOAT_COLUMNS = (
+LEGACY_REQUIRED_FLOAT_COLUMNS = (
     "open",
     "high",
     "low",
@@ -58,6 +61,7 @@ REQUIRED_FLOAT_COLUMNS = (
     "total_score",
     "pattern_score",
 )
+REQUIRED_FLOAT_COLUMNS = tuple(name for name in LEGACY_REQUIRED_FLOAT_COLUMNS if name != "total_score")
 LEGACY_NULLABLE_FLOAT_COLUMNS = (
     "rs_score",
     "rs_gap",
@@ -80,10 +84,11 @@ ANOMALY_VALUE_NULLABLE_FLOAT_COLUMNS = (
     "short_trade_value_40d_multiple",
     LEGACY_NULLABLE_FLOAT_COLUMNS[-1],
 )
-NULLABLE_FLOAT_COLUMNS = (
+DAILY_NULLABLE_FLOAT_COLUMNS = (
     *ANOMALY_VALUE_NULLABLE_FLOAT_COLUMNS,
     "lead_lag_score",
 )
+NULLABLE_FLOAT_COLUMNS = (*DAILY_NULLABLE_FLOAT_COLUMNS, "total_score", "chart_type_score", "trend_structure_score")
 LEGACY_ENUM_COLUMNS = {
     "trade_setup": {
         "none": 0,
@@ -99,7 +104,7 @@ LEGACY_ENUM_COLUMNS = {
         "derived_unverified": 2,
     },
 }
-ENUM_COLUMNS = {
+DAILY_ENUM_COLUMNS = {
     **LEGACY_ENUM_COLUMNS,
     "lead_lag_status": {
         "": 0,
@@ -112,6 +117,7 @@ ENUM_COLUMNS = {
         "leader": 7,
     },
 }
+ENUM_COLUMNS = {**DAILY_ENUM_COLUMNS, "score_model_version": {"": 0, "candidate-four-factor-v2": 1}}
 
 
 def _canonical_json_bytes(payload: Any) -> bytes:
@@ -236,7 +242,7 @@ class _BlockBuffer:
             self.required[column].append(value)
         if any(
             required_values[column] < 0.0 or required_values[column] > 100.0
-            for column in ("total_score", "pattern_score")
+            for column in ("pattern_score",)
         ):
             raise ValueError("feature tape score is outside the canonical range")
         if (
@@ -258,7 +264,7 @@ class _BlockBuffer:
             column: _normalized_float(row.get(column), nullable=True)
             for column in NULLABLE_FLOAT_COLUMNS
         }
-        for column in ("rs_score", "quality_score"):
+        for column in ("rs_score", "quality_score", "total_score", "chart_type_score", "trend_structure_score"):
             value = nullable_values[column]
             if value is not None and (value < 0.0 or value > 100.0):
                 raise ValueError("feature tape score is outside the canonical range")
@@ -324,6 +330,8 @@ def _nullable_columns_for_schema(schema_version: str) -> tuple[str, ...]:
         return LEGACY_NULLABLE_FLOAT_COLUMNS
     if schema_version == ANOMALY_VALUE_SCHEMA_VERSION:
         return ANOMALY_VALUE_NULLABLE_FLOAT_COLUMNS
+    if schema_version == DAILY_SCHEMA_VERSION:
+        return DAILY_NULLABLE_FLOAT_COLUMNS
     if schema_version == SCHEMA_VERSION:
         return NULLABLE_FLOAT_COLUMNS
     raise ValueError("feature tape schema is invalid")
@@ -332,7 +340,7 @@ def _nullable_columns_for_schema(schema_version: str) -> tuple[str, ...]:
 def _anomaly_columns_for_schema(schema_version: str) -> tuple[str, ...]:
     if schema_version == LEGACY_SCHEMA_VERSION:
         return LEGACY_ANOMALY_RAW_COLUMNS
-    if schema_version in {ANOMALY_VALUE_SCHEMA_VERSION, SCHEMA_VERSION}:
+    if schema_version in {ANOMALY_VALUE_SCHEMA_VERSION, DAILY_SCHEMA_VERSION, SCHEMA_VERSION}:
         return ANOMALY_RAW_COLUMNS
     raise ValueError("feature tape schema is invalid")
 
@@ -340,6 +348,8 @@ def _anomaly_columns_for_schema(schema_version: str) -> tuple[str, ...]:
 def _enum_columns_for_schema(schema_version: str) -> dict[str, dict[str, int]]:
     if schema_version in {LEGACY_SCHEMA_VERSION, ANOMALY_VALUE_SCHEMA_VERSION}:
         return LEGACY_ENUM_COLUMNS
+    if schema_version == DAILY_SCHEMA_VERSION:
+        return DAILY_ENUM_COLUMNS
     if schema_version == SCHEMA_VERSION:
         return ENUM_COLUMNS
     raise ValueError("feature tape schema is invalid")
@@ -355,6 +365,7 @@ def _anomaly_contract(schema_version: str) -> dict[str, Any]:
 
 
 def _column_contract(schema_version: str = SCHEMA_VERSION) -> dict[str, Any]:
+    required_columns = REQUIRED_FLOAT_COLUMNS if schema_version == SCHEMA_VERSION else LEGACY_REQUIRED_FLOAT_COLUMNS
     nullable_columns = _nullable_columns_for_schema(schema_version)
     enum_columns = _enum_columns_for_schema(schema_version)
     return {
@@ -368,13 +379,13 @@ def _column_contract(schema_version: str = SCHEMA_VERSION) -> dict[str, Any]:
         "physical_column_order": [
             "session_index",
             "symbol_index",
-            *REQUIRED_FLOAT_COLUMNS,
+            *required_columns,
             *nullable_columns,
             *enum_columns,
         ],
         "session_index": "uint16-le-block-local",
         "symbol_index": "uint32-le",
-        "required_float64": list(REQUIRED_FLOAT_COLUMNS),
+        "required_float64": list(required_columns),
         "nullable_float64": list(nullable_columns),
         "null_encoding": "validity-bitmap-lsb-first",
         "float_rounding": "none_raw_float64",
@@ -794,7 +805,7 @@ def _decode_block(
     ]
     required = {
         column: _unpack_float_values(take(row_count * 8), row_count)
-        for column in REQUIRED_FLOAT_COLUMNS
+        for column in (REQUIRED_FLOAT_COLUMNS if expected_schema == SCHEMA_VERSION else LEGACY_REQUIRED_FLOAT_COLUMNS)
     }
     nullable: dict[str, list[float | None]] = {}
     bitmap_size = (row_count + 7) // 8
@@ -836,7 +847,7 @@ def _decode_block(
             raise ValueError("feature tape decoded OHLC geometry is invalid")
         row.update({column: values[index] for column, values in nullable.items()})
         if any(
-            row[column] < 0.0 or row[column] > 100.0
+            row[column] is not None and (row[column] < 0.0 or row[column] > 100.0)
             for column in ("total_score", "pattern_score")
         ) or any(
             row[column] is not None

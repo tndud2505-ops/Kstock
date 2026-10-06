@@ -42,6 +42,7 @@ from scripts.verify_public_data_quality import (  # noqa: E402
 )
 from scripts.export_trading_parameter_defaults import export_parameter_defaults  # noqa: E402
 from shared.models import RecommendationWeights  # noqa: E402
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION
 from scripts.public_chart_history import INDICATOR_HISTORY_BARS, with_indicator_history
 
 
@@ -800,7 +801,7 @@ def export_bundle(
         artifact_hashes["data/chart-analysis.json"] = chart_analysis["descriptor"]
         manifest = {
             "schema_version": 2,
-            "score_model_version": "candidate-four-factor-v1",
+            "score_model_version": SCORE_MODEL_VERSION,
             "public_simulation_removed": True,
             "common_universe_id": "public_scan_common_equity_v1",
             "common_universe_count": len(rows),

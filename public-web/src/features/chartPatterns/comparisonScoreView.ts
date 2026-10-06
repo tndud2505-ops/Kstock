@@ -1,5 +1,6 @@
 import type { ChartComparison } from "@shared/types/chartComparison";
 import { comparisonSummary, evidenceState } from "./comparisonPresentation";
+import { displayPatternDate } from "./patternPresentation";
 
 export function comparisonStateLabel(c?: ChartComparison): string {
   if (!c || c.status !== "ok" || c.chartScore === null || c.trendScore === null) return "자료 부족 · 미산출";
@@ -18,5 +19,5 @@ export function comparisonScoreRows(c: ChartComparison | undefined, bucket: "pat
   if (!c || c.status !== "ok" || score == null) return [{ label, value: "미산출" }, { label: "자료", value: c?.reason || "점수 자료 없음" }];
   const items = c.evidence.filter(e => (bucket === "pattern" ? e.bucket === "pattern" : e.bucket !== "pattern") && e.selected && e.contribution);
   return [{ label, value: `${score.toFixed(1)}점` }, { label: "계산 근거", value: comparisonSummary(c, bucket) },
-    ...items.map(e => ({ label: e.label, value: evidenceState(e) }))];
+    ...items.map(e => ({ label: e.label, value: `${evidenceState(e)} · ${displayPatternDate(e.breakoutDate ?? e.signalDate)}${e.breakoutDate ? " 돌파" : " 확인"}${e.breakoutDate && e.knownAt > e.breakoutDate ? ` · ${displayPatternDate(e.knownAt)} 인식` : ""}` }))];
 }

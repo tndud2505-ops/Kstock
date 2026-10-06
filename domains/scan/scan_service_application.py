@@ -13,9 +13,7 @@ except Exception:
 
 from common.debug_utils import append_jsonl_debug
 from domains.recommendation.scoring_logic_domain import (
-    compute_chart_type_score,
     compute_quality_score,
-    compute_trend_structure_score,
 )
 from domains.scan.analysis_logic_domain import PatternScoringParameters, analyze_collected
 from domains.scan.context_risk_logic_domain import apply_contextual_weakening_scores
@@ -30,6 +28,8 @@ from domains.scan.signal_logic_domain import (
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.stock_service_application import StockService
 from shared.analysis.price_features import compute_box_levels
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION, compute_chart_factor_batch, factor_metadata
+from scripts.market_data_lifecycle import KST, latest_completed_session_date
 from shared.analysis.signal_helpers import safe_float
 from shared.models import MainRowData, RSComputedData, ScanItemResult, SymbolMeta
 
@@ -247,6 +247,7 @@ class ScanService:
     ) -> MainRowData:
         rs_item = ((rs_data.by_code if rs_data is not None else {}) or {}).get(item.code)
         daily_df = getattr(item.collected, "daily_df", None) if hasattr(item, "collected") else None
+        factors = getattr(self, "_chart_factors", {}).get(item.code, {})
         ma_status = item.ma_status
         pattern_name = item.pattern_name
         primary_chart_state = item.primary_chart_state or pattern_name
@@ -324,22 +325,16 @@ class ScanService:
             rs_score=rs_score,
             similarity=safe_float(getattr(rs_item, "similarity", None)),
             lead_lag_score=rs_score or 0.0,
-            chart_type_score=compute_chart_type_score(pattern_name),
-            trend_structure_score=compute_trend_structure_score(
-                slope20=safe_float(feature.get("ma20_slope_pct")),
-                slope60=safe_float(feature.get("ma60_slope_pct")),
-                gap20=safe_float(feature.get("gap_ma20_pct")),
-                gap60=safe_float(feature.get("gap_ma60_pct")),
-                pullback20=safe_float(feature.get("pullback_from_20d_high_pct")),
-                rebound20=safe_float(feature.get("rebound_from_20d_low_pct")),
-            ),
+            chart_type_score=factors.get("chartScore"),
+            trend_structure_score=factors.get("trendScore"),
+            chart_factor_evidence=factor_metadata(factors),
             quality_score=compute_quality_score(
                 atr=safe_float(feature.get("atr_pct")),
                 gap20=None,
                 gap60=None,
                 vol_ratio=safe_float(feature.get("vol_ratio_5_20")),
             ),
-            score_model_version="candidate-four-factor-v1",
+            score_model_version=SCORE_MODEL_VERSION,
             rs_scoring_version=getattr(rs_item, "rs_scoring_version", None),
             lead_lag_status=getattr(rs_item, "lead_lag_status", None),
             lead_lag_days=getattr(rs_item, "lead_lag_days", None),
@@ -420,6 +415,14 @@ class ScanService:
                 if row.signal_state == "BULLISH_CANDIDATE":
                     row.action_hint = "Tighter entry / partial-profit warning"
 
+    def _prepare_chart_factors(self, items: dict[str, ScanItemResult]) -> None:
+        # Daily geometry is independent of the current-price rerank below.
+        as_of = latest_completed_session_date(datetime.now(KST))
+        self._chart_factors = compute_chart_factor_batch(
+            {code: getattr(getattr(item, "collected", None), "daily_df", None)
+             for code, item in items.items()}, as_of=as_of,
+        )
+
     def build_main_rows(
         self,
         scan_items_by_code: dict[str, ScanItemResult],
@@ -430,6 +433,7 @@ class ScanService:
         scan_results: dict[str, MainRowData] = {}
         bullish_rows: list[MainRowData] = []
         bearish_rows: list[MainRowData] = []
+        self._prepare_chart_factors(scan_items_by_code)
         for code, item in scan_items_by_code.items():
             if not item.ok:
                 continue
@@ -455,6 +459,7 @@ class ScanService:
         # provider-unavailable/insufficient symbol is represented as a neutral
         # row with its warning state instead of silently disappearing and
         # breaking the current active-universe public contract.
+        self._prepare_chart_factors(scan_items_by_code)
         rows = [
             self._build_row(item, rs_data, current_price=(current_price_by_code or {}).get(item.code))
             for item in scan_items_by_code.values()

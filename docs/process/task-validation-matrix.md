@@ -173,6 +173,14 @@ and data-freshness validation remain deploy/ops gates rather than quick tests.
 
 # Chart comparison agreement bundle
 
+October7 follow-up authorizes common server/live factors after operational review.
+Use the full AWS handoff, never the UI-only publication lane. Verify completed-bar
+cutoff, scan→recommendation→snapshot→BUY/replay parity, null/stale exclusion, first
+v1→v2 deployment proposal rebuild, source-bound weight seal and existing rollback.
+Public authority remains restricted; this supersedes the initial server-preservation
+scope below. Day20 level validity, pre-break flag extreme failure and contributing
+evidence outside search recent10 are covered by the existing comparison tests.
+
 2026-10-06 approved scope: public comparison artifacts and canonical local preview.
 Contract: [classic chart patterns](../research/classic-chart-patterns.md#approved-public-comparison-contract).
 The implementation uses a registered pure TypeScript comparison engine and saved

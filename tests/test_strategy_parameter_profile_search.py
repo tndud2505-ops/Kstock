@@ -44,7 +44,7 @@ def test_default_profiles_match_checked_in_policy() -> None:
         "volume_weight": 45,
     }
     assert not any(key.startswith("gap") for key in shortterm["quality_parameters"])
-    assert shortterm["score_model_version"] == "candidate-four-factor-v1"
+    assert shortterm["score_model_version"] == "candidate-four-factor-v2"
     assert shortterm["chart_type_parameters"] == config["shortterm"]["scoring"][
         "chart_type"
     ]["defaults"]
@@ -104,22 +104,12 @@ def test_recent_outer_grid_uses_the_complete_ten_point_simplex() -> None:
         if profile.get("mutation_paths")
     ]
 
-    expected = {
-        (float(rs), float(pattern), float(100 - rs - pattern))
-        for rs in range(10, 90, 10)
-        for pattern in range(10, 90, 10)
-        if 10 <= 100 - rs - pattern <= 80
-    }
-    observed = {
-        (float(row["rs"]), float(row["pattern"]), float(row["quality"]))
-        for row in grid
-    }
-
-    assert len(profiles) == 37
-    assert len(grid) == 36
-    assert observed == expected
-    assert max(row["quality"] for row in grid) == 80
-    assert baseline["outer_weights"] not in grid
+    keys = {"lead_lag", "chart_type", "trend_structure", "quality"}
+    assert grid
+    assert all(set(row) == keys and sum(row.values()) == 100 for row in grid)
+    bounds = {"lead_lag": (30, 55), "chart_type": (5, 25), "trend_structure": (20, 45), "quality": (10, 25)}
+    assert all(low <= row[key] <= high for row in grid for key, (low, high) in bounds.items())
+    assert all(value % 5 == 0 for row in grid for value in row.values())
 
 
 def test_buy_activity_grid_is_exactly_three_by_three_by_three() -> None:
@@ -144,7 +134,7 @@ def test_buy_activity_grid_is_exactly_three_by_three_by_three() -> None:
         for score in (53.0, 55.0, 57.0)
         for risk_reward in (1.5, 1.8, 2.0)
     }
-    assert all(profile["maximum_positions"] == 4 for profile in profiles)
+    assert all(profile["maximum_positions"] == build_default_shortterm_profile()["maximum_positions"] for profile in profiles)
     assert all(
         profile["maximum_new_buys_per_day"] == 1
         and profile["maximum_new_buys_per_cycle"] == 1
@@ -157,34 +147,9 @@ def test_coordinate_search_covers_score_trade_anomaly_and_longterm_groups() -> N
     longterm = build_longterm_coordinate_profiles()
     paths = searched_parameter_paths()
 
-    assert len(shortterm) > 100
-    assert len(longterm) > 20
-    assert "shortterm.scoring.rs.gap_weight" in paths["shortterm"]
-    assert "shortterm.scoring.rs.score_max" in paths["shortterm"]
-    assert (
-        "shortterm.scoring.pattern.component_weights.slope20"
-        in paths["shortterm"]
-    )
-    assert (
-        "shortterm.scoring.pattern.ranges.slope20_cap"
-        in paths["shortterm"]
-    )
-    assert (
-        "shortterm.scoring.pattern.ranges.volume_partial_ratio"
-        in paths["shortterm"]
-    )
-    assert (
-        "shortterm.scoring.pattern.pattern_adjustments.TIGHT_BASE"
-        in paths["shortterm"]
-    )
-    assert (
-        "shortterm.scoring.quality.component_weights.atr"
-        in paths["shortterm"]
-    )
-    assert (
-        "shortterm.scoring.quality.ranges.gap20_ideal"
-        in paths["shortterm"]
-    )
+    assert shortterm and longterm
+    assert not any(path.startswith(("shortterm.scoring.rs.", "shortterm.scoring.pattern.")) for path in paths["shortterm"])
+    assert "shortterm.scoring.quality.component_weights.atr" in paths["shortterm"]
     assert "shortterm.scoring.final.outer_weights" in paths["shortterm"]
     assert "shortterm.trade.minimum_total_score" in paths["shortterm"]
     assert "anomaly.short_window_weights" in paths["shortterm"]

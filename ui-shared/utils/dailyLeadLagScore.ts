@@ -1,5 +1,5 @@
 export const DAILY_LEAD_LAG_SCORE_VERSION = "industry-lead-lag-daily-role-max-v1";
-export const CANDIDATE_SCORE_MODEL_VERSION = "candidate-four-factor-v1";
+export const CANDIDATE_SCORE_MODEL_VERSION = "candidate-four-factor-v2";
 
 export function hasCurrentCandidateScoreModel(row: { rs_scoring_version?: string | null; score_model_version?: string | null }) {
   return row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION

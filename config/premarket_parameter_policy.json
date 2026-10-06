@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
   "policy_key": "deployment-gpt-daily-applied-parameters-v4",
-  "score_model_version": "candidate-four-factor-v1",
+  "score_model_version": "candidate-four-factor-v2",
   "mode": "automatic",
   "public_default": true,
   "reference_equity_krw": 20000000,

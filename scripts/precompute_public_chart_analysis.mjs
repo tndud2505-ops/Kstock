@@ -85,7 +85,9 @@ for (const code of codes) {
       }
       detail = { schema_version: 1, algorithm_version: CLASSIC_PATTERN_VERSION,
         logic_sha256: input.logic_sha256, code, input_id: inputId, chart_sha256: chartHash,
-        windows, comparison: input.comparison_as_of ? computeChartComparison(chart.candles, input.comparison_as_of) : { ...computeChartComparison(undefined), status: "invalid", reason: "완료 거래일 기준 없음" }, events: [...events.values()], score_effect: "public_comparison_only" };
+        windows, comparison: input.comparisons?.[code]
+          ? { ...input.comparisons[code], score_effect: "public_comparison_only" }
+          : { ...computeChartComparison(undefined), status: "invalid", reason: "완료 거래일 공통 계산 자료 없음" }, events: [...events.values()], score_effect: "public_comparison_only" };
       index.receipt.computed += 1;
     }
     detail = { ...detail, facts, search_history: input.histories?.[code], scanner_as_of: index.scanner_as_of };

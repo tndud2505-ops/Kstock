@@ -66,7 +66,7 @@ _TOP_N_MIN = 1
 _TOP_N_MAX = 30
 _DEFAULT_TOP_N = 5
 _BASE_SCHEMA_VERSION = 5
-_SIMULATION_LOGIC_VERSION = "shortterm-pit-next-open-v2"
+_SIMULATION_LOGIC_VERSION = "shortterm-pit-chart-factors-v3"
 _RS_SCORING_VERSION = "industry-lead-lag-daily-role-max-v1"
 SHORTTERM_SIMULATION_LOGIC_VERSION = _SIMULATION_LOGIC_VERSION
 SHORTTERM_RS_SCORING_VERSION = _RS_SCORING_VERSION
@@ -376,6 +376,7 @@ def _slice_daily_history(
 
 
 def simulation_calculation_identity() -> str:
+    from shared.analysis.chart_factors import scoring_identity
     root = Path(__file__).resolve().parents[2]
     sources = {name: (root / name).read_text(encoding="utf-8") for name in (
         "domains/recommendation/simulation_service.py",
@@ -391,7 +392,7 @@ def simulation_calculation_identity() -> str:
         "shared/models/recommendation.py",
         "shared/models/scan.py",
     )}
-    return hashlib.sha256(json.dumps({"daily": calculation_identity(), "sources": sources},
+    return hashlib.sha256(json.dumps({"daily": calculation_identity(), "chart": scoring_identity(), "sources": sources},
                                     sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -513,6 +514,9 @@ def _custom_quality_score(row: ReplayRow, weights: dict[str, float]) -> float:
 
 
 def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _ScoreConfig) -> float:
+    from shared.analysis.chart_factors import SCORE_MODEL_VERSION
+    if row.score_model_version != SCORE_MODEL_VERSION:
+        raise ValueError("chart factor replay model mismatch; rebuild base")
     fractions = _normalize_weight_fractions(score_config.main_weights)
     if row.rs_gap is not None or row.similarity is not None:
         raise ValueError("daily lead/lag replay cannot contain legacy RS components")
@@ -529,9 +533,8 @@ def _simulation_entry_score(row: ReplayRow, meta: _SymbolMeta, score_config: _Sc
     )
     chart_type_score = _safe_float(row.chart_type_score)
     trend_structure_score = _safe_float(row.trend_structure_score)
-    if chart_type_score is None and trend_structure_score is None:
-        chart_type_score = 0.0
-        trend_structure_score = float(row.pattern_score or 0.0)
+    if chart_type_score is None or trend_structure_score is None:
+        raise ValueError("replay requires completed-session chart factors; rebuild its feature tape")
     return round(
         float(lead_lag_score if lead_lag_score is not None else (rs_score or 0.0)) * fractions["lead_lag"]
         + float(chart_type_score or 0.0) * fractions["chart_type"]
@@ -657,6 +660,8 @@ def _build_selected_candidates(
             continue
         for row in replay.rows:
             if not _is_recommendation_signal(row):
+                continue
+            if row.chart_type_score is None or row.trend_structure_score is None:
                 continue
             day_candidates = selected_by_date.setdefault(row.date, {})
             entry_score = round(
@@ -1103,13 +1108,15 @@ def _replay_row_payload(row: ReplayRow) -> dict[str, Any]:
         "low": round(float(row.low if row.low is not None else close), 4),
         "trade_setup": str(row.trade_setup or "none"),
         "trade_side": str(row.trade_side or ""),
-        "total_score": round(float(row.total_score or 0.0), 4),
+        "total_score": _safe_float(row.total_score),
         "pattern_score": round(float(row.pattern_score or 0.0), 4),
         "rs_score": _safe_float(row.rs_score),
         "lead_lag_score": _safe_float(row.lead_lag_score),
         "lead_lag_status": row.lead_lag_status,
         "chart_type_score": _safe_float(row.chart_type_score),
         "trend_structure_score": _safe_float(row.trend_structure_score),
+        "score_model_version": row.score_model_version,
+        "chart_factor_evidence": row.chart_factor_evidence,
         "rs_gap": _safe_float(row.rs_gap),
         "similarity": _safe_float(row.similarity),
         "quality_score": _safe_float(row.quality_score),
@@ -1276,7 +1283,7 @@ def _replay_row_from_payload(payload: dict[str, Any]) -> ReplayRow:
         trade_setup=str(payload.get("trade_setup") or "none"),
         trade_side=str(payload.get("trade_side") or ""),
         execution_status="",
-        total_score=float(payload.get("total_score") or 0.0),
+        total_score=_safe_float(payload.get("total_score")),
         pattern_score=float(payload.get("pattern_score") or 0.0),
         bullish_score=0.0,
         bearish_score=0.0,
@@ -1290,6 +1297,8 @@ def _replay_row_from_payload(payload: dict[str, Any]) -> ReplayRow:
         ),
         chart_type_score=_safe_float(payload.get("chart_type_score")),
         trend_structure_score=_safe_float(payload.get("trend_structure_score")),
+        score_model_version=payload.get("score_model_version"),
+        chart_factor_evidence=dict(payload.get("chart_factor_evidence") or {}),
         rs_gap=_safe_float(payload.get("rs_gap")),
         similarity=_safe_float(payload.get("similarity")),
         quality_score=_safe_float(payload.get("quality_score")),
@@ -1635,6 +1644,8 @@ def prepare_shortterm_simulation_base(
 ) -> dict[str, Any]:
     if (base_payload.get("meta") or {}).get("rs_scoring_version") != _RS_SCORING_VERSION:
         raise ValueError("daily lead-lag simulation model mismatch; rebuild base")
+    if (base_payload.get("meta") or {}).get("simulation_logic_version") != _SIMULATION_LOGIC_VERSION:
+        raise ValueError("chart factor simulation model mismatch; rebuild base")
     identity = (
         validate_shortterm_simulation_base_identity(base_payload)
         if validate_identity

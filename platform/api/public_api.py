@@ -313,6 +313,7 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "chart_type_score",
     "trend_structure_score",
     "score_model_version",
+    "chart_factor_evidence",
     "slope20",
     "slope60",
     "ma20_slope",
@@ -559,6 +560,11 @@ def _strip_public_placeholder_copy(value: Any) -> Any:
 def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
     repaired = _strip_private_public_keys(_repair_public_payload(item))
     row = {field: repaired.get(field) for field in _PUBLIC_SIGNAL_ROW_FIELDS if field in repaired}
+    if isinstance(row.get("chart_factor_evidence"), dict):
+        row["chart_factor_evidence"] = {key: value for key, value in row["chart_factor_evidence"].items()
+            if key in {"policy", "window", "asOf", "status", "reason", "chartScore", "trendScore",
+                       "input_id", "calculation_id", "score_model_version"}
+            and (value is None or isinstance(value, (str, int, float, bool)))}
     if "signal_reasons" in row and not isinstance(row["signal_reasons"], list):
         row["signal_reasons"] = []
     if "anomaly_risk_flags" in row and not isinstance(row["anomaly_risk_flags"], list):

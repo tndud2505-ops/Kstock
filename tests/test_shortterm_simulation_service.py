@@ -76,7 +76,11 @@ def _row(
     atr: float | None = 1.0,
     vol_ratio: float | None = 1.2,
 ) -> ReplayRow:
+    from tests.chart_factor_fixtures import factor_fields
     return ReplayRow(
+        **factor_fields(pattern_score, pattern_score, as_of=date),
+        lead_lag_score=rs_score,
+        lead_lag_status="waiting",
         date=date,
         close=close,
         open=open_price if open_price is not None else close,
@@ -691,7 +695,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
                         setup="breakout",
                         total_score=70.0,
                         group_key="semiconductor",
-                        rs_score=90.0,
+                        rs_score=95.0,
                         pattern_score=40.0,
                         quality_score=40.0,
                     ),

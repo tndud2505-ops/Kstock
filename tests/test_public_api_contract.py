@@ -153,6 +153,8 @@ class PublicApiContractTest(unittest.TestCase):
                 "trend_structure_score": 91.25,
                 "score_model_version": "candidate-four-factor-v1",
                 "account_id": "must-not-leak",
+                "chart_factor_evidence": {"status": "ok", "asOf": "20261006", "chartScore": 50,
+                                          "broker_debug": {"credential": "must-not-leak"}},
             }
         )
 
@@ -175,6 +177,7 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(row["trend_structure_score"], 91.25)
         self.assertEqual(row["score_model_version"], "candidate-four-factor-v1")
         self.assertNotIn("account_id", row)
+        self.assertEqual(row["chart_factor_evidence"], {"status": "ok", "asOf": "20261006", "chartScore": 50})
 
     def test_public_direct_signal_routes_keep_daily_rows_and_quarantine_non_daily_rows(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_daily_signal_payload", PUBLIC_API_PATH)

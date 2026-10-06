@@ -10,6 +10,7 @@ from typing import Any
 
 from domains.recommendation.scoring_logic_domain import compute_total_score
 from shared.config.presets import WEIGHT_PRESETS
+from shared.analysis.chart_factors import has_chart_factors
 from shared.models import RecommendationRowData
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json
 
@@ -27,7 +28,7 @@ def get_top_recommendations(
     snap = load_snapshot_json(path)
     if snap is None:
         return []
-    items = list(snap.items)
+    items = [row for row in snap.items if has_chart_factors(row) and row.total_score is not None]
     if preset and preset in WEIGHT_PRESETS:
         weights = WEIGHT_PRESETS[preset]
         for row in items:
@@ -75,7 +76,7 @@ def search_recommendations(
             continue
         if pattern and row.pattern_name != pattern:
             continue
-        if row.total_score < min_total_score:
+        if not has_chart_factors(row) or row.total_score is None or row.total_score < min_total_score:
             continue
         if signal_filter == "bullish" and row.signal_state != "BULLISH_CANDIDATE":
             continue
@@ -160,7 +161,8 @@ def _load_snapshot_meta_cached(
         "universe_fingerprint": universe_fingerprint,
         "row_scores": [
             [row.code, row.score_model_version, row.lead_lag_score, row.chart_type_score,
-             row.trend_structure_score, row.quality_score, row.ma20_slope, row.ma60_slope]
+             row.trend_structure_score, row.quality_score, row.ma20_slope, row.ma60_slope,
+             row.chart_factor_evidence]
             for row in sorted(snap.items, key=lambda item: item.code)
         ],
     }

@@ -1,5 +1,21 @@
 // Browser entrypoint: presentation and saved-result filtering, never detection.
-import { matchingPattern, PATTERN_LABELS, type PatternAnalysis, type PatternOptions, type PatternKind } from "./classicPatterns";
+import { matchingPattern, DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS, type PatternAnalysis, type PatternOptions, type PatternKind, type PatternObservation } from "./classicPatterns";
+
+/** Scored events remain visible independently of the user's recent-search window. */
+export function characteristicMatches(analysis: PatternAnalysis<PatternObservation> | undefined, options: PatternOptions) {
+  if (analysis?.status !== "ok") return [];
+  const matches = new Map<string, { match: PatternObservation; selected: boolean }>();
+  for (const match of analysis.matches) {
+    if (match.scoreContribution) matches.set(match.id, { match, selected: false });
+  }
+  for (const kind of new Set(analysis.matches.map(m => m.kind))) {
+    const selected = options.kind === kind || options.facts.includes(kind);
+    const match = matchingPattern(analysis, { ...DEFAULT_PATTERN_OPTIONS, lookback: options.lookback, recent: options.recent,
+      ...(selected ? options : {}), kind, volume: selected ? options.volume : false });
+    if (match) matches.set(match.id, { match, selected });
+  }
+  return [...matches.values()].sort((a, b) => Math.abs(b.match.scoreContribution ?? 0) - Math.abs(a.match.scoreContribution ?? 0));
+}
 
 export function patternChipLabel(kind: PatternKind, options: PatternOptions, shape = false) {
   return shape

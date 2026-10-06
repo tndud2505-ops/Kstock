@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from domains.recommendation.scoring_logic_domain import compute_chart_type_score, compute_quality_score
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION, has_chart_factors, compute_chart_factor_batch, factor_metadata, scoring_identity
 
 from domains.strategy_parameters.deployment_profile import (
     KST, WEIGHT_BOUNDS, _fingerprint, _validated_weights,
@@ -26,6 +26,32 @@ def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value) if math.isfinite(value) else None
+
+
+def rebuild_decision_snapshot(snapshot_bytes: bytes, bars: dict[str, list], *, now: datetime | None = None) -> bytes:
+    """Bootstrap a target-model proposal offline from trusted server daily bars.
+
+    This is proposal evidence only. It does not overwrite the runtime scan.
+    """
+    current = (now or datetime.now(KST)).astimezone(KST)
+    as_of = latest_completed_session_date(current)
+    snapshot = json.loads(snapshot_bytes)
+    rows = snapshot.get("rows", snapshot.get("items"))
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("missing deployment decision rows")
+    codes = [str(row.get("code") or "") for row in rows]
+    if len(set(codes)) != len(codes) or set(bars) != set(codes):
+        raise ValueError("deployment daily input membership mismatch")
+    factors = compute_chart_factor_batch(bars, as_of=as_of)
+    for row in rows:
+        result = factors[str(row["code"])]
+        # Lead/lag is reused only with its existing daily-model provenance.
+        if row.get("rs_scoring_version") != "industry-lead-lag-daily-role-max-v1":
+            raise ValueError("deployment decision scan has incompatible lead/lag model")
+        row.update(chart_type_score=result["chartScore"], trend_structure_score=result["trendScore"],
+                   chart_factor_evidence=factor_metadata(result), score_model_version=SCORE_MODEL_VERSION)
+    snapshot["deployment_input_snapshot_sha256"] = hashlib.sha256(snapshot_bytes).hexdigest()
+    return json.dumps(snapshot, allow_nan=False, separators=(",", ":")).encode()
 
 
 def build_decision_context(snapshot_bytes: bytes, *, now: datetime | None = None) -> dict[str, Any]:
@@ -55,20 +81,15 @@ def build_decision_context(snapshot_bytes: bytes, *, now: datetime | None = None
     codes = [str(row.get("code") or "") for row in rows if isinstance(row, dict)]
     if len(codes) != len(rows) or len(set(codes)) != len(codes) or not all(codes):
         raise ValueError("decision scan has missing or duplicate symbol identities")
-    # Old quality mixed moving-average distance into ATR/volume. Project the
-    # current semantics, rather than presenting that old score as new evidence.
-    projected_rows = []
-    for row in rows:
-        projected = dict(row)
-        projected["chart_type_score"] = compute_chart_type_score(row.get("pattern_name"))
-        atr, volume = _number(row.get("atr")), _number(row.get("vol_ratio"))
-        projected["quality_score"] = (compute_quality_score(
-            atr=atr, gap20=None, gap60=None, vol_ratio=volume)
-            if atr is not None or volume is not None else None)
-        if row.get("score_model_version") != "candidate-four-factor-v1":
-            projected["trend_structure_score"] = None
-        projected_rows.append(projected)
-    rows = projected_rows
+    if any(row.get("score_model_version") != SCORE_MODEL_VERSION for row in rows):
+        raise ValueError("decision data requires the current score model; rebuild from completed bars")
+    available = [row for row in rows if has_chart_factors(row)
+                 and str(row["chart_factor_evidence"]["asOf"]).replace("-", "") == reference.strftime("%Y%m%d")]
+    if not available:
+        raise ValueError("decision data has no usable current-model chart factors")
+    # Keep missing observations explicit in distributions, never project legacy scores.
+    rows = [{**row, "chart_type_score": None, "trend_structure_score": None}
+            if row not in available else row for row in rows]
 
     def describe(key: str, *, legacy: str | None = None) -> dict[str, Any]:
         values = sorted(value for row in rows if (value := _number(row.get(key, row.get(legacy)))) is not None)
@@ -112,7 +133,9 @@ def build_decision_context(snapshot_bytes: bytes, *, now: datetime | None = None
                 "quality": describe("quality_score"),
             },
         },
-        "data_status": {"scanned_at": scanned_at.isoformat(), "completed_session": True},
+        "data_status": {"scanned_at": scanned_at.isoformat(), "completed_session": True,
+                        "score_model_version": SCORE_MODEL_VERSION, "calculation_id": scoring_identity(),
+                        "chart_observed": len(available), "chart_unavailable": len(rows) - len(available)},
     }
 
 
@@ -121,7 +144,7 @@ def request_local_gpt_proposal(context: dict[str, Any], *, model: str | None = N
     executable = shutil.which("codex")
     if not executable:
         raise RuntimeError("local GPT executable is unavailable")
-    model = model or os.environ.get("KSTOCK_GPT_PROFILE_MODEL", "gpt-5.6-terra")
+    model = model or os.environ.get("KSTOCK_GPT_PROFILE_MODEL", "gpt-6-astra")
     if not model.startswith("gpt-"):
         raise ValueError("candidate profile generation requires a GPT model")
     schema = {
@@ -143,7 +166,8 @@ def request_local_gpt_proposal(context: dict[str, Any], *, model: str | None = N
         "Do not use account cash, holdings, orders, or outside information. Do not use tools. "
         "Use exactly lead_lag 30..55, chart_type 5..25, trend_structure 20..45, quality 10..25, "
         "each in 5-point steps, total exactly 100. Default 45/10/30/15 unless evidence justifies a modest change. "
-        "Chart type is category-only; trend is moving averages and price location; quality is ATR/volume only. "
+        "Chart evaluates pattern structure/direction/progress, trend evaluates confirmed highs/lows and support/resistance reactions. "
+        "Both are 0..100 with 50 neutral, not probabilities; overlapping evidence is not summed. Quality is ATR/volume only. "
         "Short-sale/lending is separate and live deduction stays zero. Explain 2-4 concise reasons in Korean.\n"
         + json.dumps(context, ensure_ascii=False, sort_keys=True)
     )
@@ -155,6 +179,7 @@ def request_local_gpt_proposal(context: dict[str, Any], *, model: str | None = N
                    "--skip-git-repo-check", "--sandbox", "read-only", "--model", model,
                    "--output-schema", str(schema_path), "--output-last-message", str(output_path),
                    "-c", 'web_search="disabled"', "--enable", "skip_host_skill_discovery"]
+        command.extend(["-c", 'model_reasoning_effort="xhigh"'])
         for feature in ("shell_tool", "apps", "plugins", "hooks", "multi_agent", "browser_use",
                         "computer_use", "image_generation", "skill_search", "code_mode", "goals"):
             command.extend(["--disable", feature])
@@ -173,7 +198,7 @@ def request_local_gpt_proposal(context: dict[str, Any], *, model: str | None = N
         not isinstance(item, str) or not item.strip() or len(item) > 1000 for item in rationale
     ):
         raise ValueError("local GPT rationale is invalid")
-    return {"schema_version": 1, "score_model_version": "candidate-four-factor-v1",
+    return {"schema_version": 1, "score_model_version": SCORE_MODEL_VERSION,
             "weights": response["weights"], "rationale": rationale,
             "uses_account_state": False, "orders_authorized": False, "generator_model": model}
 

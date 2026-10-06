@@ -1,5 +1,19 @@
 # KIWOM Strategy Catalog
 
+## October 7 superseding chart-factor integration
+
+The user subsequently authorized the shared chart/trend formula for server
+recommendations and BUY ranking after operational validation. The active target
+is `candidate-four-factor-v2`: one pure TS scorer, a Python completed-session
+batch/cache, and shared factors in scan, recommendation, replay and public export.
+The public artifact itself and browser weights have no execution authority.
+Legacy type-name and moving-average score formulas are removed from active ranking;
+setup classification remains entry context. Missing/stale factors remain unavailable,
+with no synthetic neutral fallback or old-formula reuse. Per-source GPT weight
+selection, account/risk/SELL safeguards and zero live short/loan deduction remain.
+Actual activation requires the guarded full handoff receipt, recorded in October7
+history. This supersedes the earlier public-only scope below.
+
 ## October 6 public chart comparison — implemented for local preview
 
 The server policy below remains unchanged. October7 the user approved one public

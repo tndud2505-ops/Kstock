@@ -70,6 +70,14 @@ ordinary owner's actual public_deploy completion afterwards.
 
 ## Four-factor release — operational
 
+October7 authorized migration targets `candidate-four-factor-v2`: canonical
+completed-session chart/trend factors replace old type/MA ranking. Initial bootstrap
+recomputes the latest private scan's chart vector from daily cache in the public-api
+service (no broker credentials), then uses the existing local GPT seal. Do not retain
+a v1 weight seal across this model transition. Linux/Windows source identities
+normalize line endings. No runtime activation is implied by a local proposal;
+the ordinary full handoff receipts and rollback gates below remain mandatory.
+
 The approved target has four services: public-api, trading-api, morning-pipeline,
 trading-scheduler. `public-research-scheduler` is retired. Earlier five-service,
 public replay and automatic weekly-weight passages below describe the old release.

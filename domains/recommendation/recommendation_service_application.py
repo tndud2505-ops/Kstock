@@ -9,13 +9,12 @@ from domains.recommendation.scoring_logic_domain import (
     QualityScoringParameters,
     TrendStructureScoringParameters,
     build_reason,
-    compute_chart_type_score,
     compute_quality_score,
     compute_total_score,
-    compute_trend_structure_score,
 )
 from domains.recommendation.trade_plan_logic_domain import build_trade_plan
 from shared.config.presets import WEIGHT_PRESETS
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION, has_chart_factors
 from shared.models import MainRowData, RecommendationRowData, RecommendationSnapshot, RecommendationWeights, TradePlan
 from domains.watchlist.watchlist_store_infra import WatchlistStore
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json, save_snapshot_json
@@ -110,19 +109,13 @@ class RecommendationService:
                 similarity=r.similarity,
                 parameters=self.quality_scoring_parameters,
             )
-            chart_type = compute_chart_type_score(
-                r.pattern_name,
-                parameters=self.chart_type_scoring_parameters,
-            )
-            trend_structure = compute_trend_structure_score(
-                slope20=r.ma20_slope,
-                slope60=r.ma60_slope,
-                gap20=r.gap20,
-                gap60=r.gap60,
-                pullback20=r.pullback20,
-                rebound20=r.rebound20,
-                parameters=self.trend_structure_scoring_parameters,
-            )
+            factors_available = has_chart_factors(r)
+            chart_type = r.chart_type_score if factors_available else None
+            trend_structure = r.trend_structure_score if factors_available else None
+            chart_metadata = dict(r.chart_factor_evidence)
+            if not factors_available:
+                chart_metadata.update(status="invalid", chartScore=None, trendScore=None,
+                                      reason=chart_metadata.get("reason") or "completed-session chart factors unavailable")
             lead_lag = float(r.rs_score or 0.0)
             anomaly_risk = (anomaly_risk_by_code or {}).get(str(r.code or "").strip(), {})
             anomaly_penalty = max(0.0, min(10.0, float(anomaly_risk.get("anomaly_risk_penalty") or 0.0)))
@@ -134,7 +127,7 @@ class RecommendationService:
                 weights=weights,
                 anomaly_risk_penalty=anomaly_penalty,
                 lead_lag_status=r.lead_lag_status,
-            )
+            ) if factors_available else None
             row = RecommendationRowData(
                 rank=0,
                 total_score=total,
@@ -152,6 +145,8 @@ class RecommendationService:
                 lead_lag_score=lead_lag,
                 chart_type_score=chart_type,
                 trend_structure_score=trend_structure,
+                score_model_version=SCORE_MODEL_VERSION,
+                chart_factor_evidence=chart_metadata,
                 rs_group_key=getattr(r, "rs_group_key", None),
                 is_watchlist=(r.code in watchlist_codes),
                 bullish_score=r.bullish_score,
@@ -247,7 +242,7 @@ class RecommendationService:
                 context_weakening_score=row.context_weakening_score,
                 market_risk_off_score=row.market_risk_off_score,
                 trade_setup=str(getattr(trade_plan, "trade_setup", "none")),
-            )
+            ) if total is not None else 0.0
             row.reason = build_reason(row)
             results.append(row)
 
@@ -258,7 +253,7 @@ class RecommendationService:
         elif signal_filter == "breakdown":
             results = [r for r in results if r.signal_state == "BREAKDOWN"]
 
-        results.sort(key=lambda r: r.total_score, reverse=True)
+        results.sort(key=lambda r: r.total_score if r.total_score is not None else -1.0, reverse=True)
         for i, r in enumerate(results, 1):
             r.rank = i
         return results

@@ -7,6 +7,7 @@ from collections import defaultdict
 from copy import deepcopy
 from itertools import product
 from typing import Any, Iterable
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION
 
 from domains.risk.premarket_parameter_policy import (
     load_premarket_parameter_config,
@@ -407,7 +408,7 @@ def _profile_constraints_hold(
             )
         ):
             return False
-        if profile.get("score_model_version") != "candidate-four-factor-v1":
+        if profile.get("score_model_version") != SCORE_MODEL_VERSION:
             return False
         pattern = profile.get("pattern_parameters")
         chart_type = profile.get("chart_type_parameters")
@@ -758,134 +759,7 @@ def build_shortterm_coordinate_profiles(
                     )
                 )
 
-    pattern_search = scoring["pattern"]["search"]
-    pattern_key_map = {
-        "slope20": "slope20_weight",
-        "slope60": "slope60_weight",
-        "gap20": "gap20_weight",
-        "gap60": "gap60_weight",
-        "pullback": "pullback_weight",
-        "rebound": "rebound_weight",
-        "atr": "atr_weight",
-        "volume": "volume_full_weight",
-    }
-    base_pattern_weights = {
-        key: float(scoring["pattern"]["defaults"]["component_weights"][key])
-        for key in pattern_key_map
-    }
-    for canonical_key, consumer_key in pattern_key_map.items():
-        for value in _values(pattern_search["component_weight"]):
-            mutated_weights = _normalized_component_mutation(
-                base_pattern_weights,
-                key=canonical_key,
-                value=value,
-            )
-
-            def apply_pattern(
-                profile: dict[str, Any],
-                values: dict[str, float] = mutated_weights,
-            ) -> None:
-                for name, weight in values.items():
-                    target = pattern_key_map[name]
-                    profile["pattern_parameters"][target] = weight
-                    if name == "volume":
-                        profile["pattern_parameters"][
-                            "volume_partial_weight"
-                        ] = round(weight * 0.6, 6)
-
-            profiles.append(
-                _with_mutation(
-                    base,
-                    mutation_path=(
-                        f"shortterm.scoring.pattern.component_weights.{canonical_key}"
-                    ),
-                    apply=apply_pattern,
-                )
-            )
-    for name, default_value in scoring["pattern"]["defaults"][
-        "pattern_adjustments"
-    ].items():
-        spec = (
-            pattern_search["positive_adjustment"]
-            if float(default_value) >= 0.0
-            else pattern_search["negative_adjustment"]
-        )
-        for value in _values(spec):
-            consumer_key = (
-                "mixed_ma_adjustment"
-                if name == "MA_MIXED"
-                else "pattern_adjustments"
-            )
-
-            def apply_adjustment(
-                profile: dict[str, Any],
-                pattern_name: str = name,
-                adjustment: float = value,
-                target: str = consumer_key,
-            ) -> None:
-                if target == "mixed_ma_adjustment":
-                    profile["pattern_parameters"][target] = adjustment
-                else:
-                    profile["pattern_parameters"][target][
-                        pattern_name
-                    ] = adjustment
-
-            profiles.append(
-                _with_mutation(
-                    base,
-                    mutation_path=(
-                        f"shortterm.scoring.pattern.pattern_adjustments.{name}"
-                    ),
-                    apply=apply_adjustment,
-                )
-            )
-
-    pattern_ranges = scoring["pattern"]["defaults"]["ranges"]
-    for name, default_value in pattern_ranges.items():
-        if name == "volume_partial_ratio":
-            for scale in _values(pattern_search["range_scale"]):
-                ratio = max(0.0, float(default_value) * scale)
-                profiles.append(
-                    _with_mutation(
-                        base,
-                        mutation_path=(
-                            "shortterm.scoring.pattern.ranges."
-                            "volume_partial_ratio"
-                        ),
-                        apply=lambda profile, item=ratio: profile[
-                            "pattern_parameters"
-                        ].update(
-                            {
-                                "volume_partial_weight": round(
-                                    float(
-                                        profile["pattern_parameters"][
-                                            "volume_full_weight"
-                                        ]
-                                    )
-                                    * item,
-                                    6,
-                                )
-                            }
-                        ),
-                    )
-                )
-            continue
-        for scale in _values(pattern_search["range_scale"]):
-            delta_base = max(1.0, abs(float(default_value)))
-            mutated = (
-                float(default_value) * scale
-                if float(default_value) != 0.0
-                else (scale - 1.0) * delta_base
-            )
-            profiles.append(
-                _with_mutation(
-                    base,
-                    mutation_path=f"shortterm.scoring.pattern.ranges.{name}",
-                    apply=lambda profile, key=name, item=mutated: profile[
-                        "pattern_parameters"
-                    ].update({key: round(item, 6)}),
-                )
-            )
+    # Chart and trend internals are the shared fixed policy. Search only their outer weights.
 
     quality_search = scoring["quality"]["search"]
     quality_key_map = {

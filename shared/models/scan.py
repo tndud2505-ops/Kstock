@@ -85,6 +85,7 @@ class MainRowData:
     trend_structure_score: float | None = None
     quality_score: float | None = None
     score_model_version: str | None = None
+    chart_factor_evidence: dict = field(default_factory=dict)
     rs_scoring_version: str | None = None
     lead_lag_status: str | None = None
     lead_lag_days: int | None = None

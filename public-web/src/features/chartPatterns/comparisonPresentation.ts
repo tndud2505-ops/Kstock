@@ -40,6 +40,7 @@ export function comparisonAnalysis(c?: ChartComparison): PatternAnalysis {
     const end = typeof e.raw.terminalAt === "string" ? e.raw.terminalAt : e.signalDate;
     const stage = e.bucket !== "pattern" && !["failed", "expired"].includes(e.phase) ? "structure" : e.phase === "maintained" || e.phase === "near" || e.phase === "reacted" ? "structure" : e.phase;
     return [{ ...shape, id: e.id, kind: e.kind as PatternKind, stage, comparisonState: evidenceState(e),
+      scoreContribution: e.selected ? e.contribution ?? 0 : 0,
       direction: e.direction > 0 ? "up" : e.direction < 0 ? "down" : "neutral", asOf: c.asOf!,
       startDate: shape.trace[0]?.date ?? e.knownAt, knownAt: e.knownAt, eventDate: end > e.knownAt ? end : e.knownAt,
       barsAgo: Number(e.raw.eventAge ?? e.raw.signalAge ?? 0), breakoutDate: e.breakoutDate, volumeRatio: e.volumeRatio,

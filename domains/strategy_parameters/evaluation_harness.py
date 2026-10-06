@@ -693,85 +693,25 @@ def _market_strength_weight_evidence(
 
 
 def _short_component_scores(
-    row: dict[str, Any],
-    profile: dict[str, Any],
-) -> tuple[float, float, float]:
-    rs_score = _number(row.get("rs_score"))
-    model = profile.get("rs_scoring_version")
-    if model and row.get("rs_scoring_version") != model:
+    row: dict[str, Any], profile: dict[str, Any],
+) -> tuple[float, float, float, float]:
+    from shared.analysis.chart_factors import SCORE_MODEL_VERSION
+    from domains.recommendation.scoring_logic_domain import resolve_lead_lag_score
+    from domains.recommendation.scoring_logic_domain import compute_quality_score
+    if row.get("score_model_version") != SCORE_MODEL_VERSION:
+        raise ValueError("training requires completed-session chart factors; rebuild observations")
+    from domains.rs.daily_lead_lag_score import DAILY_LEAD_LAG_SCORE_VERSION
+    if row.get("rs_scoring_version") != (profile.get("rs_scoring_version") or DAILY_LEAD_LAG_SCORE_VERSION):
         raise ValueError("training row and profile scoring models do not match")
-    if model and (row.get("rs_gap") is not None or row.get("similarity") is not None):
+    if row.get("rs_gap") is not None or row.get("similarity") is not None:
         raise ValueError("daily lead-lag row contains legacy RS components")
-    if row.get("rs_gap") is not None and row.get("similarity") is not None:
-        from domains.rs.rs_logic_domain import compute_rs_follow_score
-
-        rs_parameters = (
-            profile.get("rs_parameters")
-            if isinstance(profile.get("rs_parameters"), dict)
-            else {}
-        )
-        rs_score = compute_rs_follow_score(
-            rs_gap=_number(row.get("rs_gap")),
-            similarity=_number(row.get("similarity")),
-            trend_score=_number(row.get("trend_score")),
-            is_leader=bool(row.get("is_leader")),
-            gap_weight=_number(rs_parameters.get("gap_weight"), 70.0),
-            similarity_weight=_number(
-                rs_parameters.get("similarity_weight"),
-                30.0,
-            ),
-            score_max=_number(rs_parameters.get("score_max"), 100.0),
-        )
-
-    pattern_score = _number(row.get("pattern_score"))
-    pattern_inputs = (
-        "pattern_name",
-        "ma_status",
-        "slope20",
-        "slope60",
-        "gap_ma20_pct",
-        "gap_ma60_pct",
-        "atr",
-        "pullback_from_20d_high_pct",
-        "rebound_from_20d_low_pct",
-        "vol_ratio_5_20",
-    )
-    if all(row.get(key) is not None for key in pattern_inputs):
-        from domains.scan.analysis_logic_domain import score_pattern
-
-        pattern_score = score_pattern(
-            pattern_name=str(row["pattern_name"]),
-            ma_status=str(row["ma_status"]),
-            slope20=_number(row["slope20"]),
-            slope60=_number(row["slope60"]),
-            gap_ma20_pct=_number(row["gap_ma20_pct"]),
-            gap_ma60_pct=_number(row["gap_ma60_pct"]),
-            atr=_number(row["atr"]),
-            pullback_from_20d_high_pct=_number(
-                row["pullback_from_20d_high_pct"]
-            ),
-            rebound_from_20d_low_pct=_number(
-                row["rebound_from_20d_low_pct"]
-            ),
-            vol_ratio_5_20=_number(row["vol_ratio_5_20"]),
-            parameters=profile.get("pattern_parameters"),
-        )
-
-    quality_score = _number(row.get("quality_score"))
-    quality_inputs = ("atr", "gap20", "gap60", "vol_ratio")
-    if all(row.get(key) is not None for key in quality_inputs):
-        from domains.recommendation.scoring_logic_domain import (
-            compute_quality_score,
-        )
-
-        quality_score = compute_quality_score(
-            atr=_number(row["atr"]),
-            gap20=_number(row["gap20"]),
-            gap60=_number(row["gap60"]),
-            vol_ratio=_number(row["vol_ratio"]),
-            parameters=profile.get("quality_parameters"),
-        )
-    return float(rs_score), float(pattern_score), float(quality_score)
+    chart, trend = row.get("chart_type_score"), row.get("trend_structure_score")
+    if chart is None or trend is None:
+        raise ValueError("training chart factors are unavailable")
+    lead = resolve_lead_lag_score(row.get("lead_lag_score", row.get("rs_score")), row.get("lead_lag_status"))
+    quality = compute_quality_score(atr=row.get("atr"), gap20=None, gap60=None,
+                                    vol_ratio=row.get("vol_ratio"), parameters=profile.get("quality_parameters")) if "atr" in row or "vol_ratio" in row else _number(row.get("quality_score"))
+    return float(lead or 0), float(chart), float(trend), float(quality)
 
 
 def _anomaly_score(
@@ -928,15 +868,14 @@ def _public_shortterm_query_from_profile(
         ),
         "score_preset": "custom",
         "score_weights": {
-            "rs": _number(outer.get("rs"), 50.0),
-            "chart": _number(outer.get("pattern"), 35.0),
+            "lead_lag": _number(outer.get("lead_lag"), 45.0),
+            "chart_type": _number(outer.get("chart_type"), 10.0),
+            "trend_structure": _number(outer.get("trend_structure"), 30.0),
             "quality": _number(outer.get("quality"), 15.0),
         },
         "quality_weights": {
-            "atr": _number(quality.get("atr_weight"), 25.0),
-            "gap20": _number(quality.get("gap20_weight"), 25.0),
-            "gap60": _number(quality.get("gap60_weight"), 25.0),
-            "vol_ratio": _number(quality.get("volume_weight"), 25.0),
+            "atr": _number(quality.get("atr_weight"), 55.0),
+            "vol_ratio": _number(quality.get("volume_weight"), 45.0),
         },
         "rs_score_parameters": {
             "gap_weight": _number(rs.get("gap_weight"), 70.0),
@@ -1229,7 +1168,7 @@ def evaluate_shortterm_profile(
 ) -> dict[str, Any]:
     weights = _normalized_weights(
         profile.get("outer_weights"),
-        ("rs", "pattern", "quality"),
+        ("lead_lag", "chart_type", "trend_structure", "quality"),
     )
     max_penalty = max(0.0, min(10.0, _number(profile.get("max_penalty"), 10.0)))
     minimum_score = _number(profile.get("minimum_total_score"), 55.0)
@@ -1270,6 +1209,8 @@ def evaluate_shortterm_profile(
         for row in grouped[session]:
             if row.get("tradable") is False or row.get("data_ready") is False:
                 continue
+            if row.get("chart_type_score") is None or row.get("trend_structure_score") is None:
+                continue
             if enforce_execution:
                 status = str(row.get("execution_status") or "NOW").strip().upper()
                 if status == "WAIT" and abs(
@@ -1281,13 +1222,14 @@ def evaluate_shortterm_profile(
                 if _number(row.get("risk_reward"), 0.0) < minimum_rr:
                     continue
             anomaly_score = _anomaly_score(row, profile)
-            rs_score, pattern_score, quality_score = _short_component_scores(
+            rs_score, chart_score, trend_score, quality_score = _short_component_scores(
                 row,
                 profile,
             )
             total_score = (
-                rs_score * weights["rs"]
-                + pattern_score * weights["pattern"]
+                rs_score * weights["lead_lag"]
+                + chart_score * weights["chart_type"]
+                + trend_score * weights["trend_structure"]
                 + quality_score * weights["quality"]
                 - anomaly_score / 100.0 * max_penalty
             )

@@ -7,10 +7,8 @@ from typing import Mapping
 import pandas as pd
 
 from domains.recommendation.scoring_logic_domain import (
-    compute_chart_type_score,
     compute_quality_score,
     compute_total_score,
-    compute_trend_structure_score,
 )
 from domains.recommendation.trade_plan_logic_domain import build_trade_plan
 from domains.scan.analysis_logic_domain import analyze_collected
@@ -21,6 +19,7 @@ from domains.scan.signal_logic_domain import (
     decide_signal_state,
 )
 from shared.models import CollectedSymbolData, MainRowData, RecommendationWeights, SymbolMeta
+from shared.analysis.chart_factors import compute_chart_factor_batch, SCORE_MODEL_VERSION, factor_metadata
 from .strategy_fixture_utils import load_fixture_df, normalize_daily_df
 
 
@@ -33,7 +32,7 @@ class ReplayRow:
     trade_setup: str
     trade_side: str
     execution_status: str
-    total_score: float
+    total_score: float | None
     pattern_score: float
     bullish_score: float
     bearish_score: float
@@ -46,6 +45,8 @@ class ReplayRow:
     lead_lag_status: str | None = None
     chart_type_score: float | None = None
     trend_structure_score: float | None = None
+    score_model_version: str | None = None
+    chart_factor_evidence: dict = field(default_factory=dict)
     gap20: float | None = None
     gap60: float | None = None
     slope20: float | None = None
@@ -181,6 +182,10 @@ def replay_dataframe(
         return ReplayResult(code=code, name=name, rows=rows)
 
     weights = RecommendationWeights()
+    windows = {str(normalized["date"].iloc[i]): normalized.iloc[:i + 1]
+               for i in range(max(20, warmup_bars), len(normalized))
+               if target_sessions is None or str(normalized["date"].iloc[i]) in target_sessions}
+    factors = compute_chart_factor_batch(windows, as_of={day: day for day in windows})
     for index in range(max(20, warmup_bars), len(normalized)):
         replay_date = str(normalized["date"].iloc[index])
         if target_sessions is not None and replay_date not in target_sessions:
@@ -237,15 +242,9 @@ def replay_dataframe(
             vol_ratio=row.vol_ratio,
             similarity=row.similarity,
         )
-        chart_type_score = compute_chart_type_score(row.pattern_name)
-        trend_structure_score = compute_trend_structure_score(
-            slope20=row.ma20_slope,
-            slope60=row.ma60_slope,
-            gap20=row.gap20,
-            gap60=row.gap60,
-            pullback20=row.pullback20,
-            rebound20=row.rebound20,
-        )
+        daily_factors = factors[replay_date]
+        chart_type_score = daily_factors["chartScore"]
+        trend_structure_score = daily_factors["trendScore"]
         total_score = compute_total_score(
             lead_lag_score=point_in_time_rs_score,
             chart_type_score=chart_type_score,
@@ -280,6 +279,8 @@ def replay_dataframe(
                 lead_lag_status=point_in_time_lead_lag_status,
                 chart_type_score=chart_type_score,
                 trend_structure_score=trend_structure_score,
+                score_model_version=SCORE_MODEL_VERSION,
+                chart_factor_evidence=factor_metadata(daily_factors),
                 gap20=row.gap20,
                 gap60=row.gap60,
                 slope20=row.slope20,

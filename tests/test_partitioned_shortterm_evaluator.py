@@ -31,7 +31,7 @@ def _identity(codes: list[str]) -> dict:
         "membership_fingerprint": _fingerprint(codes),
         "universe_count": len(codes),
         "schema_version": 5,
-        "simulation_logic_version": "shortterm-public-simulation-v3",
+        "simulation_logic_version": "shortterm-pit-chart-factors-v3",
         "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
         "universe_id": "common-tradable-core",
     }
@@ -53,7 +53,7 @@ def _simulation_meta(codes: list[str], sessions: list[str]) -> dict:
     count = len(codes) * len(sessions)
     return {
         "base_id": "a" * 64,
-        "simulation_logic_version": "shortterm-public-simulation-v3",
+        "simulation_logic_version": "shortterm-pit-chart-factors-v3",
         "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
         "universe_id": "common-tradable-core",
         "universe_count": len(codes),
@@ -79,6 +79,7 @@ def _simulation_meta(codes: list[str], sessions: list[str]) -> dict:
 
 
 def _row(session: str, code: str, day: int) -> dict:
+    from tests.chart_factor_fixtures import factor_fields
     rank = int(code)
     rs_gap = {1: 95.0, 4: 94.0}.get(rank, 20.0 - rank)
     open_price = 100.0 + day + rank / 100.0
@@ -89,6 +90,9 @@ def _row(session: str, code: str, day: int) -> dict:
         "high": open_price + 2.0,
         "low": open_price - 1.0,
         "close": open_price + 1.0,
+        **factor_fields(60, 60, as_of=session),
+        "lead_lag_score": rs_gap,
+        "lead_lag_status": "waiting",
         "total_score": 70.0,
         "pattern_score": 60.0,
         "rs_score": rs_gap,

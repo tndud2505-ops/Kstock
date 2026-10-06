@@ -446,7 +446,9 @@ def test_scan_service_forwards_explicit_rs_leader_contract() -> None:
 
 
 def test_recommendation_service_forwards_quality_scoring_parameters() -> None:
+    from tests.chart_factor_fixtures import factor_fields
     row = MainRowData(
+        **factor_fields(),
         code="000001",
         name="Parameter Test",
         group_key="test",
@@ -571,7 +573,7 @@ def test_new_total_never_promotes_legacy_compound_pattern_score() -> None:
     assert compute_total_score(
         lead_lag_score=0, pattern_score=100, quality_score=0,
         weights=RecommendationWeights(),
-    ) == 0
+    ) is None
 
 
 def test_four_factor_snapshot_roundtrip_preserves_trend_inputs() -> None:
@@ -623,12 +625,9 @@ def test_four_factor_snapshot_roundtrip_preserves_trend_inputs() -> None:
         "recent_large_drop_pct_60d",
     ):
         assert getattr(restored, field_name) == getattr(row, field_name)
-    assert restored.score_model_version == "candidate-four-factor-v1"
-    assert restored.trend_structure_score == compute_trend_structure_score(
-        slope20=restored.ma20_slope, slope60=restored.ma60_slope,
-        gap20=restored.gap20, gap60=restored.gap60,
-        pullback20=restored.pullback20, rebound20=restored.rebound20,
-    )
+    assert restored.score_model_version == "candidate-four-factor-v2"
+    assert restored.trend_structure_score is None
+    assert restored.total_score is None
     assert row.score_model_version == restored.score_model_version
     assert row.chart_type_score == restored.chart_type_score
 

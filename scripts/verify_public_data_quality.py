@@ -391,6 +391,8 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
     if total_scanned != len(rows):
         raise QualityError(f"scan total_scanned mismatch: {total_scanned} != {len(rows)}")
     codes = _codes_from_rows(rows, "scan.rows")
+    from scripts.market_data_lifecycle import latest_completed_session_date
+    chart_session = latest_completed_session_date(scanned_at)
     for index, row in enumerate(rows):
         forbidden = sorted(FORBIDDEN_PUBLIC_TRADING_FIELDS.intersection(row))
         if forbidden:
@@ -400,7 +402,24 @@ def _validate_scan(scan: Any, expected_count: int, min_rows: int, *, strict_fres
         missing = sorted(REQUIRED_SCAN_FIELDS - set(row))
         if missing:
             raise QualityError(f"scan.rows[{index}] missing fields: {', '.join(missing)}")
+        if row.get("score_model_version") == "candidate-four-factor-v2":
+            evidence = row.get("chart_factor_evidence")
+            if not isinstance(evidence, dict):
+                raise QualityError(f"scan.rows[{index}] missing chart provenance")
+            if row.get("chart_type_score") is not None or row.get("trend_structure_score") is not None:
+                if (evidence.get("status") != "ok"
+                    or str(evidence.get("asOf") or "").replace("-", "") != chart_session
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(evidence.get("calculation_id") or ""))
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(evidence.get("input_id") or ""))):
+                    raise QualityError(f"scan.rows[{index}] invalid chart provenance")
+                for field, source in (("chart_type_score", "chartScore"), ("trend_structure_score", "trendScore")):
+                    if abs(_finite_number(row.get(field), field) - _finite_number(evidence.get(source), source)) > 0.0001:
+                        raise QualityError(f"scan.rows[{index}] chart evidence score mismatch")
         for field in ("total_score", "rs_score", "lead_lag_score", "chart_type_score", "trend_structure_score", "quality_score", "pattern_score"):
+            if field in {"total_score", "chart_type_score", "trend_structure_score"} and row[field] is None:
+                if row.get("score_model_version") != "candidate-four-factor-v2" or not isinstance(row.get("chart_factor_evidence"), dict):
+                    raise QualityError(f"scan.rows[{index}] missing score provenance")
+                continue
             score = _finite_number(row[field], f"scan.rows[{index}].{field}")
             if score < 0 or score > 100:
                 raise QualityError(f"scan.rows[{index}].{field} is outside 0..100")
@@ -458,6 +477,10 @@ def _validate_detail(path: Path, scan_row: dict[str, Any], scanner_time: datetim
         if str(payload.get(field)) != str(scan_row.get(field)):
             raise QualityError(f"stock detail mismatch code={code} field={field}")
     for field in ("total_score", "rs_score", "lead_lag_score", "chart_type_score", "trend_structure_score", "quality_score", "pattern_score"):
+        if field in {"total_score", "chart_type_score", "trend_structure_score"} and scan_row.get(field) is None:
+            if payload.get(field) is not None:
+                raise QualityError(f"stock detail missing-score mismatch code={code} field={field}")
+            continue
         left = _finite_number(payload.get(field), f"{path}.{field}")
         right = _finite_number(scan_row.get(field), f"scan[{code}].{field}")
         if abs(left - right) > 1e-6:
@@ -1064,7 +1087,10 @@ def _validate_scan_weight_application(
             2,
         )
         actual_total = float(row.get("total_score") or 0.0)
-        if abs(actual_total - expected_total) > 0.001:
+        missing_chart = row.get("chart_type_score") is None or row.get("trend_structure_score") is None
+        if missing_chart and row.get("total_score") is not None:
+            raise QualityError(f"scan.rows[{index}] fabricated a total for missing chart factors")
+        if not missing_chart and abs(actual_total - expected_total) > 0.001:
             raise QualityError(f"scan.rows[{index}].total_score does not use the effective runtime profile")
 
         expected_reason = _expected_reason(row)

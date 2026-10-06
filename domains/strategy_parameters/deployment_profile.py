@@ -151,6 +151,13 @@ def validate_deployment_score_profile(
             "market_strength", "industry_breadth", "candidate_distribution", "data_status",
         } or context.get("data_status", {}).get("completed_session") is not True:
             raise ValueError("deployment score profile decision data contract is invalid")
+        from shared.analysis.chart_factors import SCORE_MODEL_VERSION, scoring_identity
+        data_status = context["data_status"]
+        if (data_status.get("score_model_version") != SCORE_MODEL_VERSION
+                or data_status.get("calculation_id") != scoring_identity()
+                or not isinstance(data_status.get("chart_observed"), int)
+                or data_status["chart_observed"] <= 0):
+            raise ValueError("deployment score profile chart calculation identity mismatch")
     _validated_weights(payload.get("weights"))
     if payload.get("uses_account_state") is not False or payload.get("orders_authorized") is not False:
         raise ValueError("deployment score profile safety boundary is invalid")

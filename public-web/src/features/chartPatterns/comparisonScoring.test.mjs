@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { buildSync } from "esbuild";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bars, fixtures, w } from "./chartPatternFixtures.mjs";
+import { bars, fixtures, w, flip } from "./chartPatternFixtures.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 async function compile(file) {
   const b = buildSync({ entryPoints: [resolve(here, file)], bundle: true, write: false, platform: "node", format: "esm" });
@@ -12,6 +12,7 @@ async function compile(file) {
 const api = await compile("comparisonScoring.ts"), geometry = await compile("classicPatterns.ts"), registry = await compile("evidenceRegistry.ts");
 const settings = await compile("../../../../ui-shared/utils/publicParameterSettings.ts");
 const presentation = await compile("comparisonPresentation.ts");
+const characteristics = await compile("patternPresentation.ts");
 const candidate = (data, kind) => {
   const matches = []; geometry.collectGeometryCandidates(data, c => { if (c.kind === kind) matches.push(c); });
   assert.ok(matches.length, kind); return matches.at(-1);
@@ -76,6 +77,45 @@ test("flag rollback ends the forming event even while inside its descending chan
     points: [ [10, 130, "high"], [12, 118, "low"], [13, 127, "high"], [14, 116, "low"] ].map(([i, price, side]) => ({ i, price, side, known: i + 2 })) };
   const e = api.evaluateCandidate(data, c);
   assert.equal(e.phase, "failed"); assert.equal(Math.abs(e.contribution), 0); assert.equal(e.breakoutDate, null);
+});
+test("a pre-break correction-extremum close breach ends both flag directions permanently", () => {
+  for (const kind of ["bull_flag", "bear_flag"]) {
+    let data = fixtures.bull_flag.map(b => ({ ...b }));
+    data[105] = { ...data[105], open: 118.7, close: 118.7, high: 118.8, low: 118.6 };
+    if (kind === "bear_flag") data = flip(data);
+    const candidates = [];
+    geometry.collectGeometryCandidates(data.slice(0, 105), c => { if (c.kind === kind) candidates.push(c); });
+    const c = candidates.find(c => c.points.at(-1).i === 102);
+    assert.ok(c);
+    const before = api.evaluateCandidate(data.slice(0, 105), c);
+    assert.equal(before.phase, "forming");
+    for (const prefix of [data.slice(0, 106), data]) {
+      const e = api.evaluateCandidate(prefix, c);
+      assert.equal(e.phase, "failed"); assert.equal(e.score, 50);
+      assert.equal(e.breakoutDate, null); assert.equal(e.raw.terminalAt, data[105].date);
+    }
+  }
+});
+test("support and resistance reactions remain valid through recognition day +20", () => {
+  const source = bars([[0, 102], [12, 102], [13, 100], [14, 101.8], [32, 101.8]], 33);
+  for (const sign of [1, -1]) {
+    const data = sign === 1 ? source : flip(source), price = sign === 1 ? 100 : 200, side = sign === 1 ? "low" : "high";
+    const level = { first: { i: 2, price, known: 5, side }, second: { i: 8, price, known: 11, side }, sign };
+    for (const age of [19, 20, 21]) {
+      const e = api.evaluateLevel(data.slice(0, 12 + age), level, Array(40).fill(2));
+      assert.equal(e.phase, age <= 20 ? "reacted" : "expired");
+      assert.ok(Math.abs(e.contribution - (age <= 20 ? sign * 18 : 0)) < 1e-8);
+    }
+  }
+});
+test("older selected score evidence remains a characteristic without widening search", () => {
+  const base = api.evaluateCandidate(w, candidate(w, "double_bottom"));
+  const c = { status: "ok", asOf: w.at(-1).date, evidence: [{ ...base, selected: true, contribution: 15, raw: { ...base.raw, eventAge: 13 } }] };
+  const analysis = presentation.comparisonAnalysis(c), options = { ...geometry.DEFAULT_PATTERN_OPTIONS, kind: "double_bottom", recent: 10 };
+  assert.equal(geometry.matchingPattern(analysis, options), null);
+  const shown = characteristics.characteristicMatches(analysis, options);
+  assert.equal(shown.length, 1); assert.equal(shown[0].match.id, base.id);
+  assert.equal(shown[0].match.scoreContribution, 15); assert.equal(shown[0].selected, false);
 });
 test("target reached before recognition is first exposed as terminal, not a backdated signal", () => {
   const c = candidate(w, "double_bottom"), data = w.map(b => ({ ...b }));

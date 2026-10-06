@@ -1,5 +1,23 @@
 # KIWOM AI Context
 
+## October 7 superseding approval — shared server chart factors
+
+After the public release, the user explicitly authorized operational review and
+full guarded deployment of the same chart/trend formula into server recommendations
+and BUY ranking. `shared/analysis/chart_factors.py` calls the pure TypeScript engine
+once per batch, from 120 completed daily candles. Model `candidate-four-factor-v2`
+replaces the active legacy chart-type/MA score paths. Missing, stale or mismatched
+factors cannot enter BUY ranking. Existing setup context, order/risk/SELL safeguards
+remain independent. Public JSON keeps `public_comparison_only`; browser sliders
+cannot alter the sealed source-deployment profile. The existing daily schedules
+compute factors automatically; each source release selects bounded outer weights.
+Policy `chart-comparison-v3` fixes pre-break flag correction-extreme failure and
+keeps level responses valid through day20. Scored characteristics are visible even
+outside the recent-search window; opposing dated evidence is intentionally netted.
+Implementation/testing and actual deployment receipts are separate in
+`docs/daily_history/2026-10-07.md`. The older public-only paragraphs below describe
+the first release and are superseded for this subsequently authorized server work.
+
 ## October 6 chart comparison — public preview implementation
 
 The user approved an extensible public-only comparison replacing the two browser
