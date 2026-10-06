@@ -19,6 +19,15 @@ and Gateway processes stay outside this site.
 
 ## Site Structure
 
+### Search condition count excludes ranking settings (2026-10-06)
+
+Stored user-score preferences do not appear as a search-condition chip or add
+to the applied-condition count. The existing user-score heading and shared
+parameter panel still expose the active ranking basis and durable reset.
+Search reset appears for actual conditions or a sort different from the active
+score basis's default descending order. Score calculations, stored weights,
+sorting and URL-restored search criteria are unchanged.
+
 ### Mobile chart space and progressive startup (2026-10-06)
 
 Mobile chart axes reserve at least 52px for full KRW prices, expanding with the

@@ -36,7 +36,6 @@ import {
   DEFAULT_CHART_TYPE_SCORES,
   DEFAULT_MAIN_WEIGHTS,
   DEFAULT_QUALITY_WEIGHTS,
-  USER_SCORE_PRESETS,
   createDefaultUserScoreState,
   effectiveLeadLagScore,
   normalizeChartTypeScores,
@@ -1116,26 +1115,6 @@ export function ScannerPage() {
       key: `event-${index}`, label: eventRuleLabel(rule), sourceLabel: "이벤트", tone: "comparison" as const,
       clear: () => setEventRules((prev) => prev.filter((candidate) => candidate !== rule)),
     })),
-    userScore.customActive
-      ? {
-          key: "user-score",
-          label: `사용자 기준 점수: ${USER_SCORE_PRESETS.find((item) => item.value === userScore.preset)?.label || "직접 조정"}`,
-          sourceLabel: "점수 설정",
-          tone: "score" as const,
-          clear: () => {
-            setUserScore((prev) => ({
-              ...createDefaultUserScoreState(
-                baselineWeights,
-                baselineQualityWeights,
-                baselineChartTypeScores,
-              ),
-              panelOpen: prev.panelOpen,
-            }));
-            setSortBy("total_score");
-            setSortDirection("desc");
-          },
-        }
-      : null,
   ].filter((chip): chip is ActiveFilterChip => Boolean(chip));
   const hasResettableState = Boolean(
     query.trim() ||
@@ -1147,9 +1126,8 @@ export function ScannerPage() {
       metricRules.length ||
       comparisonRules.length ||
       eventRules.length ||
-      sortBy !== "total_score" ||
-      sortDirection !== "desc" ||
-      userScore.customActive,
+      sortBy !== (userScore.customActive ? "user_score" : "total_score") ||
+      sortDirection !== "desc",
   );
   const scannerEmptyDescription = snapshotQuery.isLoading
     ? "데이터를 불러오는 중입니다."
