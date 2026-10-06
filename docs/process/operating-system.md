@@ -545,6 +545,22 @@ Use stronger checks for code, UI, contracts, or trading behavior:
 
 ## Handoff Contract
 
+### Automatic Operational Delegation
+
+The user's 2026-10-07 instruction makes delegation the default for routine,
+already-authorized deployment execution and waits. A supporting agent may run
+the exact existing deployment command after the primary has reviewed its target,
+sealed artifact and recovery path. This bounded execution is authorized; general
+implementation or strategy changes still belong to the primary.
+
+Use one owner for each job. Supply a durable log/status/receipt path as well as
+any session ID, since session handles may not be shared or survive interruption.
+For an existing job, assign read-only supervision and never launch another copy.
+The worker returns completion or an actionable failure without autonomously
+changing targets, bypassing a gate, retrying a deployment or expanding authority.
+The primary continues independent work and verifies the actual final receipt.
+After interruption, reconcile the remote job and recovery state before retrying.
+
 When assigning a subagent, use:
 
 ```text

@@ -191,6 +191,18 @@ For these requests:
 
 ## Handoff Contract
 
+### Automatic deployment and waiting delegation
+
+- Delegate routine, already-authorized deployment commands and long-running job
+  supervision automatically to a supporting agent. This is the user's standing
+  task-scoped authorization for that bounded operational execution.
+- Give one agent the reviewed command, exact target/artifact, existing recovery
+  path and completion receipt. Do not run or restart the same job in parallel.
+- Keep implementation, strategy changes, recovery decisions and independent
+  final verification with the primary agent. Delegation does not authorize a new
+  release target, broader trading permissions or bypassing deployment gates.
+- See `docs/process/operating-system.md#automatic-operational-delegation`.
+
 When handing work to another agent or future session, include:
 
 ```text
