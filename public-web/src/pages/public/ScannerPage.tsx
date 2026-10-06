@@ -1496,7 +1496,7 @@ export function ScannerPage() {
             const sortMetric = sortBy === "rs_score" ? rsDisplayScoreByCode.get(row.code)
               : sortBy === "chart_type_score" ? chartTypeScoreByCode.get(row.code)
               : sortBy === "quality_score" ? qualityScoreByCode.get(row.code)
-              : sortBy === "trend_structure_score" ? row.trend_structure_score
+              : sortBy === "trend_structure_score" ? trendScoreByCode.get(row.code)
               : sortBy === "anomaly_penalty" ? anomalyPenaltyByCode.get(row.code) : undefined;
             return ["total_score", "user_score"].includes(sortBy)
               ? <ChartCharacteristics compact analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />
