@@ -4,6 +4,7 @@ import os
 import io
 import json
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -26,6 +27,39 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_final_live_audit_propagates_failure_and_accepts_recovery(self) -> None:
+        git = shutil.which("git")
+        bash = (str(Path(git).parents[1] / "bin" / "bash.exe")
+                if os.name == "nt" and git else shutil.which("bash"))
+        if not bash or not Path(bash).is_file():
+            self.skipTest("Bash is required for deployment audit fault injection")
+        content = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        function = "run_final_live_audit() {" + content.split(
+            "run_final_live_audit() {", 1
+        )[1].split("start_staged_guarded_position_monitoring() {", 1)[0]
+        for failures, expected_exit, attempts in ((6, 7, 6), (2, 0, 3)):
+            with self.subTest(failures=failures), TemporaryDirectory() as directory:
+                root = Path(directory)
+                stub = root / "scripts/run_real_kstock_harness.sh"
+                stub.parent.mkdir()
+                stub.write_text(
+                    '#!/usr/bin/env bash\n'
+                    'count=0; [[ ! -f attempts ]] || read -r count < attempts\n'
+                    'count=$((count + 1)); printf "%s\\n" "$count" > attempts\n'
+                    '[[ "$*" == "audit --require-live-orders" ]] || exit 8\n'
+                    f'[[ "$count" -gt {failures} ]] || exit 7\n',
+                    encoding="utf-8", newline="\n",
+                )
+                stub.chmod(0o755)
+                result = subprocess.run(
+                    [bash, "--noprofile", "--norc", "-s"],
+                    input='LIVE_REQUIREMENT=--require-live-orders\nruntime_audit_scope=all\n'
+                          'sleep() { :; }\n' + function + '\nrun_final_live_audit\n',
+                    cwd=root, text=True, capture_output=True, check=False,
+                )
+                self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
+                self.assertEqual(int((root / "attempts").read_text()), attempts)
+
     def test_final_live_audit_retries_without_relaxing_the_audit(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

@@ -2739,8 +2739,9 @@ run_final_live_audit() {
       [[ "$attempt" -eq 1 ]] \
         || echo "final_live_audit=recovered attempt=$attempt"
       return 0
+    else
+      audit_status=$?
     fi
-    audit_status=$?
     [[ "$attempt" -lt 6 ]] || return "$audit_status"
     echo "final_live_audit=retry attempt=$attempt"
     sleep 10
