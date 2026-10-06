@@ -1808,6 +1808,16 @@ state = load_json(control_name)
 if auth_check.get("ok") is not True or prepare_check.get("ok") is not True:
     raise SystemExit("handoff receipt requires fresh account_prepare and account auth")
 if not (
+    prepare.get("prepare_completed") is True
+    and prepare.get("account_queries_complete") is True
+    and prepare.get("financial_snapshot_ready") is True
+    and prepare.get("connected") is True
+    and str(prepare.get("server_mode") or "").lower() == "real"
+    and str(prepare.get("auth_status") or "").lower() == "ready"
+    and auth.get("financial_snapshot_ready") is True
+):
+    raise SystemExit("handoff receipt requires complete account preparation")
+if not (
     auth.get("connected") is True
     and str(auth.get("server_mode") or "").lower() == "real"
     and str(auth.get("auth_status") or "").lower() == "ready"
@@ -1832,6 +1842,13 @@ for raw_line in Path(env_name).read_text(encoding="utf-8").splitlines():
 if not configured_account:
     raise SystemExit("handoff receipt is missing the configured account identity")
 resolved_account = str(auth.get("resolved_account_no") or "").strip()
+prepared_account = str(prepare.get("resolved_account_no") or "").strip()
+prepared_digits = "".join(character for character in prepared_account if character.isdigit())
+if not (
+    prepared_account == configured_account
+    or ("*" in prepared_account and prepared_digits and configured_account.endswith(prepared_digits))
+):
+    raise SystemExit("prepared account differs from the configured account identity")
 resolved_digits = "".join(character for character in resolved_account if character.isdigit())
 if resolved_account.isdigit() and resolved_account != configured_account:
     raise SystemExit("resolved account differs from the configured account identity")
@@ -3138,15 +3155,10 @@ rollback_private_runtime() {
       rollback_reconcile_ok=0
     else
       if [[ ! -f "$handoff_pre_receipt_path" ]]; then
-        if [[ -z "${pre_handoff_prepare_log:-}" \
-          || ! -f "$pre_handoff_prepare_log" ]] \
-          || ! capture_private_handoff_receipt pre \
-            "$pre_handoff_prepare_log" "$handoff_rollback_control_path" \
-            "$handoff_pre_receipt_path" >>"$LOG_PATH" 2>&1; then
-          rollback_reconcile_ok=0
-        else
-          echo "private_handoff_pre_receipt=reconstructed_for_rollback" >>"$LOG_PATH"
-        fi
+        # A later control snapshot/order journal cannot recreate the missing
+        # pre-handoff instant. Keep fences until a separate recovery reconcile.
+        rollback_reconcile_ok=0
+        echo "private_handoff_pre_receipt=missing recovery_reconciliation=required" >>"$LOG_PATH"
       fi
       if [[ "$rollback_reconcile_ok" -eq 1 ]]; then
         if ! capture_private_handoff_receipt rollback \

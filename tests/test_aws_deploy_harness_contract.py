@@ -2271,10 +2271,9 @@ exit 137
             "\n}\n\ncleanup()", 1
         )[0]
         self.assertIn('[[ ! -f "$handoff_pre_receipt_path" ]]', rollback_body)
-        self.assertIn(
-            "private_handoff_pre_receipt=reconstructed_for_rollback",
-            rollback_body,
-        )
+        self.assertIn("private_handoff_pre_receipt=missing recovery_reconciliation=required", rollback_body)
+        self.assertNotIn("capture_private_handoff_receipt pre", rollback_body)
+        self.assertIn('rollback_failures+=("rollback_exact_reconcile")', rollback_body)
         self.assertIn('[[ "$rollback_reconcile_ok" -ne 1 ]]', rollback_body)
 
     def test_stage_only_uses_exact_private_handoff_before_service_continuation(self) -> None:
@@ -2401,6 +2400,13 @@ exit 137
                                 "name": "account_prepare",
                                 "ok": True,
                                 "data": {
+                                    "prepare_completed": True,
+                                    "account_queries_complete": True,
+                                    "financial_snapshot_ready": True,
+                                    "connected": True,
+                                    "server_mode": "real",
+                                    "auth_status": "ready",
+                                    "resolved_account_no": "1234567890",
                                     "open_orders": [],
                                     "order_history": [],
                                     "holdings": [],
@@ -2411,6 +2417,7 @@ exit 137
                                 "ok": True,
                                 "data": {
                                     "connected": True,
+                                    "financial_snapshot_ready": True,
                                     "server_mode": "real",
                                     "auth_status": "ready",
                                     "resolved_account_no": "1234567890",
@@ -2493,6 +2500,30 @@ exit 137
             payload = json.loads(receipt.read_text(encoding="utf-8"))
             self.assertEqual(payload["working_orders"], [])
             self.assertEqual(payload["local_pending"], [])
+
+            # HTTP success and empty arrays must not turn an incomplete
+            # broker snapshot into a valid empty-account handoff receipt.
+            original_report = report.read_text(encoding="utf-8")
+            original_receipt = receipt.read_bytes()
+            for field, bad_value in (
+                ("prepare_completed", False), ("account_queries_complete", False),
+                ("financial_snapshot_ready", False), ("connected", False),
+                ("server_mode", "mock"), ("auth_status", "error"),
+                ("resolved_account_no", "9999999999"),
+            ):
+                with self.subTest(incomplete_prepare=field):
+                    broken = json.loads(original_report)
+                    broken["endpoint_checks"][0]["data"][field] = bad_value
+                    report.write_text(json.dumps(broken), encoding="utf-8")
+                    rejected = subprocess.run(
+                        [sys.executable, "-c", python_source, "pre", str(report),
+                         str(control), str(orders), str(journal), str(env), str(receipt)],
+                        capture_output=True, text=True, encoding="utf-8", check=False,
+                    )
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn("account", rejected.stderr)
+                    self.assertEqual(receipt.read_bytes(), original_receipt)
+            report.write_text(original_report, encoding="utf-8")
 
             session_date = payload["session_date"]
             receipt_source = python_source
@@ -2646,6 +2677,13 @@ exit 137
                                 "name": "account_prepare",
                                 "ok": True,
                                 "data": {
+                                    "prepare_completed": True,
+                                    "account_queries_complete": True,
+                                    "financial_snapshot_ready": True,
+                                    "connected": True,
+                                    "server_mode": "real",
+                                    "auth_status": "ready",
+                                    "resolved_account_no": "1234567890",
                                     "open_orders": [],
                                     "order_history": history,
                                     "holdings": [],
@@ -2656,6 +2694,7 @@ exit 137
                                 "ok": True,
                                 "data": {
                                     "connected": True,
+                                    "financial_snapshot_ready": True,
                                     "server_mode": "real",
                                     "auth_status": "ready",
                                     "resolved_account_no": "1234567890",

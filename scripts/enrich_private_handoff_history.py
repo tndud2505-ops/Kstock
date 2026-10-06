@@ -27,7 +27,13 @@ def target_account_checks(target, service_factory) -> list[dict]:
     if (preflight.get("ok") is not True or preflight.get("reconciliation_required") is not False
         or preflight.get("account_match") is not True or preflight.get("server_mode") != "real"
         or preflight.get("financial_snapshot_ready") is not True):
-        raise ValueError("target account reconciliation remains incomplete")
+        # Log only readiness fields, never credentials, account numbers or
+        # arbitrary provider response text, so a failed handoff is diagnosable.
+        readiness = {key: preflight.get(key) if isinstance(preflight.get(key), bool) else None for key in
+                     ("ok", "reconciliation_required", "account_match", "financial_snapshot_ready")}
+        readiness["real_server"] = preflight.get("server_mode") == "real"
+        raise ValueError("target account reconciliation remains incomplete: " +
+                         json.dumps(readiness, sort_keys=True))
     def account_matches(payload):
         resolved = str(payload.get("resolved_account_no") or "").strip()
         digits = "".join(c for c in resolved if c.isdigit())

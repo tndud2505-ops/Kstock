@@ -39,6 +39,19 @@ def test_target_handoff_preserves_actual_account_prepare_failure():
     assert checks[1]["ok"] is False
 
 
+def test_target_preflight_failure_logs_only_readiness_flags():
+    target = SimpleNamespace(config=SimpleNamespace(live_orders_enabled=False),
+        preflight_account=lambda: {"ok": False, "reconciliation_required": True,
+                                  "error": "sensitive broker response", "account_no": "1234567890"})
+    with pytest.raises(ValueError) as failure:
+        target_account_checks(target, lambda **kwargs: pytest.fail("must not prepare"))
+    message = str(failure.value)
+    assert '"reconciliation_required": true' in message
+    assert '"financial_snapshot_ready": null' in message
+    assert "sensitive" not in message
+    assert "1234567890" not in message
+
+
 def test_handoff_report_stdout_remains_json_despite_optional_import_warning(monkeypatch, capsys):
     import json
     import scripts.enrich_private_handoff_history as helper
