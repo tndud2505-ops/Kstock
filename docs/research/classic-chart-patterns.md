@@ -55,6 +55,92 @@
 
 ## 프로젝트 자체 판정 규칙: daily-geometry-v1
 
+### 2026-10-06 TradingView 재검토 — 제안이며 미적용
+
+사용자는 실제 차트 모양과 돌파 전후 상태에 맞는 점수 설계를 요청했다.
+추천 검색 조합 자체를 추가 가점하는 방식과는 구분해서 논의 중이며,
+새 점수표·가중치·검출 규칙이나 실매매 변경은 아직 확정하지 않았다.
+
+- 과거 참고는 위의 2026-09-19 역머리어깨 자료다. 2026-09-21의 TradingView
+  차트 표시형식 및 RSI/MACD 등 지표 참고 기록은 별도 기능이며 패턴 점수의 근거가 아니다.
+- 공식 W/역머리어깨 설명은 목선 위 종가로 형성을 확인하고, 목표 미도달 상태에서
+  각각 두 번째 바닥/오른쪽 어깨 아래로 내려가는 것을 실패로 설명한다.
+  현재 `classicPatterns.ts`의 공통 규칙은 돌파일 경계값 반대쪽 0.5% 종가 회귀를
+  무효로 처리한다. 이는 TradingView와 다른 자체 규칙이며, 단순 돌파 유지 실패와
+  패턴 구조 실패를 구분하는 설계가 필요하다. 이 기록은 기존 규칙을 변경하지 않는다.
+- 공식 삼각형은 종가 돌파의 실제 방향을 사용하며, `Awaiting`에 돌파 전과
+  돌파 후 목표 미도달이 모두 포함될 수 있다. `Awaiting=돌파 전`으로 번역하지 않는다.
+- TradingView는 목표 `Reached`, 구조 `Failed`, 판단 불가 `Indefinable`을
+  구분한다. 현재 검출기에는 목표 도달 상태가 없다. 목표 도달은 과거 진행 결과이지
+  새로운 진입에 가장 높은 점수를 부여할 근거가 아니다.
+- 공식 W/역머리어깨의 5/5 피벗·600봉, 진행 중 모드의 미확정 마지막 극점은
+  우리 3/3(깃발류 2/2) 피벗·60/120/240봉과 다르다. 후행 극점 확인 시점을
+  과거 신호일로 소급하지 않아야 한다. 0.5% 돌파폭과 20봉 대비 1.5배 거래량은
+  확인한 공식 문서의 보편 규칙이 아니라 KSTOCK의 자체 선택이다.
+- 확인한 공식 자동 패턴 문서는 모양별 0~100 매수 점수표를 제시하지 않는다.
+  별도 `Technical Ratings`는 26개 이동평균/오실레이터 계열의 조건을 집계한다.
+  따라서 모양 적합도·방향·진행 상태를 먼저 정의하고, 숫자 배점과 예측력은
+  KSTOCK 자체 가설로 시점 정합 자료에서 검증해야 한다.
+
+공식 자료(2026-10-06 확인):
+
+- [Double Bottom](https://www.tradingview.com/support/solutions/43000690659-chart-pattern-double-bottom/)
+- [Inverse Head and Shoulders](https://kr.tradingview.com/support/solutions/43000690666/)
+- [Triangle](https://www.tradingview.com/support/solutions/43000653217-chart-pattern-triangle/)
+- [All Chart Patterns](https://www.tradingview.com/support/solutions/43000706927-all-chart-patterns/)
+- [Technical Ratings](https://www.tradingview.com/support/solutions/43000614331-technical-ratings/)
+
+### 화면 분류와 전체 항목별 근거 — 2026-10-06 추가 검토
+
+사용자가 지적한 화면 그룹과 내부 종류 수를 구분한다. 현재 체크아웃의
+`PatternControls.tsx`에서 추세·위치는 고점·저점 상승/하락, 지지대/저항대 근처의
+4개 선택이다. 패턴 구조는 박스권, 쌍바닥·쌍봉, 머리어깨, 삼각수렴, 깃발·페넌트의
+5개 그룹이며, 박스권을 제외한 주요 모양 그룹은 4개다. 세부 방향까지 풀면
+추세·위치 4종 + 패턴 구조 12종 = 내부 16종이다. 이는 현재 코드 분류이며,
+사용자가 본 배포 화면을 이번에 직접 확인한 것은 아니다. TradingView의
+`All Chart Patterns` 목록 역시 16개지만 구성은 다르므로 동일 목록으로 간주하지 않는다.
+
+다음 표는 외부 근거와 점수 설계를 위한 해석이다. 현재 검출 로직의 변경 명세나
+확정 배점표가 아니다. 목표 도달은 예상 목표에 도달한 관측 결과이며 매수 점수의
+최댓값이나 수익 보장을 뜻하지 않는다. 실패는 각 패턴의 목표 미도달 상황을 전제로 한다.
+
+| 항목 | 이론/공식 설명에서 보는 구조와 확인 | 평가 시 구분할 의미 | 근거 |
+| --- | --- | --- | --- |
+| 고점·저점 상승 | 연속 고점과 저점이 함께 높아지는 상승 추세 | 추세 유지와 훼손; 최근 저점 이탈만으로 하락 추세 확정을 선언하지 않음 | [Fidelity 추세](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/basic-concepts-trend) |
+| 고점·저점 하락 | 고점과 저점이 함께 낮아지는 하락 추세 | 하락 구조와 회복 시도; 하락형을 매수 가점으로 쓰지 않음 | [Fidelity 추세](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/basic-concepts-trend) |
+| 지지대 근처 | 하락을 멈추게 했던 수요 가격대 | 근접·반등 확인·이탈은 별도 관측; 근접만으로 반등을 확정하지 않음 | [Fidelity 지지·저항](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/support-and-resistance?print=true) |
+| 저항대 근처 | 상승을 막았던 공급 가격대 | 근접·종가 돌파·이후 지지 전환을 구분; 근접만으로 돌파 가점 금지 | [Fidelity 지지·저항](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/support-and-resistance?print=true) |
+| 박스권 | 두 수평 경계 사이 횡보; 실제 종가 돌파 방향을 사용 | 목표는 박스 높이 참고; 목표 전 반대쪽 마지막 극점 이탈을 실패로 설명 | [TV Rectangle](https://www.tradingview.com/support/solutions/43000653216-chart-pattern-rectangle/) |
+| 쌍바닥 W | 선행 하락과 유사한 두 바닥, 가운데 목선 위 종가 확인 | 목표 전 두 번째 바닥 아래 하락이 실패; 목표 폭은 목선-바닥 높이 참고 | [TV Double Bottom](https://www.tradingview.com/support/solutions/43000690659-chart-pattern-double-bottom/) |
+| 쌍봉 M | 선행 상승과 유사한 두 고점, 가운데 목선 아래 종가 확인 | 목표 전 두 번째 고점 위 상승이 실패; 매수 관점의 하방 경고 | [TV Double Top](https://www.tradingview.com/support/solutions/43000653211-chart-pattern-double-top/) |
+| 머리어깨 | 선행 상승, 더 높은 머리와 양 어깨, 목선 아래 종가 확인 | 목표 전 오른쪽 어깨 위 상승이 실패; 목선-머리 높이 목표 참고 | [TV H&S](https://www.tradingview.com/support/solutions/43000653213-chart-pattern-head-and-shoulders/) |
+| 역머리어깨 | 선행 하락, 더 낮은 머리와 양 어깨, 목선 위 종가 확인 | 목표 전 오른쪽 어깨 아래 하락이 실패; 목선-머리 높이 목표 참고 | [TV Inverse H&S](https://kr.tradingview.com/support/solutions/43000690666/) |
+| 상승삼각형 | 우리 세부분류는 수평 상단·높아지는 하단 | 이름으로 방향 확정 금지; 실제 종가 돌파 방향과 반대쪽 마지막 극점으로 결과 확인 | [TV Triangle 공통](https://www.tradingview.com/support/solutions/43000653217-chart-pattern-triangle/) |
+| 하락삼각형 | 우리 세부분류는 낮아지는 상단·수평 하단 | 상방으로 돌파할 가능성을 배제하지 않음; 공통 돌파/실패 의미 적용 | [TV Triangle 공통](https://www.tradingview.com/support/solutions/43000653217-chart-pattern-triangle/) |
+| 대칭삼각형 | 낮아지는 상단·높아지는 하단 사이 수렴 | 돌파 전 방향 미확정; 밑변 높이 목표 참고, 반대쪽 마지막 극점이 실패 기준 | [TV Triangle 공통](https://www.tradingview.com/support/solutions/43000653217-chart-pattern-triangle/) |
+| 상승 후 깃발 | 상승 깃대 뒤 평행 채널 조정, 상단 종가 돌파 | 목표 전 채널 최저점 재이탈/반대 경계 이탈/설정 되돌림 한도 초과를 구분 | [TV Bullish Flag](https://www.tradingview.com/support/solutions/43000653209-chart-pattern-bullish-flag/) |
+| 하락 후 깃발 | 하락 깃대 뒤 평행 채널 조정, 하단 종가 이탈 | 목표 전 채널 최고점 재돌파/반대 경계 돌파/설정 되돌림 한도 초과를 구분 | [TV Bearish Flag](https://www.tradingview.com/support/solutions/43000697936-chart-pattern-bearish-flag/) |
+| 상승 후 페넌트 | 상승 깃대 뒤 짧은 삼각수렴, 상단 종가 돌파 | 목표 전 공식 도형 point 5 아래 이탈 또는 상방 돌파 전 하단 이탈이 실패 | [TV Bullish Pennant](https://www.tradingview.com/support/solutions/43000653215-chart-pattern-bullish-pennant/) |
+| 하락 후 페넌트 | 하락 깃대 뒤 짧은 삼각수렴, 하단 종가 이탈 | 목표 전 공식 도형 point 5 위 돌파 또는 하방 이탈 전 상단 돌파가 실패 | [TV Bearish Pennant](https://www.tradingview.com/support/solutions/43000697937-chart-pattern-bearish-pennant/) |
+
+깃발/페넌트의 목표는 깃대 높이를 참고하지만 목표 투영 기준점과 기본 허용값의
+정확한 구현은 위 도움말만으로 모두 확정할 수 없다. 공식 point 5를 우리 검출기의
+가변 길이 관측점 다섯 번째 원소와 단순 대응시키지 않는다. 삼각형 공식 자료는
+공통 Triangle 계약이며 우리 3개 세부분류의 모든 허용값을 인증하는 자료가 아니다.
+
+[TV 일반 패턴 교육](https://www.tradingview.com/support/solutions/43000759289-how-to-read-chart-patterns/)은
+선행 추세, 종가, 거래량, 재시험과 보조지표 확인을 설명한다. 개별 자동 검출기의
+상태 정의와 교육용 확인 권고는 구분한다. 재시험을 모든 종목의 필수 조건으로 만들거나
+RSI/MACD 항목을 가점에 추가하는 것은 별도의 설계 결정이며 이번 검토로 승인되지 않았다.
+
+설계 권고: 추세·위치 4개는 기존 추세·위치 요인의 역할을 재정의할 후보이며,
+패턴 구조 12개는 기존 차트 유형 조회 점수를 대체할 후보다. 기존 MA 점수 위에
+고점·저점/지지·저항 가점을 누적하는 결정은 하지 않았다. 형상 적합도와 매수 방향의
+유효성, 미확정 후보와 돌파 확인, 목표 도달과 구조 실패를 분리하고, 겹치는 기간/모양은
+같은 움직임을 중복 가점하지 않는다. 상세 배점과 통합 순위는 미확정이다.
+
+### 현재 구현 수치 — 변경 없음
+
 분석 범위는 일봉 60/120/240개의 실제 관측값이며 기본 120봉이다. 기존 상세 차트의
 60/120/240 표시 구간과 맞추되 분석 범위와 화면 확대·이동은 분리한다. 240봉을 요청해
 120봉만 있으면 **자료 부족**으로 처리한다. 120봉은 달력 6개월이나 수익 예측 기간이 아니다.
