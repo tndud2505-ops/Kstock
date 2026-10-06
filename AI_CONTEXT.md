@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## October 6 chart comparison agreement — implementation in progress
+
+The user approved an extensible public-only comparison replacing the two browser
+chart/trend factors when explicitly selected. Default/current scoring and all
+server/live trading scores remain unchanged. The earlier blanket statement that
+saved geometry has no score effect now applies to legacy/current mode only.
+The new authority is `public_comparison_only`, never broker/recommendation authority.
+Read [the approved contract](docs/research/classic-chart-patterns.md#approved-public-comparison-contract)
+and [verification scope](docs/process/task-validation-matrix.md#chart-comparison-agreement-bundle).
+TradingView supplies pattern meaning, not numeric weights or success probabilities.
+Implementation, generated artifacts and preview verification are pending; production
+publication is excluded. Pre-implementation research checkpoint: `d20172138` on main.
+
 ## September 29 public ad coverage
 
 Eligible list routes use one approved 320x50 AdFit placement below the header

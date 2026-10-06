@@ -135,3 +135,24 @@ The `ui` lane is a source/contract test suite; it does not replace TypeScript
 checks. For a changed frontend, also run the affected app's `npm run typecheck`
 and the rendered/browser check required by the scenario matrix. Public bundle
 and data-freshness validation remain deploy/ops gates rather than quick tests.
+# Chart comparison agreement bundle
+
+2026-10-06 approved scope: public comparison artifacts and canonical local preview.
+Contract: [classic chart patterns](../research/classic-chart-patterns.md#approved-public-comparison-contract).
+Implementation/verification is in progress. This is a data/formula change, so do not
+use `-PublishCompletedUi` or automatically publish it.
+
+- Extend the existing chart detector/precompute tests for registered families,
+  distinct return/failure/target states, fit-gated contributions, missing volume,
+  prefix-safe known-at dates, level reaction/role change and max-only aggregation.
+- Check saved comparison scores and generation/as-of/hash coherence. Admit only
+  `none` (legacy) or `public_comparison_only`; never private/live authority.
+  Keep item quarantine and explicit unavailable results; no fixed universe count.
+- Compare old/new ranks and neutral/unavailable coverage on real public data;
+  this is descriptive evidence, not a profitability gate.
+- Use `scripts/run_kstock_site_harness.ps1 -SkipDeployedBundleSync` for the local
+  staged data, with desktop/mobile browser checks for choice, sorting, numeric
+  filtering, detail explanations and missing values. Never replace new local
+  comparison artifacts with the deployed older bundle during this check.
+- Preserve default current basis, server score fields and private/live paths.
+  Record actual test/artifact/preview results separately from design approval.

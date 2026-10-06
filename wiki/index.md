@@ -8,6 +8,12 @@ scratch artifacts.
 
 ## First Read Path
 
+차트 점수 개편(2026-10-06 승인, 구현 진행 중)은
+[확정 계약과 TradingView/Fidelity 근거](../docs/research/classic-chart-patterns.md#approved-public-comparison-contract),
+[하네스 검증 범위](../docs/process/task-validation-matrix.md#chart-comparison-agreement-bundle)를 먼저 읽는다.
+공개 비교 모드에서만 두 점수를 교체한다. 이전의 ‘차트 모양은 점수 영향 없음’은
+기존 기준 설명이며 새 비교 모드까지 금지하는 지침으로 적용하지 않는다.
+
 1. Read this page.
 2. Open [Active Docs Map](maps/docs-map.md) for current working truth or
    [Record Layers](maps/record-layers.md) for raw history and review evidence.
