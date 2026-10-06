@@ -11,7 +11,7 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onFocus, on
   const drawable = hasPriceGeometry(item);
   const patternId = item.id.replace(/^analysis:/, "").replace(/^pattern:/, "");
   const kind = (item.id.startsWith("pattern:") || item.id.startsWith("analysis:pattern:")) && patternId in PATTERN_LABELS ? patternId as PatternKind : undefined;
-  const latest = item.id.startsWith("pattern:") || item.id.startsWith("analysis:pattern:") ? undefined : item.observations?.[item.observations.length - 1];
+  const latest = item.id.startsWith("pattern:") || item.id.startsWith("analysis:") ? undefined : item.observations?.[item.observations.length - 1];
   const dateLabel = item.group === "events" ? "발생일" : "충족일";
   const summary = latest?.value || item.compactSummary || item.explanation;
   const barReadouts = item.overlay?.readouts?.filter(readout => readout.bars?.length) || [];

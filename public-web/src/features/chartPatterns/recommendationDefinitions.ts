@@ -1,7 +1,13 @@
 import type { PublicSignalRow } from "@shared/types/publicSignals";
+import { formatPublicChartCondition as sharedChartConditionLabel } from "@shared/utils/publicLabels";
 import type { StoredNumericRule, StoredLineRule } from "./searchConditionDrafts";
 import type { NumericField, ComparisonField } from "./searchConditionDefinitions";
 import { satisfies } from "./searchRuleHistory";
+
+/** Public search names describe the full saved OR predicate. */
+export function formatChartSearchCondition(key: string) {
+  return key === "BOX_TOP_NEAR" ? "40일 상단 근접 또는 좁은 가격대" : sharedChartConditionLabel(key);
+}
 
 export type ChartFilterPreset = {
   key: string;
@@ -55,8 +61,8 @@ export const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   },
   {
     key: "breakout_watch",
-    label: "고점 돌파 대기",
-    detail: "20거래일 최고 종가 대비 조정폭 0~4%, 40거래일 박스 상단까지 거리 -1~4%이며 박스 상단 근처 조건도 충족한 후보입니다. 돌파 확정은 아닙니다.",
+    label: "20일 고점·40일 상단 동시 근접",
+    detail: "20일 고점 근처 분류 중 40일 추정 상단보다 4% 아래~1% 위이며, 상단 근접 또는 좁은 가격대 조건도 충족한 후보입니다. 20일 고점은 최고 종가, 40일 상단은 고가·저가의 통계적 구간 기준입니다. 돌파 여부를 예측하는 조건은 아닙니다.",
     patternName: "BREAKOUT_READY",
     chartConditions: ["BOX_TOP_NEAR"],
     metricRules: [

@@ -1,4 +1,4 @@
-import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays } from "../../features/chartPatterns/recommendationDefinitions";
+import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays, formatChartSearchCondition } from "../../features/chartPatterns/recommendationDefinitions";
 import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
 import { mergeRecommendationRules, recommendationKeys, removeRuleSource, ruleSources, withSources, MANUAL_SOURCE, type ConditionSources } from "../../features/chartPatterns/recommendationSelection";
 import { evaluateEventHistory, eventRuleToken, eventRuleLabel, eventCurrentLabel, eventValueLabel, parseEventRule, type SearchEventRule } from "../../features/chartPatterns/searchEvents";
@@ -1092,7 +1092,7 @@ export function ScannerPage() {
       clear: () => clearQuickFilter(preset.key),
     })),
     ...selectedChartConditions.filter(condition => (conditionSources[condition] ?? [MANUAL_SOURCE]).includes(MANUAL_SOURCE)).map(condition => ({
-      key: `condition-${condition}`, label: formatPublicChartCondition(condition), sourceLabel: "추천 조합", tone: "quick" as const,
+      key: `condition-${condition}`, label: formatChartSearchCondition(condition), sourceLabel: "추천 조합", tone: "quick" as const,
       clear: () => {
         const owners = (conditionSources[condition] ?? [MANUAL_SOURCE]).filter(owner => owner !== MANUAL_SOURCE);
         setConditionSources(prev => ({ ...prev, [condition]: owners }));
@@ -1404,7 +1404,7 @@ export function ScannerPage() {
           themes={TOPIC_QUICK_SEARCHES}
           industries={groupCounts.map(item => ({ ...item, label: formatCategoryLabel(item.value) }))}
           presets={CHART_FILTER_PRESETS}
-          quickConditions={chartConditionOptions.map(key => ({ key, label: formatPublicChartCondition(key), detail: CHART_CONDITION_HELP[key] || "차트 유형과 함께 확인하는 보조 조건입니다." }))}
+          quickConditions={chartConditionOptions.map(key => ({ key, label: formatChartSearchCondition(key), detail: CHART_CONDITION_HELP[key] || "차트 유형과 함께 확인하는 보조 조건입니다." }))}
           onClose={() => setConditionDialogOpen(false)}
           onApply={value => {
             setQuery(value.query); setGroupKey(value.groupKey);
@@ -1532,7 +1532,7 @@ export function ScannerPage() {
             const normalizedMainWeights = normalizeWeightMap(activeMainWeights);
             const rsScore = rsDisplayScoreByCode.get(row.code);
             const qualityScore = qualityScoreByCode.get(row.code);
-            const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
+            const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatChartSearchCondition).filter(Boolean).join(" · ");
             return (
               <>
                 <div className="scanner-mobile-evidence"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "mobile")}</div>

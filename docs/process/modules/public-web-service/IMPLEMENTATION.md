@@ -19,6 +19,20 @@ and Gateway processes stay outside this site.
 
 ## Site Structure
 
+### High-close / estimated-box evidence grouping (2026-10-06)
+
+The public `breakout_watch` label is `20일 고점·40일 상단 동시 근접`.
+Its saved representative state, flag and numeric predicates are unchanged.
+Chart analysis groups its BREAKOUT_READY and BOX_TOP_NEAR constituents under
+one row, with two price/distance observations and only their two reference
+lines. Full trend/volume criteria remain in expandable help. When the composite
+does not match, independent constituent rows remain available.
+BOX_TOP_NEAR explains the distance branch first when met, otherwise the saved
+narrow-width plus 20-day-high branch; missing inputs remain unavailable.
+The search selector names the full OR condition and retains individual choices.
+Search-results evidence stays separate from all-stock chart analysis and retains
+selected conditions, dates, missing-data states and chart alignment checks.
+
 ### Search condition count excludes ranking settings (2026-10-06)
 
 Stored user-score preferences do not appear as a search-condition chip or add

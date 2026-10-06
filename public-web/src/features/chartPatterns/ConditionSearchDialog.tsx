@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PublicInfoHint } from "./ConditionInfoHint";
-import { formatPublicChartCondition } from "@shared/utils/publicLabels";
+import { formatChartSearchCondition as formatPublicChartCondition } from "./recommendationDefinitions";
 import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, PresetCrossRuleBuilder, selectEventItem } from "./SearchConditionBuilders";
 import { CONDITION_ITEMS } from "./SearchConditionPicker";
 import { METRIC_FAMILIES, NUMERIC_FIELD_CONFIG, OPERATOR_LABELS, metricParameters, metricChipLabel, comparisonChipLabel, type NumericField } from "./searchConditionDefinitions";

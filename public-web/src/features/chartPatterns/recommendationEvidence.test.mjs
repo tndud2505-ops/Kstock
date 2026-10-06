@@ -52,6 +52,21 @@ assert.equal(buildRecommendationEvidence(null, facts, analysis, undefined, 120).
 const representativeOnly = buildRecommendationEvidence(null, { ...facts, source: {}, setups: [] }, analysis, aligned, 120);
 assert.ok(representativeOnly.some(item => item.id.endsWith(":bullish_alignment")), "Representative state remains independent of setup membership");
 assert.ok(representativeOnly.find(item => item.id.endsWith(":bullish_alignment")).details.includes("공개 검색 분류"));
+const explain = overrides => {
+  const values = { ...breakout, breakout_proximity_pct: 3.5, box_width_pct: 12, pullback20: 2, ...overrides };
+  return buildRecommendationEvidence(null, { status: "ok", source: values, setups: ["BREAKOUT_READY"] }, analysis, values, 120);
+};
+const combined = explain({});
+assert.deepEqual(combined.map(item => item.id), ["analysis:recommendation:breakout_watch"], "Composite owns its overlapping constituents only in analysis");
+assert.equal(combined[0].observations.length, 2);
+assert.match(combined[0].help, /박스 폭 12.00%/);
+assert.match(combined[0].observations[1].value, /3.50% 아래/);
+assert.doesNotMatch(explain({ box_width_pct: null })[0].help, /박스 폭 16% 이하·20일/);
+assert.match(explain({ box_width_pct: null })[0].help, /세부 수치를 확인할 수 없습니다/);
+const standalone = explain({ primary_chart_state: "NONE", breakout_proximity_pct: 8 });
+assert.equal(standalone.find(item => item.id.endsWith(":BOX_TOP_NEAR")).label, "좁은 가격대·20일 고점 근접");
+assert.ok(standalone.some(item => item.id.endsWith(":BREAKOUT_READY")), "Independent setup remains when composite does not match");
+assert.equal(explain({ primary_chart_state: "NONE", breakout_proximity_pct: 2 })[0].label, "40일 추정 상단 근처");
 const data = process.argv[2];
 if (data) {
   const scan = JSON.parse(readFileSync(resolve(data, "scan-snapshot.json"), "utf8"));
@@ -61,9 +76,10 @@ if (data) {
     const published = index.rows[row.code];
     if (!published?.detail || published.windows[120].status !== "ok" || published.facts.status !== "ok") continue;
     const actual = buildRecommendationEvidence(null, published.facts, published.windows[120], row, 120);
+    const grouped = matchesRecommendation(row, preset("breakout_watch"));
     const expected = [...presets.filter(p => matchesRecommendation(row, p)).map(p => p.key),
-      ...chartConditionsForRow(row).filter(key => ["BOX_TOP_NEAR", "EXTENDED", "VOLATILITY_EXPANSION", "VOLUME_EXPANSION"].includes(key)),
-      ...published.facts.setups.filter(key => ["TIGHT_BASE", "BREAKOUT_READY", "EARLY_TURN", "UP_CHANNEL"].includes(key))];
+      ...chartConditionsForRow(row).filter(key => ["BOX_TOP_NEAR", "EXTENDED", "VOLATILITY_EXPANSION", "VOLUME_EXPANSION"].includes(key) && !(grouped && key === "BOX_TOP_NEAR")),
+      ...published.facts.setups.filter(key => ["TIGHT_BASE", "BREAKOUT_READY", "EARLY_TURN", "UP_CHANNEL"].includes(key) && !(grouped && key === "BREAKOUT_READY"))];
     assert.deepEqual(actual.map(item => item.id.split(":").at(-1)).sort(), expected.sort(), row.code);
     for (const item of actual) { const key = item.id.split(":").at(-1); counts[key] ||= { count: 0, example: row.code }; counts[key].count++; }
   }
