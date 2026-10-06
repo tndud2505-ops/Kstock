@@ -3,9 +3,10 @@ import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { candleDateKey, type PatternAnalysis, type PatternObservation, type PatternOptions } from "./patternPresentation";
 import { factsMatchRow, matchesChartSelection, type PublishedChartRow } from "./publishedAnalysis";
 import { usePublishedChartIndex } from "./usePublishedChartIndex";
+import { comparisonAnalysis } from "./comparisonPresentation";
 
 /** One saved summary request; changing filters/windows never fetches stock candles. */
-export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions, epoch: string, refreshScanner?: () => void) {
+export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions, epoch: string, refreshScanner?: () => void, comparison = false) {
   // A restored filter URL must not request the same index under an empty epoch
   // and then again when the scanner metadata arrives.
   const enabled = Boolean(epoch);
@@ -20,7 +21,7 @@ export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions,
       const published = query.data.rows[row.code];
       if (!published || !factsMatchRow(published.facts, row)) { errors += 1; continue; }
       publishedRows.set(row.code, published);
-      const analysis = published.windows[options.lookback];
+      const analysis = comparison ? comparisonAnalysis(published.comparison) : published.windows[options.lookback];
       results.set(row.code, analysis);
       if (analysis.status === "ok") usable += 1;
       else if (analysis.status === "insufficient") insufficient += 1;
@@ -40,12 +41,12 @@ export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions,
       firstDate: dates[0] || null, lastDate: dates[dates.length - 1] || null,
       ready: Boolean(query.data && epochMatches),
     };
-  }, [query.data, query.error, rows, epoch, options.lookback]);
+  }, [query.data, query.error, rows, epoch, options.lookback, comparison]);
   return { ...current,
     total: rows.length, done: current.ready ? rows.length : 0,
     running: query.loading, paused: false,
     resume: () => { refreshScanner?.(); void query.retry(); },
-    matches: (code: string) => matchesChartSelection(current.publishedRows.get(code), options),
+    matches: (code: string) => matchesChartSelection(current.publishedRows.get(code), options, comparison),
   };
 }
 

@@ -1,3 +1,4 @@
+import { CHART_SCORE_HELP, TREND_SCORE_HELP, TOTAL_SCORE_HELP } from "@shared/utils/publicChartScoreHelp";
 import { formatNumber } from "@shared/utils/formatters";
 
 export type NumericField =
@@ -57,7 +58,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 50,
     inputStep: 1,
-    detail: "선행·후행·차트 유형·추세·가격 위치·거래 품질을 합산하고 공매도·대차 감점을 뺀 0~100점입니다. 50점 이상은 넓게, 60점 이상은 엄격하게 찾는 시작값입니다.",
+    detail: TOTAL_SCORE_HELP,
   },
   {
     value: "rs_score",
@@ -79,12 +80,12 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
   },
   {
     value: "chart_type_score",
-    label: "차트 유형 점수",
+    label: "차트 점수",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 60,
     inputStep: 1,
-    detail: "눌림·고점 근접·종가 상승 추세·흐름 회복 등 검색 조합 유형에 부여한 0~100점입니다. 캔들·선·영역 같은 차트 표시 방식의 점수가 아닙니다.",
+    detail: CHART_SCORE_HELP,
   },
   {
     value: "trend_structure_score",
@@ -93,7 +94,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 50,
     inputStep: 1,
-    detail: "20·60일선 전일 대비 변화율과 이격, 눌림·반등 위치만 계산한 0~100점입니다. ATR과 거래량은 포함하지 않습니다.",
+    detail: TREND_SCORE_HELP,
   },
   {
     value: "bullish_score",
@@ -102,7 +103,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 45,
     inputStep: 1,
-    detail: "차트 유형 점수에 이동평균선 상승 상태를 더한 사이트 내부 0~100점입니다. 45점 이상부터 상승 후보로 분류하지만 상승확률은 아닙니다.",
+    detail: "기존 보조 지표로, 모양·진행 상태에 따른 차트 점수와 별개입니다. 기존 유형별 고정 점수에 이동평균선 상승 상태를 더한 사이트 내부 0~100점입니다. 45점 이상부터 상승 후보로 분류하지만 상승확률은 아닙니다.",
   },
   {
     value: "bearish_score",
@@ -111,7 +112,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 40,
     inputStep: 1,
-    detail: "하락 기울기, 이동평균선 아래 위치, 큰 낙폭과 변동성을 합친 0~100점입니다. 40점 이상은 하락 주의 후보이며, 제외하려면 40점 미만으로 설정합니다.",
+    detail: "기존 보조 지표로, 모양·진행 상태에 따른 차트 점수와 별개입니다. 하락 기울기, 이동평균선 아래 위치, 큰 낙폭과 변동성을 합친 0~100점입니다. 40점 이상은 하락 주의 후보이며, 제외하려면 40점 미만으로 설정합니다.",
   },
   {
     value: "breakdown_score",
@@ -120,7 +121,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 35,
     inputStep: 1,
-    detail: "40일 가격 범위 하단과 20·60일선 하향 이탈 등을 합친 0~100점입니다. 35점 이상은 하단 이탈 후보이며, 제외하려면 35점 미만으로 설정합니다.",
+    detail: "기존 보조 지표로, 모양·진행 상태에 따른 차트 점수와 별개입니다. 40일 가격 범위 하단과 20·60일선 하향 이탈 등을 합친 0~100점입니다. 35점 이상은 하단 이탈 후보이며, 제외하려면 35점 미만으로 설정합니다.",
   },
 ];
 

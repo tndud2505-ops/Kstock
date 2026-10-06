@@ -3,9 +3,10 @@ import type { PublicStockChart } from "@shared/types/publicStocks";
 import type { PatternOptions } from "./patternPresentation";
 import { fetchPublishedDetail, unavailableAnalysis, verifyChartWindow } from "./publishedAnalysis";
 import { usePublishedChartIndex } from "./usePublishedChartIndex";
+import { comparisonAnalysis } from "./comparisonPresentation";
 
 /** Saved coordinates only. A mismatched/stale chart never triggers local re-detection. */
-export function usePublishedPatternDetail(code: string, options: PatternOptions, chart: PublicStockChart | null | undefined) {
+export function usePublishedPatternDetail(code: string, options: PatternOptions, chart: PublicStockChart | null | undefined, comparisonMode = false) {
   const enabled = Boolean(code && chart?.candles?.length);
   const index = usePublishedChartIndex(enabled);
   const row = index.data?.rows[code];
@@ -26,11 +27,20 @@ export function usePublishedPatternDetail(code: string, options: PatternOptions,
       return saved;
     }, enabled: enabled && Boolean(saved && chart?.candles), retry: false, staleTime: Infinity,
   });
-  const error = index.error || query.error || verification.error;
+  const comparisonVerification = useQuery({
+    queryKey: ["public", "chart-comparison-verified", code, query.data?.input_id, chart?.candles],
+    queryFn: async () => {
+      await verifyChartWindow(query.data!.windows[120], chart?.candles, 120);
+      return query.data!.comparison!;
+    }, enabled: enabled && Boolean(query.data?.comparison), retry: false, staleTime: Infinity,
+  });
+  const error = index.error || query.error || (comparisonMode ? comparisonVerification.error : verification.error);
   const analysis = error ? unavailableAnalysis(error instanceof Error ? error.message : "종목별 사전 분석 자료 없음")
     : enabled && index.data && !row?.detail ? unavailableAnalysis("종목별 사전 분석 자료 없음")
+    : comparisonMode ? comparisonVerification.data?.evidence.some(e => !e.geometry)
+      ? unavailableAnalysis("비교 도형 자료 없음 · 분석 자료를 갱신해 주세요") : comparisonAnalysis(comparisonVerification.data)
     : verification.data ?? unavailableAnalysis(enabled ? "저장된 분석·차트 일치를 확인 중입니다" : "살펴볼 추세·위치 또는 패턴을 선택하세요");
-  const loading = enabled && !error && (index.loading || Boolean(row?.detail && !query.data) || Boolean(saved && !verification.data));
-  return { analysis, loading, scannerAsOf: index.data?.scanner_as_of, facts: query.data?.facts, searchHistory: verification.data && !error ? query.data?.search_history : undefined,
-    retry: () => { void index.retry(); if (row?.detail) void query.refetch(); if (saved && chart?.candles) void verification.refetch(); } };
+  const loading = enabled && !error && (index.loading || Boolean(row?.detail && !query.data) || (comparisonMode ? Boolean(query.data?.comparison && !comparisonVerification.data) : Boolean(saved && !verification.data)));
+  return { analysis, loading, comparison: !index.error && !query.error && !comparisonVerification.error ? comparisonVerification.data : undefined, scannerAsOf: index.data?.scanner_as_of, facts: query.data?.facts, searchHistory: verification.data && !error ? query.data?.search_history : undefined,
+    retry: () => { void index.retry(); if (row?.detail) void query.refetch(); if (saved && chart?.candles) void verification.refetch(); if (query.data?.comparison) void comparisonVerification.refetch(); } };
 }

@@ -1,5 +1,19 @@
 # KIWOM Strategy Catalog
 
+## October 6 public chart comparison — implemented for local preview
+
+The server policy below remains unchanged. October7 the user approved one public
+comparison basis of geometric pattern structure and trend/level reaction,
+precomputed from 120 completed daily bars. See the [approved formulas and official
+pattern references](../research/classic-chart-patterns.md#approved-public-comparison-contract).
+The comparison has public-only authority; no outer-weight, quality, lead/lag,
+short-sale, broker or live execution policy changes. Numeric weights remain an
+unvalidated research hypothesis. The first delivery is generated public artifacts
+and local preview verification. October7 explicitly authorizes production publication
+and the AWS public publisher update; live trading remains unchanged. Implementation and
+actual test/data/browser receipts are recorded in [October 6 history](../daily_history/2026-10-06.md).
+
+
 Last updated: 2026-09-16 KST
 
 ## Current override: four-factor source-deployment policy

@@ -30,6 +30,10 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/PublicAnomalyWorkspace.tsx',
     'ui-shared/components/PublicControlShell.tsx',
     'ui-shared/components/ScannerResultsTable.tsx',
+    # Browser-only comparison controls/types; no execution consumer imports these.
+    'ui-shared/components/PublicParameterSettings.tsx',
+    'ui-shared/utils/publicParameterSettings.ts',
+    'ui-shared/types/chartComparison.ts', 'ui-shared/utils/publicChartScoreHelp.ts',
     'ui-shared/components/chartViewport.test.mjs', 'ui-shared/components/chartViewport.ts',
 })
 

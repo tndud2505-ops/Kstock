@@ -3,24 +3,17 @@ import type { PublicStockCandle } from "@shared/types/publicStocks";
 /** Read-only educational chart geometry, independent of trading and scoring. */
 export const CLASSIC_PATTERN_VERSION = "daily-geometry-v1";
 
-export const PATTERN_LABELS = {
-  support: "지지대 근처", resistance: "저항대 근처", range: "박스권",
-  uptrend: "고점·저점 상승", downtrend: "고점·저점 하락",
-  double_bottom: "쌍바닥 W", double_top: "쌍봉 M",
-  head_shoulders: "헤드앤숄더", inverse_head_shoulders: "역헤드앤숄더",
-  ascending_triangle: "상승삼각형", descending_triangle: "하락삼각형", symmetrical_triangle: "대칭삼각형",
-  bull_flag: "상승 후 깃발", bear_flag: "하락 후 깃발",
-  bull_pennant: "상승 후 페넌트", bear_pennant: "하락 후 페넌트",
-} as const;
+import { PATTERN_LABELS, PATTERN_GROUPS, isStructureKind, GEOMETRY_LIMITS } from "./evidenceRegistry.ts";
+export { PATTERN_LABELS, PATTERN_GROUPS, isStructureKind };
 export type PatternKind = keyof typeof PATTERN_LABELS;
-export type PatternStage = "structure" | "forming" | "confirmed" | "invalidated";
+export type PatternStage = "structure" | "forming" | "confirmed" | "invalidated" | "returned" | "failed" | "reached" | "expired";
 export type PatternOptions = {
   kind: PatternKind | "";
   facts: PatternKind[];
   setups: string[];
   lookback: 60 | 120 | 240;
   recent: 5 | 10 | 20;
-  stage: "active" | "forming" | "confirmed" | "invalidated";
+  stage: "active" | Exclude<PatternStage, "structure">;
   volume: boolean;
 };
 export const DEFAULT_PATTERN_OPTIONS: PatternOptions = {
@@ -31,17 +24,6 @@ export const SETUP_LABELS: Record<string, string> = {
   EARLY_TURN: "단기 흐름 회복 조건", UP_CHANNEL: "종가 상승 추세 조건",
 };
 export const hasChartSelection = (options: PatternOptions) => Boolean(options.kind || options.facts.length || options.setups.length);
-export const PATTERN_GROUPS: { label: string; kinds: PatternKind[] }[] = [
-  { label: "지지·저항", kinds: ["support", "resistance", "range"] },
-  { label: "추세", kinds: ["uptrend", "downtrend"] },
-  { label: "쌍바닥·쌍봉", kinds: ["double_bottom", "double_top"] },
-  { label: "머리어깨", kinds: ["head_shoulders", "inverse_head_shoulders"] },
-  { label: "삼각수렴", kinds: ["ascending_triangle", "descending_triangle", "symmetrical_triangle"] },
-  { label: "깃발·페넌트", kinds: ["bull_flag", "bear_flag", "bull_pennant", "bear_pennant"] },
-];
-export const isStructureKind = (kind: PatternOptions["kind"]) =>
-  ["support", "resistance", "uptrend", "downtrend"].includes(kind);
-
 export function readPatternOptions(params: URLSearchParams): PatternOptions {
   const raw = params.get("shape") || "";
   const kind = Object.prototype.hasOwnProperty.call(PATTERN_LABELS, raw) ? raw as PatternKind : "";
@@ -53,7 +35,7 @@ export function readPatternOptions(params: URLSearchParams): PatternOptions {
     facts: [...new Set(params.getAll("chart_fact").filter((value) => isStructureKind(value as PatternKind)))] as PatternKind[],
     setups: [...new Set(params.getAll("setup").filter((value) => Object.prototype.hasOwnProperty.call(SETUP_LABELS, value)))],
     recent: recent === 5 || recent === 20 ? recent : 10,
-    stage: stage === "confirmed" || stage === "forming" || stage === "invalidated" ? stage : "active",
+    stage: ["confirmed", "forming", "invalidated", "returned", "failed", "reached", "expired"].includes(stage ?? "") ? stage as PatternOptions["stage"] : "active",
     volume: params.get("shape_volume") === "1",
   };
 }
@@ -75,20 +57,21 @@ export function writePatternOptions(params: URLSearchParams, options: PatternOpt
 export type PatternPoint = { date: string; price: number; label: string };
 export type PatternGuide = { label: string; from: PatternPoint; to: PatternPoint };
 export type PatternMatch = {
+  comparisonState?: string;
   id: string; kind: PatternKind; stage: PatternStage; direction: "up" | "down" | "neutral";
   asOf: string; startDate: string; knownAt: string; eventDate: string;
   barsAgo: number; breakoutDate: string | null; volumeRatio: number | null;
   points: PatternPoint[]; trace: PatternPoint[]; guides: PatternGuide[]; breakout: PatternPoint | null;
   explanation: string;
 };
-export type PatternObservation = Pick<PatternMatch, "id" | "kind" | "stage" | "direction" | "asOf" | "startDate" | "knownAt" | "eventDate" | "barsAgo" | "breakoutDate" | "volumeRatio">;
+export type PatternObservation = Pick<PatternMatch, "id" | "kind" | "stage" | "direction" | "asOf" | "startDate" | "knownAt" | "eventDate" | "barsAgo" | "breakoutDate" | "volumeRatio" | "comparisonState">;
 export type PatternAnalysis<T extends PatternObservation = PatternMatch> = {
   status: "ok" | "insufficient" | "invalid"; reason: string; bars: number;
   asOf: string | null; matches: T[];
 };
-type Bar = { date: string; open: number; high: number; low: number; close: number; volume: number | null };
-type Pivot = { i: number; price: number; side: "high" | "low"; known: number };
-type Line = { a: number; b: number };
+export type Bar = { date: string; open: number; high: number; low: number; close: number; volume: number | null };
+export type Pivot = { i: number; price: number; side: "high" | "low"; known: number };
+export type Line = { a: number; b: number };
 const at = (line: Line, i: number) => line.a + line.b * i;
 const lineThrough = (a: Pivot, b: Pivot): Line => ({ b: (b.price - a.price) / (b.i - a.i), a: a.price - ((b.price - a.price) / (b.i - a.i)) * a.i });
 const flat = (price: number): Line => ({ a: price, b: 0 });
@@ -108,7 +91,7 @@ export const displayPatternDate = (date: string | null | undefined) => {
 };
 
 /** Right-side bars must exist first. Skip outside bars with ambiguous intraday order. */
-function pivots(bars: Bar[], radius: number): Pivot[] {
+export function pivots(bars: Bar[], radius: number): Pivot[] {
   const result: Pivot[] = [];
   for (let i = radius; i < bars.length - radius; i += 1) {
     const left = bars.slice(i - radius, i), right = bars.slice(i + 1, i + radius + 1), bar = bars[i];
@@ -124,7 +107,7 @@ function pivots(bars: Bar[], radius: number): Pivot[] {
   return result;
 }
 
-function volumeAt(bars: Bar[], index: number): number | null {
+export function volumeAt(bars: Bar[], index: number): number | null {
   if (index < 20 || bars[index].volume === null) return null;
   const history = bars.slice(index - 20, index).map((bar) => bar.volume);
   if (history.some((v) => v === null)) return null;
@@ -140,11 +123,12 @@ function priorTrend(bars: Bar[], first: Pivot, direction: 1 | -1, height: number
 
 function makeMatch(
   bars: Bar[], kind: PatternKind, points: Pivot[], upper: Line | null, lower: Line | null,
-  expected: 1 | -1 | 0, description: string, structure = false,
+  expected: 1 | -1 | 0, description: string, structure = false, sink?: CandidateSink, poleStart?: number,
 ): PatternMatch | null {
   const first = points[0], last = points[points.length - 1], n = bars.length - 1;
   const known = Math.max(...points.map((p) => p.known));
   if (known > n) return null;
+  if (!structure) sink?.({ kind, points, upper, lower, expected, poleStart });
   let stage: PatternStage = structure ? "structure" : "forming";
   let event = structure ? n : known;
   let breakoutIndex: number | null = null;
@@ -203,7 +187,7 @@ function makeMatch(
   };
 }
 
-function reversalMatches(bars: Bar[], ps: Pivot[]): PatternMatch[] {
+function reversalMatches(bars: Bar[], ps: Pivot[], sink?: CandidateSink): PatternMatch[] {
   const found: PatternMatch[] = [];
   for (let end = 2; end < ps.length; end += 1) {
     const triple = ps.slice(end - 2, end + 1), [a, b, c] = triple;
@@ -211,12 +195,12 @@ function reversalMatches(bars: Bar[], ps: Pivot[]): PatternMatch[] {
     const height = (b.price - mean([a.price, c.price])) * side;
     if (span >= 10 && span <= 90 && Math.min(b.i - a.i, c.i - b.i) >= 3
       && Math.max(b.i - a.i, c.i - b.i) / Math.min(b.i - a.i, c.i - b.i) <= 3
-      && height >= a.price * 0.03 && Math.abs(a.price - c.price) <= Math.min(a.price * 0.03, height * 0.3)
+      && height >= a.price * 0.03 && Math.abs(a.price - c.price) <= GEOMETRY_LIMITS.doubleTolerance(a.price, height)
       && priorTrend(bars, a, side, height)) {
       const neck = flat(b.price), opposite = flat(side === 1 ? Math.min(a.price, c.price) : Math.max(a.price, c.price));
       const match = makeMatch(bars, side === 1 ? "double_bottom" : "double_top", triple,
         side === 1 ? neck : opposite, side === 1 ? opposite : neck, side,
-        "선행 추세 뒤 비슷한 두 극점과 가운데 목선을 확인합니다. W/M 모양만으로 돌파를 확정하지 않습니다.");
+        "선행 추세 뒤 비슷한 두 극점과 가운데 목선을 확인합니다. W/M 모양만으로 돌파를 확정하지 않습니다.", false, sink);
       if (match) found.push(match);
     }
     if (end < 4) continue;
@@ -225,22 +209,22 @@ function reversalMatches(bars: Bar[], ps: Pivot[]): PatternMatch[] {
     const headHeight = (at(neck, head.i) - head.price) * sign;
     const shoulderDepth = Math.min((at(neck, s1.i) - s1.price) * sign, (at(neck, s2.i) - s2.price) * sign);
     if (s2.i - s1.i < 16 || s2.i - s1.i > 100 || headHeight < head.price * 0.04
-      || shoulderDepth < headHeight * 0.2 || shoulderDepth > headHeight * 0.85
-      || Math.abs(s1.price - s2.price) > Math.min(head.price * 0.04, headHeight * 0.35)
-      || Math.min((s1.price - head.price) * sign, (s2.price - head.price) * sign) < headHeight * 0.2
+      || shoulderDepth < headHeight * GEOMETRY_LIMITS.prominenceMin || shoulderDepth > headHeight * 0.85
+      || Math.abs(s1.price - s2.price) > GEOMETRY_LIMITS.shoulderTolerance(head.price, headHeight)
+      || Math.min((s1.price - head.price) * sign, (s2.price - head.price) * sign) < headHeight * GEOMETRY_LIMITS.prominenceMin
       || Math.abs(n1.price - n2.price) > headHeight * 0.4
       || Math.max(head.i - s1.i, s2.i - head.i) / Math.min(head.i - s1.i, s2.i - head.i) > 3
       || !priorTrend(bars, s1, sign, headHeight)) continue;
     const opposite = flat(sign === 1 ? Math.min(s1.price, s2.price) : Math.max(s1.price, s2.price));
     const match = makeMatch(bars, sign === 1 ? "inverse_head_shoulders" : "head_shoulders", five,
       sign === 1 ? neck : opposite, sign === 1 ? opposite : neck, sign,
-      "양 어깨보다 뚜렷한 머리, 두 중간 극점을 이은 목선, 선행 추세를 함께 확인합니다.");
+      "양 어깨보다 뚜렷한 머리, 두 중간 극점을 이은 목선, 선행 추세를 함께 확인합니다.", false, sink);
     if (match) found.push(match);
   }
   return found;
 }
 
-function boundedMatches(bars: Bar[], ps: Pivot[], short: boolean): PatternMatch[] {
+function boundedMatches(bars: Bar[], ps: Pivot[], short: boolean, sink?: CandidateSink): PatternMatch[] {
   const found: PatternMatch[] = [];
   for (let end = 3; end < ps.length; end += 1) for (const size of [4, 5, 6]) {
     if (end + 1 < size) continue;
@@ -252,12 +236,12 @@ function boundedMatches(bars: Bar[], ps: Pivot[], short: boolean): PatternMatch[
     const width = at(upper, first.i) - at(lower, first.i), endWidth = at(upper, last.i) - at(lower, last.i);
     const reference = bars[first.i].close;
     if (width < reference * 0.03 || endWidth <= 0) continue;
-    const tol = Math.min(reference * 0.015, width * 0.2);
+    const tol = GEOMETRY_LIMITS.boundaryTolerance(reference, width);
     if (points.some((p) => Math.abs(p.price - at(p.side === "high" ? upper : lower, p.i)) > tol)) continue;
     // Lines through four points alone are insufficient: inspect all intervening bars.
     if (bars.slice(first.i, last.i + 1).some((bar, j) => bar.high > at(upper, first.i + j) + tol || bar.low < at(lower, first.i + j) - tol)) continue;
     const upperMove = upper.b * span, lowerMove = lower.b * span;
-    const flatLimit = Math.min(reference * 0.015, width * 0.2);
+    const flatLimit = GEOMETRY_LIMITS.boundaryTolerance(reference, width);
     const upperFlat = Math.abs(upperMove) <= flatLimit, lowerFlat = Math.abs(lowerMove) <= flatLimit;
     const contraction = endWidth / width;
     const symmetrical = upperMove < -flatLimit && lowerMove > flatLimit && contraction <= 0.8 && contraction >= 0.2;
@@ -282,14 +266,14 @@ function boundedMatches(bars: Bar[], ps: Pivot[], short: boolean): PatternMatch[
       const retracement = expected === 1
         ? first.price - Math.min(...bars.slice(first.i, last.i + 1).map((bar) => bar.low))
         : Math.max(...bars.slice(first.i, last.i + 1).map((bar) => bar.high)) - first.price;
-      if (net < bars[poleStart].close * 0.08 || travel <= 0 || net / travel < 0.6 || retracement > impulse * 0.5) continue;
-      const parallel = Math.abs(upperMove - lowerMove) <= width * 0.25 && contraction >= 0.65 && contraction <= 1.35;
+      if (net < bars[poleStart].close * 0.08 || travel <= 0 || net / travel < 0.6 || retracement > impulse * GEOMETRY_LIMITS.rollbackFraction) continue;
+      const parallel = Math.abs(upperMove - lowerMove) <= width * GEOMETRY_LIMITS.parallelFraction && contraction >= 0.65 && contraction <= 1.35;
       const counterTrend = upperMove * expected <= flatLimit && lowerMove * expected <= flatLimit;
       if (symmetrical) kind = expected === 1 ? "bull_pennant" : "bear_pennant";
       else if (parallel && counterTrend) kind = expected === 1 ? "bull_flag" : "bear_flag";
       if (kind) {
         const match = makeMatch(bars, kind, points, upper, lower, expected,
-          "직전 5~15봉의 8% 이상 급변 뒤 6~20봉 조정입니다. 깃발은 평행 경계, 페넌트는 수렴 경계와 조정폭을 함께 검사합니다.");
+          "직전 5~15봉의 8% 이상 급변 뒤 6~20봉 조정입니다. 깃발은 평행 경계, 페넌트는 수렴 경계와 조정폭을 함께 검사합니다.", false, sink, poleStart);
         if (match) {
           match.points.unshift({ date: bars[poleStart].date, price: bars[poleStart].close, label: "깃대 시작" });
           match.trace.unshift({ date: bars[poleStart].date, price: bars[poleStart].close, label: "깃대 시작" });
@@ -302,7 +286,7 @@ function boundedMatches(bars: Bar[], ps: Pivot[], short: boolean): PatternMatch[
     if (kind) {
       const match = makeMatch(bars, kind, points, upper, lower, expected,
         kind === "range" ? "반복된 고점·저점과 두 수평 경계입니다. 기존 분위수 박스 지표와는 별개입니다."
-          : "각 경계를 두 번 이상 접촉하고 변동폭이 줄어드는지 검사합니다. 돌파 방향은 미리 고정하지 않습니다.");
+          : "각 경계를 두 번 이상 접촉하고 변동폭이 줄어드는지 검사합니다. 돌파 방향은 미리 고정하지 않습니다.", false, sink);
       if (match) found.push(match);
     }
   }
@@ -332,7 +316,7 @@ function structuralMatches(bars: Bar[], ps: Pivot[]): PatternMatch[] {
   }
   const highs = ps.filter((p) => p.side === "high").slice(-3), lows = ps.filter((p) => p.side === "low").slice(-3);
   if (highs.length === 3 && lows.length === 3) for (const sign of [1, -1] as const) {
-    const progressing = (points: Pivot[]) => points.slice(1).every((p, i) => (p.price - points[i].price) * sign >= points[i].price * 0.005);
+    const progressing = (points: Pivot[]) => points.slice(1).every((p, i) => (p.price - points[i].price) * sign >= points[i].price * GEOMETRY_LIMITS.trendStep);
     if (!progressing(highs) || !progressing(lows)) continue;
     if (sign === 1 ? bars[n].close < lows[2].price : bars[n].close > highs[2].price) continue;
     const points = [...highs, ...lows].sort((a, b) => a.i - b.i);
@@ -389,13 +373,24 @@ export function matchingPattern<T extends PatternObservation>(analysis: PatternA
   if (!options.kind || analysis?.status !== "ok") return null;
   return analysis.matches.find((match) => match.kind === options.kind
     && match.barsAgo < options.recent
-    && (isStructureKind(options.kind) || (options.stage === "active" ? match.stage !== "invalidated" : match.stage === options.stage))
+    && (isStructureKind(options.kind) ? !["failed", "expired"].includes(match.stage) : (options.stage === "active" ? !["invalidated", "failed", "reached", "expired"].includes(match.stage) : match.stage === options.stage))
     && (isStructureKind(options.kind) || !options.volume || (match.stage === "confirmed" && match.volumeRatio !== null && match.volumeRatio >= 1.5))) ?? null;
 }
 
-export function patternStageLabel(match: Pick<PatternObservation, "stage" | "direction">): string {
+export function patternStageLabel(match: Pick<PatternObservation, "stage" | "direction" | "comparisonState">): string {
+  if (match.comparisonState) return match.comparisonState;
   if (match.stage === "structure") return "형태 관찰";
   if (match.stage === "forming") return "돌파 전 후보";
   if (match.stage === "invalidated") return "이탈·되돌림으로 무효";
   return match.direction === "up" ? "상방 종가 돌파 확인" : "하방 종가 이탈 확인";
+}
+
+/** Raw eligible geometry, before the legacy lifecycle/filtering can discard it. */
+export type GeometryCandidate = { kind: PatternKind; points: Pivot[]; upper: Line | null; lower: Line | null; expected: -1 | 0 | 1; poleStart?: number };
+type CandidateSink = (candidate: GeometryCandidate) => void;
+export function collectGeometryCandidates(bars: Bar[], sink: CandidateSink) {
+  const ps = pivots(bars, 3);
+  reversalMatches(bars, ps, sink);
+  boundedMatches(bars, ps, false, sink);
+  boundedMatches(bars, pivots(bars, 2), true, sink);
 }

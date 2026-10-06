@@ -1,5 +1,34 @@
 # KIWOM AI Context
 
+## October 6 chart comparison — public preview implementation
+
+The user approved an extensible public-only comparison replacing the two browser
+chart/trend factors. October7 supersedes the opt-in UI: the public site always
+uses the new saved scores, including old browser settings and reset. Retired
+fixed-type sliders/basis selection are removed; server/live scores stay unchanged.
+The earlier blanket statement that
+saved geometry has no score effect now applies to legacy/current mode only.
+The new authority is `public_comparison_only`, never broker/recommendation authority.
+Read [the approved contract](docs/research/classic-chart-patterns.md#approved-public-comparison-contract)
+and [verification scope](docs/process/task-validation-matrix.md#chart-comparison-agreement-bundle).
+TradingView supplies pattern meaning, not numeric weights or success probabilities.
+The registry, pure TypeScript engine and saved public artifacts are implemented. Verification receipts and preview status are recorded in
+`docs/daily_history/2026-10-06.md`. October7 the user explicitly authorized final
+production publication and AWS public publisher promotion; exact receipts belong
+in October7 history. Server recommendation/live execution remains unchanged.
+Pre-implementation checkpoints on main: research `d20172138`, changed guidance `d3a9975a9`.
+User UI correction: keep existing score names and compact scanner rows. Keep
+five settings groups: chart, trend/location, lead/lag, short/loan penalty, quality.
+A separate sortable chart score column sits beside the chart shape. The four
+positive factor weights still total100; short/loan remains a separate deduction.
+Show per-pattern component evidence in stock details, not an extra row line.
+Follow-up correction: comparison expiry is terminal even before a late breakout.
+Comparison search, chart overlays and score help now use the same saved 120-bar
+events, including their exact anchors. The archived legacy calculator is not a public UI mode.
+Five directional states are explanatory categories, not five fixed score knobs.
+Returned-but-alive and ended/unavailable states remain explicit. No recurring
+review schedule was authorized; the user clarified immediate review/improvement.
+
 ## October 5 desktop advertising trial
 
 The desktop right rail (viewport >=1360px) now uses the approved Adsterra

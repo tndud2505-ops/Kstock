@@ -413,7 +413,7 @@ def _open_central_anomaly_settings(page: Any) -> tuple[Any, Any]:
     page.get_by_role("button", name="기준 설정", exact=True).click()
     panel = page.locator("#public-parameter-settings-panel")
     panel.wait_for(state="visible")
-    anomaly_group = panel.locator("details.public-parameter-group", has_text="공매도·대차 감점")
+    anomaly_group = panel.locator("details.public-parameter-group", has_text="공매도·대차")
     if anomaly_group.get_attribute("open") is None:
         anomaly_group.locator("summary").click()
     max_penalty = anomaly_group.locator('input[aria-label="공개 비교 최대 감점"]')
@@ -486,7 +486,7 @@ def _verify_central_anomaly_route_propagation(
     )
     panel, max_penalty = _open_central_anomaly_settings(page)
     anomaly_group = panel.locator(
-        "details.public-parameter-group", has_text="공매도·대차 감점"
+        "details.public-parameter-group", has_text="공매도·대차"
     )
     editable_slider_count = anomaly_group.locator('input[type="range"]').count()
     if editable_slider_count != 1:
@@ -495,7 +495,10 @@ def _verify_central_anomaly_route_propagation(
         )
     anomaly_group_text = anomaly_group.inner_text()
     if (
-        "이 브라우저에서 바꾼 값은 공개 비교점수에만 적용됩니다." not in panel.inner_text()
+        not any(boundary in panel.inner_text() for boundary in (
+            "이 브라우저에서 바꾼 값은 공개 비교점수에만 적용됩니다.",
+            "서버 추천·실매매에는 적용되지 않습니다.",
+        ))
         or "실매매 공매도·대차 감점은 현재 0점으로 봉인되어 있습니다." not in anomaly_group_text
     ):
         raise RuntimeError(
@@ -814,26 +817,40 @@ def _verify_ui_fast_surfaces(
     }
 
 
-def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, Any]], checks: dict[str, Any]) -> None:
+def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, Any]], checks: dict[str, Any], data_root: Path) -> None:
+    comparisons = _load_object(data_root / "chart-analysis.json")["rows"]
     eligible = [row for row in rows if row.get("atr_definition") == "wilder_true_range_14_v1"
                 and row.get("score_model_version") == "candidate-four-factor-v1"
+                and comparisons.get(row["code"], {}).get("comparison", {}).get("status") == "ok"
+                and all(_finite(comparisons[row["code"]]["comparison"].get(key)) is not None for key in ("chartScore", "trendScore"))
                 and all(_finite(row.get(key)) is not None for key in (
                     "lead_lag_score", "chart_type_score", "trend_structure_score", "quality_score", "vol_ratio"))]
     if not eligible:
         raise RuntimeError("four-factor parity check needs a fresh versioned-ATR public fixture")
     fixture = max(eligible, key=lambda row: float(row["lead_lag_score"]))
     code = str(fixture["code"])
+    comparison = comparisons[code]["comparison"]
     page.goto(base_url.rstrip("/") + "/?" + urlencode({"q": code}), wait_until="domcontentloaded")
     table_row = page.locator(".scanner-data-table tbody tr", has_text=code).first
     table_row.wait_for(state="visible")
     quality = table_row.locator('td[data-label="거래 품질"] strong').first
     trend = table_row.locator('td[data-label="추세·가격 위치"] strong').first
+    _wait_for(lambda: bool(NUMBER_PATTERN.search(trend.inner_text())), detail="saved comparison score loaded")
+    chart = table_row.locator('td[data-label="차트 점수"] strong').first
+    if abs(_number_from_text(chart.inner_text()) - float(comparison["chartScore"])) > 0.11:
+        raise RuntimeError("scanner chart column differs from saved comparison score")
     initial_quality = _number_from_text(quality.inner_text())
     initial_total = _number_from_text(table_row.locator(".table-emphasis").inner_text())
-    if abs(_number_from_text(trend.inner_text()) - float(fixture["trend_structure_score"])) > 0.11:
+    if abs(_number_from_text(trend.inner_text()) - float(comparison["trendScore"])) > 0.11:
         raise RuntimeError("scanner trend column does not show its independent component")
     page.get_by_role("button", name="기준 설정", exact=True).click()
-    group = page.locator("details.public-parameter-group", has_text="후보 종합점수")
+    if page.get_by_text("차트 유형 점수표", exact=True).count() or page.get_by_role("combobox", name="차트·추세 계산 기준").count():
+        raise RuntimeError("retired chart score controls remain in the public settings")
+    group_labels = page.locator("details.public-parameter-group summary strong").all_text_contents()
+    expected_groups = ["차트", "추세·가격 위치", "선행·후행", "공매도·대차", "품질"]
+    if [label for label in group_labels if label in expected_groups] != expected_groups:
+        raise RuntimeError("factor settings groups are missing or out of order")
+    group = page.locator("details.public-parameter-group").filter(has=page.locator("summary", has_text="선행·후행"))
     if group.get_attribute("open") is None:
         group.locator("summary").click()
     _set_range(page.locator('input[aria-label="선행·후행"]'), 100)
@@ -851,8 +868,8 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
     detail_total = _number_from_text(rail.locator(".stock-full-chart-score-value").inner_text())
     if abs(detail_total - custom_total) > 0.11:
         raise RuntimeError("detail and scanner use different effective totals")
-    for label, expected in (("차트 유형", fixture["chart_type_score"]),
-                            ("추세·가격 위치", fixture["trend_structure_score"]),
+    for label, expected in (("차트 점수", comparison["chartScore"]),
+                            ("추세·가격 위치", comparison["trendScore"]),
                             ("거래 품질", initial_quality)):
         item = rail.locator("dl > div").filter(has=page.locator("dt", has_text=label)).first
         actual = _number_from_text(item.locator("dd").inner_text())
@@ -867,19 +884,26 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
         page.locator(".scanner-data-table tbody tr", has_text=code).first.wait_for(state="visible")
     page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
     page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
-    trend_header = page.locator(".scanner-data-table thead button", has_text="추세·가격 위치")
-    trend_sorts = []
-    for _ in range(2):
-        trend_header.click()
-        _wait_for(lambda: "sort=trend_structure_score" in page.url, detail="trend sorting URL")
-        values = [_number_from_text(text) for text in page.locator('td[data-label="추세·가격 위치"] strong').all_text_contents()]
-        ascending = "order=asc" in page.url
-        if values != sorted(values, reverse=not ascending):
-            raise RuntimeError("visible trend scores disagree with header sort")
-        trend_sorts.append("asc" if ascending else "desc")
-    page.reload(wait_until="domcontentloaded")
-    if "sort=trend_structure_score" not in page.url:
-        raise RuntimeError("trend sort was not preserved by reload")
+    component_sorts = {}
+    for field, label in (("chart_type_score", "차트 점수"), ("trend_structure_score", "추세·가격 위치")):
+        header = page.locator(".scanner-data-table thead button", has_text=label)
+        component_sorts[field] = []
+        for _ in range(2):
+            header.click()
+            _wait_for(lambda: f"sort={field}" in page.url, detail=f"{label} sorting URL")
+            score_cells = page.locator(f'td[data-label="{label}"] strong')
+            _wait_for(lambda: any(NUMBER_PATTERN.search(text) for text in score_cells.all_text_contents()), detail=f"{label} scores loaded")
+            texts = score_cells.all_text_contents()
+            values = [_number_from_text(text) for text in texts if NUMBER_PATTERN.search(text)]
+            if any(NUMBER_PATTERN.search(text) for text in texts[len(values):]):
+                raise RuntimeError(f"unavailable {label} scores mixed into numeric sort")
+            ascending = "order=asc" in page.url
+            if values != sorted(values, reverse=not ascending):
+                raise RuntimeError(f"visible {label} scores disagree with header sort")
+            component_sorts[field].append("asc" if ascending else "desc")
+        page.reload(wait_until="domcontentloaded")
+        if f"sort={field}" not in page.url:
+            raise RuntimeError(f"{label} sort was not preserved by reload")
     page.get_by_role("button", name="기준 설정", exact=True).click()
     page.get_by_role("button", name="기본값으로 초기화", exact=True).click()
     page.get_by_role("button", name="기준 설정", exact=True).click()
@@ -887,7 +911,7 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
         "code": code, "quality_unchanged": initial_quality,
         "scanner_custom_total": custom_total, "detail_custom_total": detail_total,
         "detail_separate_type_trend": True, "effective_total_filter": True,
-        "trend_sorts": trend_sorts, "trend_url_reload": True,
+        "component_sorts": component_sorts, "component_url_reload": True, "chart_column_matches_saved": True,
     }
 
 
@@ -912,17 +936,15 @@ def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
     # instead of forcing the entire score section into one viewport.
     if layout["bodyHeight"] <= 0 or layout["adOverlapsBody"]:
         raise RuntimeError(f"mobile detail score is compressed or covered by the ad: {layout}")
-    labels = ("선행·후행", "차트 유형", "추세·가격 위치", "거래 품질")
+    labels = ("선행·후행", "차트 점수", "추세·가격 위치", "거래 품질")
     for label in labels:
         item = score.locator("dt", has_text=label).first
-        item.evaluate("element => element.scrollIntoView({block: 'center'})")
-        exposed = item.evaluate("""element => {
+        item.evaluate("element => element.scrollIntoView({block: 'center', behavior: 'instant'})")
+        _wait_for(lambda: item.evaluate("""element => {
             const r = element.getBoundingClientRect();
             const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
             return Boolean(hit && (element.contains(hit) || hit.contains(element)));
-        }""")
-        if not exposed:
-            raise RuntimeError(f"mobile detail factor is obscured: {label}")
+        }"""), detail=f"mobile detail factor exposed after scroll: {label}")
     page.keyboard.press("Escape")
     drawer.wait_for(state="hidden")
     if not info_button.evaluate("element => element === document.activeElement"):
@@ -1128,7 +1150,9 @@ def verify_site(
             initial_total_text = total_display.inner_text()
 
             page.get_by_role("button", name="기준 설정").click()
-            page.locator("details.public-parameter-group").filter(has=page.locator("summary", has_text="후보 종합점수")).locator("summary").click()
+            score_group = page.locator("details.public-parameter-group").filter(has=page.locator("summary", has_text="선행·후행"))
+            if score_group.get_attribute("open") is None:
+                score_group.locator("summary").click()
             control = page.locator('input[aria-label="선행·후행"]')
             control.wait_for(state="visible")
             _set_range(control, 100)
@@ -1143,7 +1167,7 @@ def verify_site(
             }
             page.get_by_role("button", name="기본값으로 초기화").click()
             page.get_by_role("button", name="기준 설정", exact=True).click()
-            _verify_four_factor_parity(page, base_url, rows, checks)
+            _verify_four_factor_parity(page, base_url, rows, checks, data_root)
 
             _verify_ui_fast_surfaces(
                 page=page,

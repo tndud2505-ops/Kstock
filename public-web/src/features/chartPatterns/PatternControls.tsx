@@ -6,6 +6,8 @@ import {
 } from "./patternPresentation";
 import type { PatternScanProgress } from "./usePatternScan";
 import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
+import { CHART_STAGE_HELP, CHART_DATA_HELP } from "@shared/utils/publicChartScoreHelp";
+import { EVIDENCE_REGISTRY } from "./evidenceRegistry";
 import "./patterns.css";
 
 /** Original schematic paths; never rendered as observed stock prices. */
@@ -83,21 +85,20 @@ export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) 
       <figure><PatternSchematic kind={kind} /><figcaption>개념도 · 회색: 가격 흐름 / 색상 실선: 근거 구간 / 색상 점선: 연장 구간<br />실제 종목 데이터가 아닙니다.</figcaption></figure>
       <div><strong>{PATTERN_LABELS[kind]}</strong><p>{PATTERN_EXPLANATIONS[kind]}</p>
         <p>공개 일봉의 실제 고가·저가·종가로 미리 계산한 결과입니다. 일반 극점은 오른쪽 3봉, 깃발·페넌트는 2봉을 기다린 뒤 인식하므로 늦게 표시될 수 있습니다.</p>
-        {structure ? <p>지지·저항은 두 번째 극점, 추세는 마지막 극점의 확정 이후 20봉 이내인 구조를 표시합니다. 돌파 상태·돌파일 거래량 조건은 적용하지 않습니다.</p>
-          : <p>종가가 경계를 0.5% 넘으면 돌파·이탈로 분류합니다. 돌파 당일 경계값을 기준으로 반대로 0.5% 돌아오거나 지속형의 반대 경계를 먼저 넘으면 무효입니다. 거래량 선택 조건은 돌파일 ÷ 직전 20봉 평균 ≥ 1.5배입니다.</p>}
-        <p>{structure ? "기본 분석 범위는 120거래일입니다." : "기본 120거래일 안에서 최근 10봉 내 인식·상태변화를 찾습니다."} 날짜는 종목별 마지막 공개 일봉 기준이며, 현재 시세·수익 확률·매수 추천이 아닙니다. 허용오차는 KSTOCK 자체 실험 규칙입니다.</p>
+        {structure ? <p>추세는 확정 고점·저점의 흐름, 지지·저항은 접촉 이후 다른 봉의 반응을 평가합니다. 가까운 것만으로 가점하지 않습니다.</p> : <><p>완료된 일봉 종가가 경계를 넘어야 돌파·이탈 확인입니다. 돌파선 회귀와 모양별 구조 실패는 구분합니다. 거래량 선택 조건은 돌파일 ÷ 직전 20봉 평균 ≥ 1.5배이며, 점수 보강은 1~2배 구간에서 0~10점입니다.</p><p>{CHART_STAGE_HELP}</p></>}
+        <p>{CHART_DATA_HELP}</p>
         <div className="pattern-source-links">
           <a href="https://www.fidelity.com/bin-public/060_www_fidelity_com/documents/learning-center/Idenitfying-Chart-Patterns.pdf" target="_blank" rel="noreferrer">Fidelity 공식 그림 자료 · PDF 18~28, 39쪽 ↗</a>
-          <a href="https://kr.tradingview.com/support/solutions/43000690666/" target="_blank" rel="noreferrer">TradingView 공식 설명 · 목선과 극점 확인 ↗</a>
+          <a href={EVIDENCE_REGISTRY[kind]?.source} target="_blank" rel="noreferrer">모양·판정 의미의 출처 ↗</a>
         </div>
       </div>
     </div>
   </details>;
 }
 
-export function PatternFilterPanel({ options, onChange, legacyName, onClearLegacy, embedded = false }: {
+export function PatternFilterPanel({ options, onChange, legacyName, onClearLegacy, embedded = false, comparison = false }: {
   options: PatternOptions; onChange: (options: PatternOptions) => void;
-  legacyName?: string; onClearLegacy?: () => void; embedded?: boolean;
+  legacyName?: string; onClearLegacy?: () => void; embedded?: boolean; comparison?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"setups" | "facts" | "patterns">(
@@ -133,7 +134,7 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
         </div>)}</div>
       </section>}
       {tab === "facts" && <section id="chart-analysis-facts" role="tabpanel" aria-labelledby="chart-analysis-tab-facts">
-        <div className="pattern-family-grid" aria-label="추세와 가격 위치">{(["uptrend", "downtrend", "support", "resistance"] as PatternKind[]).map((kind) => {
+        <div className="pattern-family-grid" aria-label="추세와 가격 위치">{(Object.keys(PATTERN_LABELS) as PatternKind[]).filter(isStructureKind).map((kind) => {
           const selected = options.facts.includes(kind) || options.kind === kind;
           return <PublicInfoHint key={kind} label={PATTERN_LABELS[kind]} detail={PATTERN_EXPLANATIONS[kind]} focusable={false}><button type="button" aria-label={`${PATTERN_LABELS[kind]}. ${PATTERN_EXPLANATIONS[kind]}`} aria-pressed={selected} className={selected ? "is-selected" : ""}
             onClick={() => onChange({ ...options, kind: options.kind === kind ? "" : options.kind,
@@ -155,7 +156,7 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
       </div>}
       </section>}
       {(options.kind || options.facts.length > 0) && <div className="pattern-option-row">
-        <label>패턴·극점 분석 범위<select aria-label="패턴 분석 범위" value={options.lookback} onChange={(event) => onChange({ ...options, lookback: Number(event.target.value) as PatternOptions["lookback"] })}>
+        <label>{comparison ? "점수·모양 관측 범위" : "패턴·극점 분석 범위"}<select aria-label="패턴 분석 범위" disabled={comparison} value={comparison ? 120 : options.lookback} onChange={(event) => onChange({ ...options, lookback: Number(event.target.value) as PatternOptions["lookback"] })}>
           <option value="60">일봉 60거래일</option><option value="120">일봉 120거래일 · 기본</option><option value="240">일봉 240거래일 · 자료 보유 시</option>
         </select></label>
         {(structure || options.facts.length > 0) && <p className="pattern-structure-basis">추세·위치: 극점은 이후 3봉으로 확정 · 마지막 근거 확정 후 20봉 이내</p>}
@@ -163,7 +164,8 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
           <option value="5">최근 5봉</option><option value="10">최근 10봉 · 기본</option><option value="20">최근 20봉</option>
         </select></label>
         <label>진행 상태<select aria-label="패턴 진행 상태" value={options.stage} onChange={(event) => onChange({ ...options, stage: event.target.value as PatternOptions["stage"], volume: false })}>
-          <option value="active">후보 + 돌파 확인</option><option value="forming">돌파 전 후보만</option><option value="confirmed">종가 돌파·이탈 확인만</option><option value="invalidated">무효 사례 복습</option>
+          <option value="active">{comparison ? "후보 + 돌파 확인 + 구조 유지" : "후보 + 돌파 확인"}</option><option value="forming">돌파 전 후보만</option><option value="confirmed">종가 돌파·이탈 확인만</option>
+          {comparison ? <><option value="returned">돌파선 회귀 · 구조 유지</option><option value="failed">구조 실패</option><option value="reached">목표 도달</option><option value="expired">만료</option></> : <option value="invalidated">무효 사례 복습</option>}
         </select></label>
         <label className="pattern-volume"><input type="checkbox" checked={options.volume} onChange={(event) => onChange({ ...options, volume: event.target.checked, stage: event.target.checked ? "confirmed" : options.stage })} />돌파일 거래량 ≥ 1.5배</label></>}
       </div>}

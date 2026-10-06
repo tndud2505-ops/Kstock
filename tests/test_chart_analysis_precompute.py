@@ -176,3 +176,11 @@ def test_late_stock_quarantine_keeps_saved_analysis_coherent(tmp_path):
     index = json.loads((data / "chart-analysis.json").read_text(encoding="utf-8"))
     assert index["rows"]["000002"]["detail"] is None
     assert all(not item["matches"] for item in index["rows"]["000002"]["windows"].values())
+
+
+def test_comparison_uses_completed_session_not_calendar_scan_date():
+    from scripts.precompute_public_chart_analysis import comparison_session_date
+    assert comparison_session_date("2026-09-21T06:37:50+09:00") == "20260918"
+    assert comparison_session_date("2026-09-21T16:00:00+09:00") == "20260921"
+    assert comparison_session_date("2026-09-20T16:00:00+09:00") == "20260918"
+    assert comparison_session_date(None) is None

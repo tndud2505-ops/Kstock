@@ -2,6 +2,8 @@
 
 Last updated: 2026-10-06
 
+- [2026-10-07 — public chart score release](2026-10-07.md): New chart/trend basis, five settings groups, independent chart-score column and final AWS/public publication receipts.
+
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
