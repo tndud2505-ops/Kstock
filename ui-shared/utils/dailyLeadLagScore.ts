@@ -6,6 +6,12 @@ export function hasCurrentCandidateScoreModel(row: { rs_scoring_version?: string
     && row.score_model_version === CANDIDATE_SCORE_MODEL_VERSION;
 }
 
+/** Old daily snapshots remain readable; public chart values come from saved geometry. */
+export function hasReadablePublicCandidateScoreModel(row: { rs_scoring_version?: string | null; score_model_version?: string | null }) {
+  return row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION
+    && ["candidate-four-factor-v1", CANDIDATE_SCORE_MODEL_VERSION].includes(row.score_model_version ?? "");
+}
+
 export class DailyLeadLagDataError extends Error {}
 
 export function requireDailyLeadLagModel(version: unknown) {

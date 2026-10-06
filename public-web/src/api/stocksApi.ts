@@ -1,13 +1,13 @@
 import { createPublicStocksApi } from "@shared/api/publicStocksApi";
 import type { PublicStockDisclosurePayload } from "@shared/types/publicStocks";
 import { apiRequest } from "./client";
-import { hasCurrentCandidateScoreModel } from "@shared/utils/dailyLeadLagScore";
+import { hasReadablePublicCandidateScoreModel } from "@shared/utils/dailyLeadLagScore";
 
 const publicStocksApi = createPublicStocksApi(apiRequest);
 
 export const fetchStockDetail = async (code: string) => {
   const detail = await publicStocksApi.fetchStockDetail(code);
-  if (!hasCurrentCandidateScoreModel(detail)) {
+  if (!hasReadablePublicCandidateScoreModel(detail)) {
     return { ...detail, rs_score: null, lead_lag_score: null, chart_type_score: null,
       trend_structure_score: null, quality_score: null, total_score: null };
   }

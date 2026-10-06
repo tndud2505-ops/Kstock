@@ -13,7 +13,7 @@ import { StockPriceChart } from "@shared/components/StockPriceChart";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail, PublicStockIndustryPerformance } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
-import { hasCurrentCandidateScoreModel } from "@shared/utils/dailyLeadLagScore";
+import { hasReadablePublicCandidateScoreModel } from "@shared/utils/dailyLeadLagScore";
 import {
   computePublicAnomalyPenaltyMetrics,
 } from "@shared/utils/anomalySimulationSettings";
@@ -359,7 +359,7 @@ export function PublicStockFullChartView({
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
   const anomalySettings = parameterSettings.anomaly;
-  const scores = detail && hasCurrentCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings, recommendationRow ? publishedPattern.comparison : undefined) : null;
+  const scores = detail && hasReadablePublicCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings, recommendationRow ? publishedPattern.comparison : undefined) : null;
   const [searchMatchDates, setSearchMatchDates] = useState<Record<string, string>>({});
   const searchHistory = scannerMatch?.history || publishedPattern.searchHistory;
   const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores ? scores.totalScore : null, chart_type_score: scores ? scores.chartTypeScore : null, trend_structure_score: scores ? scores.trendStructureScore : null, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
