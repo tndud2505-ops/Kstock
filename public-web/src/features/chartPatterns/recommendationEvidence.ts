@@ -5,10 +5,12 @@ import { DEFAULT_PATTERN_OPTIONS, SETUP_LABELS, type PatternAnalysis } from "./p
 import { factsMatchRow, type ChartFacts } from "./publishedAnalysis";
 import { buildSearchChartEvidence, type SearchChartEvidence } from "./searchChartEvidence";
 import { numericRuleToken, lineRuleToken, type NumericSearchRule } from "./searchRuleHistory";
+import { parseNumericToken } from "./searchConditionDrafts";
+import { ruleSources } from "./recommendationSelection";
 
 /** Render the scanner's saved inputs; never infer missing flags or crossing dates from candles. */
 export function buildRecommendationEvidence(chart: PublicStockChart | null | undefined, facts: ChartFacts | undefined,
-  analysis: PatternAnalysis, row: PublicSignalRow | undefined, lookback: 60 | 120 | 240): SearchChartEvidence[] {
+  analysis: PatternAnalysis, row: PublicSignalRow | undefined, lookback: 60 | 120 | 240, selectedKeys?: string[]): SearchChartEvidence[] {
   if (analysis.status === "invalid" || !facts || !row || !factsMatchRow(facts, row)) return [];
   const options = { ...DEFAULT_PATTERN_OPTIONS, lookback };
   const items: SearchChartEvidence[] = [];
@@ -56,7 +58,7 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
         readouts: unique(overlays.flatMap(overlay => overlay.readouts || [])) } : null, ...presentation });
   };
   {
-    for (const preset of CHART_FILTER_PRESETS) if (matchesRecommendation(row, preset)) {
+    for (const preset of CHART_FILTER_PRESETS) if ((!selectedKeys || selectedKeys.includes(preset.key)) && matchesRecommendation(row, preset)) {
       if (preset.key === "breakout_watch") {
         const parts = evidence([{ field: "pullback20", operator: "between", value: 0, upper: 4 }, ...preset.metricRules]);
         const setup = evidence([], [], ["BREAKOUT_READY"])[0];
@@ -88,7 +90,7 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
       { key: "VOLUME_EXPANSION", rules: [{ field: "vol_ratio", operator: ">=", value: 1.5 }],
         help: "최근 5일 평균 거래량이 20일 평균 거래량의 1.5배 이상인 상태입니다." },
     ];
-    for (const condition of quick) if (conditions.includes(condition.key) && !grouped.has(condition.key)) {
+    for (const condition of quick) if ((!selectedKeys || selectedKeys.includes(condition.key)) && conditions.includes(condition.key) && !grouped.has(condition.key)) {
       if (condition.key === "BOX_TOP_NEAR") {
         const near = finite(row.breakout_proximity_pct) && row.breakout_proximity_pct >= -1 && row.breakout_proximity_pct <= 3;
         const narrow = finite(row.box_width_pct) && row.box_width_pct <= 16 && finite(row.pullback20) && row.pullback20 >= 0 && row.pullback20 <= 3;
@@ -111,8 +113,37 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
       add(condition.key, formatPublicChartCondition(condition.key), parts, condition.help, condition.caution);
     }
   }
-  for (const setup of facts.status === "ok" ? facts.setups : []) if (!grouped.has(setup) && Object.prototype.hasOwnProperty.call(SETUP_LABELS, setup)) {
+  for (const setup of facts.status === "ok" ? facts.setups : []) if ((!selectedKeys || selectedKeys.includes(setup)) && !grouped.has(setup) && Object.prototype.hasOwnProperty.call(SETUP_LABELS, setup)) {
     add(setup, SETUP_LABELS[setup], evidence([], [], [setup]));
   }
   return items;
+}
+
+/** Share the same verified recommendation and overlay across search and analysis.
+ * Only consume the complete preset's own rules; manual or historical rules survive.
+ */
+export function groupRecommendationSearchEvidence(items: SearchChartEvidence[], chart: PublicStockChart | null | undefined,
+  facts: ChartFacts | undefined, analysis: PatternAnalysis, row: PublicSignalRow | undefined,
+  lookback: 60 | 120 | 240, params: URLSearchParams): SearchChartEvidence[] {
+  const preset = CHART_FILTER_PRESETS.find(p => p.key === "breakout_watch")!;
+  const rules = params.getAll("rule").map(raw => ({ raw, rule: parseNumericToken(raw) }));
+  const owned = rules.filter(({ rule }) => rule && ruleSources(rule).includes(preset.key)
+    && !rule.recentDays && !rule.requireCurrent && preset.metricRules.some(expected =>
+      rule.field === expected.field && rule.operator === expected.operator && rule.value === expected.value));
+  const composite = params.getAll("quick_pattern").includes(`${preset.key}:${preset.patternName}`)
+    && preset.chartConditions!.every(key => params.getAll("condition").includes(key))
+    && preset.metricRules.every(expected => owned.some(({ rule }) => rule!.field === expected.field
+      && rule!.operator === expected.operator && rule!.value === expected.value));
+  const keys = composite ? [preset.key] : params.getAll("condition").includes("BOX_TOP_NEAR") ? ["BOX_TOP_NEAR"] : [];
+  const grouped = buildRecommendationEvidence(chart, facts, analysis, row, lookback, keys);
+  if (!grouped.length) return items;
+  const consumed = new Set(composite ? owned.filter(({ rule }) => ruleSources(rule!).every(key => key === preset.key))
+    .map(({ raw }) => `metric:${raw}`) : []);
+  const removed = items.filter(item => consumed.has(item.id));
+  return [...grouped.map(item => ({ ...item, representedLabels: [item.label,
+    ...(composite ? [preset.label, ...removed.map(part => part.label)] : []), formatPublicChartCondition("BOX_TOP_NEAR")],
+    compactSummary: composite ? "두 기준 근접 · 조건 충족" : item.label === "40일 추정 상단 근처"
+      ? `상단 거리 분기로 충족 · ${item.observations?.[0]?.value || "수치 확인 필요"}`
+      : item.label === "좁은 가격대·20일 고점 근접" ? "좁은 가격대·20일 고점 분기로 충족" : item.compactSummary })),
+    ...items.filter(item => !consumed.has(item.id))];
 }

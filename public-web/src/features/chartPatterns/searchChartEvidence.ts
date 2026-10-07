@@ -10,7 +10,7 @@ import { buildEventEvidence, priceRangeBand } from "./searchEventEvidence";
 import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
 
 export type SearchChartEvidence = { id: string; group?: "general" | "events" | "scores"; label: string; caution?: boolean; explanation: string; compactSummary?: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string;
-  observations?: { label: string; value: string }[]; overlay: StockChartOverlay | null };
+  observations?: { label: string; value: string }[]; representedLabels?: string[]; overlay: StockChartOverlay | null };
 export const hasPriceGeometry = (item: SearchChartEvidence) => Boolean(item.overlay && (item.overlay.paths.some((path) => path.points.length) || item.overlay.marks.length || item.overlay.measurements?.length || item.overlay.bands?.length));
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const positive = (value: unknown): value is number => number(value) && value > 0;

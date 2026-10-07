@@ -4,9 +4,9 @@ import { patternChipLabel, type PatternOptions } from "./patternPresentation";
 /** Reconcile list-chip wording with the same condition's chart evidence. */
 export function remainingSearchConditions(
   options: PatternOptions, params: URLSearchParams,
-  evidence: Array<{ id: string; label: string }>, savedLabels?: string[],
+  evidence: Array<{ id: string; label: string; representedLabels?: string[] }>, savedLabels?: string[],
 ) {
-  const represented = new Set(evidence.map(item => item.label));
+  const represented = new Set(evidence.flatMap(item => [item.label, ...(item.representedLabels || [])]));
   const ids = new Set(evidence.map(item => item.id));
   for (const kind of options.facts) {
     if (ids.has(`pattern:${kind}`)) represented.add(patternChipLabel(kind, options));

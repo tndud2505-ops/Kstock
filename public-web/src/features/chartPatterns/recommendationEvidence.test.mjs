@@ -17,7 +17,11 @@ function load(path) {
   return module.exports;
 }
 const { CHART_FILTER_PRESETS: presets, matchesRecommendation, chartConditionsForRow } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationDefinitions.ts"));
-const { buildRecommendationEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationEvidence.ts"));
+const { buildRecommendationEvidence, groupRecommendationSearchEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationEvidence.ts"));
+const { buildSearchChartEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/searchChartEvidence.ts"));
+const { remainingSearchConditions } = load(resolve(root, "public-web/src/features/chartPatterns/searchConditionSummary.ts"));
+const { numericRuleToken } = load(resolve(root, "public-web/src/features/chartPatterns/searchRuleHistory.ts"));
+const { DEFAULT_PATTERN_OPTIONS } = load(resolve(root, "public-web/src/features/chartPatterns/patternPresentation.ts"));
 const preset = key => presets.find(p => p.key === key);
 const pullback = { gap20: -2, pullback20: 3, slope20: .01, slope60: 0, ma20: 100, ma60: 90 };
 assert.equal(matchesRecommendation(pullback, preset("trend_pullback")), true);
@@ -67,6 +71,43 @@ const standalone = explain({ primary_chart_state: "NONE", breakout_proximity_pct
 assert.equal(standalone.find(item => item.id.endsWith(":BOX_TOP_NEAR")).label, "좁은 가격대·20일 고점 근접");
 assert.ok(standalone.some(item => item.id.endsWith(":BREAKOUT_READY")), "Independent setup remains when composite does not match");
 assert.equal(explain({ primary_chart_state: "NONE", breakout_proximity_pct: 2 })[0].label, "40일 추정 상단 근처");
+// Search uses one recommendation with both price anchors, never two bound rows.
+const candles = Array.from({ length: 40 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10).replaceAll("-", ""), open: 100, close: i === 39 ? 98 : 100, high: 102, low: 90, volume: 100 }));
+const measured = { primary_chart_state: "BREAKOUT_READY", current_price: 98, box_upper: 102, box_lower: 90,
+  breakout_proximity_pct: 4 / 102 * 100, box_width_pct: 12 / 90 * 100, pullback20: 2, chart_conditions: ["BOX_TOP_NEAR"] };
+const measuredFacts = { status: "ok", source: measured, setups: ["BREAKOUT_READY"] };
+const measuredAnalysis = { ...analysis, asOf: candles.at(-1).date };
+const query = new URLSearchParams("quick_pattern=breakout_watch:BREAKOUT_READY&condition=BOX_TOP_NEAR");
+for (const rule of preset("breakout_watch").metricRules) query.append("rule", numericRuleToken({ ...rule, origin: "quick", sourceKey: "breakout_watch", version: 2 }));
+const raw = buildSearchChartEvidence({ candles }, measuredFacts, measuredAnalysis, DEFAULT_PATTERN_OPTIONS, query).items;
+const group = (params = query, source = measured, entries = raw) => groupRecommendationSearchEvidence(entries, { candles }, measuredFacts, measuredAnalysis, source, 120, params);
+const searchCombined = group();
+assert.equal(searchCombined.length, 1);
+assert.equal(searchCombined[0].id, "analysis:recommendation:breakout_watch");
+assert.equal(searchCombined[0].overlay.paths.length, 2);
+assert.deepEqual(searchCombined[0].observations.map(x => x.label), ["20일 최고 종가", "40일 추정 상단"]);
+assert.match(searchCombined[0].help, /박스 폭 13.33%/);
+assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, query, searchCombined, [preset("breakout_watch").label]), []);
+assert.deepEqual(groupRecommendationSearchEvidence(raw, { candles }, measuredFacts, measuredAnalysis, undefined, 120, query), raw, "Missing or stale verified row must not replace saved search evidence");
+const manualQuery = new URLSearchParams(query);
+const manualRule = numericRuleToken({ field: "breakout_proximity_pct", operator: "<=", value: 4, origin: "metric" });
+manualQuery.append("rule", manualRule);
+const manual = { id: `metric:${manualRule}`, label: "사용자 상한", explanation: "", overlay: null };
+assert.ok(group(manualQuery, measured, [...raw, manual]).includes(manual), "An independent manual rule survives grouping");
+for (const extra of [{ recentDays: 5, sourceKey: "breakout_watch" }, { sourceKey: "breakout_watch,manual" }]) {
+  const token = numericRuleToken({ field: "breakout_proximity_pct", operator: "<=", value: 4, origin: "quick", ...extra });
+  const params = new URLSearchParams(query); params.append("rule", token);
+  const item = { id: `metric:${token}`, label: "별도 조건", explanation: "", overlay: null };
+  assert.ok(group(params, measured, [...raw, item]).includes(item), "Historical and co-owned rules retain their own evidence");
+}
+const boxQuery = new URLSearchParams("condition=BOX_TOP_NEAR&condition_source=BOX_TOP_NEAR:manual");
+const boxSource = { ...measured, box_upper: 99, breakout_proximity_pct: 1 / 99 * 100 };
+const boxItems = groupRecommendationSearchEvidence([], { candles }, { ...measuredFacts, source: boxSource }, measuredAnalysis, boxSource, 120, boxQuery);
+assert.equal(boxItems.length, 1);
+assert.ok(boxItems[0].overlay.paths.length);
+assert.match(boxItems[0].compactSummary, /상단 거리 분기/);
+assert.match(boxItems[0].observations[0].value, /1.01% 아래/);
+assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, boxQuery, boxItems, ["40일 상단 근접 또는 좁은 가격대"]), []);
 const data = process.argv[2];
 if (data) {
   const scan = JSON.parse(readFileSync(resolve(data, "scan-snapshot.json"), "utf8"));

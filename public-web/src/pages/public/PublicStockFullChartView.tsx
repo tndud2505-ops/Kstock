@@ -5,7 +5,7 @@ import { comparisonSummary } from "../../features/chartPatterns/comparisonPresen
 import { useQuery } from "@tanstack/react-query";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { factsMatchRow } from "../../features/chartPatterns/publishedAnalysis";
-import { buildRecommendationEvidence } from "../../features/chartPatterns/recommendationEvidence";
+import { buildRecommendationEvidence, groupRecommendationSearchEvidence } from "../../features/chartPatterns/recommendationEvidence";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockIndustryPerformance } from "@shared/components/StockIndustryPerformance";
@@ -362,8 +362,13 @@ export function PublicStockFullChartView({
   const scores = detail && hasReadablePublicCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings, recommendationRow ? publishedPattern.comparison : undefined) : null;
   const [searchMatchDates, setSearchMatchDates] = useState<Record<string, string>>({});
   const searchHistory = scannerMatch?.history || publishedPattern.searchHistory;
-  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores ? scores.totalScore : null, chart_type_score: scores ? scores.chartTypeScore : null, trend_structure_score: scores ? scores.trendStructureScore : null, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
+  const rawSearchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores ? scores.totalScore : null, chart_type_score: scores ? scores.chartTypeScore : null, trend_structure_score: scores ? scores.trendStructureScore : null, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
     [chart, publishedPattern.facts, searchHistory, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.trendStructureScore, scores?.leadLagScore, scannerMatch?.metricValues]);
+  const searchEvidence = useMemo(() => ({ ...rawSearchEvidence, items: groupRecommendationSearchEvidence(rawSearchEvidence.items,
+    chart, publishedPattern.facts, patternAnalysis,
+    !scannerMatch || scannerMatch.scannedAt === publishedPattern.scannerAsOf ? recommendationRow : undefined,
+    originalOptions.lookback, originalSearch) }),
+    [rawSearchEvidence, chart, publishedPattern.facts, publishedPattern.scannerAsOf, patternAnalysis, recommendationRow, scannerMatch, originalOptions.lookback, originalSearch]);
   const otherConditions = remainingSearchConditions(originalOptions, originalSearch, searchEvidence.items, scannerMatch?.conditions);
   const analysisItems = useMemo<SearchChartEvidence[]>(() => [...availableMatches.map((match) => {
     const id = `analysis:pattern:${match.kind}`;

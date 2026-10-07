@@ -228,6 +228,12 @@ test("explanations distinguish no evidence, neutral formation, ended and unavail
   assert.match(presentation.comparisonSummary({ chartScore: 50, evidence: [
     { ...e, selected: true, contribution: 8 }, { ...e, selected: true, contribution: -8 },
   ] }, "pattern"), /상쇄/);
+  const rounded = presentation.comparisonSummary({ trendScore: 57.1, evidence: [
+    { ...e, bucket: "direction", selected: true, contribution: -3.96, label: "하락" },
+    { ...e, bucket: "level", selected: true, contribution: 11.01, label: "지지" },
+  ] }, "trend");
+  assert.match(rounded, /50 − 4\(하락\) \+ 11\(지지\) ≈ 57.1점/);
+  assert.match(rounded, /합계는 반올림 전 값으로 계산/);
 });
 
 test("registered patterns retain their actual anchors and family-specific measured targets", () => {

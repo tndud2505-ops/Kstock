@@ -24,7 +24,10 @@ export function comparisonSummary(c: ChartComparison, bucket: "pattern" | "trend
   if (score === null) return "필수 자료 부족으로 미산출입니다.";
   const items = c.evidence.filter(e => bucket === "pattern" ? e.bucket === "pattern" : e.bucket !== "pattern");
   const selected = items.filter(e => e.selected && e.contribution !== null && e.contribution !== 0);
-  if (selected.length) return `50 ${selected.map(e => `${e.contribution! > 0 ? "+" : "−"} ${number(Math.abs(e.contribution!))}(${e.label})`).join(" ")} = ${number(score)}점${Math.abs(score - 50) < 1e-8 ? " · 상승·하락 근거가 상쇄됨" : ""}`;
+  if (selected.length) {
+    const rounded = selected.some(e => Math.abs(e.contribution! - Number(e.contribution!.toFixed(1))) > 1e-8);
+    return `50 ${selected.map(e => `${e.contribution! > 0 ? "+" : "−"} ${number(Math.abs(e.contribution!))}(${e.label})`).join(" ")} ${rounded ? "≈" : "="} ${number(score)}점${Math.abs(score - 50) < 1e-8 ? " · 상승·하락 근거가 상쇄됨" : ""}${rounded ? " · 기여는 소수 첫째 자리 반올림, 합계는 반올림 전 값으로 계산" : ""}`;
+  }
   if (!items.length) return "충분한 자료로 검사했지만 해당 근거가 없어 중립 50점입니다.";
   if (items.every(e => ["failed", "reached", "expired"].includes(e.phase))) return "관측된 근거가 모두 종료되어 중립 50점입니다.";
   return bucket === "pattern" ? "돌파 방향 미정 또는 현재 유효한 기여 없음 · 중립 50점" : "유효한 추세·반응 기여 없음 · 중립 50점";

@@ -33,6 +33,16 @@ The search selector names the full OR condition and retains individual choices.
 Search-results evidence stays separate from all-stock chart analysis and retains
 selected conditions, dates, missing-data states and chart alignment checks.
 
+October 7 follow-up connects the selected `breakout_watch` search result to the
+same grouped evidence and overlay identity as chart analysis. Its complete,
+preset-owned lower/upper rules become one recommendation with both the 20-day
+highest close and 40-day estimated upper reference. Independent manual and
+historical rules stay separate. A selected `BOX_TOP_NEAR` exposes the actual
+distance or narrow-width/high-close branch and its verified chart geometry.
+Saved searches from a different scanner epoch cannot borrow current evidence.
+Score summaries mark rounded contribution arithmetic with `≈` and explain that
+totals use unrounded contributions. Selection predicates and scoring are unchanged.
+
 ### Search condition count excludes ranking settings (2026-10-06)
 
 Stored user-score preferences do not appear as a search-condition chip or add
