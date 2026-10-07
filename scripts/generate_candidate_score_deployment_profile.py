@@ -90,7 +90,8 @@ def build_decision_context(snapshot_bytes: bytes, *, now: datetime | None = None
     else:
         # A scan timestamp is not proof of which close its prices describe.
         raise ValueError("pre-close scan requires an explicit completed data session")
-    if reference != latest or scanned_at > current:
+    if (reference != latest or scanned_at > current
+            or latest_completed_session_date(scanned_at) != latest.strftime("%Y%m%d")):
         raise ValueError("decision data is not the latest completed session")
     codes = [str(row.get("code") or "") for row in rows if isinstance(row, dict)]
     if len(codes) != len(rows) or len(set(codes)) != len(codes) or not all(codes):

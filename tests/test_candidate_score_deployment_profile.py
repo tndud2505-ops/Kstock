@@ -169,6 +169,10 @@ def test_local_gpt_input_excludes_account_and_requires_completed_session() -> No
     assert "PRIVATE" not in json.dumps(context)
     with pytest.raises(ValueError, match="latest completed session"):
         build_decision_context(_decision_scan(), now=datetime.fromisoformat("2026-09-08T17:00:00+09:00"))
+    mislabeled = json.loads(_decision_scan())
+    mislabeled.update(scanned_at="2026-09-04T16:20:00+09:00", data_as_of_date="2026-09-07")
+    with pytest.raises(ValueError, match="latest completed session"):
+        build_decision_context(json.dumps(mislabeled).encode(), now=GENERATED_AT)
 
 
 def test_gpt_failure_cannot_rebind_previous_selection_to_a_new_source(monkeypatch) -> None:
