@@ -3,11 +3,10 @@ import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidenc
 import { SearchEvidenceRow } from "./SearchEvidenceRow";
 import "./searchResults.css";
 
-export function SearchResultsPanel({ items, hidden, onChange, onFocusCondition, onSelectDate, asOf, saved, loading, error = false, onRetry, otherConditions = [] }: {
+export function SearchResultsPanel({ items, hidden, onChange, onSelectDate, asOf, saved, loading, error = false, onRetry, otherConditions = [] }: {
   items: SearchChartEvidence[]; hidden: Set<string>; onChange: (hidden: Set<string>) => void;
   onSelectDate: (id: string, date: string) => void; asOf: string; saved: boolean; loading: boolean;
   otherConditions?: string[];
-  onFocusCondition?: (id: string, active: boolean) => void;
   error?: boolean; onRetry?: () => void;
 }) {
   const display = usePanelDisplayOptions("results");
@@ -33,7 +32,6 @@ export function SearchResultsPanel({ items, hidden, onChange, onFocusCondition, 
         <h2>{group.key === "general" ? "적용한 검색 조건" : `${group.label} 조건`}<span>{entries.length + (group.key === "general" ? otherConditions.length : 0)}개</span></h2>
         {entries.map(item => <SearchEvidenceRow key={item.id} item={item} checked={!hidden.has(item.id)} asOf={asOf} onSelectDate={onSelectDate}
           onToggle={visible => { const next = new Set(hidden); if (visible) next.delete(item.id); else next.add(item.id); onChange(next); }}
-          onFocus={active => onFocusCondition?.(item.id, active)}
           onOnly={drawable.length > 1 ? () => onChange(new Set(items.filter(other => other.id !== item.id).map(other => other.id))) : undefined} />)}
         {group.key === "general" && otherConditions.length > 0 && <ul className="search-result-list-filters">{otherConditions.map((condition, i) => <li key={i}>{condition}</li>)}</ul>}
       </section>;

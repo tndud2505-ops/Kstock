@@ -414,13 +414,15 @@ export function StockPriceChart({
   const [dimensions, setDimensions] = useState({ width: WIDTH, height: HEIGHT });
   const { width, height } = dimensions;
   const padding = useMemo(() => {
-    if (!mobileMode) return DEFAULT_PADDING;
+    // Workspace legends occupy their own flow row; do not reserve that space twice.
+    const base = workspaceMode ? { ...DEFAULT_PADDING, top: 8 } : DEFAULT_PADDING;
+    if (!mobileMode) return base;
     const values = candles.flatMap((bar) => [bar.high, bar.ma5, bar.ma20, bar.ma60, bar.ma120]);
     const maxPrice = Math.max(0, ...values.filter((value): value is number => typeof value === "number" && Number.isFinite(value)), chart?.box_upper || 0);
     // Full KRW labels remain readable, including million-won stocks.
     const right = Math.max(52, formatNumber(maxPrice * 1.1, 0).length * 6 + 10);
-    return { ...DEFAULT_PADDING, left: 10, right };
-  }, [candles, chart?.box_upper, mobileMode]);
+    return { ...base, left: 10, right };
+  }, [candles, chart?.box_upper, mobileMode, workspaceMode]);
   const chartSvgRef = useRef<SVGSVGElement | null>(null);
   const dragStartRef = useRef<{ x: number; offset: number } | null>(null);
   const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
@@ -1129,7 +1131,7 @@ export function StockPriceChart({
         <div className="chart-price-surface">
         {workspaceMode ? <div className="chart-active-legend chart-indicator-active-legend" aria-label="표시 중인 지표">
           {availableLegendItems.filter((item) => item.active).map((item) => <span key={item.key}><i style={{ background: lineColors[item.key] }} />{item.label}</span>)}
-          {searchOverlays.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.legendLabel} 근거 강조`} aria-pressed={focusedOverlayId === overlay.id}
+          {searchOverlays.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.legendLabel} 상세 표시`} title={focusedOverlayId === overlay.id ? "차트의 상세 표시 접기" : "차트의 상세 표시 펼치기"} aria-pressed={focusedOverlayId === overlay.id}
             onPointerDown={event => event.stopPropagation()} onClick={() => onFocusOverlay?.(focusedOverlayId === overlay.id ? null : overlay.id)}>
             <i style={{ background: overlay.colorLineKey ? lineColors[overlay.colorLineKey] : overlay.color }} />{overlay.legendLabel}
           </button>)}

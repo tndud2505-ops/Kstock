@@ -235,8 +235,9 @@ test("explanations distinguish no evidence, neutral formation, ended and unavail
   assert.match(rounded, /50 − 4\(하락\) \+ 11\(지지\) ≈ 57.1점/);
   assert.doesNotMatch(rounded, /반올림/);
   const aged = { ...e, phase: "confirmed", direction: 1, signalDate: "20260904", breakoutDate: "20260904", knownAt: "20260902", raw: { signalAge: 19 }, freshness: 1 / 15, contribution: 2.163, score: 52.163 };
-  assert.match(presentation.evidenceReason(aged), /19거래일 경과 · 시간 경과 반영률 6.7%로 감소/);
-  assert.match(presentation.evidenceReason(aged), /2.2점을 중립 50점에 더해 이 모양은 52.2점/);
+  assert.match(presentation.evidenceReason(aged), /19거래일 경과/);
+  assert.match(presentation.evidenceReason(aged), /시간 경과로 6.7%만 반영 → 현재 \+2.2점/);
+  assert.match(presentation.evidenceReason(aged), /중립 50점 기준 이 모양은 52.2점/);
   assert.equal(presentation.evidenceTiming({ ...aged, phase: "failed" }), "");
   assert.match(presentation.comparisonSummary({ chartScore: 52.2, evidence: [
     { ...e, selected: true, contribution: 2.222, label: "대칭삼각형" },

@@ -3,10 +3,9 @@ import { displayPatternDate, type PatternAnalysis } from "./patternPresentation"
 import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidence";
 import { SearchEvidenceRow } from "./SearchEvidenceRow";
 
-export function ChartAnalysisPanel({ analysis, items, hidden, onChange, onFocusCondition, loading, onRetry, recommendationStatus, onRecommendationRetry }: {
+export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading, onRetry, recommendationStatus, onRecommendationRetry }: {
   analysis: PatternAnalysis; items: SearchChartEvidence[]; hidden: Set<string>;
   onChange: (hidden: Set<string>) => void; loading: boolean; onRetry: () => void; recommendationStatus?: string; onRecommendationRetry?: () => void;
-  onFocusCondition?: (id: string, active: boolean) => void;
 }) {
   const display = usePanelDisplayOptions("analysis");
   const drawable = items.filter(hasPriceGeometry);
@@ -28,7 +27,6 @@ export function ChartAnalysisPanel({ analysis, items, hidden, onChange, onFocusC
       <h2>{group.label}<span>{group.entries.length}</span></h2>
       {group.entries.map(item => <SearchEvidenceRow key={item.id} item={item} asOf={displayPatternDate(analysis.asOf)} checked={!hidden.has(item.id)}
         onToggle={visible => { const next = new Set(hidden); if (visible) next.delete(item.id); else next.add(item.id); onChange(next); }}
-        onFocus={active => onFocusCondition?.(item.id, active)}
         onOnly={drawable.length > 1 ? () => onChange(new Set(items.filter(other => other.id !== item.id).map(other => other.id))) : undefined}
         />)}
     </section>)}

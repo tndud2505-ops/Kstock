@@ -386,7 +386,6 @@ export function PublicStockFullChartView({
   const searchOverlays = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => overlayKey(search.id) === overlayKey(item.id)))]
     .flatMap((item) => item.overlay && hasPriceGeometry(item) && isOverlayVisible(item.id) ? [{ ...item.overlay, id: overlayKey(item.id), legendLabel: item.overlay.legendLabel || item.label, readouts: undefined }] : []);
   const visibleFocus = searchOverlays.some(overlay => overlay.id === focusedOverlayId) ? focusedOverlayId : null;
-  const focusCondition = (id: string, active: boolean) => setFocusedOverlayId(previous => active ? overlayKey(id) : previous === overlayKey(id) ? null : previous);
   const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => {
     changeVisibility(items, hidden);
     setFocusedOverlayId(null);
@@ -522,15 +521,12 @@ export function PublicStockFullChartView({
       {isMobileChart ? <KakaoAdFitChartBanner stockCode={code} className="mobile-chart-bottom-ad" /> : null}
       <header className="stock-full-chart-header">
         <div className="stock-full-chart-identity">
-          <span className="stock-full-chart-brand"><span className="stock-full-chart-mark" aria-hidden="true">K</span><b>KSTOCK</b></span>
+          <div className="stock-full-chart-meta">
+            <strong title={detail?.code || chart?.code || code}>{detail?.name || chart?.name || code}</strong>
+          </div>
           <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기">
             <span aria-hidden="true">←</span>
-            <span className="stock-full-chart-exit-label">목록</span>
           </button>
-          <div className="stock-full-chart-meta">
-            <strong>{detail?.name || chart?.name || code}</strong>
-            <span>{detail?.code || chart?.code || code}</span>
-          </div>
           <div className="stock-full-chart-quote" aria-label={`${displayPatternDate(latest?.date)} 장 마감 가격`} title={`${displayPatternDate(latest?.date)} 종가`}>
             <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
             {movePct !== null ? (
@@ -632,12 +628,12 @@ export function PublicStockFullChartView({
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
                 <div id="stock-full-chart-results-panel" role="tabpanel" aria-labelledby="stock-full-chart-results-tab" hidden={infoTab !== "results"}>
-                  <SearchResultsPanel items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => showConditions(searchEvidence.items, hidden)} onFocusCondition={focusCondition}
+                  <SearchResultsPanel items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => showConditions(searchEvidence.items, hidden)}
                     onSelectDate={(id, date) => setSearchMatchDates((previous) => ({ ...previous, [id]: date }))}
                     asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} saved={Boolean(scannerMatch)} loading={evidenceLoading} error={chartError || patternAnalysis.status === "invalid"} onRetry={() => { if (chartError) onChartRetry(); else publishedPattern.retry(); }} otherConditions={otherConditions} />
                 </div>
                 <div id="stock-full-chart-analysis-panel" role="tabpanel" aria-labelledby="stock-full-chart-analysis-tab" hidden={infoTab !== "analysis"}>
-                  <ChartAnalysisPanel recommendationStatus={evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} onFocusCondition={focusCondition} loading={evidenceLoading} onRetry={() => { publishedPattern.retry(); void recommendationSnapshot.refetch(); }} />
+                  <ChartAnalysisPanel recommendationStatus={evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={evidenceLoading} onRetry={() => { publishedPattern.retry(); void recommendationSnapshot.refetch(); }} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
           <PanelDisplayOptions options={infoOptions} {...infoDisplay} />

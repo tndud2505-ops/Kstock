@@ -52,6 +52,20 @@ stock detail: signal/recognition date, trading bars elapsed, time-decay factor,
 and current contribution. The factor is not a success probability or an outer
 score weight. Formation/terminal/unavailable states keep their distinct meaning.
 High/low progression belongs to trend/location, not the pattern score.
+Score evidence names rising/falling contributions and shows the contribution
+before time decay, the time-decay factor and current contribution. Same-direction
+alternatives are listed as not additionally counted. The pre-decay contribution
+already includes structure fit, phase and volume; it is not a fixed shape score.
+
+The desktop brand icon is centered over the navigation rail. Full-chart headers
+use stock name, back arrow, close and signed percentage (including positive `+`),
+without the separate KSTOCK brand/list wording. The code stays in stock info and
+the name tooltip. The same header is used in all three detail tabs.
+Right-hand evidence checkboxes alone toggle plot visibility; opening a right-hand
+disclosure only opens its explanation. Left-hand legend buttons toggle detailed
+plot labels and look muted when inactive. Workspace SVG top padding is 8px because
+the wrapping legend already occupies its own flow row; oscillator panes remain
+conditional on added/visible indicators. Price-axis range and scoring are intact.
 
 ### Search condition count excludes ranking settings (2026-10-06)
 

@@ -559,10 +559,10 @@ type ScannerScoreDetailRow = {
   value: ReactNode;
 };
 
-function ScannerScoreDetail({ title, rows, footer }: { title: string; rows: ScannerScoreDetailRow[]; footer?: string }) {
+function ScannerScoreDetail({ title, rows, footer }: { title?: string; rows: ScannerScoreDetailRow[]; footer?: string }) {
   return (
     <div className="scanner-score-detail">
-      <strong className="scanner-score-detail-title">{title}</strong>
+      {title && <strong className="scanner-score-detail-title">{title}</strong>}
       <dl>
         {rows.map((row) => (
           <div key={`${row.label}-${String(row.value)}`}>
@@ -1613,7 +1613,7 @@ export function ScannerPage() {
               renderCell: (row) => (
                 <ScannerHoverHint
                   label="차트 점수 근거"
-                  detail={<ScannerScoreDetail title="차트 점수" rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "pattern")} />}
+                  detail={<ScannerScoreDetail rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "pattern")} />}
                 >
                   <strong>{formatNumber(chartTypeScoreByCode.get(row.code), 1) || "—"}</strong>
                 </ScannerHoverHint>

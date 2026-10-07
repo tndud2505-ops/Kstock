@@ -47,11 +47,9 @@
   .stock-full-chart-view > .stock-full-chart-layout { grid-row: 2; }
   .stock-full-chart-view > .mobile-chart-bottom-ad { grid-row: 3; position: relative; padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); border-top: 1px solid #edf0f3; border-bottom: 0; }
   .stock-full-chart-header { position: static; min-height: 44px; height: 44px; padding: 0 10px; border: 0; }
-  .stock-full-chart-identity { display: grid; width: 100%; grid-template-columns: 30px minmax(0,1fr) auto; gap: 6px; overflow: visible; }
-  .stock-full-chart-identity > .stock-full-chart-brand { display: none; }
+  .stock-full-chart-identity { display: grid; width: 100%; grid-template-columns: minmax(0,max-content) 30px auto; gap: 6px; overflow: visible; }
   .stock-full-chart-exit { width: 30px; height: 44px; min-height: 44px; padding: 0; justify-content: flex-start; }
   .stock-full-chart-exit > span:first-child { font-size: 27px; color: #191f28; }
-  .stock-full-chart-exit-label { display: none; }
   .stock-full-chart-identity > .stock-full-chart-meta { display: block; min-width: 0; }
   .stock-full-chart-identity .stock-full-chart-meta strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: none; font-size: 16px; font-weight: 700; }
   .stock-full-chart-meta span, .stock-full-chart-date { display: none; }

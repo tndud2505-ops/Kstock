@@ -4,12 +4,18 @@ import { EVIDENCE_REGISTRY } from "./evidenceRegistry.ts";
 import { displayPatternDate } from "./patternPresentation";
 
 const number = (n: number) => Number(n.toFixed(1)).toString();
-export function evidenceTiming(e: ComparisonEvidence): string {
+export function evidenceTiming(e: ComparisonEvidence, includeRate = true): string {
   if (e.bucket === "reaction" || e.contribution === null || ["failed", "reached", "expired"].includes(e.phase)) return "";
   const origin = e.breakoutDate && e.breakoutDate >= e.knownAt ? "돌파" : "인식";
-  const age = typeof e.raw.signalAge === "number" ? `${e.raw.signalAge}거래일 경과 · ` : "";
+  const age = typeof e.raw.signalAge === "number" ? ` · ${e.raw.signalAge}거래일 경과` : "";
   const priorBreakout = e.breakoutDate && e.breakoutDate < e.knownAt ? `${displayPatternDate(e.breakoutDate)} 돌파 · ` : "";
-  return `${priorBreakout}${displayPatternDate(e.signalDate)} ${origin} · ${age}시간 경과 반영률 ${number(e.freshness * 100)}%${e.freshness < 1 ? "로 감소" : " 유지"}`;
+  return `${priorBreakout}${displayPatternDate(e.signalDate)} ${origin}${age}${includeRate ? ` · 시간 경과 반영률 ${number(e.freshness * 100)}%${e.freshness < 1 ? "로 감소" : " 유지"}` : ""}`;
+}
+export function evidenceContributionPath(e: ComparisonEvidence): string {
+  if (e.bucket !== "pattern" || e.quality === null || e.contribution === null || !e.contribution) return "";
+  const signed = (value: number) => `${value < 0 ? "−" : "+"}${number(Math.abs(value))}`;
+  const base = e.direction * e.quality * (e.stagePoints + e.volumeBonus);
+  return `기본 ${signed(base)}점 → ${e.freshness < 1 ? `시간 경과로 ${number(e.freshness * 100)}%만 반영` : "100% 유지"} → 현재 ${signed(e.contribution)}점`;
 }
 export function evidenceState(e: ComparisonEvidence): string {
   if (e.phase === "forming") return e.direction === 0 ? "돌파 전 · 방향 미정" : e.direction > 0 ? "상방 형성 후보" : "하방 형성 후보";
@@ -24,7 +30,7 @@ export function evidenceReason(e: ComparisonEvidence): string {
   if (e.phase === "near") return "가격대에 가깝거나 접촉한 것만으로 가감하지 않습니다. 이후 다른 봉의 반등·반락 확인이 필요해 50점입니다.";
   if (e.contribution === 0) return "현재 강도·최근성 조건에서 반영할 기여가 없어 50점입니다.";
   const verb = e.contribution > 0 ? "더해" : "빼서";
-  if (e.bucket === "pattern") return `${evidenceTiming(e)}. 구조 적합도·단계·거래량 보강까지 적용한 기여 ${number(Math.abs(e.contribution))}점을 중립 50점에 ${verb} 이 모양은 ${number(e.score!)}점입니다.`;
+  if (e.bucket === "pattern") return `${evidenceTiming(e, false)}. ${evidenceContributionPath(e)}. 중립 50점 기준 이 모양은 ${number(e.score!)}점입니다.`;
   return `중립 50점에서 확인된 ${e.bucket === "direction" ? "추세" : "가격대 반응"} 기여 ${number(Math.abs(e.contribution))}점을 ${verb} ${number(e.score!)}점입니다.`;
 }
 export function comparisonSummary(c: ChartComparison, bucket: "pattern" | "trend"): string {

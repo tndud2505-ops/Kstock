@@ -3,10 +3,9 @@ import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidenc
 import { displayPatternDate, PATTERN_LABELS, type PatternKind } from "./patternPresentation";
 import { PatternSchematic } from "./PatternControls";
 
-export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onFocus, onSelectDate, asOf, help }: {
+export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onSelectDate, asOf, help }: {
   item: SearchChartEvidence; checked: boolean; onToggle: (visible: boolean) => void;
   onOnly?: () => void; onSelectDate?: (id: string, date: string) => void; asOf: string; help?: ReactNode;
-  onFocus?: (active: boolean) => void;
 }) {
   const drawable = hasPriceGeometry(item);
   const patternId = item.id.replace(/^analysis:/, "").replace(/^pattern:/, "");
@@ -18,7 +17,7 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onFocus, on
   const swatch = item.overlay?.colorLineKey ? `var(--chart-${item.overlay.colorLineKey}-color, ${item.overlay.color})` : item.overlay?.color;
   return <article className="search-result-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
     {drawable ? <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} /> : <span className="search-result-no-plot" aria-hidden="true">·</span>}
-    <details className="search-result-disclosure" onToggle={event => { if (event.target !== event.currentTarget) return; if (drawable) { if (event.currentTarget.open) onToggle(true); onFocus?.(event.currentTarget.open); } }}>
+    <details className="search-result-disclosure">
       <summary><span className="search-result-title">{drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}{item.label.replace(/ · 최신 (일봉|자료) 기준$/, "")}</span>
         <span className="search-result-current">{item.caution ? "주의 · " : ""}{summary}</span><span className="search-result-chevron" aria-hidden="true">›</span>
       </summary>
