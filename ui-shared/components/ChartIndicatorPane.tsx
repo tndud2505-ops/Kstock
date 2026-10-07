@@ -60,7 +60,7 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
     return () => observer.disconnect();
   }, []);
   const x = (value: number) => value / plotWidth * width;
-  const step = (plotWidth - plotLeft - plotRight) / points.length;
+  const step = points.length > 1 ? points[1].x - points[0].x : plotWidth - plotLeft - plotRight;
   const config = settings[kind];
   const fields = kind === "macd" ? ["macd", "signal", "histogram"] as const : [kind] as const;
   const numbers = points.flatMap((point) => fields.map((key) => point.values?.[key]).filter((value): value is number => value != null && Number.isFinite(value)));

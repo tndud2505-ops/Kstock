@@ -519,25 +519,6 @@ export function PublicStockFullChartView({
       data-detail-error={detailError ? "true" : undefined}
     >
       {isMobileChart ? <KakaoAdFitChartBanner stockCode={code} className="mobile-chart-bottom-ad" /> : null}
-      <header className="stock-full-chart-header">
-        <div className="stock-full-chart-identity">
-          <div className="stock-full-chart-meta">
-            <strong title={detail?.code || chart?.code || code}>{detail?.name || chart?.name || code}</strong>
-          </div>
-          <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기">
-            <span aria-hidden="true">←</span>
-          </button>
-          <div className="stock-full-chart-quote" aria-label={`${displayPatternDate(latest?.date)} 장 마감 가격`} title={`${displayPatternDate(latest?.date)} 종가`}>
-            <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
-            {movePct !== null ? (
-              <span className={movePct >= 0 ? "is-positive" : "is-negative"}>
-                {movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%
-              </span>
-            ) : null}
-          </div>
-        </div>
-      </header>
-
       <div
         className={`stock-full-chart-layout${infoOpen ? "" : " is-info-collapsed"}${isInfoRailResizing ? " is-info-rail-resizing" : ""}`}
         style={{ "--stock-full-chart-rail-width": `${infoRailWidth}px`, ...Object.fromEntries(Object.entries(evidenceLineColors).map(([key, value]) => [`--chart-${key}-color`, value])) } as CSSProperties}
@@ -561,6 +542,17 @@ export function PublicStockFullChartView({
                 focusedOverlayId={visibleFocus}
                 onLineColorsChange={setEvidenceLineColors}
                 onFocusOverlay={setFocusedOverlayId}
+                toolbarStart={<>
+                  <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기"><span aria-hidden="true">←</span> 종목검색</button>
+                </>}
+                plotLegend={<>
+                  <div className="chart-stock-heading"><strong>{detail?.name || chart?.name || code}</strong><span>{detail?.code || chart?.code || code} · 일봉</span></div>
+                  <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
+                    <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
+                    {movePct !== null ? <span className={movePct >= 0 ? "is-positive" : "is-negative"}>{movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%</span> : null}
+                    <span className="chart-stock-date">{displayDate(latest?.date)} 종가</span>
+                  </div>
+                </>}
                 toolbarActions={isMobileChart ? <>
                   <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과 · {searchEvidence.items.length + otherConditions.length}</button>
                   <button type="button" aria-expanded={infoOpen && infoTab === "analysis"} aria-controls="stock-full-chart-analysis-panel" onClick={() => openRail("analysis")}>차트분석</button>
@@ -570,6 +562,7 @@ export function PublicStockFullChartView({
             </>
           ) : (
             <div className="stock-full-chart-loading">
+              <button type="button" className="stock-full-chart-exit" onClick={onExit}>← 종목검색</button>
               <strong>{chartError ? "일봉 차트 자료를 불러오지 못했습니다" : "분석 자료 불러오는 중"}</strong>
               {chartError ? <button type="button" onClick={onChartRetry}>다시 불러오기</button> : <span>장 마감 일봉</span>}
             </div>

@@ -991,7 +991,7 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
         try:
             for path in ("/", f"/stocks/{code}"):
                 page.goto(base_url.rstrip("/") + path, wait_until="domcontentloaded")
-                page.locator(".stock-full-chart-header" if path != "/" else "#scanner-search-input").wait_for(state="visible")
+                page.locator(".chart-stock-legend" if path != "/" else "#scanner-search-input").wait_for(state="visible")
                 for width in (1440, 800, 727, 390, 319, 1440):
                     entering_sheet = page.viewport_size["width"] > 900 and width <= 900
                     page.set_viewport_size({"width": width, "height": 1000})

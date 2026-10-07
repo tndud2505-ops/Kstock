@@ -187,6 +187,18 @@ the anomaly snapshot's actual `as_of_date`; scanner/lead-lag and industry `ê°±ì‹
 use their scan timestamps, which do not prove the dates of all underlying bars.
 Existing page query keys supply these dates without a separate data request.
 
+### Chart workspace layout (2026-10-07)
+
+Chart type, indicators and drawing controls sit in the top toolbar. The stock
+name, latest saved close, change and actual candle date sit inside the price
+surface. These values remain the latest saved daily observation during panning.
+A dashed crosshair shows the nearest real trading date below and the pointer's
+price-axis value on the right. That price is a coordinate, not a quote or the
+hovered candle's close. The latest-close line remains independent; its badge
+briefly yields when the cursor badge overlaps it. The date guide stays aligned
+with lower indicators. Symmetric price-range padding leaves more breathing
+room without changing data, indicators, scores or orders.
+
 ### Daily chart indicators (2026-09-21)
 
 The stock workspace adds optional Bollinger Bands, Bollinger BandWidth (BBW),
