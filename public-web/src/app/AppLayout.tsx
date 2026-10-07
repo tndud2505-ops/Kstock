@@ -253,10 +253,7 @@ export function AppLayout() {
       <header className="public-header">
         <div className="brand-block">
           <Link className="brand-mark" to="/" aria-label="K Stock">
-            <span className="brand-symbol" aria-hidden="true">
-              K
-            </span>
-            <span>Stock</span>
+            <span className="brand-wordmark">KStock</span>
           </Link>
           {mobilePageTitle ? <h1 className="public-mobile-page-heading">{mobilePageTitle}</h1> : null}
           <div className="brand-page-summary" ref={setSummaryTarget} aria-live="polite" />

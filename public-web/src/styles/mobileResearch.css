@@ -116,7 +116,6 @@
   }
   .public-shell .brand-block { width: 100%; display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
   .public-shell .brand-mark { gap: 3px; font-size: 14px; font-weight: 800; color: #191f28; }
-  .public-shell .brand-symbol { color: #3182f6; background: none; width: auto; height: auto; border-radius: 0; }
   .public-shell .brand-recent-data { font-size: 11px; color: #8b95a1; align-items: end; }
   .public-shell .brand-page-summary,
   .public-shell .public-header > .public-parameter-settings { display: none; }
