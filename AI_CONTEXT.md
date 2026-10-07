@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## October 7 completed shared-score production release
+
+AWS and both public domains now serve source `47dcf069158a8262f82ab098041edac80962399e`.
+The10:27 KST audit is ready/live-order-ready with no critical failures or warnings;
+all four services are healthy and deployment fences are released. Public modelv2,
+policyv3 and server chart/trend factors agree on1919 valid current-session stocks.
+Unavailable totals remain null;1977 stocks are accepted and6 stale chart artifacts
+are quarantined. Native GPT reselection failed on the last handoff, so the validated
+45/10/30/15 weights were retained under a new exact-source seal. See October7 daily
+history for receipts, preceding rollback incidents and remaining nonblocking cleanup
+warnings. Routine authorized deployment execution/waiting now defaults to one
+supporting agent; primary owns edits, recovery decisions and final verification.
+
 ## October 7 superseding approval — shared server chart factors
 
 After the public release, the user explicitly authorized operational review and
