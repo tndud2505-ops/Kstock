@@ -1033,8 +1033,12 @@ window is retained. It does not run detection in the browser. If search evidence
 has no drawable geometry, one available analysis overlay appears by default.
 Only supported fulfilled setups enter this list; an unclassified state remains
 in stock information and cannot become an unnamed analysis row.
-Analysis and search evidence use distinct IDs
-so a historical search annotation cannot replace an automatic-analysis overlay.
+Historical search evidence uses distinct IDs so it cannot replace an automatic
+analysis overlay. Current verified recommendation evidence shares an ID across
+the two tabs to avoid duplicate lines and legends. Detail navigation carries the
+selected quick condition and ownership tokens. Saved snapshotAsOf is the bundle
+epoch; scannedAt remains the stock's completed-bar date. A legacy saved selection
+without that epoch retains its original evidence rather than borrowing new facts.
 Compact list rows retain current status and expand evidence inline; opening a
 row shows its available overlay. Checkboxes allow multiple overlays.
 

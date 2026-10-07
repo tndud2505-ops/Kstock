@@ -29,6 +29,7 @@ ALIASES = (ORIGIN, "https://kstockclock.com")
 HARNESS_FILES = {
     "tests/test_chart_annotations_contract.py",
     "scripts/run_public_ui_release.py",
+    "scripts/build_public_pages_bundle.ps1",
     "scripts/run_kstock_site_harness.ps1",
     "scripts/verify_kstock_public_site_browser.py",
     "tests/test_public_adfit_score_cleanup_contract.py",

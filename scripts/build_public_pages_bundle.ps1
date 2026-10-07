@@ -190,7 +190,8 @@ if ($quarantineExitCode -ne 0) {
 if ($BuildProfile -eq "release") {
     $receiptPath = Join-Path $distPath ".kstock-release-receipt.json"
     $gitCommit = [string](& git -C $ProjectRoot rev-parse HEAD 2>$null | Select-Object -First 1)
-    $gitBranch = [string](& git -C $ProjectRoot branch --show-current 2>$null | Select-Object -First 1)
+    # Managed review worktrees may be detached; rev-parse returns HEAD in that case.
+    $gitBranch = [string](& git -C $ProjectRoot rev-parse --abbrev-ref HEAD 2>$null | Select-Object -First 1)
     $sealArgs = @(
         $sealDistScript,
         "--dist-root", $distPath,

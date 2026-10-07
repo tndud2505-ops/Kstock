@@ -307,6 +307,12 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     _wait_for(lambda: "breakout_watch" not in current_url(), detail="remove preset while retaining manual box condition")
     assert route_state().get("condition") == ["BOX_TOP_NEAR"]
+    # The detail link must retain the selected recommendation, not merely its label
+    # in history state. Data-dependent empty results remain a valid scanner state.
+    detail_links = page.locator('a[href*="/stocks/"]')
+    if detail_links.count():
+        detail_query = parse_qs(urlsplit(detail_links.first.get_attribute("href") or "").query)
+        assert detail_query.get("condition") == ["BOX_TOP_NEAR"], "detail navigation lost the selected recommendation"
     shell.get_by_role("button", name="초기화", exact=True).click()
     _wait_for(lambda: not route_state(), detail="reset shared chart condition")
 
