@@ -48,7 +48,10 @@ values. Decimal presentation never changes stored scoring or selection.
 The scanner uses compact column widths so a 1065px desktop viewport includes
 all score columns and the detail action. Quality inputs remain in its tooltip.
 Public tables align names/descriptions left and comparable numbers right; compact
-detail actions are centered. Header sort controls inherit the same alignment.
+detail actions are centered. Header sort controls inherit the same alignment. The header label and body value
+share the same cell inset; numeric sort arrows sit before the label so they do
+not reserve an empty gutter after it. Mixed one/two-line rows align their primary
+text baselines. The lead/lag table remains the visual reference.
 Scanner numeric/action columns declare their role instead of using column numbers,
 so adding or hiding a column cannot leave quality scores aligned as prose.
 All pattern families share dated freshness explanations in score tooltips and

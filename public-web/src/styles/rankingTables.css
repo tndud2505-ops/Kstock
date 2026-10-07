@@ -39,7 +39,7 @@
 
 /* Keep the scanner's score columns and detail action in the same desktop view. */
 .public-shell .scanner-data-table :is(th, td) { padding-inline: 8px; }
-.public-shell .scanner-data-table .resizable-table-header { padding-right: 12px !important; }
+.public-shell .scanner-data-table .resizable-table-header { padding-right: 8px !important; }
 .public-shell .scanner-data-table .table-sort-button { grid-template-columns: minmax(0, 1fr) 10px; column-gap: 3px; }
 .public-shell .scanner-data-table .table-sort-button > span + span { width: 10px; }
 
@@ -107,6 +107,32 @@
 .public-shell .industry-selection-table :is(th, td) {
   padding-right: 6px;
   padding-left: 6px;
+}
+
+/* A label and its values share one edge; resize/sort controls must not move it. */
+.public-shell .anomaly-hub-table .resizable-table-header { padding-right: 12px !important; }
+.public-shell .industry-selection-table .resizable-table-header { padding-right: 6px !important; }
+.public-shell .industry-selection-table :is(th[data-column-key="action"], td[data-label="보기"]) { text-align: center; }
+.public-shell :is(.scanner-data-table, .anomaly-hub-table, .industry-selection-table) .resizable-table-column-handle { width: 6px; }
+.public-shell :is(.scanner-data-table, .anomaly-hub-table) th.is-numeric :is(.table-sort-button, .anomaly-sort-button) {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.public-shell :is(.scanner-data-table, .anomaly-hub-table) th.is-numeric :is(.table-sort-button, .anomaly-sort-button) > span + span {
+  order: -1;
+  flex: 0 0 auto;
+}
+
+/* Align the main line even when some cells have a smaller second line. */
+.public-shell :is(.scanner-data-table, .anomaly-hub-table, .industry-selection-table) tbody td {
+  vertical-align: baseline;
+}
+.public-shell :is(.scanner-data-table, .industry-selection-table) tbody td { padding-block: 8px; }
+.public-shell .scanner-data-table .table-action-link {
+  min-height: 28px;
+  padding: 3px 8px;
+  line-height: 20px;
 }
 
 .public-shell .daily-lead-lag-table .rs-table :is(th, td):first-child {
