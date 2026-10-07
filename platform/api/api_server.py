@@ -1113,6 +1113,7 @@ def _row_to_dict(row) -> dict:
         "chart_type_score": _safe(getattr(row, "chart_type_score", None)),
         "trend_structure_score": _safe(getattr(row, "trend_structure_score", None)),
         "score_model_version": getattr(row, "score_model_version", None),
+        "chart_factor_evidence": dict(getattr(row, "chart_factor_evidence", None) or {}),
         "slope20": _safe(getattr(row, "slope20", None)),
         "slope60": _safe(getattr(row, "slope60", None)),
         "ma20_slope": _safe(getattr(row, "ma20_slope", None)),

@@ -55,6 +55,43 @@ def _row() -> RecommendationRowData:
 
 
 class ContextFieldContractsTests(unittest.TestCase):
+    def test_saved_chart_factors_survive_operator_and_public_projection(self) -> None:
+        from scripts.verify_public_data_quality import _validate_scan
+
+        spec = spec_from_file_location("public_chart_projection_contract", ROOT / "platform/api/public_api.py")
+        public_api = module_from_spec(spec)
+        spec.loader.exec_module(public_api)
+        for available in (True, False):
+            with self.subTest(available=available):
+                row = _row()
+                row.score_model_version = "candidate-four-factor-v2"
+                row.scanned_at = "2026-10-07T08:38:50+09:00"
+                row.rs_scoring_version = "industry-lead-lag-daily-role-max-v1"
+                row.rs_gap = row.similarity = row.rs_value = row.leader_rs_value = None
+                row.chart_type_score = 74.4356 if available else None
+                row.trend_structure_score = 56.0952 if available else None
+                row.total_score = 67.32 if available else None
+                row.chart_factor_evidence = {
+                    "policy": "chart-comparison-v3", "window": 120, "asOf": "20261006",
+                    "status": "ok" if available else "invalid",
+                    "chartScore": row.chart_type_score, "trendScore": row.trend_structure_score,
+                    "calculation_id": "a" * 64, "input_id": "b" * 64,
+                    "broker_debug": {"account_no": "must-not-leak"},
+                }
+                saved = snapshot_to_dict(RecommendationSnapshot(
+                    scanned_at=row.scanned_at, weights=RecommendationWeights(), items=[row]))
+                restored = dict_to_snapshot(saved).items[0]
+                projected = public_api._public_signal_row(_api_row_to_dict(restored))
+                evidence = projected["chart_factor_evidence"]
+                self.assertEqual(evidence["status"], row.chart_factor_evidence["status"])
+                self.assertEqual(evidence["calculation_id"], "a" * 64)
+                self.assertEqual(projected["chart_type_score"], row.chart_type_score)
+                self.assertEqual(projected["trend_structure_score"], row.trend_structure_score)
+                self.assertNotIn("broker_debug", evidence)
+                _validate_scan({"rows": [projected], "snapshot": {
+                    "scanned_at": row.scanned_at, "total_scanned": 1}},
+                    expected_count=1, min_rows=1, strict_freshness=False)
+
     def test_snapshot_save_load_contract_preserves_context_fields(self) -> None:
         snap = RecommendationSnapshot(
             scanned_at="2026-05-19T15:00:00+09:00",
