@@ -44,6 +44,7 @@ HARNESS_FILES = {
     "public-web/scripts/check-chart-display.mjs",
     "public-web/scripts/verify-adsense-readiness.mjs",
     "public-web/public/ads/adcash-300x250.html",
+    "public-web/public/404.html",
 }
 
 

@@ -12,6 +12,7 @@ class PublicUiReleaseTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(RuntimeError):
                 assert_ui_paths([path])
         assert_ui_paths(["public-web/src/styles/rankingTables.css",
+                         "public-web/public/404.html",
                          "scripts/build_public_pages_bundle.ps1",
                          "ui-shared/components/DailyLeadLagWorkspace.tsx",
                          "tests/test_public_adfit_score_cleanup_contract.py",
