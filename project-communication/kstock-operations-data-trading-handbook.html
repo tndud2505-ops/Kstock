@@ -296,7 +296,7 @@
           <h2>하루 운영은 데이터 준비, 거래, 장후 정리 순서로 반복된다</h2>
           <div class="clock">
             <div class="clock-time">06:20</div><div class="clock-event"><strong>아침 파이프라인</strong>배포된 가중치를 유지하면서 최신 장 데이터·공개 스냅샷을 수집·검증·게시한다. 데이터 게시만으로 GPT 가중치를 다시 선택하지 않는다.</div>
-            <div class="clock-time">소스 배포 시</div><div class="clock-event"><strong>로컬 GPT 가중치 제안</strong>완료 거래일의 시장 요약으로 4요소 가중치를 제안·봉인한다. 기존 주간 37조합 자동선택과 보충 선택은 중지하며, 내부 검증 코드는 보존한다.</div>
+            <div class="clock-time">소스 배포 시</div><div class="clock-event"><strong>로컬 GPT 가중치 판단</strong>완료 거래일의 시장 요약으로 4요소 비중을 판단·봉인한다. 같은 비중을 다시 선택해도 정상이다. 입력이나 AI 판단 실패는 새 배포 전에 멈추며, 기존 운영값을 새 판단으로 자동 재사용하지 않는다. 데이터만 갱신하는 정기 게시에서는 다시 선택하지 않는다.</div>
             <div class="clock-time">08:10</div><div class="clock-event"><strong>장전 계좌 연구 anchor</strong>전체 동적 후보·순자산·보유·미체결·정책·직전 overlay를 읽기 전용으로 고정한다. 불완전하면 성공 표식을 만들지 않고 08:20 자동 적용과 실주문 권한을 열지 않는다.</div>
             <div class="clock-time">08:20</div><div class="clock-event"><strong>봉인 신원 검증·적용</strong>배포 프로필의 소스·점수 모델·데이터 지문과 소비자 일치를 확인한다. 주간 최적화는 실행하지 않으며, 가중치 적용만으로 주문 권한을 열지 않는다.</div>
             <div class="clock-time">08:40</div><div class="clock-event"><strong>단기 엔진 시작</strong>계좌·잔고·미체결 동기화와 실행 준비 확인</div>
@@ -310,7 +310,7 @@
             <div class="clock-time">20:30</div><div class="clock-event"><strong>익일 결과 수집</strong>장마감 선택·차단 후보의 gap·수익률·MFE·MAE·체결 증거 기록</div>
           </div>
           <div class="rule warn"><strong>두 스케줄러 분리</strong><p><code>morning-pipeline</code>은 공개 수집·배포, <code>trading-scheduler</code>는 private 거래 시계를 담당합니다. 공개 수집이 실패해도 명시적으로 확인된 private 스케줄러는 Gateway 연결과 계좌·주문·보유 캐시 준비, 기존 포지션의 SELL 감시를 독립 수행합니다. 엔진이 이미 실행 중이거나 장전 모니터링을 시작해도 공개 거래 데이터가 신선해지기 전까지 신규 BUY pause를 반드시 유지합니다.</p></div>
-          <p class="lead">후보 비중은 소스에 봉인된 배포 프로필을 사용하고, 코드 fallback은 선행·후행 45 / 유형 10 / 추세·위치 30 / 품질 15입니다. 실매매 공매도 감점은 0점을 유지합니다. 구조적 목표가·순매수 한도·주문금액 안전선은 별도 실행 규칙이며, 수익성이 검증된 전략이라는 뜻은 아닙니다.</p>
+          <p class="lead">후보 비중은 AI가 선택하고 소스에 봉인한 배포 프로필을 사용합니다. 선행·후행 45 / 차트 10 / 추세·위치 30 / 품질 15는 코드 초기값이며, AI 실패 시 새 배포를 통과시키는 대체값이 아닙니다. 실매매 공매도 감점은 0점을 유지합니다. 구조적 목표가·순매수 한도·주문금액 안전선은 별도 실행 규칙이며, 수익성이 검증된 전략이라는 뜻은 아닙니다.</p>
           <div class="rule stop"><strong>16:20은 매수 시간이 아님</strong><p>장마감 현재가 재평가 매수는 14:40~15:15에만 가능합니다. 16:20은 종가 데이터·공개 사이트 갱신이며 주문 경로가 없습니다.</p></div>
         </section>
 

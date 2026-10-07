@@ -504,7 +504,8 @@
               <h3>08:20 적용과 실패</h3>
               <ul>
                 <li>08:20은 배포된 봉인을 검증해 당일 runtime에 적용하며 다시 최적화하지 않는다.</li>
-                <li>missing·stale·corrupt·불일치 입력은 checked-in 45/10/30/15 전체 fallback으로 복귀한다.</li>
+                <li>입력 검증이나 AI 판단 실패는 새 소스 배포 전에 중단한다. 기존 소스·가중치는 계속 운영하며, 이전 값을 새 AI 판단으로 자동 재사용하지 않는다.</li>
+                <li>AI가 현재 완료 일봉 근거를 검토해 같은 비중을 다시 선택하는 것은 정상이다. 매번 숫자를 바꿀 필요는 없다.</li>
                 <li>readiness 실패는 BUY cap을 0으로 만들고 policy·consumer marker를 지워 실계좌 시작을 차단한다. 후보 profile 데이터가 남아도 live 적용으로 보지 않는다.</li>
                 <li>배포 검증은 선택 프로필·runtime·consumer의 네 비중과 fingerprint가 모두 같은지 확인한다.</li>
                 <li>가중치 적용 자체는 주문을 허용하지 않는다. preview의 <code>live_applied</code>는 consumer marker를 따른다.</li>
@@ -512,7 +513,7 @@
             </div>
           </div>
           <div class="note">배포 프로필은 임시 후보 순위 정책이다. 수익성이 검증됐다는 뜻이 아니며 최소점수·손익비·매수 한도·장기 배분·위험·주문 규칙을 바꾸지 않는다.</div>
-          <div class="note">양의 추천 점수의 RS는 시장 상대강도가 아니라 업종 리더 대비 20일 수익률 격차와 일간수익률 상관을 합친 후발주 비교점수다. 공매도·대차 값은 수급 관찰점수일 뿐 현재 순공매도 잔고·예정 매도물량·하락확률이 아니다. 대차에는 공매도 외 목적과 재대차가 포함될 수 있으며, 사이트 조절값은 브라우저 연구 비교용이고 이 값만으로 자동 매도하지 않는다.</div>
+          <div class="note">선행·후행은 공식 업종 안에서 일봉의 1~5거래일 시차 관계를 평가한다. 공매도·대차 값은 수급 관찰점수일 뿐 현재 순공매도 잔고·예정 매도물량·하락확률이 아니다. 대차에는 공매도 외 목적과 재대차가 포함될 수 있으며, 사이트 조절값은 브라우저 연구 비교용이고 이 값만으로 자동 매도하지 않는다.</div>
           <div class="callout warn"><strong>선행·후행 결측 보정</strong><code>relationship_unconfirmed</code> 또는 <code>insufficient_sample</code>일 때만 원점수 0을 중립 50으로 계산한다. 확인된 <code>caught_up</code>·<code>relationship_departed</code>의 0점은 그대로다. 최소 총점 55와 손익비·가격·계좌·위험 게이트는 낮추지 않는다.</div>
           <div class="note">ATR은 고가·저가·전일 종가의 True Range를 Wilder 방식으로 평활한 14일 ATR을 최신 완료 일봉 종가로 나눈 비율이다. 현재가 한 값만으로 당일 ATR을 만들지 않는다. 기존 ATR 임계값은 구형 종가변화 지표에서 이어진 값이라 표준 ATR 기준 수익성 최적화가 끝나지 않았다.</div>
         </section>

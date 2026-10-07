@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## October 7 correction — AI judgment on every source deployment
+
+The user reaffirmed autonomous AI selection of bounded candidate weights at every
+source release. A successful review may choose the same weights. Input validation
+or AI failure must stop the new release before source handoff, preserving the
+running source/profile; it must not silently rebind the prior seal. Explicit
+operator retention still requires a successful fresh AI review. The generator
+now validates the scan's completed session before rebuilding proposal factors and
+records that session independently of the morning scan timestamp. The previous
+47dc handoff failed during input validation, before the AI call; the earlier
+description of an attempted AI call was incorrect. See the runtime guide and
+October7 daily history for tests and actual deployment receipts.
+
 ## October 7 completed shared-score production release
 
 AWS and both public domains now serve source `47dcf069158a8262f82ab098041edac80962399e`.
@@ -7,7 +20,7 @@ The10:27 KST audit is ready/live-order-ready with no critical failures or warnin
 all four services are healthy and deployment fences are released. Public modelv2,
 policyv3 and server chart/trend factors agree on1919 valid current-session stocks.
 Unavailable totals remain null;1977 stocks are accepted and6 stale chart artifacts
-are quarantined. Native GPT reselection failed on the last handoff, so the validated
+are quarantined. Decision-input validation failed on that handoff, so the validated
 45/10/30/15 weights were retained under a new exact-source seal. See October7 daily
 history for receipts, preceding rollback incidents and remaining nonblocking cleanup
 warnings. Routine authorized deployment execution/waiting now defaults to one

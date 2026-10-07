@@ -101,14 +101,21 @@ API's applied runtime fingerprint, consumer state and candidate deployment ident
 The runtime loader prefers the current valid deployment seal over the legacy
 active-profile file; do not overwrite that file merely because it still looks old.
 
-`scripts/run_aws_release_handoff.py` attempts local GPT selection from the latest
+`scripts/run_aws_release_handoff.py` requires successful local GPT selection from the latest
 completed numeric scan evidence, uploads a hash-verified sealed candidate profile,
 and runs the exact target-commit source-handoff parent from an owned verified FD.
 This avoids executing an old Bash parent's five-service postchecks after checkout.
 Automatic data-only runs never invoke GPT. No valid four-factor seal means no release.
+The proposal rebuild records the verified completed session separately from the
+scan's generation timestamp, including morning scans; stale/future/contradictory
+sessions remain invalid. Input validation fails before invoking GPT. AI failure
+stops before source handoff/upload and preserves the currently running release;
+it never silently rebinds the prior weights to a new source. Choosing the same
+numbers after a successful current-context AI review remains a valid decision.
+Regression owner: `tests/test_candidate_score_deployment_profile.py`.
 
 For an explicitly weight-preserving source release, the same local handoff accepts
-`--retain-candidate-weights`. It still attempts current-context GPT review; a valid
+`--retain-candidate-weights`. It still requires successful current-context GPT review; a valid
 proposal is recorded separately, while the current validated numeric selection and
 original decision evidence remain authoritative. Missing/invalid previous evidence
 blocks retention. Source rebinding changes the seal identity even when weights stay
@@ -716,8 +723,8 @@ Profile and target-parent script uploads use create-only, owned regular files an
 SHA256 checks. Git bundles include the source commit and transport SHA256 in their
 names because repeated Git packing may produce different bytes for one commit.
 Verified uploads use0600; a foreign owner, link or altered object remains a hard
-failure. GPT failure may retain a valid prior selection with its original evidence,
-but no valid four-factor profile blocks a schema-changing release.
+failure. Input or GPT failure blocks the new source handoff before runtime mutation.
+The prior runtime/profile stays intact; it is not relabeled as a fresh AI decision.
 
 Internal feature-tape generation and parameter evaluation remain available for
 future research. `scripts/materialize_internal_feature_tape.py` materializes only

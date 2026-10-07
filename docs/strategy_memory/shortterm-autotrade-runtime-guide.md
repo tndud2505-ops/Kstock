@@ -1,6 +1,6 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-09-15 KST
+Last updated: 2026-10-07 KST
 
 ## Approved four-factor deployment contract
 
@@ -9,26 +9,34 @@ This section supersedes older three-factor and weekly-selection descriptions.
 | Component | Responsibility | Initial weight | GPT bounds |
 | --- | --- | ---: | ---: |
 | `lead_lag` | Existing daily 1–5-session official-industry relationships | 45 | 30–55 |
-| `chart_type` | Type label alone: TIGHT_BASE / BREAKOUT_READY / UP_CHANNEL / EARLY_TURN | 10 | 5–25 |
-| `trend_structure` | MA20/60 slopes, distances, pullback and rebound location | 30 | 20–45 |
+| `chart_type` | Shared 120-bar pattern structure, actual direction, progress, fit and freshness; neutral50 | 10 | 5–25 |
+| `trend_structure` | Confirmed highs/lows and support/resistance reactions; neutral50 | 30 | 20–45 |
 | `quality` | ATR and volume stability; no moving-average distance | 15 | 10–25 |
 
 Final score is the four weighted components minus the separate short/loan penalty.
 The live maximum penalty remains **0**; short/loan parameter optimization is deferred.
-The new trend slope inputs are the actual MA20/MA60 one-session percentage changes
-(`ma20_slope`/`ma60_slope`). Legacy `slope20/60` close-regression values remain
-unchanged for setup compatibility; they are not substituted for the MA-line slopes.
+MA slopes/distances remain independent setup/filter inputs; they no longer replace
+the shared geometric trend score. Missing chart/trend factors leave totals null
+and cannot enter BUY ranking. Pattern names/search combinations add no score.
 The legacy compound `pattern_score` remains for setup compatibility, not the new
 weighted total. Legacy `rs`/`pattern` weights are readable but cannot become a new seal.
 
-Every Git source release attempts local GPT selection using only latest completed
+Every Git source release requires successful local GPT selection using only latest completed
 session market strength, industry breadth, candidate distribution and data health.
 Weights are multiples of5, sum100 and stay in the table's bounds. The seal records
-source commit, score model `candidate-four-factor-v1`, decision data fingerprint,
+source commit, score model `candidate-four-factor-v2`, decision data fingerprint,
 reference date, weights and reasons. Account cash/holdings are not sent to GPT.
-Data-only automatic publication does not reselect. GPT failure preserves the last
-valid selection and its original evidence while binding it to the new source;
-without a valid matching-schema seal, the source release is refused.
+Data-only automatic publication does not reselect. Morning scan generation time
+and completed-candle reference date are separate: the local proposal rebuild
+validates the source scan session, recomputes completed factors and records that
+session without rewriting the running scan. AI may independently choose the same
+weights again; changing numbers is not mandatory. Input/AI failure aborts the new
+source release before runtime mutation, leaving the current source/profile running.
+It cannot silently rebind old weights as a successful new decision. Explicit
+operator retention still requires a successful fresh AI review and is not default.
+The owning harness is `scripts/run_aws_release_handoff.py`; numeric-only selection
+is `scripts/generate_candidate_score_deployment_profile.py`, covered by
+`tests/test_candidate_score_deployment_profile.py`.
 
 Weekly37-grid automatic selection is suspended. 08:20 derives the dated runtime
 profile from the deployed seal; old weekly results cannot overwrite it. Same-day

@@ -35,6 +35,20 @@ def test_first_v2_deployment_rebuilds_old_scan_from_completed_bars(tmp_path, mon
     assert has_chart_factors(row, as_of="20260907")
     assert row["chart_type_score"] == 50 and row["trend_structure_score"] == 50
     assert not has_chart_factors(row, as_of="20260908")
+    morning = json.loads(old)
+    morning["snapshot"] = {"scanned_at": "2026-09-08T07:30:00+09:00"}
+    rebuilt_morning = generator.rebuild_decision_snapshot(json.dumps(morning).encode(), {"000001": bars}, now=GENERATED_AT)
+    context = generator.build_decision_context(rebuilt_morning, now=GENERATED_AT)
+    assert context["reference_trading_date"] == "2026-09-07"
+    assert context["data_status"]["scanned_at"] == "2026-09-08T07:30:00+09:00"
+    assert "data_as_of_date" not in morning["snapshot"]  # source payload is not relabeled
+    for stamp, explicit in [("2026-09-04T16:30:00+09:00", None),
+                            ("2026-09-07T10:30:00+09:00", None),
+                            ("2026-09-08T09:00:00+09:00", None),
+                            ("2026-09-08T07:30:00+09:00", "2026-09-04")]:
+        morning["snapshot"] = {"scanned_at": stamp, "data_as_of_date": explicit}
+        with pytest.raises(ValueError, match="latest completed session"):
+            generator.rebuild_decision_snapshot(json.dumps(morning).encode(), {"000001": bars}, now=GENERATED_AT)
     with pytest.raises(ValueError, match="membership"):
         generator.rebuild_decision_snapshot(old, {}, now=GENERATED_AT)
 
@@ -157,25 +171,24 @@ def test_local_gpt_input_excludes_account_and_requires_completed_session() -> No
         build_decision_context(_decision_scan(), now=datetime.fromisoformat("2026-09-08T17:00:00+09:00"))
 
 
-def test_gpt_failure_retains_selection_without_relabeling_its_evidence(monkeypatch) -> None:
+def test_gpt_failure_cannot_rebind_previous_selection_to_a_new_source(monkeypatch) -> None:
     from scripts import generate_candidate_score_deployment_profile as generator
     monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {**_proposal(), "generator_model": "gpt-test"})
     first = generator.generate_deployment_profile(_decision_scan(), source_commit=SOURCE_COMMIT, now=GENERATED_AT)
     def fail(context):
         raise RuntimeError("GPT unavailable")
     monkeypatch.setattr(generator, "request_local_gpt_proposal", fail)
-    with pytest.raises(RuntimeError, match="no valid four-factor"):
+    before = json.dumps(first, sort_keys=True)
+    with pytest.raises(RuntimeError, match="successful AI weight selection"):
         generator.generate_deployment_profile(_decision_scan(), source_commit="b" * 40, now=GENERATED_AT)
-    retained = generator.generate_deployment_profile(_decision_scan(), source_commit="b" * 40, previous=first, now=GENERATED_AT)
-    assert retained["weights"] == first["weights"]
-    assert retained["decision_data_fingerprint"] == first["decision_data_fingerprint"]
-    assert retained["selection_origin"]["source_commit"] == SOURCE_COMMIT
-    assert retained["source_commit"] == "b" * 40
-    assert retained["selection_status"] == "retained_after_gpt_failure"
-    validate_deployment_score_profile(retained, expected_source_commit="b" * 40, require_decision_context=True)
-    retained["decision_context"]["market_strength"] = 50
+    for retain in (False, True):
+        with pytest.raises(RuntimeError, match="successful AI weight selection"):
+            generator.generate_deployment_profile(_decision_scan(), source_commit="b" * 40,
+                previous=first, now=GENERATED_AT, retain_previous_weights=retain)
+    assert json.dumps(first, sort_keys=True) == before
+    first["decision_context"]["market_strength"] = 50
     with pytest.raises(ValueError, match="decision data fingerprint"):
-        validate_deployment_score_profile(retained)
+        validate_deployment_score_profile(first)
 
 
 def test_scheduler_reuses_only_the_current_deployment_seal(tmp_path, monkeypatch) -> None:
@@ -225,11 +238,16 @@ def test_explicit_weight_retention_still_reviews_gpt_without_changing_selection(
         calls.append(context)
         return {**_proposal(), "generator_model": "gpt-test"}
     monkeypatch.setattr(generator, "request_local_gpt_proposal", changed_proposal)
+    selected = generator.generate_deployment_profile(
+        _decision_scan(), source_commit="b" * 40, previous=previous, now=GENERATED_AT,
+    )
+    assert selected["selection_status"] == "gpt_selected"
+    assert selected["weights"] == _proposal()["weights"]
     retained = generator.generate_deployment_profile(
         _decision_scan(), source_commit="b" * 40, previous=previous,
         now=GENERATED_AT, retain_previous_weights=True,
     )
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert retained["weights"] == approved
     assert retained["decision_context"] == previous["decision_context"]
     assert retained["decision_data_fingerprint"] == previous["decision_data_fingerprint"]

@@ -5,6 +5,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import pytest
 from pathlib import Path
 
 from scripts import run_aws_release_handoff as handoff
@@ -203,6 +204,29 @@ def test_removed_public_precompute_still_invokes_source_handoff(monkeypatch, tmp
     assert result["precompute"] is None
     assert result["source_handoff_invoked"] is True
     assert result["holdings_goal_check"]["deployment_admission"] == "pass"
+
+
+def test_failed_ai_selection_stops_before_source_upload_or_handoff(monkeypatch, tmp_path):
+    key = tmp_path / "key.pem"
+    key.write_text("test", encoding="utf-8")
+    monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *args: "a" * 40)
+    monkeypatch.setattr(handoff, "prepare_deployment_holdings_goal_receipt", lambda **kw: {})
+
+    def failed_selection(**kwargs):
+        raise RuntimeError("source release requires successful AI weight selection")
+
+    def forbidden(**kwargs):
+        pytest.fail("failed AI selection must not reach source publication")
+
+    monkeypatch.setattr(handoff, "prepare_local_deployment_profile", failed_selection)
+    for name in ("prepare_git_bundle", "upload_and_verify_git_bundle",
+                 "prepare_source_handoff_script", "invoke_remote_source_handoff"):
+        monkeypatch.setattr(handoff, name, forbidden)
+    with pytest.raises(RuntimeError, match="successful AI weight selection"):
+        handoff.run_release_handoff(
+            project_root=tmp_path, ssh_host="ubuntu@example.invalid", ssh_key=key,
+            remote_project_root="/home/ubuntu/Kstock", target_ref="refs/heads/main",
+            mode="full", extra_options=[])
 
 
 def test_deployment_handoff_publishes_advisory_holdings_goal_receipt(

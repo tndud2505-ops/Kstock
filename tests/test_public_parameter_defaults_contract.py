@@ -30,6 +30,7 @@ from scripts.export_trading_parameter_defaults import (
     validate_public_parameter_defaults,
 )
 from domains.strategy_parameters.selection_artifact import current_scheduler_inputs
+from tests.chart_factor_fixtures import factor_fields, SCORE_MODEL_VERSION
 from scripts.verify_autotrade_score_basis_harness import verify_profile_parity
 
 
@@ -75,11 +76,12 @@ def _deployment_fixture(tmp_path: Path, monkeypatch, weights=None):
     selected = weights or {"lead_lag": 45, "chart_type": 10, "trend_structure": 30, "quality": 15}
     monkeypatch.setenv("KSTOCK_SOURCE_COMMIT", "a" * 40)
     monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {
-        "schema_version": 1, "score_model_version": "candidate-four-factor-v1", "weights": selected,
+        "schema_version": 1, "score_model_version": SCORE_MODEL_VERSION, "weights": selected,
         "rationale": ["Fixture"], "uses_account_state": False, "orders_authorized": False, "generator_model": "gpt-test",
     })
     scan = json.dumps({"scanned_at": now.isoformat(), "as_of_date": latest_completed_session_date(now),
-                       "items": [{"code": "000001", "gap20": 2}]}).encode()
+                       "items": [{"code": "000001", "gap20": 2,
+                                  **factor_fields(as_of=latest_completed_session_date(now))}]}).encode()
     seal = generator.generate_deployment_profile(scan, source_commit="a" * 40, now=now)
     path = tmp_path / "deployment.json"
     write_sealed_deployment_score_profile(seal, path)

@@ -36,6 +36,16 @@ def rebuild_decision_snapshot(snapshot_bytes: bytes, bars: dict[str, list], *, n
     current = (now or datetime.now(KST)).astimezone(KST)
     as_of = latest_completed_session_date(current)
     snapshot = json.loads(snapshot_bytes)
+    meta = snapshot.get("snapshot") or snapshot
+    scanned_at = datetime.fromisoformat(str(meta.get("scanned_at") or ""))
+    if scanned_at.tzinfo is None:
+        raise ValueError("decision scan time must include a timezone")
+    scanned_at = scanned_at.astimezone(KST)
+    session = datetime.strptime(as_of, "%Y%m%d").date()
+    explicit_session = meta.get("data_as_of_date") or meta.get("as_of_date")
+    if (scanned_at > current or latest_completed_session_date(scanned_at) != as_of
+            or (explicit_session and str(explicit_session).replace("-", "")[:8] != as_of)):
+        raise ValueError("decision scan is not from the latest completed session")
     rows = snapshot.get("rows", snapshot.get("items"))
     if not isinstance(rows, list) or not rows:
         raise ValueError("missing deployment decision rows")
@@ -50,6 +60,10 @@ def rebuild_decision_snapshot(snapshot_bytes: bytes, bars: dict[str, list], *, n
             raise ValueError("deployment decision scan has incompatible lead/lag model")
         row.update(chart_type_score=result["chartScore"], trend_structure_score=result["trendScore"],
                    chart_factor_evidence=factor_metadata(result), score_model_version=SCORE_MODEL_VERSION)
+    # The batch above uses only the completed session's candles. Record that
+    # proven session in this proposal copy, independently of morning scan time.
+    # Never rewrite the live scan or infer freshness from today's wall clock alone.
+    meta["data_as_of_date"] = session.isoformat()
     snapshot["deployment_input_snapshot_sha256"] = hashlib.sha256(snapshot_bytes).hexdigest()
     return json.dumps(snapshot, allow_nan=False, separators=(",", ":")).encode()
 
@@ -230,16 +244,14 @@ def generate_deployment_profile(snapshot_bytes: bytes, *, source_commit: str,
         if previous is None:
             raise ValueError("retaining weights requires a valid previous deployment profile")
         validate_deployment_score_profile(previous, require_decision_context=True)
+    context = build_decision_context(snapshot_bytes, now=now)
+    decision_bytes = json.dumps(context, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     try:
-        context = build_decision_context(snapshot_bytes, now=now)
-        decision_bytes = json.dumps(context, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         proposal = request_local_gpt_proposal(context)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        if previous is None:
-            raise RuntimeError("no valid four-factor deployment profile after GPT failure") from exc
-        # Keep original selection evidence and weights; only the release binding advances.
-        return _retain_deployment_selection(previous, source_commit=source_commit,
-            status="retained_after_gpt_failure", now=now)
+        # A failed review is not an AI decision to retain weights. Abort before
+        # source handoff; the currently running source/profile remains untouched.
+        raise RuntimeError("source release requires successful AI weight selection; existing runtime profile unchanged") from exc
     sealed = seal_deployment_score_profile(proposal, source_commit=source_commit,
         reference_trading_date=context["reference_trading_date"], decision_data=decision_bytes, generated_at=now)
     sealed.update(decision_context=context, generator_model=proposal["generator_model"], selection_status="gpt_selected")
