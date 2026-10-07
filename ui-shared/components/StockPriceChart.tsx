@@ -347,7 +347,8 @@ export function StockPriceChart({
   searchOverlays = [],
   focusedOverlayId = null,
   onLineColorsChange,
-  onFocusOverlay,
+  overlayLegendItems = searchOverlays.map(overlay => ({ ...overlay, visible: true })),
+  onToggleOverlay,
   toolbarActions,
   toolbarStart,
   plotLegend,
@@ -367,7 +368,8 @@ export function StockPriceChart({
   searchOverlays?: StockChartOverlay[];
   focusedOverlayId?: string | null;
   onLineColorsChange?: (colors: Record<string, string>) => void;
-  onFocusOverlay?: (id: string | null) => void;
+  overlayLegendItems?: Array<StockChartOverlay & { visible: boolean }>;
+  onToggleOverlay?: (id: string) => void;
   toolbarActions?: ReactNode;
   toolbarStart?: ReactNode;
   plotLegend?: ReactNode;
@@ -1149,8 +1151,8 @@ export function StockPriceChart({
         {plotLegend ? <div className="chart-stock-legend">{plotLegend}</div> : null}
         {workspaceMode ? <div className="chart-active-legend chart-indicator-active-legend" aria-label="표시 중인 지표">
           {availableLegendItems.filter((item) => item.active).map((item) => <span key={item.key}><i style={{ background: lineColors[item.key] }} />{item.label}</span>)}
-          {searchOverlays.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.legendLabel} 상세 표시`} title={focusedOverlayId === overlay.id ? "차트의 상세 표시 접기" : "차트의 상세 표시 펼치기"} aria-pressed={focusedOverlayId === overlay.id}
-            onPointerDown={event => event.stopPropagation()} onClick={() => onFocusOverlay?.(focusedOverlayId === overlay.id ? null : overlay.id)}>
+          {overlayLegendItems.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.legendLabel} 차트 표시`} title={overlay.visible ? "차트에서 숨기기" : "차트에 표시하기"} aria-pressed={overlay.visible}
+            onPointerDown={event => event.stopPropagation()} onClick={() => onToggleOverlay?.(overlay.id)}>
             <i style={{ background: overlay.colorLineKey ? lineColors[overlay.colorLineKey] : overlay.color }} />{overlay.legendLabel}
           </button>)}
           {historyStatus === "loading" || historyStatus === "failed" ? <span className="chart-history-status" role="status">

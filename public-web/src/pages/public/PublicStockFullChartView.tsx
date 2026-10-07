@@ -315,7 +315,6 @@ export function PublicStockFullChartView({
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
   const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
-  const [focusedOverlayId, setFocusedOverlayId] = useState<string | null>(null);
   const [evidenceLineColors, setEvidenceLineColors] = useState<Record<string, string>>({});
   const [parameterSettings, setParameterSettings] = useState(
     () => readPublicParameterSettings(defaultParameterSettings, profileFingerprint),
@@ -378,18 +377,23 @@ export function PublicStockFullChartView({
   }), ...buildRecommendationEvidence(chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback)],
     [availableMatches, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
   const overlayKey = (id: string) => id.replace(/^analysis:pattern:/, "pattern:");
-  const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? (!isMobileChart && (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!fromSearch && analysisItems.find(hasPriceGeometry)?.id === id)));
+  const defaultOverlayVisible = (id: string) => !isMobileChart && (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!fromSearch && overlayKey(analysisItems.find(hasPriceGeometry)?.id || "") === overlayKey(id)));
+  const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? defaultOverlayVisible(id);
   const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
-  const changeVisibility = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => ({
-    ...previous, ...Object.fromEntries(items.map((item) => [overlayKey(item.id), !hidden.has(item.id)])),
-  }));
-  const searchOverlays = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => overlayKey(search.id) === overlayKey(item.id)))]
-    .flatMap((item) => item.overlay && hasPriceGeometry(item) && isOverlayVisible(item.id) ? [{ ...item.overlay, id: overlayKey(item.id), legendLabel: item.overlay.legendLabel || item.label, readouts: undefined }] : []);
-  const visibleFocus = searchOverlays.some(overlay => overlay.id === focusedOverlayId) ? focusedOverlayId : null;
-  const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => {
-    changeVisibility(items, hidden);
-    setFocusedOverlayId(null);
-  };
+  const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => {
+    const next = { ...previous };
+    for (const item of items) {
+      const key = overlayKey(item.id), visible = !hidden.has(item.id);
+      // Only remember used controls; untouched hidden conditions do not fill the legend.
+      if (visible !== (previous[key] ?? defaultOverlayVisible(item.id))) next[key] = visible;
+    }
+    return next;
+  });
+  const overlayLegendItems = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => overlayKey(search.id) === overlayKey(item.id)))]
+    .flatMap((item) => item.overlay && hasPriceGeometry(item) && (isOverlayVisible(item.id) || Object.prototype.hasOwnProperty.call(overlayVisibility, overlayKey(item.id)))
+      ? [{ ...item.overlay, id: overlayKey(item.id), legendLabel: item.overlay.legendLabel || item.label, readouts: undefined, visible: isOverlayVisible(item.id) }] : []);
+  const searchOverlays = overlayLegendItems.filter(item => item.visible);
+  const toggleOverlay = (id: string) => setOverlayVisibility(previous => ({ ...previous, [overlayKey(id)]: !(previous[overlayKey(id)] ?? defaultOverlayVisible(id)) }));
   const score = scores?.totalScore ?? null;
   const weights = parameterSettings.mainWeights;
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
@@ -539,9 +543,9 @@ export function PublicStockFullChartView({
                 workspaceMode
                 mobileMode={isMobileChart}
                 searchOverlays={searchOverlays}
-                focusedOverlayId={visibleFocus}
+                overlayLegendItems={overlayLegendItems}
                 onLineColorsChange={setEvidenceLineColors}
-                onFocusOverlay={setFocusedOverlayId}
+                onToggleOverlay={toggleOverlay}
                 toolbarStart={<>
                   <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기"><span aria-hidden="true">←</span> 종목검색</button>
                 </>}

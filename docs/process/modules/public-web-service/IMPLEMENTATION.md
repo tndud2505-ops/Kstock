@@ -75,9 +75,11 @@ Full-chart headers
 use stock name, back arrow, close and signed percentage (including positive `+`),
 without the separate KSTOCK brand/list wording. The code stays in stock info and
 the name tooltip. The same header is used in all three detail tabs.
-Right-hand evidence checkboxes alone toggle plot visibility; opening a right-hand
-disclosure only opens its explanation. Left-hand legend buttons toggle detailed
-plot labels and look muted when inactive. Workspace SVG top padding is 8px because
+Right-hand evidence checkboxes and left-hand legend buttons share plot visibility;
+opening a right-hand disclosure only opens its explanation. Enabling a condition
+adds its legend. Disabling it from either location removes the geometry and leaves
+the legend muted for re-enabling, with the checkbox synchronized. Untouched hidden
+conditions do not populate the legend. Workspace SVG top padding is 8px because
 the wrapping legend already occupies its own flow row; oscillator panes remain
 conditional on added/visible indicators. Price-axis range and scoring are intact.
 
@@ -266,9 +268,9 @@ classification. Old URL filters remain compatible; scoring semantics are intact.
 October 3 display clarification: condition rows and the chart legend share the
 saved overlay color. Structural views retain their saved high/low anchors and
 guide geometry, omit the distracting cross-side zigzag, and show only the last
-high/low labels by default. Opening evidence or selecting its legend emphasizes
-that condition, reveals dated prices, and dims the others; individual marks
-also reveal prices on hover/focus. Structural guides use solid observed segments
+high/low labels by default. October 7 correction: legend selection now toggles
+the actual geometry, synchronized with the right-hand checkbox. Individual marks
+reveal dated prices on hover/focus. Structural guides use solid observed segments
 and dashed extensions from their last supporting anchor. Resistance/support are
 the saved two-high/two-low mean levels, not sloped connections between those
 extrema; the current dated close distance divides by that saved level.
