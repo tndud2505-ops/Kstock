@@ -590,13 +590,20 @@ function qualityDetailRows(row: PublicSignalRow, weights: PublicQualityDetailWei
     label: labels[item.key],
     value: item.rawValue === null || item.componentScore === null || item.contribution === null
       ? "미관측"
-      : `${qualityRawValueLabel(item.key, item.rawValue)} → ${formatNumber(item.componentScore, 1)}점 × ${formatNumber(item.weight, 0)}% = ${formatNumber(item.contribution, 1)}점`,
+      : `${qualityRawValueLabel(item.key, item.rawValue)} → ${formatNumber(item.componentScore, 1)}점 · 비중 ${formatNumber(item.weight, 1)}% → 기여 ${formatNumber(item.contribution, 1)}점`,
   }));
 }
 
 function weightedScoreDetail(score: number | null | undefined, weight: number) {
   if (typeof score !== "number" || !Number.isFinite(score)) return "미관측";
-  return `${formatNumber(score, 1)} × ${formatNumber(weight, 0)}% = ${formatNumber(score * weight / 100, 1)}점`;
+  return `${formatNumber(score, 1)}점 · 비중 ${formatNumber(weight, 1)}% → ${formatNumber(score * weight / 100, 1)}점`;
+}
+
+function finalScoreDetail(base: number, deduction: number, final: number | null | undefined) {
+  if (final == null) return "미산출";
+  const displayed = Number(base.toFixed(1)) - Number(deduction.toFixed(1));
+  const relation = displayed.toFixed(1) === final.toFixed(1) ? "=" : "≈";
+  return `기본 ${formatNumber(base, 1)} - 감점 ${formatNumber(deduction, 1)} ${relation} 최종 ${formatNumber(final, 1)}`;
 }
 
 function ScannerHoverHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
@@ -1291,7 +1298,7 @@ export function ScannerPage() {
   const mobileSortKeyOptions = sortKeyOptions.filter((key) => (
     userScore.customActive ? key !== "total_score" : key !== "user_score"
   ));
-  const primaryScoreHelp = "선행·후행, 차트 유형, 가격·거래 안정성을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.";
+  const primaryScoreHelp = "차트 점수, 추세·가격 위치, 선행·후행, 거래 품질을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.";
   const mobileSortControls = (
     <div className="mobile-list-toolbar"><div className="scanner-mobile-sort-controls" aria-label="검색 결과 정렬">
       <label>
@@ -1445,7 +1452,7 @@ export function ScannerPage() {
             total: TOTAL_SCORE_HELP,
             pattern: "패턴 구조 → 추세·위치 → 검색 조합 순으로 하나를 표시합니다. 항목을 누르면 모든 특징을 볼 수 있습니다. 이벤트 검색 중에는 선택한 이벤트 개수와 가장 최근 발생일을 함께 표시하며, 누르면 각 조건의 전체 날짜·당시 수치·현재 상태를 확인할 수 있습니다.",
           }}
-          columnWidths={{ code: 80, name: 128, total: 140, pattern: 124 }}
+          columnWidths={{ code: 60, name: 104, total: 80, pattern: 104 }}
           mobileVariant="decision"
           mobileRankOffset={pageStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
@@ -1482,7 +1489,7 @@ export function ScannerPage() {
                       { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
                     ]}
                     footer={baseRecommendationScore != null
-                      ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${(formatNumber(finalScore, 1) || "미산출")}`
+                      ? finalScoreDetail(baseRecommendationScore, appliedDeduction, finalScore)
                       : undefined}
                   />
                 )}
@@ -1563,7 +1570,7 @@ export function ScannerPage() {
                     { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
                   ]}
                   footer={baseRecommendationScore != null
-                    ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${(formatNumber(finalScore, 1) || "미산출")}`
+                    ? finalScoreDetail(baseRecommendationScore, appliedDeduction, finalScore)
                     : undefined}
                 />
                 <details className="mobile-research-subsection"><summary>차트·거래 지표</summary>
@@ -1601,7 +1608,8 @@ export function ScannerPage() {
               header: renderSortHeader("chart_type_score", "차트 점수"),
               dataLabel: "차트 점수",
               help: CHART_SCORE_HELP,
-              initialWidth: 100,
+              initialWidth: 80,
+              minWidth: 80,
               renderCell: (row) => (
                 <ScannerHoverHint
                   label="차트 점수 근거"
@@ -1615,7 +1623,7 @@ export function ScannerPage() {
               header: renderSortHeader("trend_structure_score", "추세·가격 위치"),
               dataLabel: "추세·가격 위치",
               help: TREND_SCORE_HELP,
-              initialWidth: 124,
+              initialWidth: 112,
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{(formatNumber(trendScoreByCode.get(row.code), 1) || "—")}</strong>
@@ -1626,7 +1634,8 @@ export function ScannerPage() {
               header: renderSortHeader("rs_score", "선행·후행"),
               dataLabel: "선행·후행",
               help: "공식 업종 안에서 일봉 1~5일 시차를 분석한 선행 역할점수와 확인된 후행 역할점수 중 높은 하나입니다. 예: 선행 64점, 유효 후행 82점이면 82점만 한 번 반영합니다.",
-              initialWidth: 110,
+              initialWidth: 84,
+              minWidth: 80,
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
@@ -1637,7 +1646,7 @@ export function ScannerPage() {
               header: renderSortHeader("anomaly_penalty", "공매도·대차 감점"),
               dataLabel: "공매도·대차 감점",
               help: "공매도 체결 흐름과 대차잔고 변화로 계산한 연구용 감점입니다. 예: 위험점수 30, 최대 감점 10점이면 3점 감점입니다. 실매매에는 적용하지 않습니다.",
-              initialWidth: 116,
+              initialWidth: 120,
               renderCell: (row) => {
                 const penalty = anomalyPenaltyByCode.get(row.code);
                 if (penalty == null) {
@@ -1659,13 +1668,10 @@ export function ScannerPage() {
               header: renderSortHeader("quality_score", "거래 품질"),
               dataLabel: "거래 품질",
               help: "14일 ATR과 5일/20일 평균 거래량 비율을 가중 합산한 0~100점입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
-              initialWidth: 170,
+              initialWidth: 88,
+              minWidth: 80,
               renderCell: (row) => {
                 const qualityScore = qualityScoreByCode.get(row.code);
-                const stabilityMetrics = formatMetricParts([
-                  { label: "14일 ATR(%)", value: row.atr, digits: 2 },
-                  { label: "거래량", value: row.vol_ratio, digits: 2 },
-                ]);
                 return (
                   <ScannerHoverHint
                     label="거래 품질 구성"
@@ -1679,7 +1685,6 @@ export function ScannerPage() {
                   >
                     <div className="cell-stack">
                       {typeof qualityScore === "number" && Number.isFinite(qualityScore) ? <strong>{formatNumber(qualityScore, 1)}</strong> : null}
-                      {stabilityMetrics ? <span className="cell-subtle scanner-single-line">{stabilityMetrics}</span> : null}
                     </div>
                   </ScannerHoverHint>
                 );
@@ -1689,7 +1694,8 @@ export function ScannerPage() {
               header: "다음",
               dataLabel: "다음",
               help: "종목 상세 차트와 공매도·대차, 산업군 정보를 여는 링크입니다. 주문은 실행하지 않습니다.",
-              initialWidth: 92,
+              initialWidth: 64,
+              minWidth: 64,
               renderCell: (row) => (
                 <Link className="table-action-link" to={stockFullChartPath(row.code)} state={stockDetailState(row)}>
                   상세

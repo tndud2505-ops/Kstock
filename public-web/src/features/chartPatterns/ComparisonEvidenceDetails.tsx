@@ -29,6 +29,7 @@ export function ComparisonEvidenceDetails({ comparison }: { comparison?: ChartCo
     <p><strong>추세·가격 위치 {num(comparison.trendScore)}점</strong><br />{comparisonSummary(comparison, "trend")}</p>
     <p>일봉 120봉 · {displayPatternDate(comparison.asOf)} 기준. 구조 적합도는 모양 조건의 적합도이며 성공확률이 아닙니다.</p>
     <p>패턴은 상승·하락에서 가장 강한 근거 하나씩만 반영합니다. 여러 모양의 점수를 합산하지 않습니다.</p>
+    <p>시간 경과 반영률은 인식일과 돌파일 중 늦은 날부터 5거래일까지 100%, 이후 줄어 20거래일에 0%가 됩니다. 같은 모양도 경과 시간·구조 적합도·거래량·진행 상태에 따라 점수가 다릅니다. 고점·저점 상승과 하락은 추세·가격 위치 점수에 반영합니다.</p>
     {comparison.reason && <p>{comparison.reason}</p>}
     {items.filter(e => !terminal(e)).map(renderEvidence)}
     {ended.length > 0 && <details><summary>종료된 근거 {ended.length}건 · 기여 없음</summary>{ended.map(renderEvidence)}</details>}

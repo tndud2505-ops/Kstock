@@ -1,8 +1,16 @@
 import type { ChartComparison, ComparisonEvidence } from "@shared/types/chartComparison";
 import type { PatternAnalysis, PatternMatch, PatternKind } from "./classicPatterns";
 import { EVIDENCE_REGISTRY } from "./evidenceRegistry.ts";
+import { displayPatternDate } from "./patternPresentation";
 
 const number = (n: number) => Number(n.toFixed(1)).toString();
+export function evidenceTiming(e: ComparisonEvidence): string {
+  if (e.bucket === "reaction" || e.contribution === null || ["failed", "reached", "expired"].includes(e.phase)) return "";
+  const origin = e.breakoutDate && e.breakoutDate >= e.knownAt ? "돌파" : "인식";
+  const age = typeof e.raw.signalAge === "number" ? `${e.raw.signalAge}거래일 경과 · ` : "";
+  const priorBreakout = e.breakoutDate && e.breakoutDate < e.knownAt ? `${displayPatternDate(e.breakoutDate)} 돌파 · ` : "";
+  return `${priorBreakout}${displayPatternDate(e.signalDate)} ${origin} · ${age}시간 경과 반영률 ${number(e.freshness * 100)}%${e.freshness < 1 ? "로 감소" : " 유지"}`;
+}
 export function evidenceState(e: ComparisonEvidence): string {
   if (e.phase === "forming") return e.direction === 0 ? "돌파 전 · 방향 미정" : e.direction > 0 ? "상방 형성 후보" : "하방 형성 후보";
   if (e.phase === "confirmed") return e.direction > 0 ? "상방 돌파 확인" : "하방 이탈 확인";
@@ -16,7 +24,7 @@ export function evidenceReason(e: ComparisonEvidence): string {
   if (e.phase === "near") return "가격대에 가깝거나 접촉한 것만으로 가감하지 않습니다. 이후 다른 봉의 반등·반락 확인이 필요해 50점입니다.";
   if (e.contribution === 0) return "현재 강도·최근성 조건에서 반영할 기여가 없어 50점입니다.";
   const verb = e.contribution > 0 ? "더해" : "빼서";
-  if (e.bucket === "pattern") return `중립 50점에서 ${evidenceState(e)}의 단계 배점에 구조 적합도·최근성을 적용한 ${number(Math.abs(e.contribution))}점을 ${verb} ${number(e.score!)}점입니다.`;
+  if (e.bucket === "pattern") return `${evidenceTiming(e)}. 구조 적합도·단계·거래량 보강까지 적용한 기여 ${number(Math.abs(e.contribution))}점을 중립 50점에 ${verb} 이 모양은 ${number(e.score!)}점입니다.`;
   return `중립 50점에서 확인된 ${e.bucket === "direction" ? "추세" : "가격대 반응"} 기여 ${number(Math.abs(e.contribution))}점을 ${verb} ${number(e.score!)}점입니다.`;
 }
 export function comparisonSummary(c: ChartComparison, bucket: "pattern" | "trend"): string {
@@ -25,8 +33,9 @@ export function comparisonSummary(c: ChartComparison, bucket: "pattern" | "trend
   const items = c.evidence.filter(e => bucket === "pattern" ? e.bucket === "pattern" : e.bucket !== "pattern");
   const selected = items.filter(e => e.selected && e.contribution !== null && e.contribution !== 0);
   if (selected.length) {
-    const rounded = selected.some(e => Math.abs(e.contribution! - Number(e.contribution!.toFixed(1))) > 1e-8);
-    return `50 ${selected.map(e => `${e.contribution! > 0 ? "+" : "−"} ${number(Math.abs(e.contribution!))}(${e.label})`).join(" ")} ${rounded ? "≈" : "="} ${number(score)}점${Math.abs(score - 50) < 1e-8 ? " · 상승·하락 근거가 상쇄됨" : ""}${rounded ? " · 기여는 소수 첫째 자리 반올림, 합계는 반올림 전 값으로 계산" : ""}`;
+    const displayedSum = 50 + selected.reduce((sum, e) => sum + Number(e.contribution!.toFixed(1)), 0);
+    const approximate = number(displayedSum) !== number(score);
+    return `50 ${selected.map(e => `${e.contribution! > 0 ? "+" : "−"} ${number(Math.abs(e.contribution!))}(${e.label})`).join(" ")} ${approximate ? "≈" : "="} ${number(score)}점${Math.abs(score - 50) < 1e-8 ? " · 상승·하락 근거가 상쇄됨" : ""}`;
   }
   if (!items.length) return "충분한 자료로 검사했지만 해당 근거가 없어 중립 50점입니다.";
   if (items.every(e => ["failed", "reached", "expired"].includes(e.phase))) return "관측된 근거가 모두 종료되어 중립 50점입니다.";

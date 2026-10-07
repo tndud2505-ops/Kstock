@@ -125,11 +125,11 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   const normalizedRows = normalizePublicSignalRows(rows);
   const shellClassName = ["table-shell", tableShellClassName].filter(Boolean).join(" ");
   const columnSpecs: ResizableColumnSpec[] = [
-    ...(showCodeColumn ? [{ key: "code", initialWidth: columnWidths?.code ?? 86, minWidth: 68, maxWidth: 180 }] : []),
-    { key: "name", initialWidth: columnWidths?.name ?? 190, minWidth: 128, maxWidth: 440 },
+    ...(showCodeColumn ? [{ key: "code", initialWidth: columnWidths?.code ?? 86, minWidth: Math.min(68, columnWidths?.code ?? 68), maxWidth: 180 }] : []),
+    { key: "name", initialWidth: columnWidths?.name ?? 190, minWidth: Math.min(128, columnWidths?.name ?? 128), maxWidth: 440 },
     ...(showStateColumn ? [{ key: "state", initialWidth: columnWidths?.state ?? 122, minWidth: 92, maxWidth: 240 }] : []),
-    { key: "total", initialWidth: columnWidths?.total ?? 160, minWidth: 112, maxWidth: 320 },
-    { key: "pattern", initialWidth: columnWidths?.pattern ?? 184, minWidth: 120, maxWidth: 380 },
+    { key: "total", initialWidth: columnWidths?.total ?? 160, minWidth: Math.min(112, columnWidths?.total ?? 112), maxWidth: 320 },
+    { key: "pattern", initialWidth: columnWidths?.pattern ?? 184, minWidth: Math.min(120, columnWidths?.pattern ?? 120), maxWidth: 380 },
     ...trailingColumns.map((column) => ({
       key: `trailing:${column.dataLabel}`,
       initialWidth: column.initialWidth ?? 150,

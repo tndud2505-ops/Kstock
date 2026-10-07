@@ -37,6 +37,12 @@
   font-size: var(--ranking-body);
 }
 
+/* Keep the scanner's score columns and detail action in the same desktop view. */
+.public-shell .scanner-data-table :is(th, td) { padding-inline: 8px; }
+.public-shell .scanner-data-table .resizable-table-header { padding-right: 12px !important; }
+.public-shell .scanner-data-table .table-sort-button { grid-template-columns: minmax(0, 1fr) 10px; column-gap: 3px; }
+.public-shell .scanner-data-table .table-sort-button > span + span { width: 10px; }
+
 .public-shell :is(.table-sort-button, .anomaly-sort-button, .longterm-table-sort) {
   font-family: inherit;
   font-size: inherit;

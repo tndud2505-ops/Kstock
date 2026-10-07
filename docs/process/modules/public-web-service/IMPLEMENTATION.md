@@ -40,8 +40,18 @@ highest close and 40-day estimated upper reference. Independent manual and
 historical rules stay separate. A selected `BOX_TOP_NEAR` exposes the actual
 distance or narrow-width/high-close branch and its verified chart geometry.
 Saved searches from a different scanner epoch cannot borrow current evidence.
-Score summaries mark rounded contribution arithmetic with `≈` and explain that
-totals use unrounded contributions. Selection predicates and scoring are unchanged.
+Score summaries use `≈` only when the displayed operands do not reproduce the
+shown total; they do not repeat rounding prose. Weighted quality/total rows show
+score, weight and contribution without implying exact arithmetic on shortened
+values. Decimal presentation never changes stored scoring or selection.
+
+The scanner uses compact column widths so a 1065px desktop viewport includes
+all score columns and the detail action. Quality inputs remain in its tooltip.
+All pattern families share dated freshness explanations in score tooltips and
+stock detail: signal/recognition date, trading bars elapsed, time-decay factor,
+and current contribution. The factor is not a success probability or an outer
+score weight. Formation/terminal/unavailable states keep their distinct meaning.
+High/low progression belongs to trend/location, not the pattern score.
 
 ### Search condition count excludes ranking settings (2026-10-06)
 
