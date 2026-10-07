@@ -5,7 +5,7 @@
 /* A chart route owns the viewport, including keyboard and screen-reader navigation. */
 .public-shell.is-stock-chart-route > :is(.skip-link,.public-header,.public-mobile-nav-shell,.public-footer),
 .public-shell.is-stock-chart-route .public-side-rail { display: none; }
-.stock-full-chart-date { color: #8b95a1; font-size: 11px; font-weight: 400; white-space: nowrap; }
+.stock-full-chart-date { color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
 .stock-price-chart-workspace .chart-stage { touch-action: none; }
 .stock-full-chart-backdrop { position: fixed; inset: 0; z-index: 9; background: rgb(25 31 40 / 28%); }
 @media (max-width: 860px) {
@@ -16,7 +16,7 @@
   .public-shell .shared-industry-explorer > .panel { padding: 0; border: 0; background: none; box-shadow: none; }
   .public-shell .shared-industry-explorer > .panel > .panel-header,
   .public-shell .longterm-stock-comparison-title-row { display: none; }
-  .public-shell .longterm-mobile-industry-filter { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; font-size: 13px; color: #6b7684; }
+  .public-shell .longterm-mobile-industry-filter { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
   .public-shell .longterm-mobile-industry-filter select { height: 42px; min-height: 42px; border: 0; border-radius: 8px; background: #f3f5f7; padding: 0 12px; font-size: 14px; }
   .public-shell .longterm-mobile-industry-row { display: grid; grid-template-columns: minmax(0,1fr) auto 12px; grid-template-rows: auto auto; gap: 5px 12px; min-height: 88px; padding: 17px 0; border: 0; border-bottom: 1px solid #edf0f3; background: none; }
   .public-shell .longterm-mobile-industry-row::before { display: none; }
@@ -34,7 +34,7 @@
   .public-shell .longterm-stock-search-field > span { display: none; }
   .public-shell .longterm-decision-cell { margin: 12px 0; }
   .public-shell .mobile-research-row .longterm-decision-badge { background: none; padding: 0; }
-  .public-shell .mobile-research-row .longterm-evidence-cell { font-size: 12px; color: #6b7684; }
+  .public-shell .mobile-research-row .longterm-evidence-cell { font-size: 12px; color: var(--muted); }
   .public-shell .public-mobile-more-menu { max-height: calc(100dvh - 90px); overflow-y: auto; }
 }
 @media (max-width: 900px) {
@@ -73,7 +73,7 @@
   .stock-full-chart-canvas .chart-evidence-readings { grid-row: 2; grid-column: 1; max-height: 48px; padding: 4px 12px; font-size: 11px; }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu { position: static; flex-shrink: 0; }
   .stock-full-chart-canvas .chart-tools-menu[open]::details-content { display: contents; }
-  .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu > summary { min-height: 44px; height: 44px; padding: 12px; font-size: 12px; color: #6b7684; }
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu > summary { min-height: 44px; height: 44px; padding: 12px; font-size: 12px; color: var(--muted); }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-workspace-actions { display: flex; flex: 0 0 auto; width: auto; margin: 0; gap: 0; padding: 0; border: 0; }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-workspace-actions button { flex: 0 0 auto; min-height: 44px; padding: 10px 12px; font-size: 12px; white-space: nowrap; border-radius: 0; background: #fff; color: #2877df; }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu-body { position: fixed; top: 88px; bottom: auto; left: 8px; right: 8px; width: auto; min-width: 0; max-width: none; max-height: calc(100dvh - 160px); overflow-y: auto; z-index: 6; border-radius: 8px; }
@@ -88,7 +88,7 @@
   .stock-full-chart-rail-toggle span { font-size: 25px; }
   .stock-full-chart-rail-body { flex: 1; min-height: 0; padding: 0 16px; overflow-y: auto; overscroll-behavior: contain; }
   .stock-mobile-info-source { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 4px 0 12px; font-size: 13px; }
-  .stock-mobile-info-source > span { color: #6b7684; font-size: 11px; }
+  .stock-mobile-info-source > span { color: var(--muted); font-size: 11px; }
   .stock-mobile-info-group { border: 0; border-top: 1px solid #edf0f3; border-radius: 0; margin: 0; padding: 0; }
   .stock-mobile-info-group > summary { min-height: 44px; padding: 13px 0; font-size: 14px; font-weight: 650; cursor: pointer; }
   .stock-mobile-info-group .stock-full-chart-section-head { display: none; }
@@ -116,7 +116,8 @@
   }
   .public-shell .brand-block { width: 100%; display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
   .public-shell .brand-mark { gap: 3px; font-size: 14px; font-weight: 800; color: #191f28; }
-  .public-shell .brand-recent-data { font-size: 11px; color: #8b95a1; align-items: end; }
+  .public-shell .brand-symbol { color: #3182f6; background: none; width: auto; height: auto; border-radius: 0; }
+  .public-shell .brand-recent-data { font-size: 11px; color: var(--muted); align-items: end; }
   .public-shell .brand-page-summary,
   .public-shell .public-header > .public-parameter-settings { display: none; }
   .public-mobile-page-heading { display: block; flex: 1; padding: 0; margin: 0; font-size: 18px; line-height: 1.35; letter-spacing: -.04em; }
@@ -137,7 +138,7 @@
   .public-shell :is(.scanner-mobile-sort-controls, .daily-lead-lag-mobile-sort, .anomaly-mobile-sort-controls, .longterm-stock-mobile-sort-controls) { gap: 6px; flex-wrap: wrap; }
   .public-shell .public-control-mobile-sort :is(select, button),
   .public-shell .longterm-stock-mobile-sort-controls :is(select, button) { min-height: 36px; height: 36px; font-size: 12px; border: 0; background: #f6f7f9; border-radius: 6px; }
-  .public-shell .public-mobile-list-meta { display: block; font-size: 11px; color: #8b95a1; padding: 0; }
+  .public-shell .public-mobile-list-meta { display: block; font-size: 11px; color: var(--muted); padding: 0; }
   .public-shell .public-mobile-list-meta:not(:has(.scanner-toolbar-meta)):not(.longterm-mobile-meta),
   .public-shell .public-mobile-list-meta .scanner-result-summary-line { display: none; }
   .public-shell .public-control-mobile-sort label > span,
@@ -149,7 +150,7 @@
   .public-shell .scanner-chip-row > button { flex-shrink: 0; max-width: 85%; }
   .public-shell .public-mobile-nav-shell { background: #fff; border-top: 1px solid #edf0f3; box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
   .public-shell .public-mobile-nav { background: #fff; min-height: 54px; gap: 0; }
-  .public-shell .public-mobile-nav > :is(a,button) { color: #8b95a1; background: none; border: 0; border-radius: 0; min-height: 52px; padding: 6px 3px; gap: 3px; }
+  .public-shell .public-mobile-nav > :is(a,button) { color: var(--muted); background: none; border: 0; border-radius: 0; min-height: 52px; padding: 6px 3px; gap: 3px; }
   .public-shell .public-mobile-nav svg { width: 21px; height: 21px; }
   .public-shell .public-mobile-nav strong { font-size: 11px; font-weight: 600; }
   .public-shell .public-mobile-nav .is-active { color: #3182f6; background: none; box-shadow: none; }
@@ -166,7 +167,7 @@
 }
 
 @media (max-width: 860px) {
-  .public-shell .mobile-list-column-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 2px 0; min-height: 24px; font-size: 10px; font-weight: 400; color: #8b95a1; }
+  .public-shell .mobile-list-column-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 2px 0; min-height: 24px; font-size: 10px; font-weight: 400; color: var(--muted); }
   .public-shell .mobile-list-column-head > .public-info-hint { min-height: 28px; padding: 0; font-size: inherit; }
   .public-shell .mobile-result-list,
   .public-shell .anomaly-mobile-list,
@@ -181,8 +182,8 @@
   .public-shell .mobile-research-identity { min-width: 0; display: grid; gap: 5px; }
   .public-shell .mobile-research-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
   .public-shell .mobile-research-name > strong { font-size: 16px; line-height: 1.35; color: #191f28; font-weight: 700; overflow-wrap: anywhere; }
-  .public-shell .mobile-research-name > small { font-size: 11px; color: #8b95a1; font-weight: 400; }
-  .public-shell .mobile-research-secondary { font-size: 12px; line-height: 1.6; color: #6b7684; overflow-wrap: anywhere; }
+  .public-shell .mobile-research-name > small { font-size: 11px; color: var(--muted); font-weight: 400; }
+  .public-shell .mobile-research-secondary { font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
   .public-shell .mobile-research-secondary small { font-size: inherit; }
   .public-shell .mobile-research-secondary:empty,
   .public-shell .mobile-research-status:empty { display: none; }
@@ -194,11 +195,11 @@
   .public-shell .mobile-research-body { padding: 0 0 16px; font-size: 13px; }
   .public-shell .mobile-research-body .scanner-score-detail { margin-top: 14px; }
   .public-shell .mobile-research-body :is(.scanner-score-detail-title, .scanner-score-detail dd, .scanner-score-detail-footer) { color: #191f28; }
-  .public-shell .mobile-research-body .scanner-score-detail dt { color: #6b7684; }
+  .public-shell .mobile-research-body .scanner-score-detail dt { color: var(--muted); }
   .public-shell .mobile-research-body :is(.scanner-score-detail dl > div, .scanner-score-detail-footer) { border-color: #edf0f3; }
   .public-shell .mobile-research-action { margin-top: 6px; }
   .public-shell .mobile-research-action > :is(a,div) { display: flex; justify-content: space-between; gap: 10px; width: 100%; min-height: 40px; align-items: center; padding: 8px 0; border-radius: 0; color: #2877e3; background: transparent; font-size: 13px; font-weight: 650; text-decoration: none; }
-  .public-shell .mobile-research-action > div { color: #8b95a1; }
+  .public-shell .mobile-research-action > div { color: var(--muted); }
   .public-shell .mobile-research-metrics,
   .public-shell .mobile-research-body .anomaly-mobile-observation-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 0; margin: 2px 0 0; }
   .public-shell .mobile-research-metrics > div,
@@ -206,18 +207,18 @@
   .public-shell .mobile-research-metrics :is(dt,dd),
   .public-shell .mobile-research-body .anomaly-mobile-observation-grid :is(dt,dd) { margin: 0; font-size: 12px; line-height: 1.45; }
   .public-shell .mobile-research-metrics dt,
-  .public-shell .mobile-research-body .anomaly-mobile-observation-grid dt { color: #8b95a1; text-align: left; }
+  .public-shell .mobile-research-body .anomaly-mobile-observation-grid dt { color: var(--muted); text-align: left; }
   .public-shell .mobile-research-metrics dd,
   .public-shell .mobile-research-body .anomaly-mobile-observation-grid dd { text-align: right; max-width: 210px; overflow-wrap: anywhere; font-weight: 650; font-variant-numeric: tabular-nums; }
   .public-shell .mobile-research-body :is(.mobile-research-metrics,.anomaly-mobile-observation-grid) .public-info-hint { min-height: 26px; padding: 0; justify-content: flex-start; font-weight: 400; }
-  .public-shell .mobile-research-body .anomaly-mobile-observation-grid small { text-align: right; font-size: 10px; line-height: 1.35; color: #8b95a1; margin: 0; }
+  .public-shell .mobile-research-body .anomaly-mobile-observation-grid small { text-align: right; font-size: 10px; line-height: 1.35; color: var(--muted); margin: 0; }
   .public-shell .mobile-research-body .anomaly-mobile-observation-grid dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 3px 8px; }
   .public-shell .mobile-research-body .anomaly-mobile-observation-grid dd > small { font-weight: 400; white-space: nowrap; }
-  .public-shell .mobile-research-section-label { margin: 4px 0 2px; color: #8b95a1; font-size: 10px; }
+  .public-shell .mobile-research-section-label { margin: 4px 0 2px; color: var(--muted); font-size: 10px; }
   .public-shell .mobile-research-subsection { border: 0; border-top: 1px solid #edf0f3; border-radius: 0; margin: 10px 0 0; padding: 0; }
-  .public-shell .mobile-research-subsection > summary { min-height: 40px; padding: 10px 0; font-size: 12px; color: #6b7684; cursor: pointer; }
+  .public-shell .mobile-research-subsection > summary { min-height: 40px; padding: 10px 0; font-size: 12px; color: var(--muted); cursor: pointer; }
   .public-shell .mobile-research-metrics a { color: #2877df; text-decoration: none; }
-  .public-shell .mobile-result-score-boundary { margin: 12px 0; font-size: 11px; color: #8b95a1; }
+  .public-shell .mobile-result-score-boundary { margin: 12px 0; font-size: 11px; color: var(--muted); }
   .public-shell .scanner-mobile-evidence { display: flex; flex-wrap: wrap; gap: 10px; }
 }
 
@@ -240,7 +241,7 @@
   .public-shell .longterm-mobile-meta > * { flex: 0 0 auto; width: auto; }
   .public-shell .has-mobile-values .longterm-selected-flow-chart { display: none; }
   .public-shell .longterm-selected-flow-mobile-bars { display: block; width: 100%; }
-  .longterm-selected-flow-mobile-bars > span { font-size: 10px; color: #8b95a1; }
+  .longterm-selected-flow-mobile-bars > span { font-size: 10px; color: var(--muted); }
   .industry-mobile-bars.is-detail { display: block; width: 100%; max-height: 136px; }
   .public-shell .longterm-mobile-industry-row { grid-template-columns: minmax(68px,1fr) 100px auto 10px; min-height: 70px; padding: 10px 0; gap: 4px 8px; }
   .public-shell .longterm-mobile-industry-return { grid-area: 1 / 3 / 3 / 4; }
@@ -275,13 +276,13 @@
   .public-shell .mobile-research-body .scanner-score-detail-title { font-size: 12px; }
   .public-shell .daily-lead-lag-mobile .mobile-research-row[open] :is(.mobile-research-secondary,.mobile-research-status),
   .public-shell .anomaly-mobile-list .mobile-research-row[open] .mobile-research-secondary { display: none; }
-  .public-shell .mobile-research-value-label { display: block; margin-top: 2px; font-size: 10px; font-weight: 400; color: #8b95a1; text-align: right; }
+  .public-shell .mobile-research-value-label { display: block; margin-top: 2px; font-size: 10px; font-weight: 400; color: var(--muted); text-align: right; }
   .public-shell .mobile-list-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 40px; }
   .public-shell .mobile-list-toolbar :is(.anomaly-mobile-sort-controls.is-public,.daily-lead-lag-mobile-sort,.scanner-mobile-sort-controls) { display: contents; }
   .public-shell .mobile-list-toolbar :is(label,select) { flex: 0 1 auto; min-width: 0; width: auto; max-width: 155px; }
   .public-shell .mobile-list-toolbar select { height: 36px; min-height: 36px; padding: 4px 0; font-size: 12px; }
   .public-shell .mobile-list-toolbar > .public-info-hint { order: 1; min-height: 36px; padding: 0 4px; font-size: 12px; }
-  .public-shell .mobile-list-toolbar .mobile-list-sort-state { order: 2; white-space: nowrap; font-size: 10px; color: #8b95a1; }
+  .public-shell .mobile-list-toolbar .mobile-list-sort-state { order: 2; white-space: nowrap; font-size: 10px; color: var(--muted); }
   .public-shell .mobile-list-toolbar button { order: 3; margin-left: auto; min-height: 36px; padding: 4px 0; white-space: nowrap; font-size: 12px; }
   .public-shell :is(.anomaly-hub,.daily-lead-lag-workspace) { gap: 0; }
 }

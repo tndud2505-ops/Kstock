@@ -3,8 +3,8 @@
   --ranking-body: 0.8125rem;
   --ranking-secondary: 0.6875rem;
   --ranking-header: 0.6875rem;
-  --ranking-ink: #172b43;
-  --ranking-muted: #64748b;
+  --ranking-ink: var(--text);
+  --ranking-muted: var(--muted);
   --ranking-header-bg: #f6f7f9;
 }
 
