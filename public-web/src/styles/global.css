@@ -1247,6 +1247,11 @@ select {
   font-weight: 900;
 }
 
+@media (min-width: 981px) {
+  /* Center the 1.8rem brand icon over the 4.7rem navigation rail. */
+  .brand-mark { margin-inline-start: calc((4.7rem - 1.8rem) / 2); }
+}
+
 .brand-recent-data {
   display: inline-flex;
   flex-wrap: wrap;
