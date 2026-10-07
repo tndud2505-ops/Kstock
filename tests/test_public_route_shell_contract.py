@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import copy
 import os
 import shutil
 import subprocess
@@ -235,6 +236,53 @@ class PublicRouteShellContractTest(unittest.TestCase):
             self.assertEqual(sitemap.count("<loc>"), 13)
             self.assertEqual(sitemap.count("<lastmod>"), 13)
             self.assertEqual((dist / "404.html").read_text(encoding="utf-8"), static_404)
+
+            # Exercise the real release CLI with v2 missing-factor data, not just
+            # a numeric-only legacy fixture. Route generation must not invent scores.
+            manifest = json.loads((data_dir / "manifest.json").read_text(encoding="utf-8"))
+            manifest["score_model_version"] = "candidate-four-factor-v2"
+            baseline = copy.deepcopy(scan_payload)
+            for row in baseline["rows"]:
+                row.update(score_model_version="candidate-four-factor-v2", lead_lag_score=40,
+                           chart_type_score=50, trend_structure_score=50,
+                           chart_factor_evidence={"status": "ok"})
+            for case in ("available", "unavailable", "missing_provenance", "array_provenance",
+                         "missing_chart_field", "null_quality", "null_lead", "legacy_null"):
+                with self.subTest(case=case):
+                    payload = copy.deepcopy(baseline)
+                    row = payload["rows"][0]
+                    current_manifest = dict(manifest)
+                    if case != "available":
+                        row.update(total_score=None, chart_type_score=None, trend_structure_score=None,
+                                   chart_factor_evidence={"status": "invalid", "reason": "zero_atr"})
+                    if case == "missing_provenance":
+                        row.pop("chart_factor_evidence")
+                    elif case == "array_provenance":
+                        row["chart_factor_evidence"] = []
+                    elif case == "missing_chart_field":
+                        row.pop("chart_type_score")
+                    elif case == "null_quality":
+                        row["quality_score"] = None
+                    elif case == "null_lead":
+                        row["lead_lag_score"] = None
+                    elif case == "legacy_null":
+                        current_manifest["score_model_version"] = "candidate-four-factor-v1"
+                        row["score_model_version"] = "candidate-four-factor-v1"
+                    (data_dir / "manifest.json").write_text(json.dumps(current_manifest), encoding="utf-8")
+                    serialized = json.dumps(payload)
+                    (data_dir / "scan-snapshot.json").write_text(serialized, encoding="utf-8")
+                    result = subprocess.run(
+                        [str(NODE), str(GENERATOR), "--dist-dir", str(dist), "--test-stock-count", "2"],
+                        cwd=ROOT / "public-web", env={**os.environ, "NODE_ENV": "test"},
+                        capture_output=True, text=True, check=False,
+                    )
+                    if case in {"available", "unavailable"}:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        self.assertTrue((dist / "stocks/005930.html").is_file())
+                        self.assertEqual((data_dir / "scan-snapshot.json").read_text(encoding="utf-8"), serialized)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("missing numeric field", result.stderr)
 
     def test_sitemap_includes_the_public_anomaly_route(self) -> None:
         sitemap = (ROOT / "public-web" / "public" / "sitemap.xml").read_text(encoding="utf-8")

@@ -231,10 +231,18 @@ async function main() {
     for (const field of ["code", "name", "group_key", "signal_state", "pattern_name", "primary_chart_state", "scanned_at"]) {
       if (!requiredText(row?.[field])) throw new Error(`scan-snapshot.json row is missing required text field: ${field}`);
     }
-    const scoreFields = manifest.score_model_version === "candidate-four-factor-v1"
+    const scoreFields = ["candidate-four-factor-v1", "candidate-four-factor-v2"].includes(manifest.score_model_version)
       ? ["total_score", "lead_lag_score", "chart_type_score", "trend_structure_score", "quality_score"]
       : ["total_score", "rs_score", "pattern_score", "quality_score"];
+    // The source quality gate owns provenance validation. Preserve its explicit
+    // v2 unavailable scores; an absent field or a legacy null is still malformed.
+    const nullableFactors = manifest.score_model_version === "candidate-four-factor-v2"
+      && row.score_model_version === "candidate-four-factor-v2"
+      && row.chart_factor_evidence !== null && typeof row.chart_factor_evidence === "object"
+      && !Array.isArray(row.chart_factor_evidence);
     for (const field of scoreFields) {
+      if (nullableFactors && row[field] === null
+        && ["total_score", "chart_type_score", "trend_structure_score"].includes(field)) continue;
       if (!requiredNumber(row?.[field])) throw new Error(`scan-snapshot.json row ${row.code} is missing numeric field: ${field}`);
     }
     if (!Array.isArray(row.signal_reasons) || row.signal_reasons.filter(requiredText).length === 0) {
