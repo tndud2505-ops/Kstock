@@ -1607,6 +1607,7 @@ export function ScannerPage() {
             {
               header: renderSortHeader("chart_type_score", "차트 점수"),
               dataLabel: "차트 점수",
+              alignment: "numeric",
               help: CHART_SCORE_HELP,
               initialWidth: 80,
               minWidth: 80,
@@ -1622,6 +1623,7 @@ export function ScannerPage() {
             {
               header: renderSortHeader("trend_structure_score", "추세·가격 위치"),
               dataLabel: "추세·가격 위치",
+              alignment: "numeric",
               help: TREND_SCORE_HELP,
               initialWidth: 112,
               renderCell: (row) => (
@@ -1633,6 +1635,7 @@ export function ScannerPage() {
             {
               header: renderSortHeader("rs_score", "선행·후행"),
               dataLabel: "선행·후행",
+              alignment: "numeric",
               help: "공식 업종 안에서 일봉 1~5일 시차를 분석한 선행 역할점수와 확인된 후행 역할점수 중 높은 하나입니다. 예: 선행 64점, 유효 후행 82점이면 82점만 한 번 반영합니다.",
               initialWidth: 84,
               minWidth: 80,
@@ -1645,6 +1648,7 @@ export function ScannerPage() {
             {
               header: renderSortHeader("anomaly_penalty", "공매도·대차 감점"),
               dataLabel: "공매도·대차 감점",
+              alignment: "numeric",
               help: "공매도 체결 흐름과 대차잔고 변화로 계산한 연구용 감점입니다. 예: 위험점수 30, 최대 감점 10점이면 3점 감점입니다. 실매매에는 적용하지 않습니다.",
               initialWidth: 120,
               renderCell: (row) => {
@@ -1667,6 +1671,7 @@ export function ScannerPage() {
             {
               header: renderSortHeader("quality_score", "거래 품질"),
               dataLabel: "거래 품질",
+              alignment: "numeric",
               help: "14일 ATR과 5일/20일 평균 거래량 비율을 가중 합산한 0~100점입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
               initialWidth: 88,
               minWidth: 80,
@@ -1693,6 +1698,7 @@ export function ScannerPage() {
             {
               header: "다음",
               dataLabel: "다음",
+              alignment: "action",
               help: "종목 상세 차트와 공매도·대차, 산업군 정보를 여는 링크입니다. 주문은 실행하지 않습니다.",
               initialWidth: 64,
               minWidth: 64,

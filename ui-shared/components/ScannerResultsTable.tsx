@@ -30,6 +30,7 @@ type TrailingColumn<T extends SignalRowLike> = {
   maxWidth?: number;
   headerStyle?: CSSProperties;
   cellStyle?: CSSProperties;
+  alignment?: "numeric" | "action";
 };
 
 const DEFAULT_LABELS: ScannerTableLabels = {
@@ -256,7 +257,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
               </th>
             )}
             {showStateColumn ? renderHeaderCell({ key: "state", label: labels.state, help: headerHelp?.state, content: labels.state }) : null}
-            {renderHeaderCell({ key: "total", label: labels.total, help: headerHelp?.total, content: renderTotalHeader || labels.total })}
+            {renderHeaderCell({ key: "total", label: labels.total, help: headerHelp?.total, content: renderTotalHeader || labels.total, className: "is-numeric" })}
             {renderHeaderCell({ key: "pattern", label: labels.pattern, help: headerHelp?.pattern, content: renderPatternHeader || labels.pattern })}
             {trailingColumns.map((column) => renderHeaderCell({
               key: `trailing:${column.dataLabel}`,
@@ -264,6 +265,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
               help: column.help,
               content: column.header,
               style: column.headerStyle,
+              className: column.alignment ? `is-${column.alignment}` : undefined,
             }))}
           </tr>
         </thead>
@@ -283,7 +285,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                     )}
                   </td>
                 ) : null}
-                <td data-label={labels.total}>
+                <td data-label={labels.total} className="is-numeric">
                   {renderTotalCell ? (
                     renderTotalCell(row, normalized)
                   ) : (
@@ -295,7 +297,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                 </td>
                 <td data-label={labels.pattern}>{renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}</td>
                 {trailingColumns.map((column) => (
-                  <td key={column.dataLabel} data-label={column.dataLabel} style={column.cellStyle}>
+                  <td key={column.dataLabel} data-label={column.dataLabel} style={column.cellStyle} className={column.alignment ? `is-${column.alignment}` : undefined}>
                     {column.renderCell(row, normalized)}
                   </td>
                 ))}

@@ -64,6 +64,7 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
     maxWidth?: number;
     headerStyle?: CSSProperties;
     cellStyle?: CSSProperties;
+    alignment?: "numeric" | "action";
   }>;
   limit?: number;
   showSnapshotStrip?: boolean;

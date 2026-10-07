@@ -73,18 +73,22 @@
 }
 
 .public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) :is(th, td).is-numeric,
-.public-shell .scanner-data-table :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6), :nth-child(7), :nth-child(8)),
 .public-shell .industry-selection-table td:is(:nth-child(3), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(10), :nth-child(11)) {
   text-align: right;
 }
 
-.public-shell .scanner-data-table th:is(:nth-child(3), :nth-child(5), :nth-child(6), :nth-child(7), :nth-child(8)) .table-sort-button {
+.public-shell .scanner-data-table th.is-numeric .table-sort-button {
   text-align: right;
 }
 
-.public-shell .scanner-data-table td:is(:nth-child(3), :nth-child(5), :nth-child(6), :nth-child(7), :nth-child(8)) .cell-stack {
+.public-shell .scanner-data-table td.is-numeric .cell-stack {
   align-items: flex-end;
 }
+
+/* Header controls follow their column, including unsorted text columns. */
+.public-shell :is(.table-sort-button, .anomaly-sort-button) { text-align: inherit; }
+.public-shell .scanner-data-table :is(th, td).is-action { text-align: center; }
+.public-shell .scanner-data-table th.is-action .resizable-table-header-content { justify-content: center; }
 
 .public-shell .rs-table td:nth-child(3) {
   color: var(--ranking-muted);
