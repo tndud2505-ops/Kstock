@@ -12,6 +12,12 @@ test("selected result persists exact code/query, original score/history and retu
   assert.deepEqual(restore(c.code,"?"+c.query).context,c);assert.equal(restore(c.code,c.query).from,"/?page=2&sort=quality_score");
   assert.equal(restore("000660",c.query),null);assert.equal(restore(c.code,"event=different"),null);
 });
+test("bundle epoch survives separately from the stock's completed-bar date",()=>{
+  fresh(); const c={...context(),scannedAt:"2026-10-06",snapshotAsOf:"2026-10-07 08:38:46 KST"};
+  save(c,"/"); assert.equal(restore(c.code,c.query).context.snapshotAsOf,c.snapshotAsOf);
+  assert.equal(restore(c.code,c.query).context.scannedAt,"2026-10-06");
+  assert.equal(read(context(),"005930").snapshotAsOf,undefined);
+});
 test("only eight recent explicit selections are kept; no provenance for direct unrelated visits",()=>{
   const values=fresh();for(let i=0;i<10;i++)save(context(String(i).padStart(6,"0")),"/");
   assert.equal(JSON.parse(values.get(key)).length,8);assert.equal(restore("000000",context().query),null);

@@ -1158,6 +1158,12 @@ export function ScannerPage() {
     const params = writePatternOptions(new URLSearchParams(), classicPattern);
     if (groupKey) params.set("industry", groupKey);
     if (deferredQuery) params.set("q", deferredQuery);
+    quickPatternRules.forEach(rule => params.append("quick_pattern", `${rule.sourceKey}:${rule.patternName}`));
+    selectedChartConditions.forEach(condition => {
+      params.append("condition", condition);
+      const owners = conditionSources[condition];
+      if (owners?.length) params.append("condition_source", `${condition}:${owners.join(",")}`);
+    });
     metricRules.forEach((rule) => params.append("rule", numericRuleToken(rule)));
     comparisonRules.forEach((rule) => params.append("compare", lineRuleToken(rule)));
     eventRules.forEach((rule) => params.append("event", eventRuleToken(rule)));
@@ -1203,7 +1209,7 @@ export function ScannerPage() {
     }
     return {
       from: stockDetailReturnLocation,
-      scannerMatch: { code: row.code, scannedAt: row.scanned_at ?? null, query: stockChartSearchParams().toString(), conditions: activeChips.map((chip) => chip.label), values,
+      scannerMatch: { code: row.code, scannedAt: row.scanned_at ?? null, snapshotAsOf: snapshotMeta?.scanned_at ?? undefined, query: stockChartSearchParams().toString(), conditions: activeChips.map((chip) => chip.label), values,
         history: patternScan.publishedRows.get(row.code)?.search_history,
         metricValues: Object.fromEntries(metricRules.map((rule) => [rule.field, numericValue(row, rule.field, scoreContext)])),
       },

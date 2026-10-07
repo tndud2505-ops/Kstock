@@ -3,6 +3,7 @@ import { validSearchHistory, type SearchHistory } from "../../features/chartPatt
 export type ScannerMatchContext = {
   code: string;
   scannedAt: string | null;
+  snapshotAsOf?: string;
   query?: string;
   metricValues?: Record<string, number | null>;
   history?: SearchHistory;
@@ -20,6 +21,7 @@ export function readScannerMatchContext(value: unknown, code: string): ScannerMa
   return {
     code,
     scannedAt: typeof item.scannedAt === "string" ? item.scannedAt : null,
+    ...(typeof item.snapshotAsOf === "string" && item.snapshotAsOf.trim() ? { snapshotAsOf: item.snapshotAsOf } : {}),
     query: typeof item.query === "string" ? item.query : undefined,
     metricValues: item.metricValues && typeof item.metricValues === "object" && !Array.isArray(item.metricValues)
       ? Object.fromEntries(Object.entries(item.metricValues).filter(([, value]) => value === null || typeof value === "number" && Number.isFinite(value))) : undefined,

@@ -366,7 +366,7 @@ export function PublicStockFullChartView({
     [chart, publishedPattern.facts, searchHistory, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.trendStructureScore, scores?.leadLagScore, scannerMatch?.metricValues]);
   const searchEvidence = useMemo(() => ({ ...rawSearchEvidence, items: groupRecommendationSearchEvidence(rawSearchEvidence.items,
     chart, publishedPattern.facts, patternAnalysis,
-    !scannerMatch || scannerMatch.scannedAt === publishedPattern.scannerAsOf ? recommendationRow : undefined,
+    !scannerMatch || scannerMatch.snapshotAsOf === publishedPattern.scannerAsOf ? recommendationRow : undefined,
     originalOptions.lookback, originalSearch) }),
     [rawSearchEvidence, chart, publishedPattern.facts, publishedPattern.scannerAsOf, patternAnalysis, recommendationRow, scannerMatch, originalOptions.lookback, originalSearch]);
   const otherConditions = remainingSearchConditions(originalOptions, originalSearch, searchEvidence.items, scannerMatch?.conditions);
