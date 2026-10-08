@@ -46,12 +46,16 @@ HARNESS_FILES = {
     "public-web/public/ads/adcash-300x250.html",
     "public-web/public/404.html",
 }
+UI_SHARED_VIEW_MODEL_FILES = {
+    "ui-shared/types/publicStocks.ts",
+    "ui-shared/utils/stockIndustryPerformance.ts",
+}
 
 
 def assert_ui_paths(paths: list[str]) -> None:
     rejected = [p for p in paths if _is_sensitive(p) or not (
         p.startswith(("public-web/src/", "ui-shared/components/", "docs/", "project-communication/"))
-        or p in HARNESS_FILES | {"AGENTS.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css"}
+        or p in HARNESS_FILES | UI_SHARED_VIEW_MODEL_FILES | {"AGENTS.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css"}
     )]
     if rejected:
         raise RuntimeError(f"Not a UI-only release; use the owning release workflow: {rejected}")
