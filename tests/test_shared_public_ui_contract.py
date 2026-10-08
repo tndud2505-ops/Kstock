@@ -396,7 +396,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "renderSelectedIndustryFlow",
             "longterm-selected-industry-flow",
             "longterm-selected-flow-chart",
-            "longterm-selected-flow-area",
+            "longterm-selected-flow-industry-line",
+            "longterm-selected-flow-market-line",
+            "시장 평균(전체 후보)",
             "is-in-analysis",
             "전체 후보 평균",
             "산업군 평균",
@@ -435,6 +437,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "선두 종목",
         ):
             self.assertIn(token, shared_industry_contract)
+        self.assertNotIn('renderGridHeader("action", "보기")', shared_workspace_component)
+        self.assertNotIn('className="longterm-ranking-action"', shared_workspace_component)
+        self.assertIn("LONGTERM_STOCK_COLUMNS.length - 1", shared_workspace_component)
         self.assertNotIn("시장지수 대비", shared_industry_contract)
         example_returns = re.findall(r"exampleReturns:\s*\[([^\]]+)\]", shared_industry_states)
         self.assertTrue(example_returns)

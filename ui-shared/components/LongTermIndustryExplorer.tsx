@@ -83,15 +83,17 @@ const INDUSTRY_ROW_PAGE_SIZE = PUBLIC_LIST_PAGE_SIZE;
 const MOBILE_INDUSTRY_FILTERS = LONG_TERM_INDUSTRY_STATE_ORDER.map((label) => ({ label, states: [label] as const }));
 type MobileIndustryFilterLabel = LongTermIndustryStateLabel;
 const SELECTED_INDUSTRY_FLOW_HORIZONS = [
-  { label: "12M", key: "excessReturn12m", rawKey: "industryReturn12m" },
-  { label: "6M", key: "excessReturn6m", rawKey: "industryReturn6m" },
-  { label: "3M", key: "excessReturn3m", rawKey: "industryReturn3m" },
-  { label: "1M", key: "excessReturn1m", rawKey: "industryReturn1m" },
-  { label: "5D", key: "excessReturn5d", rawKey: "industryReturn5d" },
+  { label: "12M", gapKey: "excessReturn12m", industryKey: "industryReturn12m", marketKey: "baselineReturn12m" },
+  { label: "6M", gapKey: "excessReturn6m", industryKey: "industryReturn6m", marketKey: "baselineReturn6m" },
+  { label: "3M", gapKey: "excessReturn3m", industryKey: "industryReturn3m", marketKey: "baselineReturn3m" },
+  { label: "1M", gapKey: "excessReturn1m", industryKey: "industryReturn1m", marketKey: "baselineReturn1m" },
+  { label: "5D", gapKey: "excessReturn5d", industryKey: "industryReturn5d", marketKey: "baselineReturn5d" },
 ] as const;
 type SelectedIndustryFlowPoint = {
   label: (typeof SELECTED_INDUSTRY_FLOW_HORIZONS)[number]["label"];
-  value: number;
+  gapValue: number | null;
+  industryValue: number | null;
+  marketValue: number | null;
 };
 
 function chunkItems<T>(items: T[], size: number) {
@@ -176,6 +178,12 @@ function formatSignedIndustryReturn(value: number | null | undefined) {
   return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 1)}%`;
 }
 
+function formatSignedPercentagePoint(value: number | null | undefined) {
+  const numeric = numberValue(value);
+  if (numeric === null) return null;
+  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 1)}%p`;
+}
+
 function formatLabeledPercent(label: string, value: number | null | undefined) {
   const formatted = formatPercent(value);
   return formatted ? `${label} ${formatted}` : null;
@@ -196,9 +204,16 @@ function renderMobileIndustryReturn(row: IndustryHelperRow) {
 }
 
 function IndustryMobileBars({ row, compact = false }: { row: IndustryHelperRow; compact?: boolean }) {
-  const values = SELECTED_INDUSTRY_FLOW_HORIZONS.map(horizon => ({ ...horizon, value: numberValue(row[compact ? horizon.rawKey : horizon.key]) }));
-  const metric = compact ? "산업 평균 수익률(%)" : "시장 대비 수익률(%p)";
-  const observed = values.flatMap(point => point.value === null ? [] : [point.value]);
+  const values = SELECTED_INDUSTRY_FLOW_HORIZONS.map((horizon) => ({
+    ...horizon,
+    industryValue: numberValue(row[horizon.industryKey]),
+    marketValue: numberValue(row[horizon.marketKey]),
+    gapValue: numberValue(row[horizon.gapKey]),
+  }));
+  const metric = compact ? "산업 평균 수익률(%)" : "산업군과 시장 평균 수익률(%)";
+  const observed = values.flatMap((point) => compact
+    ? (point.industryValue === null ? [] : [point.industryValue])
+    : [point.industryValue, point.marketValue].filter((value): value is number => value !== null));
   const upper = Math.max(0, ...observed);
   const lower = Math.min(0, ...observed);
   const range = upper - lower || 1;
@@ -207,17 +222,22 @@ function IndustryMobileBars({ row, compact = false }: { row: IndustryHelperRow; 
   const bottom = compact ? 35 : 92;
   const y = (value: number) => bottom - (value - lower) / range * (bottom - top);
   const zero = y(0);
-  const description = values.map(point => `${point.label} ${point.value === null ? "미관측" : `${formatSignedIndustryReturn(point.value)}${compact ? "" : "p"}`}`).join(", ");
+  const description = values.map((point) => compact
+    ? `${point.label} ${point.industryValue === null ? "미관측" : formatSignedIndustryReturn(point.industryValue)}`
+    : `${point.label} 산업군 ${formatSignedIndustryReturn(point.industryValue) ?? "미관측"}, 시장 ${formatSignedIndustryReturn(point.marketValue) ?? "미관측"}`,
+  ).join(", ");
   return <svg className={compact ? "industry-mobile-bars is-mini" : "industry-mobile-bars is-detail"} viewBox={`0 0 ${width} ${compact ? 40 : 126}`} role="img" aria-label={`${row.industry} ${metric}. ${description}`}>
     <title>{`${row.industry} ${metric}: ${description}`}</title>
     <line x1="0" x2={width} y1={zero} y2={zero} stroke="#c7cdd4" strokeWidth="1" />
     {values.map((point, index) => {
       const center = width / 5 * (index + .5);
-      const valueY = point.value === null ? zero : y(point.value);
-      const barWidth = compact ? 12 : 30;
+      const industryY = point.industryValue === null ? zero : y(point.industryValue);
+      const marketY = point.marketValue === null ? zero : y(point.marketValue);
+      const barWidth = compact ? 12 : 12;
       return <g key={point.label}>
-        {point.value !== null && point.value !== 0 ? <rect x={center - barWidth / 2} y={Math.min(zero, valueY)} width={barWidth} height={Math.abs(zero - valueY)} fill={point.value > 0 ? "#169b8a" : "#ec687c"} /> : null}
-        {!compact ? <><text x={center} y={point.value === null ? 55 : point.value >= 0 ? valueY - 6 : valueY + 13} textAnchor="middle" fill={point.value === null ? "#8b95a1" : point.value >= 0 ? "#087f70" : "#cc4e65"} fontSize="11" fontWeight="600">{point.value === null ? "미관측" : `${formatSignedIndustryReturn(point.value)}p`}</text><text x={center} y="121" textAnchor="middle" fill="#6b7684" fontSize="11">{point.label}</text></> : null}
+        {point.industryValue !== null && point.industryValue !== 0 ? <rect x={compact ? center - barWidth / 2 : center - barWidth - 1} y={Math.min(zero, industryY)} width={barWidth} height={Math.abs(zero - industryY)} fill={compact ? (point.industryValue > 0 ? "#169b8a" : "#ec687c") : "#176b63"} /> : null}
+        {!compact && point.marketValue !== null && point.marketValue !== 0 ? <rect x={center + 1} y={Math.min(zero, marketY)} width={barWidth} height={Math.abs(zero - marketY)} fill="#8b95a1" /> : null}
+        {!compact ? <><text x={center} y="108" textAnchor="middle" fill="#6b7684" fontSize="9" fontWeight="650">{formatSignedPercentagePoint(point.gapValue) ?? "미관측"}</text><text x={center} y="122" textAnchor="middle" fill="#6b7684" fontSize="11">{point.label}</text></> : null}
       </g>;
     })}
   </svg>;
@@ -297,6 +317,25 @@ function formatSelectedIndustryAxisValue(value: number) {
   return formatNumber(value, digits);
 }
 
+function selectedIndustryLinePath(
+  points: Array<SelectedIndustryFlowPoint & { x: number; industryY: number | null; marketY: number | null }>,
+  field: "industryY" | "marketY",
+) {
+  const segments: string[] = [];
+  let segment: string[] = [];
+  points.forEach((point) => {
+    const y = point[field];
+    if (y === null) {
+      if (segment.length) segments.push(segment.join(" "));
+      segment = [];
+      return;
+    }
+    segment.push(`${segment.length ? "L" : "M"}${point.x} ${y}`);
+  });
+  if (segment.length) segments.push(segment.join(" "));
+  return segments.join(" ");
+}
+
 function selectedIndustryFlowSummary(trendLabel: string) {
   const summaryByTrend: Record<string, string> = {
     "상승 추세": "중장기 우위, 최근 둔화 없음",
@@ -323,21 +362,24 @@ export function renderSelectedIndustryFlow(
   const showSummary = options?.showSummary ?? false;
   const values = SELECTED_INDUSTRY_FLOW_HORIZONS.map((horizon) => ({
     label: horizon.label,
-    value: numberValue(row[horizon.key]),
-  })).filter((item): item is SelectedIndustryFlowPoint => item.value !== null);
+    gapValue: numberValue(row[horizon.gapKey]),
+    industryValue: numberValue(row[horizon.industryKey]),
+    marketValue: numberValue(row[horizon.marketKey]),
+  } satisfies SelectedIndustryFlowPoint)).filter((item) => item.industryValue !== null || item.marketValue !== null);
   if (!values.length) return null;
   const expanded = options?.expanded ?? false;
   const frame = expanded
     ? { width: 1000, height: 190, left: 52, right: 976, top: 24, bottom: 126, tickBottom: 136, labelY: 158, valueY: 178 }
     : { width: 300, height: 122, left: 24, right: 276, top: 18, bottom: 62, tickBottom: 77, labelY: 94, valueY: 109 };
-  const scale = buildSelectedIndustryFlowScale(values.map((item) => item.value), {
+  const scale = buildSelectedIndustryFlowScale(values.flatMap((item) => [item.industryValue, item.marketValue]), {
     chartTop: frame.top,
     chartBottom: frame.bottom,
     includeTicks: expanded,
   });
   const points = buildWeightedHorizonXPositions(values, { left: frame.left, right: frame.right }).map((item) => ({
     ...item,
-    y: scale.valueToY(item.value),
+    industryY: item.industryValue === null ? null : scale.valueToY(item.industryValue),
+    marketY: item.marketValue === null ? null : scale.valueToY(item.marketValue),
   }));
   const axisPoints = points.map((point, index) => {
     const previousGap = index > 0 ? point.x - points[index - 1].x : null;
@@ -352,10 +394,10 @@ export function renderSelectedIndustryFlow(
     }
     return { ...point, labelX: point.x, textAnchor: "middle" as const };
   });
-  const path = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
+  const industryPath = selectedIndustryLinePath(points, "industryY");
+  const marketPath = selectedIndustryLinePath(points, "marketY");
   const zeroY = scale.zeroY;
-  const areaPath = `${path} L${points[points.length - 1]?.x ?? frame.left} ${zeroY} L${points[0]?.x ?? frame.left} ${zeroY} Z`;
-  const chartDescription = values.map((point) => `${point.label} ${formatSignedIndustryReturn(point.value)}`).join(", ");
+  const chartDescription = values.map((point) => `${point.label} 산업군 ${formatSignedIndustryReturn(point.industryValue) ?? "미관측"}, 시장 평균(전체 후보) ${formatSignedIndustryReturn(point.marketValue) ?? "미관측"}, 차이 ${formatSignedPercentagePoint(point.gapValue) ?? "미관측"}`).join(", ");
 
   return (
     <div
@@ -376,9 +418,13 @@ export function renderSelectedIndustryFlow(
         </div>
       ) : null}
       <div className="longterm-selected-flow-body">
-        {options?.mobileValues ? <div className="longterm-selected-flow-mobile-bars"><span>시장 대비 · %p</span><IndustryMobileBars row={row} /></div> : null}
-        <svg className="longterm-selected-flow-chart" viewBox={`0 0 ${frame.width} ${frame.height}`} role="img" aria-label={`${row.industry} 시장 대비 기간별 수익률: ${chartDescription}`}>
-          {expanded ? <text className="longterm-selected-flow-unit" x={frame.left} y="12">시장 대비 · %p</text> : null}
+        <div className="longterm-selected-flow-legend" aria-label="수익률 그래프 범례">
+          <span><i className="is-industry" />산업군 평균</span>
+          <span title="장기 연구 대상 전체 후보 평균이며 KOSPI·KOSDAQ 지수 수익률은 아닙니다."><i className="is-market" />시장 평균(전체 후보)</span>
+        </div>
+        {options?.mobileValues ? <div className="longterm-selected-flow-mobile-bars"><span>수익률 · %</span><IndustryMobileBars row={row} /></div> : null}
+        <svg className="longterm-selected-flow-chart" viewBox={`0 0 ${frame.width} ${frame.height}`} role="img" aria-label={`${row.industry} 산업군과 시장 평균 기간별 수익률: ${chartDescription}`}>
+          {expanded ? <text className="longterm-selected-flow-unit" x={frame.left} y="12">수익률 · %</text> : null}
           {expanded ? scale.ticks.map((tick) => {
             const y = scale.valueToY(tick);
             return (
@@ -388,21 +434,22 @@ export function renderSelectedIndustryFlow(
               </g>
             );
           }) : <line className="longterm-selected-flow-zero" x1={frame.left - 6} y1={zeroY} x2={frame.right + 10} y2={zeroY} />}
-          <path className="longterm-selected-flow-area" d={areaPath} />
-          <path className="longterm-selected-flow-line" d={path} />
+          <path className="longterm-selected-flow-market-line" d={marketPath} />
+          <path className="longterm-selected-flow-industry-line" d={industryPath} />
           {points.map((point) => (
-            <g key={point.label} className={`is-${selectedIndustryFlowTone(point.value)}`}>
-              <circle cx={point.x} cy={point.y} r={expanded ? 6.2 : 4.8} />
+            <g key={point.label}>
+              {point.marketY !== null ? <circle className="longterm-selected-flow-market-dot" cx={point.x} cy={point.marketY} r={expanded ? 5.2 : 4.2} /> : null}
+              {point.industryY !== null ? <circle className="longterm-selected-flow-industry-dot" cx={point.x} cy={point.industryY} r={expanded ? 6.2 : 4.8} /> : null}
             </g>
           ))}
           {axisPoints.map((point) => (
-            <g key={`${point.label}-axis`} className={`is-${selectedIndustryFlowTone(point.value)}`}>
+            <g key={`${point.label}-axis`} className={`is-${selectedIndustryFlowTone(point.gapValue)}`}>
               <line className="longterm-selected-flow-tick" x1={point.x} y1={frame.bottom + 3} x2={point.x} y2={frame.tickBottom} />
               <text className="longterm-selected-flow-axis-label" x={point.labelX} y={frame.labelY} textAnchor={point.textAnchor}>
                 {point.label}
               </text>
               <text className="longterm-selected-flow-axis-value" x={point.labelX} y={frame.valueY} textAnchor={point.textAnchor}>
-                {formatSignedIndustryReturn(point.value)}
+                {formatSignedPercentagePoint(point.gapValue) ?? "미관측"}
               </text>
             </g>
           ))}
@@ -715,6 +762,11 @@ export function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLo
   for (const taxonomyRow of taxonomy.industries || []) {
     const groupKey = normalizeIndustryGroupKey(taxonomyRow.group_key || taxonomyRow.industry);
     if (rowsByGroupKey.has(groupKey)) continue;
+    const baselineReturn5d = numberValue(taxonomyRow.baseline_return_5d_pct);
+    const baselineReturn1m = numberValue(taxonomyRow.baseline_return_1m_pct);
+    const baselineReturn3m = numberValue(taxonomyRow.baseline_return_3m_pct);
+    const baselineReturn6m = numberValue(taxonomyRow.baseline_return_6m_pct);
+    const baselineReturn12m = numberValue(taxonomyRow.baseline_return_12m_pct);
     const persistence = buildPersistenceProfile(
       taxonomyRow.excess_return_3m_pct,
       taxonomyRow.excess_return_6m_pct,
@@ -739,16 +791,16 @@ export function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLo
       rawIndustries: uniqueNonEmpty(taxonomyRow.raw_industries || []),
       rawSubIndustries: uniqueNonEmpty([...(taxonomyRow.raw_sub_industries || []), ...(taxonomyRow.sub_industries || [])]),
       industryTurnaroundScore: numberValue(taxonomyRow.industry_turnaround_score),
-      industryReturn5d: numberValue(taxonomyRow.avg_return_5d_pct) ?? numberValue(taxonomyRow.excess_return_5d_pct),
-      industryReturn1m: numberValue(taxonomyRow.avg_return_1m_pct) ?? numberValue(taxonomyRow.excess_return_1m_pct),
-      industryReturn3m: numberValue(taxonomyRow.avg_return_3m_pct) ?? numberValue(taxonomyRow.excess_return_3m_pct),
-      industryReturn6m: numberValue(taxonomyRow.avg_return_6m_pct) ?? numberValue(taxonomyRow.excess_return_6m_pct),
-      industryReturn12m: numberValue(taxonomyRow.avg_return_12m_pct) ?? numberValue(taxonomyRow.excess_return_12m_pct),
-      baselineReturn5d: numberValue(taxonomyRow.baseline_return_5d_pct) ?? 0,
-      baselineReturn1m: numberValue(taxonomyRow.baseline_return_1m_pct) ?? 0,
-      baselineReturn3m: numberValue(taxonomyRow.baseline_return_3m_pct) ?? 0,
-      baselineReturn6m: numberValue(taxonomyRow.baseline_return_6m_pct) ?? 0,
-      baselineReturn12m: numberValue(taxonomyRow.baseline_return_12m_pct) ?? 0,
+      industryReturn5d: numberValue(taxonomyRow.avg_return_5d_pct) ?? addReturns(baselineReturn5d, taxonomyRow.excess_return_5d_pct),
+      industryReturn1m: numberValue(taxonomyRow.avg_return_1m_pct) ?? addReturns(baselineReturn1m, taxonomyRow.excess_return_1m_pct),
+      industryReturn3m: numberValue(taxonomyRow.avg_return_3m_pct) ?? addReturns(baselineReturn3m, taxonomyRow.excess_return_3m_pct),
+      industryReturn6m: numberValue(taxonomyRow.avg_return_6m_pct) ?? addReturns(baselineReturn6m, taxonomyRow.excess_return_6m_pct),
+      industryReturn12m: numberValue(taxonomyRow.avg_return_12m_pct) ?? addReturns(baselineReturn12m, taxonomyRow.excess_return_12m_pct),
+      baselineReturn5d,
+      baselineReturn1m,
+      baselineReturn3m,
+      baselineReturn6m,
+      baselineReturn12m,
       excessReturn5d: numberValue(taxonomyRow.excess_return_5d_pct) ?? diffReturns(taxonomyRow.avg_return_5d_pct, taxonomyRow.baseline_return_5d_pct),
       excessReturn1m: numberValue(taxonomyRow.excess_return_1m_pct) ?? diffReturns(taxonomyRow.avg_return_1m_pct, taxonomyRow.baseline_return_1m_pct),
       excessReturn3m: numberValue(taxonomyRow.excess_return_3m_pct) ?? diffReturns(taxonomyRow.avg_return_3m_pct, taxonomyRow.baseline_return_3m_pct),

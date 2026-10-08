@@ -880,7 +880,7 @@
 .longterm-ranking-head,
 .longterm-ranking-row {
   display: grid;
-  grid-template-columns: minmax(12rem, 1.05fr) minmax(20rem, 1.85fr) minmax(14rem, 1.1fr) minmax(11rem, 0.9fr) auto;
+  grid-template-columns: minmax(12rem, 1.05fr) minmax(20rem, 1.85fr) minmax(14rem, 1.1fr) minmax(11rem, 0.9fr);
   gap: 1rem;
   align-items: start;
 }
@@ -1110,7 +1110,7 @@
 @media (max-width: 1080px) {
   .longterm-ranking-head,
   .longterm-ranking-row {
-    grid-template-columns: minmax(11rem, 1fr) minmax(18rem, 1.5fr) minmax(12rem, 1fr) minmax(10rem, 0.85fr) auto;
+    grid-template-columns: minmax(11rem, 1fr) minmax(18rem, 1.5fr) minmax(12rem, 1fr) minmax(10rem, 0.85fr);
     gap: 0.8rem;
   }
 }
@@ -4055,8 +4055,7 @@ body.is-table-column-resizing {
     var(--longterm-stock-column)
     var(--longterm-relative-column)
     var(--longterm-stability-column)
-    var(--longterm-judgment-column)
-    var(--longterm-action-column);
+    var(--longterm-judgment-column);
 }
 
 @media (max-width: 860px) {
@@ -7792,7 +7791,7 @@ body.is-table-column-resizing {
 .longterm-ranking-head,
 .longterm-ranking-row {
   display: grid;
-  grid-template-columns: minmax(7rem, 0.55fr) minmax(17rem, 1.35fr) minmax(12rem, 0.95fr) minmax(13rem, 1fr) minmax(3.8rem, 0.28fr);
+  grid-template-columns: minmax(7rem, 0.55fr) minmax(17rem, 1.35fr) minmax(12rem, 0.95fr) minmax(13rem, 1fr);
   gap: 0.55rem;
   align-items: start;
 }
@@ -7802,11 +7801,6 @@ body.is-table-column-resizing {
   color: var(--muted);
   font-size: 0.76rem;
   font-weight: 850;
-}
-
-.longterm-ranking-head > span:last-child {
-  justify-self: stretch;
-  text-align: center;
 }
 
 .longterm-table-sort {
@@ -7957,6 +7951,37 @@ body.is-table-column-resizing {
   justify-self: start;
 }
 
+.longterm-selected-flow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.8rem;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.longterm-selected-flow-legend span {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.longterm-selected-flow-legend i {
+  display: inline-block;
+  width: 1rem;
+  border-top: 2px solid currentColor;
+}
+
+.longterm-selected-flow-legend .is-industry {
+  color: #176b63;
+}
+
+.longterm-selected-flow-legend .is-market {
+  border-top-style: dashed;
+  color: #8b95a1;
+}
+
 .longterm-selected-industry-flow.is-expanded .longterm-selected-flow-body {
   width: 100%;
   justify-self: stretch;
@@ -7984,24 +8009,36 @@ body.is-table-column-resizing {
   stroke-dasharray: 4 5;
 }
 
-.longterm-selected-flow-area {
-  fill: rgba(239, 75, 95, 0.08);
-  stroke: none;
-}
-
-.longterm-selected-flow-line {
+.longterm-selected-flow-industry-line,
+.longterm-selected-flow-market-line {
   fill: none;
-  stroke: var(--accent);
   stroke-width: 3.4;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
+.longterm-selected-flow-industry-line {
+  stroke: #176b63;
+}
+
+.longterm-selected-flow-market-line {
+  stroke: #8b95a1;
+  stroke-width: 2.6;
+  stroke-dasharray: 8 6;
+}
+
 .longterm-selected-flow-chart circle {
   fill: #fff;
-  stroke: currentColor;
   stroke-width: 2.4;
   filter: drop-shadow(0 2px 4px rgba(18, 32, 51, 0.16));
+}
+
+.longterm-selected-flow-industry-dot {
+  stroke: #176b63;
+}
+
+.longterm-selected-flow-market-dot {
+  stroke: #8b95a1;
 }
 
 .longterm-selected-flow-chart text {
@@ -14746,8 +14783,8 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .public-shell .longterm-candidate-mockup-row.longterm-ranking-row {
-  gap: 0.38rem;
-  align-items: center;
+  gap: 0.55rem;
+  align-items: start;
   min-height: 4.6rem;
   padding: 0.46rem 0.1rem;
   border-top-color: var(--line);
@@ -14917,7 +14954,7 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .public-shell .longterm-ranking-head,
-.public-shell .longterm-ranking-row {
+.public-shell .longterm-candidate-mockup-row.longterm-ranking-row {
   padding-right: var(--public-table-cell-x);
   padding-left: var(--public-table-cell-x);
 }
@@ -16273,6 +16310,11 @@ a.anomaly-hub-stock-link:hover strong {
   color: #7f5f2f;
 }
 
+.stock-full-chart-industry-legend i.is-market {
+  border-top-style: dotted;
+  color: #8b95a1;
+}
+
 .stock-full-chart-industry-visual svg {
   display: block;
   width: 100%;
@@ -16286,7 +16328,8 @@ a.anomaly-hub-stock-link:hover strong {
 }
 
 .stock-full-chart-industry-stock-line,
-.stock-full-chart-industry-industry-line {
+.stock-full-chart-industry-industry-line,
+.stock-full-chart-industry-market-line {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -16302,6 +16345,11 @@ a.anomaly-hub-stock-link:hover strong {
   stroke-dasharray: 4 3;
 }
 
+.stock-full-chart-industry-market-line {
+  stroke: #8b95a1;
+  stroke-dasharray: 1 4;
+}
+
 .stock-full-chart-industry-stock-dot {
   fill: #176b63;
 }
@@ -16310,6 +16358,12 @@ a.anomaly-hub-stock-link:hover strong {
   fill: #fff;
   stroke: #7f5f2f;
   stroke-width: 1.7;
+}
+
+.stock-full-chart-industry-market-dot {
+  fill: #fff;
+  stroke: #8b95a1;
+  stroke-width: 1.6;
 }
 
 .stock-full-chart-industry-axis-label {
@@ -16332,8 +16386,9 @@ a.anomaly-hub-stock-link:hover strong {
     var(--stock-industry-period-width, 4rem)
     var(--stock-industry-stock-width, 6.5rem)
     var(--stock-industry-industry-width, 6.5rem)
+    var(--stock-industry-market-width, 6.5rem)
     var(--stock-industry-excess-width, 6.5rem);
-  width: var(--stock-industry-grid-width, 23.5rem);
+  width: var(--stock-industry-grid-width, 30rem);
   min-width: 100%;
   gap: 0.28rem;
   align-items: baseline;
@@ -16373,6 +16428,22 @@ a.anomaly-hub-stock-link:hover strong {
 
 .stock-full-chart-industry-row.is-head .resizable-grid-header {
   overflow: visible;
+  padding-right: 0.48rem;
+}
+
+.stock-full-chart-industry-row.is-head .resizable-table-header-content {
+  gap: 0.18rem;
+  min-height: 1.3rem;
+}
+
+.stock-full-chart-industry-row.is-head .resizable-table-header-help {
+  width: 1rem;
+  height: 1rem;
+  font-size: 0.56rem;
+}
+
+.stock-full-chart-industry-row.is-head .resizable-table-column-handle {
+  width: 0.42rem;
 }
 
 .stock-full-chart-industry-row .is-positive {

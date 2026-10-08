@@ -29,7 +29,6 @@ const LONGTERM_STOCK_COLUMNS: ResizableColumnSpec[] = [
   { key: "relative", initialWidth: 340, minWidth: 240, maxWidth: 560 },
   { key: "stability", initialWidth: 230, minWidth: 170, maxWidth: 420 },
   { key: "judgment", initialWidth: 250, minWidth: 180, maxWidth: 440 },
-  { key: "action", initialWidth: 92, minWidth: 76, maxWidth: 160 },
 ];
 
 const LONGTERM_STOCK_COLUMN_HELP: Record<string, string> = {
@@ -37,7 +36,6 @@ const LONGTERM_STOCK_COLUMN_HELP: Record<string, string> = {
   relative: "종목 수익률에서 같은 산업의 평균 수익률을 뺀 기간별 차이입니다. 예: +4%p면 산업 평균보다 4%p 높았습니다.",
   stability: "14일 ATR, 거래량, 거래대금 등 가격·거래 안정성 근거를 요약합니다. 높음·낮음은 수익 보장이 아닙니다.",
   judgment: "현재 산업 상태와 종목 회복 흐름을 합쳐 정리한 연구 판단입니다. 주문이나 매수·매도 확정 지시가 아닙니다.",
-  action: "현재 공개 종목 상세 화면으로 이동합니다. 주문 기능은 없습니다.",
 };
 const COMPARISON_HORIZONS = [
   { label: "12M", excessKey: "industry_excess_return_12m_pct" },
@@ -645,7 +643,6 @@ function renderMockCandidateRow(
         {renderEvidenceCell(stability.label ? `안정성 ${stability.label}` : null, stability.keywords.length ? stability.keywords.join(" · ") : null, stability.detail)}
       </div>
       <div className="longterm-ranking-judgment">{renderJudgmentCell(candidate, trendLabel)}</div>
-      <div className="longterm-ranking-action">{renderActionCell(candidate, candidateHrefBuilder)}</div>
     </article>
   );
 }
@@ -658,15 +655,6 @@ function renderJudgmentCell(candidate: PublicLongTermCandidate, trendLabel: stri
       <small>{judgment.description}</small>
     </div>
   );
-}
-
-function renderActionCell(candidate: PublicLongTermCandidate, candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string) {
-  const href = candidateHrefBuilder?.(candidate);
-  return href ? (
-    <a className="longterm-row-action" href={href} aria-label={`${candidate.name || candidate.code} 상세 보기`}>
-      상세
-    </a>
-  ) : null;
 }
 
 function renderStockName(candidate: PublicLongTermCandidate, candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string) {
@@ -780,13 +768,13 @@ function CandidateTable({
   compactPublicMobile?: boolean;
 }) {
   const resizable = useResizableTableColumns(LONGTERM_STOCK_COLUMNS);
+  const rankingColumnsWidth = LONGTERM_STOCK_COLUMNS.reduce((total, column) => total + resizable.widthFor(column.key), 0);
   const gridStyle = {
     "--longterm-stock-column": `${resizable.widthFor("stock")}px`,
     "--longterm-relative-column": `${resizable.widthFor("relative")}px`,
     "--longterm-stability-column": `${resizable.widthFor("stability")}px`,
     "--longterm-judgment-column": `${resizable.widthFor("judgment")}px`,
-    "--longterm-action-column": `${resizable.widthFor("action")}px`,
-    "--longterm-ranking-width": `${LONGTERM_STOCK_COLUMNS.reduce((total, column) => total + resizable.widthFor(column.key), 0)}px`,
+    "--longterm-ranking-width": `calc(${rankingColumnsWidth}px + ${(LONGTERM_STOCK_COLUMNS.length - 1) * 0.55}rem)`,
   } as CSSProperties;
   const renderGridHeader = (key: string, label: string, content?: ReactNode) => (
     <ResizableGridHeader
@@ -808,7 +796,6 @@ function CandidateTable({
           {renderGridHeader("relative", "상대 흐름", renderSortHeader("relative", "상대 흐름", sortKey, sortDirection, onSortChange, "산업 대비 기간별 강약 순서"))}
           {renderGridHeader("stability", "안정성", renderSortHeader("stability", "안정성", sortKey, sortDirection, onSortChange, "14일 ATR(종가 대비, %) · 거래량 · 거래대금 기준 안정성 순서"))}
           {renderGridHeader("judgment", "판단", renderSortHeader("judgment", "판단", sortKey, sortDirection, onSortChange, `${trendLabel} 기준 판단 순서`))}
-          {renderGridHeader("action", "보기")}
         </div>
         <div className="longterm-ranking-mockup-list">
           {candidates.map((candidate) => renderMockCandidateRow(candidate, trendLabel, candidateHrefBuilder))}

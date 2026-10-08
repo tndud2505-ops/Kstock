@@ -6,15 +6,16 @@ type PeriodDefinition = {
   label: string;
   stockKey: "return_5d_pct" | "return_1m_pct" | "return_3m_pct" | "return_6m_pct" | "return_12m_pct";
   industryKey: "avg_return_5d_pct" | "avg_return_1m_pct" | "avg_return_3m_pct" | "avg_return_6m_pct" | "avg_return_12m_pct";
+  marketKey: "baseline_return_5d_pct" | "baseline_return_1m_pct" | "baseline_return_3m_pct" | "baseline_return_6m_pct" | "baseline_return_12m_pct";
   excessKey: "industry_excess_return_5d_pct" | "industry_excess_return_1m_pct" | "industry_excess_return_3m_pct" | "industry_excess_return_6m_pct" | "industry_excess_return_12m_pct";
 };
 
 const PERIODS: PeriodDefinition[] = [
-  { key: "5d", label: "5D", stockKey: "return_5d_pct", industryKey: "avg_return_5d_pct", excessKey: "industry_excess_return_5d_pct" },
-  { key: "1m", label: "1M", stockKey: "return_1m_pct", industryKey: "avg_return_1m_pct", excessKey: "industry_excess_return_1m_pct" },
-  { key: "3m", label: "3M", stockKey: "return_3m_pct", industryKey: "avg_return_3m_pct", excessKey: "industry_excess_return_3m_pct" },
-  { key: "6m", label: "6M", stockKey: "return_6m_pct", industryKey: "avg_return_6m_pct", excessKey: "industry_excess_return_6m_pct" },
-  { key: "12m", label: "12M", stockKey: "return_12m_pct", industryKey: "avg_return_12m_pct", excessKey: "industry_excess_return_12m_pct" },
+  { key: "5d", label: "5D", stockKey: "return_5d_pct", industryKey: "avg_return_5d_pct", marketKey: "baseline_return_5d_pct", excessKey: "industry_excess_return_5d_pct" },
+  { key: "1m", label: "1M", stockKey: "return_1m_pct", industryKey: "avg_return_1m_pct", marketKey: "baseline_return_1m_pct", excessKey: "industry_excess_return_1m_pct" },
+  { key: "3m", label: "3M", stockKey: "return_3m_pct", industryKey: "avg_return_3m_pct", marketKey: "baseline_return_3m_pct", excessKey: "industry_excess_return_3m_pct" },
+  { key: "6m", label: "6M", stockKey: "return_6m_pct", industryKey: "avg_return_6m_pct", marketKey: "baseline_return_6m_pct", excessKey: "industry_excess_return_6m_pct" },
+  { key: "12m", label: "12M", stockKey: "return_12m_pct", industryKey: "avg_return_12m_pct", marketKey: "baseline_return_12m_pct", excessKey: "industry_excess_return_12m_pct" },
 ];
 
 function numberValue(value: unknown) {
@@ -50,12 +51,14 @@ export function buildPublicStockIndustryPerformance({
   const periods = PERIODS.map((period) => {
     const stockReturn = numberValue(candidate[period.stockKey]);
     const industryReturn = numberValue(industry[period.industryKey]);
+    const marketReturn = numberValue(industry[period.marketKey]);
     const explicitExcess = numberValue(candidate[period.excessKey]);
     return {
       key: period.key,
       label: period.label,
       stock_return_pct: stockReturn,
       industry_return_pct: industryReturn,
+      market_return_pct: marketReturn,
       excess_return_pct: explicitExcess ?? (
         stockReturn === null || industryReturn === null ? null : Number((stockReturn - industryReturn).toFixed(2))
       ),

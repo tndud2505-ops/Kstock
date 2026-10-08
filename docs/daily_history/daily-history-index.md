@@ -1,13 +1,16 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-08
+Last updated: 2026-10-09
 
+- [2026-10-09 — long-term market baseline and table alignment](2026-10-09.md): Removed the clipped desktop action column, aligned the four remaining candidate columns, and added the whole-candidate market baseline to industry and stock return comparisons.
 - [2026-10-08 — 점수 도움말·설정 및 산업군 UI](2026-10-08.md): 공통 도움말, 단계별 점수 근거, 적용·취소 설정과 산업군 그래프 개선. 최종 수정본 통합 배포 요청 및 검증 기록.
 - [2026-10-07 — public chart score release](2026-10-07.md): New chart/trend basis, five settings groups, independent chart-score column and final AWS/public publication receipts.
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-10-09 — 장기 산업군 시장 평균·표 정렬](2026-10-09.md): 데스크톱 상세 열을 제거하고 네 열을 정확히 정렬. 산업군·종목 수익률 비교에 `시장 평균(전체 후보)`를 추가하되 지수 수익률이 아님을 명시.
 
 - [2026-10-08 — 산업군 상세 흐름 차트](2026-10-08.md): 중복 비교 제목을 제거하고 산업명·추세를 큰 시장 대비 `%p` 그래프의 제목으로 통합. 데스크톱 후보 행을 세로 정렬하고 기존 모바일 막대·상세 펼침은 유지.
 
