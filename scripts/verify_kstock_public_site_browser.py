@@ -419,10 +419,11 @@ def _open_central_anomaly_settings(page: Any) -> tuple[Any, Any]:
     page.get_by_role("button", name="기준 설정", exact=True).click()
     panel = page.locator("#public-parameter-settings-panel")
     panel.wait_for(state="visible")
-    anomaly_group = panel.locator("details.public-parameter-group", has_text="공매도·대차")
+    anomaly_group = panel.locator("details.public-parameter-group").filter(
+        has=page.locator('input[aria-label="최대 감점"]'))
     if anomaly_group.get_attribute("open") is None:
-        anomaly_group.locator("summary").click()
-    max_penalty = anomaly_group.locator('input[aria-label="공개 비교 최대 감점"]')
+        anomaly_group.locator(":scope > summary").click()
+    max_penalty = anomaly_group.get_by_role("slider", name="최대 감점", exact=True)
     max_penalty.wait_for(state="visible")
     return panel, max_penalty
 
@@ -491,22 +492,15 @@ def _verify_central_anomaly_route_propagation(
         }"""
     )
     panel, max_penalty = _open_central_anomaly_settings(page)
-    anomaly_group = panel.locator(
-        "details.public-parameter-group", has_text="공매도·대차"
-    )
+    anomaly_group = panel.locator("details.public-parameter-group").filter(
+        has=page.locator('input[aria-label="최대 감점"]'))
     editable_slider_count = anomaly_group.locator('input[type="range"]').count()
     if editable_slider_count != 1:
         raise RuntimeError(
             f"central short-sale settings must expose only max penalty: {editable_slider_count}"
         )
-    anomaly_group_text = anomaly_group.inner_text()
-    if (
-        not any(boundary in panel.inner_text() for boundary in (
-            "이 브라우저에서 바꾼 값은 공개 비교점수에만 적용됩니다.",
-            "서버 추천·실매매에는 적용되지 않습니다.",
-        ))
-        or "실매매 공매도·대차 감점은 현재 0점으로 봉인되어 있습니다." not in anomaly_group_text
-    ):
+    if ("이 브라우저의 비교점수에만 적용됩니다" not in panel.inner_text()
+        or "서버 추천·실매매는 바뀌지 않습니다" not in panel.inner_text()):
         raise RuntimeError(
             "central short-sale settings do not explain the research-only boundary"
         )
@@ -520,6 +514,9 @@ def _verify_central_anomaly_route_propagation(
     current_value = float(max_penalty.input_value())
     changed_value = 0.0 if current_value > 0.01 else 10.0
     _set_range(max_penalty, changed_value)
+    if page.evaluate("() => window.__kstockPublicParameterEventCount || 0") != 0:
+        raise RuntimeError("draft penalty change was applied before Apply")
+    panel.get_by_role("button", name="적용", exact=True).click()
     event_count = _wait_for(
         lambda: (
             count
@@ -540,8 +537,6 @@ def _verify_central_anomaly_route_propagation(
             ),
             detail="anomaly screen recalculated penalty output",
         )
-    panel.get_by_role("button", name="닫기", exact=True).click()
-
     preserved_routes: dict[str, float] = {}
     for route in ("rs", "", "anomaly"):
         page.goto(urljoin(base_url.rstrip("/") + "/", route), wait_until="domcontentloaded")
@@ -557,16 +552,12 @@ def _verify_central_anomaly_route_propagation(
         panel.get_by_role("button", name="닫기", exact=True).click()
 
     panel, reset_control = _open_central_anomaly_settings(page)
-    panel.get_by_role("button", name="기본값으로 초기화", exact=True).click()
+    panel.get_by_role("button", name="기본값 복원", exact=True).click()
     _wait_for(
-        lambda: (
-            value
-            if abs((value := float(reset_control.input_value())) - changed_value) > 0.01
-            else None
-        ),
+        lambda: abs(float(reset_control.input_value()) - changed_value) > 0.01,
         detail="central anomaly default reset",
     )
-    panel.get_by_role("button", name="닫기", exact=True).click()
+    panel.get_by_role("button", name="적용", exact=True).click()
     checks["central_anomaly_settings"] = {
         "changed_max_penalty": changed_value,
         "change_event_count": event_count,
@@ -852,16 +843,20 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
     page.get_by_role("button", name="기준 설정", exact=True).click()
     if page.get_by_text("차트 유형 점수표", exact=True).count() or page.get_by_role("combobox", name="차트·추세 계산 기준").count():
         raise RuntimeError("retired chart score controls remain in the public settings")
-    group_labels = page.locator("details.public-parameter-group summary strong").all_text_contents()
-    expected_groups = ["차트", "추세·가격 위치", "선행·후행", "공매도·대차", "품질"]
-    if [label for label in group_labels if label in expected_groups] != expected_groups:
-        raise RuntimeError("factor settings groups are missing or out of order")
-    group = page.locator("details.public-parameter-group").filter(has=page.locator("summary", has_text="선행·후행"))
-    if group.get_attribute("open") is None:
-        group.locator("summary").click()
+    panel = page.locator("#public-parameter-settings-panel")
+    for label in ("차트 점수", "추세·가격 위치", "선행·후행", "거래 품질"):
+        panel.get_by_role("slider", name=label, exact=True).wait_for(state="visible")
+    weights = panel.locator(".public-parameter-main-weights input[type=range]")
+    if abs(sum(float(value) for value in weights.evaluate_all("els => els.map(el => el.value)")) - 100) > 0.2:
+        raise RuntimeError("outer weights do not sum to 100")
+    fixed = panel.locator("details.public-parameter-group").filter(has=page.get_by_text("점수를 계산하는 기준", exact=True))
+    if fixed.locator("input, select").count() or fixed.get_attribute("open") is not None:
+        raise RuntimeError("fixed calculation criteria must start folded and read-only")
     _set_range(page.locator('input[aria-label="선행·후행"]'), 100)
+    if abs(_number_from_text(table_row.locator(".table-emphasis").inner_text()) - initial_total) > 0.11:
+        raise RuntimeError("draft outer weights changed the score before Apply")
+    panel.get_by_role("button", name="적용", exact=True).click()
     _wait_for(lambda: "사용자 점수" in page.locator(".scanner-data-table thead").inner_text(), detail="four-factor custom score applied")
-    page.get_by_role("button", name="기준 설정", exact=True).click()
     custom_total = _number_from_text(table_row.locator(".table-emphasis").inner_text())
     if abs(_number_from_text(quality.inner_text()) - initial_quality) > 0.11:
         raise RuntimeError("changing only outer weight changed the quality component")
@@ -911,8 +906,8 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
         if f"sort={field}" not in page.url:
             raise RuntimeError(f"{label} sort was not preserved by reload")
     page.get_by_role("button", name="기준 설정", exact=True).click()
-    page.get_by_role("button", name="기본값으로 초기화", exact=True).click()
-    page.get_by_role("button", name="기준 설정", exact=True).click()
+    page.get_by_role("button", name="기본값 복원", exact=True).click()
+    page.locator("#public-parameter-settings-panel").get_by_role("button", name="적용", exact=True).click()
     checks["four_factor_surface_parity"] = {
         "code": code, "quality_unchanged": initial_quality,
         "scanner_custom_total": custom_total, "detail_custom_total": detail_total,
@@ -1156,13 +1151,17 @@ def verify_site(
             initial_total_text = total_display.inner_text()
 
             page.get_by_role("button", name="기준 설정").click()
-            score_group = page.locator("details.public-parameter-group").filter(has=page.locator("summary", has_text="선행·후행"))
-            if score_group.get_attribute("open") is None:
-                score_group.locator("summary").click()
             control = page.locator('input[aria-label="선행·후행"]')
             control.wait_for(state="visible")
             _set_range(control, 100)
             _wait_for(lambda: float(control.input_value()) >= 99.9, detail="daily lead-lag outer weight")
+            panel = page.locator("#public-parameter-settings-panel")
+            panel.get_by_role("button", name="취소", exact=True).click()
+            if total_display.inner_text() != initial_total_text:
+                raise RuntimeError("cancelled draft changed the scanner score")
+            page.get_by_role("button", name="기준 설정", exact=True).click()
+            _set_range(page.locator('input[aria-label="선행·후행"]'), 100)
+            panel.get_by_role("button", name="적용", exact=True).click()
             _wait_for(lambda: "사용자 점수" in page.locator(".scanner-data-table thead").inner_text(), detail="daily lead-lag outer weight consumer application")
             if abs(_number_from_text(rs_display.inner_text()) - initial_rs) > 0.1:
                 raise RuntimeError("outer weight must not mutate the daily lead-lag component")
@@ -1171,8 +1170,9 @@ def verify_site(
                 "outer_weight_applied": True, "legacy_inner_controls": False,
                 "total_before": initial_total_text, "total_after": total_display.inner_text(),
             }
-            page.get_by_role("button", name="기본값으로 초기화").click()
             page.get_by_role("button", name="기준 설정", exact=True).click()
+            page.get_by_role("button", name="기본값 복원", exact=True).click()
+            panel.get_by_role("button", name="적용", exact=True).click()
             _verify_four_factor_parity(page, base_url, rows, checks, data_root)
 
             _verify_ui_fast_surfaces(
