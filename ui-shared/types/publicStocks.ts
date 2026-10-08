@@ -154,6 +154,7 @@ export type PublicStockIndustryPerformancePeriod = {
   label: string;
   stock_return_pct?: number | null;
   industry_return_pct?: number | null;
+  market_return_pct?: number | null;
   excess_return_pct?: number | null;
 };
 

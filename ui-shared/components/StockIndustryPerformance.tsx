@@ -5,16 +5,18 @@ import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { ResizableGridHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
-  { key: "period", initialWidth: 64, minWidth: 54, maxWidth: 120 },
-  { key: "stock", initialWidth: 104, minWidth: 82, maxWidth: 200 },
-  { key: "industry", initialWidth: 104, minWidth: 82, maxWidth: 200 },
-  { key: "excess", initialWidth: 104, minWidth: 82, maxWidth: 200 },
+  { key: "period", initialWidth: 48, minWidth: 44, maxWidth: 120 },
+  { key: "stock", initialWidth: 64, minWidth: 58, maxWidth: 200 },
+  { key: "industry", initialWidth: 80, minWidth: 68, maxWidth: 200 },
+  { key: "market", initialWidth: 64, minWidth: 58, maxWidth: 200 },
+  { key: "excess", initialWidth: 64, minWidth: 58, maxWidth: 200 },
 ];
 
 const INDUSTRY_TABLE_HELP: Record<string, string> = {
   period: "수익률을 비교한 기간입니다. 예: 3M은 약 3개월 전 종가와 기준일 종가를 비교합니다.",
   stock: "종목 수익률 = (기준일 종가 - 기간 시작 종가) ÷ 기간 시작 종가 × 100. 예: 10,000원에서 11,000원이면 +10%입니다.",
   industry: "같은 산업군 종목의 해당 기간 수익률 평균입니다. 예: 두 종목이 +8%, +2%라면 평균은 +5%입니다.",
+  market: "장기 연구 대상 전체 후보의 해당 기간 평균입니다. KOSPI·KOSDAQ 지수 수익률은 아닙니다.",
   excess: "산업군 대비 = 종목 수익률 - 산업군 평균. 예: 종목 +10%, 산업군 +4%면 대비는 +6%입니다.",
 };
 
@@ -56,7 +58,7 @@ function isUnclassifiedIndustry(performance: PublicStockIndustryPerformance) {
 
 function pathFor(
   periods: PublicStockIndustryPerformancePeriod[],
-  field: "stock_return_pct" | "industry_return_pct",
+  field: "stock_return_pct" | "industry_return_pct" | "market_return_pct",
   xAt: (index: number) => number,
   yAt: (value: number) => number,
 ) {
@@ -84,7 +86,7 @@ export function StockIndustryPerformance({
   if (!performance) return null;
 
   const periods = performance.periods;
-  const values = periods.flatMap((period) => [period.stock_return_pct, period.industry_return_pct]
+  const values = periods.flatMap((period) => [period.stock_return_pct, period.industry_return_pct, period.market_return_pct]
     .map(numberValue)
     .filter((value): value is number => value !== null));
   const maxAbs = Math.max(5, ...values.map((value) => Math.abs(value)));
@@ -97,6 +99,7 @@ export function StockIndustryPerformance({
     "--stock-industry-period-width": `${resizable.widthFor("period")}px`,
     "--stock-industry-stock-width": `${resizable.widthFor("stock")}px`,
     "--stock-industry-industry-width": `${resizable.widthFor("industry")}px`,
+    "--stock-industry-market-width": `${resizable.widthFor("market")}px`,
     "--stock-industry-excess-width": `${resizable.widthFor("excess")}px`,
     "--stock-industry-grid-width": `${INDUSTRY_TABLE_COLUMNS.reduce((sum, column) => sum + resizable.widthFor(column.key), 0)}px`,
   } as CSSProperties;
@@ -132,17 +135,21 @@ export function StockIndustryPerformance({
         <div className="stock-full-chart-industry-legend" aria-label="수익률 그래프 범례">
           <span><i className="is-stock" />종목 절대 수익률</span>
           <span><i className="is-industry" />산업군 평균</span>
+          <span title="장기 연구 대상 전체 후보 평균이며 KOSPI·KOSDAQ 지수 수익률은 아닙니다."><i className="is-market" />시장 평균(전체 후보)</span>
         </div>
-        <svg viewBox="0 0 280 84" role="img" aria-label={`${industryLabel} 산업군과 종목의 기간별 가격 수익률`}>
+        <svg viewBox="0 0 280 84" role="img" aria-label={`${industryLabel} 산업군, 시장 평균과 종목의 기간별 가격 수익률`}>
           <line className="stock-full-chart-industry-zero" x1="14" y1="48" x2="266" y2="48" />
+          <path className="stock-full-chart-industry-market-line" d={pathFor(periods, "market_return_pct", xAt, yAt)} />
           <path className="stock-full-chart-industry-stock-line" d={pathFor(periods, "stock_return_pct", xAt, yAt)} />
           <path className="stock-full-chart-industry-industry-line" d={pathFor(periods, "industry_return_pct", xAt, yAt)} />
           {periods.map((period, index) => {
             const x = xAt(index);
             const stock = numberValue(period.stock_return_pct);
             const industry = numberValue(period.industry_return_pct);
+            const market = numberValue(period.market_return_pct);
             return (
               <g key={period.key}>
+                {market !== null ? <circle className="stock-full-chart-industry-market-dot" cx={x} cy={yAt(market)} r="2.6" /> : null}
                 {stock !== null ? <circle className="stock-full-chart-industry-stock-dot" cx={x} cy={yAt(stock)} r="2.8" /> : null}
                 {industry !== null ? <circle className="stock-full-chart-industry-industry-dot" cx={x} cy={yAt(industry)} r="3" /> : null}
                 <text className="stock-full-chart-industry-axis-label" x={x} y="76" textAnchor="middle">{period.label}</text>
@@ -157,6 +164,7 @@ export function StockIndustryPerformance({
           {renderHeader("period", "기간")}
           {renderHeader("stock", "종목")}
           {renderHeader("industry", "산업군")}
+          {renderHeader("market", "시장")}
           {renderHeader("excess", "대비")}
         </div>
         {periods.map((period) => (
@@ -164,6 +172,7 @@ export function StockIndustryPerformance({
             <strong role="rowheader">{period.label}</strong>
             <span className={tone(period.stock_return_pct)} role="cell">{signedPercent(period.stock_return_pct)}</span>
             <span className={tone(period.industry_return_pct)} role="cell">{signedPercent(period.industry_return_pct)}</span>
+            <span className={tone(period.market_return_pct)} role="cell">{signedPercent(period.market_return_pct)}</span>
             <span className={tone(period.excess_return_pct)} role="cell">{signedPercent(period.excess_return_pct)}</span>
           </div>
         ))}
