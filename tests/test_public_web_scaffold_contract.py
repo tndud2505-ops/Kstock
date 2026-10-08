@@ -343,7 +343,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("KakaoAdFitChartBanner", full_chart)
         self.assertIn("종목검색", full_chart)
         self.assertNotIn("leadlag", full_chart + industry_component + industry_model)
-        self.assertIn("실시간 신호나 상승 확률이 아닙니다", full_chart)
+        self.assertIn("CHART_SCORE_HELP", full_chart)
+        score_help = (UI_SHARED / "utils" / "publicChartScoreHelp.ts").read_text(encoding="utf-8")
+        self.assertIn("상승확률은 아닙니다", score_help)
         for forbidden in ("분봉", "주문하기"):
             self.assertNotIn(forbidden, full_chart)
         self.assertIn(".stock-full-chart-view", global_css)

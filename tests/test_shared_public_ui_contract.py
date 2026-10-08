@@ -1003,13 +1003,8 @@ class SharedPublicUiContractTest(unittest.TestCase):
             'header: renderSortHeader("quality_score", "거래 품질")',
             'dataLabel: "거래 품질"',
             'function formatMetricParts(',
-            'function qualityDetailRows(',
-            'qualityScoreBreakdown(row, weights).items.map',
-            '`${qualityRawValueLabel(item.key, item.rawValue)} → ${formatNumber(item.componentScore, 1)}점 × ${formatNumber(item.weight, 0)}% = ${formatNumber(item.contribution, 1)}점`',
+            'const qualityDetailRows = qualityExplanation;',
             '<ScannerScoreDetail',
-            '{ label: "14일 ATR(%)", value: row.atr, digits: 2 }',
-            '{ label: "거래량", value: row.vol_ratio, digits: 2 }',
-            'stabilityMetrics ? <span className="cell-subtle scanner-single-line">{stabilityMetrics}</span> : null',
             'label="거래 품질 구성"',
         ):
             self.assertIn(token, scanner_page)
@@ -1387,21 +1382,18 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("showHelpIndicator", stock_industry)
         self.assertNotIn('className="anomaly-mobile-score-help"', anomaly)
         for token in (
-            "당일 공매도 5,000주",
-            "공매도 거래대금 2억원",
-            "5거래일 전 100만주",
-            "최종 위험점수가 37점",
-            "최근 5거래일의 일별 공매도 비중 합계 ÷ 5",
-            "최근 20거래일의 일별 공매도 비중 합계 ÷ 20",
-            "계산식",
+            "PUBLIC_METRIC_HELP.riskScore",
+            "PUBLIC_METRIC_HELP.shortTradeRatio",
+            "PUBLIC_METRIC_HELP.shortTradeRatio5d",
+            "PUBLIC_METRIC_HELP.shortTradeRatio20d",
+            "PUBLIC_METRIC_HELP.loanChange5d",
         ):
             self.assertIn(token, anomaly)
         for token in (
             "업종조정 수익률 = 종목 일별 수익률 - 같은 업종의 일별 중간 수익률",
             "동률이면 더 짧은 시차",
-            "선행점수 = 현재 강도 × 50% + 과거 선행관계 × 50%",
-            "후행점수 = 과거 관계 × 70% + 현재 반응 × 30%",
-            "관계점수 = 유효한 선행점수와 후행점수 중 큰 값",
+            "LEAD_LAG_FORMULA",
+            "leadLagExplanation(row)",
         ):
             self.assertIn(token, daily_lead_lag)
         for token in (
@@ -1429,10 +1421,10 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn(".public-info-tooltip.is-pinned", stylesheet)
         self.assertIn("pointer-events: auto", stylesheet)
         self.assertIn("z-index: 1200", stylesheet)
-        self.assertIn("5,000÷10,000×100 = 50%", stock_source)
-        self.assertIn("200÷20 = 10%", stock_source)
-        self.assertIn("(120-100)÷100×100 = +20%", stock_source)
-        self.assertIn("실제 공매도 잔고가 아니며", stock_source)
+        self.assertIn("...PUBLIC_METRIC_HELP", stock_source)
+        self.assertIn("event.stopImmediatePropagation()", hint_source)
+        metric_help = (UI_SHARED / "utils" / "publicMetricHelp.ts").read_text(encoding="utf-8")
+        self.assertIn("실제 공매도 잔고와 다르며 미관측은 0이 아닙니다", metric_help)
 
 
 if __name__ == "__main__":
