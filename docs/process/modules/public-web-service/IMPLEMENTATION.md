@@ -19,6 +19,30 @@ and Gateway processes stay outside this site.
 
 ## Site Structure
 
+### Shared score explanations and draft settings (2026-10-08 preview)
+
+Short score meanings live in `ui-shared/utils/publicChartScoreHelp.ts`; repeated
+short-sale/lending metric meanings live in `publicMetricHelp.ts`. Scanner, active
+stock detail, relationship table and anomaly table reuse the applicable shared
+strings. `publicScoreExplanation.ts` formats observed inputs, component weights,
+contributions and missing-data states without changing score calculations.
+Pattern and trend evidence keep saved contributions authoritative; detailed
+dates/criteria are disclosed separately from the short causal arithmetic.
+
+Settings show all four outer weights together, then quality's separate inner
+weights, maximum deduction, and read-only criteria. Ratios are normalized for
+display. Changes and default restoration stay in the draft until Apply; Cancel,
+Close, outside dismissal and Escape discard the draft. The setting preview shows
+draft values, not a simulated stock score. Changes affect only browser comparison.
+Shared help closes on the first Escape; an enclosing panel closes on the next.
+Industry excess returns are percentage points (`%p`).
+
+Current public rows contain only the selected relationship score and relationship
+context. They do not expose separate leader/follower or underlying component
+scores. The UI explicitly shows this absence; providing actual separate values
+remains a public-export/API task, not a UI reconstruction from the final score.
+This work is preview-only pending the consolidated user review.
+
 ### High-close / estimated-box evidence grouping (2026-10-06)
 
 The public `breakout_watch` label is `20일 고점·40일 상단 동시 근접`.

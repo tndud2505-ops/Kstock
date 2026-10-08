@@ -1,3 +1,6 @@
+import { LEAD_LAG_SCORE_HELP } from "../utils/publicChartScoreHelp";
+import { leadLagExplanation, LEAD_LAG_FORMULA } from "../utils/publicScoreExplanation";
+import { ScoreExplanationRows, PublicScoreExplanation } from "./PublicScoreExplanation";
 import { MobileResearchRow } from "./MobileResearchRow";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
@@ -83,12 +86,7 @@ const DAILY_LEAD_LAG_HELP: Record<string, ReactNode> = {
       <p><strong>해석 제한</strong> 후행 대기와 후행 반응 시작만 확인된 후행점수로 인정하며, 단계명은 매수 지시가 아닙니다.</p>
     </>
   ),
-  score: metricHelp(
-    "현재 강도와 과거 선행관계, 후행주의 현재 반응을 한 번만 반영한 0~100점 관계 비교값입니다.",
-    <><span>선행점수 = 현재 강도 × 50% + 과거 선행관계 × 50%</span><br /><span>후행점수 = 과거 관계 × 70% + 현재 반응 × 30%</span><br /><span>관계점수 = 유효한 선행점수와 후행점수 중 큰 값</span></>,
-    "선행점수 64점, 후행점수 82점이면 관계점수는 82점입니다.",
-    "두 점수를 더하지 않으며 상승 확률이나 자동 매수 신호가 아닙니다.",
-  ),
+  score: LEAD_LAG_SCORE_HELP,
 };
 
 function scoreFor(row: PublicSignalRow) {
@@ -262,7 +260,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
             <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
             <td className="is-numeric">{lagLabel(row)}</td>
             <td>{statusLabel(row)}</td>
-            <td className="is-numeric daily-lead-lag-score"><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></td>
+            <td className="is-numeric daily-lead-lag-score"><PublicInfoHint label="선행·후행 점수 근거" detail={<div className="scanner-score-detail"><ScoreExplanationRows rows={leadLagExplanation(row)} /></div>}><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></PublicInfoHint></td>
           </tr>)}</tbody>
         </table>
       </div>
@@ -278,6 +276,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
             <div><dt><PublicInfoHint label="시차" detail={DAILY_LEAD_LAG_HELP.lag}>시차 ⓘ</PublicInfoHint></dt><dd>{lagLabel(row)}</dd></div>
             <div><dt><PublicInfoHint label="현재 단계" detail={DAILY_LEAD_LAG_HELP.status}>현재 단계 ⓘ</PublicInfoHint></dt><dd>{statusLabel(row)}</dd></div>
           </dl>
+          <PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(row)} detail={LEAD_LAG_FORMULA} />
         </MobileResearchRow>)}
       </div>
       <PublicPagination pageIndex={safePage} pageCount={pageCount} onSelect={setPageIndex} label="선행·후행 페이지 이동" />

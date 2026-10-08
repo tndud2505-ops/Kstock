@@ -12,7 +12,22 @@ async function compile(file) {
 const api = await compile("comparisonScoring.ts"), geometry = await compile("classicPatterns.ts"), registry = await compile("evidenceRegistry.ts");
 const settings = await compile("../../../../ui-shared/utils/publicParameterSettings.ts");
 const presentation = await compile("comparisonPresentation.ts");
+const scoreView = await compile("comparisonScoreView.ts");
+const scoreExplanation = await compile("../../../../ui-shared/utils/publicScoreExplanation.ts");
 const characteristics = await compile("patternPresentation.ts");
+const overlay = await compile("patternOverlay.ts");
+test("shared score explanations distinguish missing evidence, zero and normalized quality weights", () => {
+  const quality = scoreExplanation.qualityExplanation({ atr: null, vol_ratio: 1.2 }, { atr: 62, vol_ratio: 7 });
+  assert.match(quality[0].value, /미관측/);
+  assert.match(quality[1].value, /100.0%.*100.0점/);
+  const missing = scoreExplanation.penaltyExplanation({}, { anomaly: { ...settings.DEFAULT_PUBLIC_PARAMETER_SETTINGS.anomaly, maxPenalty: 5 } });
+  assert.match(missing.find(row => row.label === "현재 감점").value, /미산출/);
+  const disabled = scoreExplanation.penaltyExplanation({}, settings.DEFAULT_PUBLIC_PARAMETER_SETTINGS);
+  assert.match(disabled.find(row => row.label === "현재 감점").value, /0.0점.*설정/);
+  const lead = scoreExplanation.leadLagExplanation({ lead_lag_status: "relationship_unconfirmed", lead_lag_score: 82 });
+  assert.match(lead.find(row => row.label === "현재 반영").value, /중립 50/);
+  assert.match(lead.find(row => row.label === "선행 \/ 후행 개별 점수").value, /자료 없음/);
+});
 const candidate = (data, kind) => {
   const matches = []; geometry.collectGeometryCandidates(data, c => { if (c.kind === kind) matches.push(c); });
   assert.ok(matches.length, kind); return matches.at(-1);
@@ -159,6 +174,29 @@ test("level proximity, later reaction, opposite-role retest and expiry", () => {
   while (role.length < 33) role = set(role, 98);
   assert.equal(api.evaluateLevel(role, level, atr).phase, "expired");
 });
+test("old highs become support candidates before a separate retest and reaction, with honest captions", () => {
+  const level = { first: { i: 2, price: 100, known: 5, side: "high" }, second: { i: 8, price: 100, known: 11, side: "high" }, sign: -1 };
+  let data = bars([[0, 98], [12, 98]], 13);
+  const append = close => { data.push({ date: `2025-02-${String(data.length).padStart(2, "0")}`, open: close, close, high: close + .1, low: close - .1, volume: 100 }); };
+  const evaluate = () => api.evaluateLevel(data, level, Array(40).fill(2));
+  append(102);
+  let e = evaluate();
+  assert.equal(e.kind, "support"); assert.equal(e.contribution, 0);
+  assert.match(presentation.evidenceState(e), /지지 전환 후보.*재접촉 대기/);
+  const match = presentation.comparisonAnalysis({ status: "ok", asOf: data.at(-1).date, evidence: [e] }).matches[0];
+  assert.ok(match.points.every(p => p.label.includes("고점")));
+  assert.match(overlay.patternEvidence(match, { candles: data }).compactSummary, /지지 전환 후보/);
+  assert.ok(overlay.patternEvidence(match, { candles: data }).observations.some(row => row.label === "가격대의 원래 근거" && row.value.includes("고가로 형성된 저항")));
+  assert.ok(overlay.observedPatternOverlay(match, { candles: data }).paths.some(path => path.extension && path.endLabel.includes("지지 전환 후보")));
+  append(100); e = evaluate();
+  assert.equal(e.contribution, 0); assert.match(presentation.evidenceState(e), /반등 미확인/);
+  append(102); e = evaluate();
+  assert.equal(e.contribution, 20); assert.match(presentation.evidenceState(e), /지지 전환.*반등 확인/);
+  assert.match(presentation.evidenceReason(e), /기존 저항대 상방 돌파.*재접촉.*반등 확인/);
+  append(98); e = evaluate();
+  assert.equal(e.kind, "resistance"); assert.equal(Math.abs(e.contribution), 0);
+  assert.match(presentation.evidenceState(e), /저항 전환 후보.*재접촉 대기/);
+});
 test("Wilder seed, freshness and max-only aggregation stay bounded", () => {
   const source = Array.from({ length: 15 }, (_, i) => ({ open: 100, close: 100, high: i === 14 ? 114 : 101, low: 99, date: String(i), volume: 100 }));
   const atr = api.wilderATR(source); assert.ok(Math.abs(atr[13] - 2) < 1e-10); assert.ok(Math.abs(atr[14] - 41 / 14) < 1e-10);
@@ -234,14 +272,54 @@ test("explanations distinguish no evidence, neutral formation, ended and unavail
   ] }, "trend");
   assert.match(rounded, /50 − 4\(하락\) \+ 11\(지지\) ≈ 57.1점/);
   assert.doesNotMatch(rounded, /반올림/);
-  const aged = { ...e, phase: "confirmed", direction: 1, signalDate: "20260904", breakoutDate: "20260904", knownAt: "20260902", raw: { signalAge: 19 }, freshness: 1 / 15, contribution: 2.163, score: 52.163 };
+  const aged = { ...e, phase: "confirmed", direction: 1, quality: .7956174, stagePoints: 40, volumeBonus: .7801837, signalDate: "20260904", breakoutDate: "20260904", knownAt: "20260902", raw: { signalAge: 19 }, freshness: 1 / 15, contribution: 2.163, score: 52.163 };
   assert.match(presentation.evidenceReason(aged), /19거래일 경과/);
-  assert.match(presentation.evidenceReason(aged), /시간 경과로 6.7%만 반영 → 현재 \+2.2점/);
+  assert.deepEqual(presentation.evidenceContributionSteps(aged), [
+    { label: "시간 감소 전", value: "+32.4점" },
+    { label: "19거래일 경과", value: "약 30.3점 감소" },
+    { label: "현재 기여", value: "+2.2점" },
+  ]);
+  assert.doesNotMatch(presentation.evidenceContributionPath(aged), /2026|6.7%/);
+  assert.match(presentation.evidenceTiming(aged), /2026.09.04 돌파/);
   assert.match(presentation.evidenceReason(aged), /중립 50점 기준 이 모양은 52.2점/);
   assert.equal(presentation.evidenceTiming({ ...aged, phase: "failed" }), "");
   assert.match(presentation.comparisonSummary({ chartScore: 52.2, evidence: [
     { ...e, selected: true, contribution: 2.222, label: "대칭삼각형" },
   ] }, "pattern"), /50 \+ 2.2\(대칭삼각형\) = 52.2점$/);
+});
+
+test("ageing reduces a negative deduction; unavailable and ended evidence have no active path", () => {
+  const e = { ...api.evaluateCandidate(w, candidate(w, "double_bottom")), direction: -1,
+    quality: .5, stagePoints: 20, volumeBonus: 0, phase: "forming", freshness: .8,
+    contribution: -8, raw: { signalAge: 8 } };
+  assert.deepEqual(presentation.evidenceContributionSteps(e), [
+    { label: "시간 감소 전", value: "−10.0점" },
+    { label: "8거래일 경과", value: "감점 약 2.0점 감소" },
+    { label: "현재 기여", value: "−8.0점" },
+  ]);
+  const fresh = { ...e, freshness: 1, contribution: -10, raw: { signalAge: 1 } };
+  assert.equal(presentation.evidenceContributionSteps(fresh)[1].value, "감소 없음");
+  for (const changed of [{ contribution: null }, { quality: null }, { contribution: 0 },
+    { phase: "failed" }, { phase: "reached" }, { phase: "expired" }, { bucket: "reaction" }]) {
+    assert.deepEqual(presentation.evidenceContributionSteps({ ...e, ...changed }), []);
+  }
+});
+
+test("score explanation uses strongest positive and negative patterns and distinguishes excluded ones", () => {
+  const base = api.evaluateCandidate(w, candidate(w, "double_bottom"));
+  const evidence = [
+    { ...base, id: "up-strong", contribution: 20, direction: 1, selected: false },
+    { ...base, id: "up-weak", contribution: 8, direction: 1, selected: false },
+    { ...base, id: "down-strong", kind: "double_top", label: "쌍봉 M", contribution: -10, direction: -1, selected: false },
+    { ...base, id: "down-weak", kind: "double_top", label: "쌍봉 M", contribution: -4, direction: -1, selected: false },
+  ];
+  const chartScore = api.aggregateEvidence(evidence, ["pattern"]);
+  assert.equal(chartScore, 60);
+  assert.deepEqual(evidence.filter(e => e.selected).map(e => e.id), ["up-strong", "down-strong"]);
+  const rows = scoreView.comparisonScoreRows({ status: "ok", chartScore, evidence }, "pattern");
+  assert.equal(rows.filter(row => row.label.startsWith("상승 근거")).length, 1);
+  assert.equal(rows.filter(row => row.label.startsWith("하락 근거")).length, 1);
+  assert.match(rows.find(row => row.label === "추가 반영 없음").value, /^2건/);
 });
 
 test("registered patterns retain their actual anchors and family-specific measured targets", () => {

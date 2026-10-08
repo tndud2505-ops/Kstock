@@ -1,4 +1,5 @@
-import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP } from "@shared/utils/publicChartScoreHelp";
+import { leadLagExplanation, qualityExplanation, penaltyExplanation, weightedScoreExplanation } from "@shared/utils/publicScoreExplanation";
+import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HELP, QUALITY_SCORE_HELP, SHORT_LOAN_PENALTY_HELP } from "@shared/utils/publicChartScoreHelp";
 import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
 import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays, formatChartSearchCondition } from "../../features/chartPatterns/recommendationDefinitions";
 import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
@@ -42,7 +43,6 @@ import {
   effectiveLeadLagScore,
   normalizeChartTypeScores,
   normalizeWeightMap,
-  qualityScoreBreakdown,
 } from "@shared/utils/userScore";
 import {
   anomalySettingsFromScoreParameters,
@@ -567,7 +567,7 @@ function ScannerScoreDetail({ title, rows, footer }: { title?: string; rows: Sca
         {rows.map((row) => (
           <div key={`${row.label}-${String(row.value)}`}>
             <dt>{row.label}</dt>
-            <dd>{row.value}</dd>
+            <dd style={{ whiteSpace: "pre-line" }}>{row.value}</dd>
           </div>
         ))}
       </dl>
@@ -576,28 +576,8 @@ function ScannerScoreDetail({ title, rows, footer }: { title?: string; rows: Sca
   );
 }
 
-function qualityRawValueLabel(key: keyof PublicQualityDetailWeights, value: number) {
-  if (key === "atr") return `${formatNumber(value, 2)}%`;
-  return `${formatNumber(value, 2)}배`;
-}
-
-function qualityDetailRows(row: PublicSignalRow, weights: PublicQualityDetailWeights): ScannerScoreDetailRow[] {
-  const labels: Record<keyof PublicQualityDetailWeights, string> = {
-    atr: "14일 ATR(%)",
-    vol_ratio: "거래량",
-  };
-  return qualityScoreBreakdown(row, weights).items.map((item) => ({
-    label: labels[item.key],
-    value: item.rawValue === null || item.componentScore === null || item.contribution === null
-      ? "미관측"
-      : `${qualityRawValueLabel(item.key, item.rawValue)} → ${formatNumber(item.componentScore, 1)}점 · 비중 ${formatNumber(item.weight, 1)}% → 기여 ${formatNumber(item.contribution, 1)}점`,
-  }));
-}
-
-function weightedScoreDetail(score: number | null | undefined, weight: number) {
-  if (typeof score !== "number" || !Number.isFinite(score)) return "미관측";
-  return `${formatNumber(score, 1)}점 · 비중 ${formatNumber(weight, 1)}% → ${formatNumber(score * weight / 100, 1)}점`;
-}
+const qualityDetailRows = qualityExplanation;
+const weightedScoreDetail = weightedScoreExplanation;
 
 function finalScoreDetail(base: number, deduction: number, final: number | null | undefined) {
   if (final == null) return "미산출";
@@ -1486,7 +1466,7 @@ export function ScannerPage() {
                       { label: "차트 점수", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
                       { label: "추세·가격 위치", value: weightedScoreDetail(trendScoreByCode.get(row.code), normalizedMainWeights.trend_structure) },
                       { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
-                      { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
+                      { label: "공매도·대차", value: anomalyPenaltyByCode.get(row.code) == null ? "자료 부족 · 현재 차감 없음" : `−${formatNumber(appliedDeduction, 1)}점` },
                     ]}
                     footer={baseRecommendationScore != null
                       ? finalScoreDetail(baseRecommendationScore, appliedDeduction, finalScore)
@@ -1567,13 +1547,15 @@ export function ScannerPage() {
                     { label: "차트 점수", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
                     { label: "추세·가격 위치", value: weightedScoreDetail(trendScoreByCode.get(row.code), normalizedMainWeights.trend_structure) },
                     { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
-                    { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
+                    { label: "공매도·대차", value: anomalyPenaltyByCode.get(row.code) == null ? "자료 부족 · 현재 차감 없음" : `−${formatNumber(appliedDeduction, 1)}점` },
                   ]}
                   footer={baseRecommendationScore != null
                     ? finalScoreDetail(baseRecommendationScore, appliedDeduction, finalScore)
                     : undefined}
                 />
-                <details className="mobile-research-subsection"><summary>차트·거래 지표</summary>
+                <details className="mobile-research-subsection"><summary>구성 점수 근거</summary>
+                <ScannerScoreDetail title="선행·후행" rows={leadLagExplanation(row)} />
+                <ScannerScoreDetail title="공매도·대차 감점" rows={penaltyExplanation(row, { anomaly: anomalySettings })} />
                 <ScannerScoreDetail title="차트 점수" rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "pattern")} />
                 <ScannerScoreDetail title="추세·가격 위치" rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "trend")} />
                 <ScannerScoreDetail
@@ -1627,29 +1609,29 @@ export function ScannerPage() {
               help: TREND_SCORE_HELP,
               initialWidth: 112,
               renderCell: (row) => (
-                <div className="cell-stack">
+                <ScannerHoverHint label="추세·가격 위치 근거" detail={<ScannerScoreDetail rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "trend")} />}>
                   <strong>{(formatNumber(trendScoreByCode.get(row.code), 1) || "—")}</strong>
-                </div>
+                </ScannerHoverHint>
               ),
             },
             {
               header: renderSortHeader("rs_score", "선행·후행"),
               dataLabel: "선행·후행",
               alignment: "numeric",
-              help: "공식 업종 안에서 일봉 1~5일 시차를 분석한 선행 역할점수와 확인된 후행 역할점수 중 높은 하나입니다. 예: 선행 64점, 유효 후행 82점이면 82점만 한 번 반영합니다.",
+              help: LEAD_LAG_SCORE_HELP,
               initialWidth: 84,
               minWidth: 80,
               renderCell: (row) => (
-                <div className="cell-stack">
+                <ScannerHoverHint label="선행·후행 점수 근거" detail={<ScannerScoreDetail rows={leadLagExplanation(row)} />}>
                   <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
-                </div>
+                </ScannerHoverHint>
               ),
             },
             {
               header: renderSortHeader("anomaly_penalty", "공매도·대차 감점"),
               dataLabel: "공매도·대차 감점",
               alignment: "numeric",
-              help: "공매도 체결 흐름과 대차잔고 변화로 계산한 연구용 감점입니다. 예: 위험점수 30, 최대 감점 10점이면 3점 감점입니다. 실매매에는 적용하지 않습니다.",
+              help: SHORT_LOAN_PENALTY_HELP,
               initialWidth: 120,
               renderCell: (row) => {
                 const penalty = anomalyPenaltyByCode.get(row.code);
@@ -1662,9 +1644,9 @@ export function ScannerPage() {
                   );
                 }
                 return (
-                  <div className="cell-stack">
+                  <ScannerHoverHint label="공매도·대차 감점 근거" detail={<ScannerScoreDetail rows={penaltyExplanation(row, { anomaly: anomalySettings })} />}>
                     <strong>{penalty > 0 ? `-${formatNumber(penalty, 1)}점` : "0.0점"}</strong>
-                  </div>
+                  </ScannerHoverHint>
                 );
               },
             },
@@ -1672,7 +1654,7 @@ export function ScannerPage() {
               header: renderSortHeader("quality_score", "거래 품질"),
               dataLabel: "거래 품질",
               alignment: "numeric",
-              help: "14일 ATR과 5일/20일 평균 거래량 비율을 가중 합산한 0~100점입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
+              help: QUALITY_SCORE_HELP,
               initialWidth: 88,
               minWidth: 80,
               renderCell: (row) => {

@@ -5,7 +5,7 @@ import { formatPublicIndustryLabel } from "../utils/publicLabels";
 import { ResizableGridHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
-  { key: "period", initialWidth: 64, minWidth: 54, maxWidth: 120 },
+  { key: "period", initialWidth: 64, minWidth: 64, maxWidth: 120 },
   { key: "stock", initialWidth: 104, minWidth: 82, maxWidth: 200 },
   { key: "industry", initialWidth: 104, minWidth: 82, maxWidth: 200 },
   { key: "excess", initialWidth: 104, minWidth: 82, maxWidth: 200 },
@@ -15,17 +15,17 @@ const INDUSTRY_TABLE_HELP: Record<string, string> = {
   period: "수익률을 비교한 기간입니다. 예: 3M은 약 3개월 전 종가와 기준일 종가를 비교합니다.",
   stock: "종목 수익률 = (기준일 종가 - 기간 시작 종가) ÷ 기간 시작 종가 × 100. 예: 10,000원에서 11,000원이면 +10%입니다.",
   industry: "같은 산업군 종목의 해당 기간 수익률 평균입니다. 예: 두 종목이 +8%, +2%라면 평균은 +5%입니다.",
-  excess: "산업군 대비 = 종목 수익률 - 산업군 평균. 예: 종목 +10%, 산업군 +4%면 대비는 +6%입니다.",
+  excess: "산업군 대비 = 종목 수익률 - 산업군 평균. 예: 종목 +10%, 산업군 +4%면 대비는 +6%p(퍼센트포인트)입니다.",
 };
 
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function signedPercent(value: number | null | undefined) {
+function signedPercent(value: number | null | undefined, suffix = "%") {
   const numeric = numberValue(value);
   if (numeric === null) return "미관측";
-  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 2)}%`;
+  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 2)}${suffix}`;
 }
 
 function tone(value: number | null | undefined) {
@@ -105,7 +105,7 @@ export function StockIndustryPerformance({
       columnKey={key}
       label={label}
       help={INDUSTRY_TABLE_HELP[key]}
-      showHelpIndicator
+      showHelpIndicator={key !== "period"}
       onResizeStart={(event) => resizable.startResize(key, event)}
       onResizeKeyDown={(event) => resizable.handleResizeKeyDown(key, event)}
       onResetWidth={() => resizable.resetWidth(key)}
@@ -164,7 +164,7 @@ export function StockIndustryPerformance({
             <strong role="rowheader">{period.label}</strong>
             <span className={tone(period.stock_return_pct)} role="cell">{signedPercent(period.stock_return_pct)}</span>
             <span className={tone(period.industry_return_pct)} role="cell">{signedPercent(period.industry_return_pct)}</span>
-            <span className={tone(period.excess_return_pct)} role="cell">{signedPercent(period.excess_return_pct)}</span>
+            <span className={tone(period.excess_return_pct)} role="cell">{signedPercent(period.excess_return_pct, "%p")}</span>
           </div>
         ))}
       </div>

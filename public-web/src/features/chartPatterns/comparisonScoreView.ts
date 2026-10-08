@@ -1,6 +1,5 @@
 import type { ChartComparison } from "@shared/types/chartComparison";
-import { comparisonSummary, evidenceState, evidenceTiming, evidenceContributionPath } from "./comparisonPresentation";
-import { displayPatternDate } from "./patternPresentation";
+import { comparisonSummary, evidenceState, evidenceContributionSteps, trendContributionSteps } from "./comparisonPresentation";
 
 export function comparisonStateLabel(c?: ChartComparison): string {
   if (!c || c.status !== "ok" || c.chartScore === null || c.trendScore === null) return "자료 부족 · 미산출";
@@ -21,8 +20,8 @@ export function comparisonScoreRows(c: ChartComparison | undefined, bucket: "pat
   const overlapping = c.evidence.filter(e => e.bucket === "pattern" && !e.selected && e.contribution);
   return [{ label, value: `${score.toFixed(1)}점` }, { label: "계산 근거", value: comparisonSummary(c, bucket) },
     ...items.map(e => ({ label: `${e.direction > 0 ? "상승" : "하락"} 근거 · ${e.label}`, value: bucket === "pattern"
-      ? `${evidenceState(e)} · ${evidenceContributionPath(e)} · ${evidenceTiming(e, false)}`
-      : `${evidenceState(e)} · ${evidenceTiming(e) || `${displayPatternDate(e.signalDate)} 확인`} · 현재 ${e.contribution! > 0 ? "+" : "−"}${Math.abs(e.contribution!).toFixed(1)}점` })),
-    ...(bucket === "pattern" && items.length ? [{ label: "기본 기여", value: "구조 적합도·진행 단계·거래량을 적용한 값입니다. 같은 방향은 가장 강한 하나만 반영합니다." }] : []),
-    ...(bucket === "pattern" && overlapping.length ? [{ label: "겹친 근거", value: `${[...new Set(overlapping.map(e => e.label))].join(" · ")} — 같은 방향의 더 강한 근거가 있어 추가 반영하지 않습니다.` }] : [])];
+      ? [evidenceState(e), ...evidenceContributionSteps(e).map(row => `${row.label === "현재 기여" ? "현재 반영" : row.label}  ${row.value}`)].join("\n")
+      : [evidenceState(e), ...trendContributionSteps(e).map(row => `${row.label === "현재 기여" ? "현재 반영" : row.label}  ${row.value}`)].join("\n") })),
+    ...(bucket === "pattern" && items.length ? [{ label: "반영 기준", value: "상승·하락에서 가장 강한 근거 하나씩 반영합니다." }] : []),
+    ...(bucket === "pattern" && overlapping.length ? [{ label: "추가 반영 없음", value: `${overlapping.length}건 · 같은 방향의 더 강한 근거를 반영했습니다. 종목정보에서 확인할 수 있습니다.` }] : [])];
 }

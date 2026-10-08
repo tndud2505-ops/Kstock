@@ -1,3 +1,4 @@
+import { PUBLIC_METRIC_HELP } from "../utils/publicMetricHelp";
 import { MobileResearchRow } from "./MobileResearchRow";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type {
@@ -619,75 +620,14 @@ export function PublicAnomalyWorkspace({
     { key: "loan", initialWidth: 152, minWidth: 140, maxWidth: 340 },
   ];
   const resizable = useResizableTableColumns(anomalyColumns);
-  const riskScoreHelp = (
-    <>
-      <p><strong>뜻</strong> 공매도 체결 흐름·거래대금·대차잔고 변화를 합친 0~100점 KSTOCK 내부 비교값입니다.</p>
-      <p><strong>계산식</strong> {`거래량 흐름 = 당일 비중점수 × ${Math.round(displayPeriodWeights.short_today)}% + 5일 평균점수 × ${Math.round(displayPeriodWeights.short_5d)}% + 20일 평균점수 × ${Math.round(displayPeriodWeights.short_20d)}%`}</p>
-      <p>{`공매도 근거 = 거래량 흐름 × ${Math.round(evidenceWeights.volume_ratio_flow)}% + 거래대금 비중점수 × ${Math.round(evidenceWeights.trade_value_ratio ?? 0)}% + 40일 대비점수 × ${Math.round(evidenceWeights.trade_value_spike)}%`}</p>
-      <p>{`위험점수 = 공매도 근거 × ${Math.round(displayCompositeWeights.short_flow)}% + 대차잔고 점수 × ${Math.round(displayCompositeWeights.loan_balance)}%`}</p>
-      <p>{`추천 감점 = 위험점수 × 최대 감점 ${formatNumber(normalizedMaxPenalty, 1)}점 ÷ 100`}</p>
-      <p><strong>예시</strong> 최종 위험점수가 37점이고 최대 감점이 10점이면 37 × 10 ÷ 100 = 3.7점 감점입니다.</p>
-      <p><strong>해석 제한</strong> 하락 확률·매도 신호가 아니며 실매매에는 적용하지 않습니다.</p>
-    </>
-  );
-  const shortRatioHelp = (
-    <>
-      <p><strong>뜻</strong> 오늘 전체 체결수량 중 공매도로 체결된 수량의 비율입니다.</p>
-      <p><strong>계산식</strong> 당일 공매도 체결수량 ÷ 당일 전체 거래량 × 100</p>
-      <p><strong>예시</strong> 당일 공매도 5,000주, 전체 거래량 1,000,000주라면 당일 비중은 0.5%입니다.</p>
-      <p>비중 아래 보조값은 당일 체결 수량입니다.</p>
-      <p><strong>해석 제한</strong> 남아 있는 공매도 잔고나 하락 확률이 아닙니다.</p>
-    </>
-  );
-  const shortRatio5dHelp = (
-    <>
-      <p><strong>뜻</strong> 최근 5거래일의 하루별 공매도 거래량 비중을 평균한 값입니다.</p>
-      <p><strong>계산식</strong> 최근 5거래일의 일별 공매도 비중 합계 ÷ 5</p>
-      <p><strong>예시</strong> 5일 비중이 2%, 4%, 6%, 3%, 5%면 평균은 4%입니다.</p>
-      <p><strong>해석 제한</strong> 5일 공매도 총수량 ÷ 5일 전체 거래량으로 계산한 통합비율은 아닙니다.</p>
-    </>
-  );
-  const shortRatio20dHelp = (
-    <>
-      <p><strong>뜻</strong> 최근 20거래일의 하루별 공매도 거래량 비중을 평균한 값입니다.</p>
-      <p><strong>계산식</strong> 최근 20거래일의 일별 공매도 비중 합계 ÷ 20</p>
-      <p><strong>예시</strong> 20일의 일별 비중 합계가 120%면 평균은 6%입니다.</p>
-      <p><strong>해석 제한</strong> 20일 공매도 총수량 ÷ 20일 전체 거래량으로 계산한 통합비율은 아닙니다.</p>
-    </>
-  );
-  const shortValueAmountHelp = (
-    <>
-      <p><strong>뜻</strong> 오늘 공매도로 체결된 금액의 합계입니다.</p>
-      <p><strong>계산식</strong> 각 공매도 체결의 수량 × 체결가격을 모두 합산</p>
-      <p><strong>예시</strong> 10,000원에 20,000주가 공매도 체결되면 거래대금은 2억원입니다.</p>
-      <p><strong>해석 제한</strong> 당일 체결금액이며 남아 있는 공매도 잔고 금액이 아닙니다.</p>
-    </>
-  );
-  const shortValueRatioHelp = (
-    <>
-      <p><strong>뜻</strong> 오늘 전체 거래대금 중 공매도 거래대금이 차지한 비율입니다.</p>
-      <p><strong>계산식</strong> 당일 공매도 거래대금 ÷ 당일 전체 거래대금 × 100</p>
-      <p><strong>예시</strong> 공매도 거래대금 2억원, 전체 거래대금 100억원이면 2%입니다.</p>
-      <p><strong>해석 제한</strong> 거래량 비중은 주식 수 기준, 거래대금 비중은 원화 금액 기준입니다.</p>
-    </>
-  );
-  const shortValueMultipleHelp = (
-    <>
-      <p><strong>뜻</strong> 오늘 공매도 거래대금이 직전 40관측일 평균보다 몇 배인지 보여줍니다.</p>
-      <p><strong>계산식</strong> 당일 공매도 거래대금 ÷ 직전 40관측일 평균 공매도 거래대금</p>
-      <p><strong>예시</strong> 오늘 2억원, 직전 40일 평균 1억원이면 2.0배입니다.</p>
-      <p>배수 아래 보조값은 계산에 사용한 비교 평균입니다.</p>
-      <p><strong>해석 제한</strong> KSTOCK 내부 비교값이며 공식 KRX 과열 지정 증가배율과 같지 않을 수 있습니다.</p>
-    </>
-  );
-  const loanChangeHelp = (
-    <>
-      <p><strong>뜻</strong> 현재 대차잔고가 5거래일 전보다 얼마나 늘거나 줄었는지 보여줍니다.</p>
-      <p><strong>계산식</strong> (현재 대차잔고 - 5거래일 전 대차잔고) ÷ 5거래일 전 대차잔고 × 100</p>
-      <p><strong>예시</strong> 5거래일 전 100만주에서 현재 120만주가 됐다면 (120만 - 100만) ÷ 100만 × 100 = +20%입니다.</p>
-      <p><strong>해석 제한</strong> 대차잔고는 빌려진 주식 수이며 실제 공매도 잔고나 예정 매도물량과 같지 않습니다. 미수집은 0%가 아닙니다.</p>
-    </>
-  );
+  const riskScoreHelp = PUBLIC_METRIC_HELP.riskScore;
+  const shortRatioHelp = PUBLIC_METRIC_HELP.shortTradeRatio;
+  const shortRatio5dHelp = PUBLIC_METRIC_HELP.shortTradeRatio5d;
+  const shortRatio20dHelp = PUBLIC_METRIC_HELP.shortTradeRatio20d;
+  const shortValueAmountHelp = PUBLIC_METRIC_HELP.shortTradeValue;
+  const shortValueRatioHelp = PUBLIC_METRIC_HELP.shortTradeValueRatio;
+  const shortValueMultipleHelp = PUBLIC_METRIC_HELP.shortTradeValue40d;
+  const loanChangeHelp = PUBLIC_METRIC_HELP.loanChange5d;
   const rankHelp = "현재 선택한 정렬 기준에서의 화면 순서입니다. 위험도나 투자 우선순위를 뜻하지 않습니다.";
   const stockHelp = "종목명과 거래소 종목코드입니다. 종목명을 누르면 같은 공개 스냅샷의 상세 화면으로 이동합니다.";
   const renderHeader = (key: string, label: string, detail: ReactNode, content: ReactNode, className?: string) => {

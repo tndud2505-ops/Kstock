@@ -1,6 +1,8 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-06
+Last updated: 2026-10-08
+
+- [2026-10-08 — 점수 설명·설정 미리보기](2026-10-08.md): 공유 도움말, 시간 경과별 점수 근거, 구성 점수 설명과 적용/취소 설정. 통합 사용자 검토 전 미배포.
 
 - [2026-10-07 — public chart score release](2026-10-07.md): New chart/trend basis, five settings groups, independent chart-score column and final AWS/public publication receipts.
 

@@ -1,7 +1,10 @@
+import { PUBLIC_METRIC_HELP } from "@shared/utils/publicMetricHelp";
+import { PublicScoreExplanation } from "@shared/components/PublicScoreExplanation";
+import { totalExplanation, leadLagExplanation, qualityExplanation, penaltyExplanation, LEAD_LAG_FORMULA } from "@shared/utils/publicScoreExplanation";
+import { normalizeWeightMap } from "@shared/utils/userScore";
 import { ComparisonEvidenceDetails } from "../../features/chartPatterns/ComparisonEvidenceDetails";
 import { comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
-import { CHART_SCORE_HELP, TREND_SCORE_HELP, CHART_STAGE_HELP, CHART_DATA_HELP } from "@shared/utils/publicChartScoreHelp";
-import { comparisonSummary } from "../../features/chartPatterns/comparisonPresentation";
+import { CHART_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HELP, QUALITY_SCORE_HELP, SHORT_LOAN_PENALTY_HELP } from "@shared/utils/publicChartScoreHelp";
 import { useQuery } from "@tanstack/react-query";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { factsMatchRow } from "../../features/chartPatterns/publishedAnalysis";
@@ -162,32 +165,10 @@ function helpLabel(label: string, detail: ReactNode) {
   );
 }
 
-function metricHelp(meaning: string, formula: string, example: string, caution?: string) {
-  return (
-    <>
-      <p><strong>뜻</strong>{` ${meaning}`}</p>
-      <p><strong>계산식</strong>{` ${formula}`}</p>
-      <p><strong>예시</strong>{` ${example}`}</p>
-      {caution ? <p><strong>해석 제한</strong>{` ${caution}`}</p> : null}
-    </>
-  );
-}
-
 const RAIL_HELP = {
-  leader: (
-    <>
-      <p><strong>뜻</strong> 같은 업종 안에서 먼저 움직인 종목과 뒤따라 반응한 종목의 일봉 관계를 0~100점으로 비교합니다.</p>
-      <p><strong>계산식</strong> 업종조정 수익률 = 종목 일별 수익률 - 같은 업종의 일별 중간 수익률</p>
-      <p>시차는 1~5거래일 중 양의 상관이 가장 큰 값이며 동률이면 더 짧은 시차를 선택합니다.</p>
-      <p>선행점수 = 현재 강도 × 50% + 과거 선행관계 × 50%</p>
-      <p>후행점수 = 과거 관계 × 70% + 현재 반응 × 30%</p>
-      <p>관계점수 = 유효한 선행점수와 후행점수 중 큰 값</p>
-      <p><strong>예시</strong> 선행 64점, 후행 82점이면 관계점수는 82점입니다.</p>
-      <p><strong>해석 제한</strong> 두 점수를 더하지 않으며 실시간 신호나 상승 확률이 아닙니다.</p>
-    </>
-  ),
-  stability: "14일 ATR과 5일/20일 평균 거래량 비율을 반영한 점수입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
-  shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
+  leader: LEAD_LAG_SCORE_HELP,
+  stability: QUALITY_SCORE_HELP,
+  shortLoanPenalty: SHORT_LOAN_PENALTY_HELP,
   gap20: NUMERIC_FIELD_CONFIG.gap20.detail,
   gap60: NUMERIC_FIELD_CONFIG.gap60.detail,
   atr14: NUMERIC_FIELD_CONFIG.atr.detail,
@@ -198,72 +179,7 @@ const RAIL_HELP = {
   boxUpper: "검색에 사용한 최근 40거래일 고가의 82백분위 기준선입니다. 박스 성립 조건을 충족한 경우만 표시합니다.",
   boxLower: "검색에 사용한 최근 40거래일 저가의 18백분위 기준선입니다. 박스 성립 조건을 충족한 경우만 표시합니다.",
   foreignAverage: "외국인 기간 총매수대금 ÷ 기간 총매수수량입니다. 실제 보유 평단가가 아닙니다.",
-  riskScore: metricHelp(
-    "공매도 거래량·거래대금 흐름과 대차잔고 변화를 0~100으로 환산한 KSTOCK 내부 비교점수입니다.",
-    "공매도 근거점수 × 85% + 대차 근거점수 × 15%",
-    "공매도 근거 40점, 대차 근거 20점이면 40×0.85 + 20×0.15 = 37점입니다.",
-    "하락 확률이나 매도 신호가 아니며 실제 주문에 적용하지 않습니다.",
-  ),
-  recommendationPenalty: metricHelp(
-    "위험점수를 종합 비교점수에서 실제로 얼마나 차감할지 보여줍니다.",
-    "위험점수 ÷ 100 × 설정된 최대 감점",
-    "위험점수 67.2, 최대 감점 10점이면 67.2÷100×10 = 6.72점 감점입니다.",
-    "최대 감점이 0점이면 위험점수는 계산해도 화면에는 0.0점으로 표시됩니다.",
-  ),
-  shortTradeRatio: metricHelp(
-    "기준일 전체 체결수량 중 공매도로 체결된 수량의 비율입니다.",
-    "기준일 공매도 체결수량 ÷ 기준일 전체 거래량 × 100",
-    "전체 10,000주 중 공매도 5,000주면 5,000÷10,000×100 = 50%입니다.",
-    "남아 있는 공매도 포지션 비율이 아닙니다.",
-  ),
-  shortTradeRatio5d: metricHelp(
-    "최근 5개 관측일에서 매일 계산한 공매도 거래량 비중의 산술평균입니다.",
-    "최근 5일의 일별 공매도 비중 합계 ÷ 5",
-    "일별 비중 합계가 50%면 50÷5 = 10%입니다.",
-    "5일 공매도 총수량 ÷ 5일 전체 거래량으로 계산한 통합비율과는 다릅니다.",
-  ),
-  shortTradeRatio20d: metricHelp(
-    "최근 20개 관측일에서 매일 계산한 공매도 거래량 비중의 산술평균입니다.",
-    "최근 20일의 일별 공매도 비중 합계 ÷ 20",
-    "일별 비중 합계가 200%면 200÷20 = 10%입니다.",
-    "20개 관측일이 부족하면 미관측으로 남깁니다.",
-  ),
-  shortTradeValue: metricHelp(
-    "기준일 공매도로 체결된 모든 거래의 원화 금액 합계입니다.",
-    "각 공매도 체결수량 × 체결가격의 합계",
-    "10,000주가 모두 20,000원에 체결됐다면 10,000×20,000 = 2억원입니다.",
-    "남아 있는 공매도 잔고 금액이 아닙니다.",
-  ),
-  shortTradeValueRatio: metricHelp(
-    "기준일 전체 거래대금 중 공매도 거래대금이 차지한 비율입니다.",
-    "기준일 공매도 거래대금 ÷ 기준일 전체 거래대금 × 100",
-    "공매도 2억원, 전체 100억원이면 2÷100×100 = 2%입니다.",
-    "거래량 비중은 주식 수, 거래대금 비중은 원화 금액 기준입니다.",
-  ),
-  shortTradeValue40d: metricHelp(
-    "기준일 공매도 거래대금을 직전 40개 관측일의 평균 공매도 거래대금과 비교한 값입니다.",
-    "기준일 공매도 거래대금 ÷ 직전 40관측일 평균 공매도 거래대금",
-    "기준일 2억원, 직전 평균 1억원이면 2÷1 = 2배입니다.",
-    "공식 KRX 과열 지정 수치가 아닌 KSTOCK 내부 비교값입니다.",
-  ),
-  shortAveragePrice: metricHelp(
-    "기준일 공매도 체결 전체의 수량가중 평균가격입니다.",
-    "기준일 공매도 거래대금 ÷ 기준일 공매도 체결수량",
-    "거래대금 2억원, 체결수량 10,000주면 20,000원입니다.",
-    "현재 남아 있는 공매도 포지션의 평단가가 아닙니다.",
-  ),
-  loanChange5d: metricHelp(
-    "기준일 대차계약 잔량이 5개 관측일 전보다 얼마나 변했는지 보여줍니다.",
-    "(기준일 대차잔고 - 5관측일 전 대차잔고) ÷ 5관측일 전 대차잔고 × 100",
-    "100만주에서 120만주가 되면 (120-100)÷100×100 = +20%입니다.",
-    "대차잔고는 실제 공매도 잔고나 앞으로 매도될 물량이 아닙니다.",
-  ),
-  loanBalance: metricHelp(
-    "기준일에 관측된 대차계약 잔량입니다.",
-    "수집된 기준일 대차잔고 수량",
-    "529,423으로 표시되면 기준일 대차계약 잔량이 529,423주라는 뜻입니다.",
-    "실제 공매도 잔고가 아니며 미관측 값은 0으로 바꾸지 않습니다.",
-  ),
+  ...PUBLIC_METRIC_HELP,
 } as const;
 
 export function PublicStockFullChartView({
@@ -395,7 +311,7 @@ export function PublicStockFullChartView({
   const searchOverlays = overlayLegendItems.filter(item => item.visible);
   const toggleOverlay = (id: string) => setOverlayVisibility(previous => ({ ...previous, [overlayKey(id)]: !(previous[overlayKey(id)] ?? defaultOverlayVisible(id)) }));
   const score = scores?.totalScore ?? null;
-  const weights = parameterSettings.mainWeights;
+  const weights = normalizeWeightMap(parameterSettings.mainWeights);
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
   const openRail = (tab: "info" | "analysis" | "results") => {
     document.querySelectorAll<HTMLDetailsElement>(".stock-full-chart-canvas details.chart-tools-menu[open]").forEach((menu) => { menu.open = false; });
@@ -425,7 +341,7 @@ export function PublicStockFullChartView({
     const background = view?.querySelectorAll<HTMLElement>(".stock-full-chart-header, .stock-full-chart-canvas, .mobile-chart-bottom-ad");
     background?.forEach(element => element.setAttribute("inert", ""));
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); closeRail(); return; }
+      if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); closeRail(); return; }
       if (event.key !== "Tab") return;
       const focusable = Array.from(railRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select, summary, [tabindex="0"]') ?? [])
         .filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
@@ -648,12 +564,18 @@ export function PublicStockFullChartView({
             <RailRows
               rows={[
                 { key: "leader", label: helpLabel(`선행·후행 ${formatNumber(weights.lead_lag, 0)}%`, RAIL_HELP.leader), value: displayNumber(scores?.leadLagScore, 1) },
-                { key: "chart-type-score", label: helpLabel(`차트 점수 ${formatNumber(weights.chart_type, 0)}%`, <><p>{CHART_SCORE_HELP}</p><p>{CHART_STAGE_HELP}</p><p>{CHART_DATA_HELP}</p><p>{publishedPattern.comparison ? comparisonSummary(publishedPattern.comparison, "pattern") : "점수 자료 없음"}</p><p>아래 ‘모양별 점수 근거’에서 이 종목의 계산을 확인할 수 있습니다.</p></>), value: displayNumber(scores?.chartTypeScore, 1) },
-                { key: "trend-structure-score", label: helpLabel(`추세·가격 위치 ${formatNumber(weights.trend_structure, 0)}%`, <><p>{TREND_SCORE_HELP}</p><p>{publishedPattern.comparison ? comparisonSummary(publishedPattern.comparison, "trend") : "점수 자료 없음"}</p><p>이동평균선 거리와 기존 보조 신호는 이 점수의 구성 요소가 아닙니다.</p></>), value: displayNumber(scores?.trendStructureScore, 1) },
+                { key: "chart-type-score", label: helpLabel(`차트 점수 ${formatNumber(weights.chart_type, 0)}%`, CHART_SCORE_HELP), value: displayNumber(scores?.chartTypeScore, 1) },
+                { key: "trend-structure-score", label: helpLabel(`추세·가격 위치 ${formatNumber(weights.trend_structure, 0)}%`, TREND_SCORE_HELP), value: displayNumber(scores?.trendStructureScore, 1) },
                 { key: "stability", label: helpLabel(`거래 품질 ${formatNumber(weights.quality, 0)}%`, RAIL_HELP.stability), value: displayNumber(scores?.qualityScore, 1) },
                 { key: "short-loan-penalty", label: helpLabel("공매도·대차 감점", RAIL_HELP.shortLoanPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
               ]}
             />
+            {scores && detail && <>
+              <PublicScoreExplanation title="종합점수 계산" rows={totalExplanation(scores, parameterSettings)} />
+              <PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(detail)} detail={LEAD_LAG_FORMULA} />
+              <PublicScoreExplanation title="거래 품질 점수 근거" rows={qualityExplanation(detail, parameterSettings.qualityWeights)} detail="ATR은 0%보다 크고 3%보다 작을 때 (1 − ATR ÷ 3) × 100점입니다. 거래량은 평소의 1.2배에서 100점이며 0.5~3배 밖은 0점입니다. 미관측 항목은 제외하고 관측된 항목에 비중을 재배분합니다." />
+              <PublicScoreExplanation title="공매도·대차 감점 근거" rows={penaltyExplanation(detail, parameterSettings)} />
+            </>}
             {parameterSettings.scoreBasis === "comparison" && <ComparisonEvidenceDetails comparison={recommendationRow ? publishedPattern.comparison : undefined} />}
           </section>
 
@@ -688,9 +610,9 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { key: "open", label: helpLabel("시가", RAIL_HELP.open), value: displayPrice(latest?.open) },
-                { key: "high-low", label: helpLabel("고가 / 저가", RAIL_HELP.highLow), value: `${displayPrice(latest?.high)} / ${displayPrice(latest?.low)}` },
-                { key: "volume", label: helpLabel("거래량", RAIL_HELP.volume), value: numberValue(latest?.volume) === null ? "미관측" : formatInteger(latest?.volume) },
+                { key: "open", label: "시가", value: displayPrice(latest?.open) },
+                { key: "high-low", label: "고가 / 저가", value: `${displayPrice(latest?.high)} / ${displayPrice(latest?.low)}` },
+                { key: "volume", label: "거래량", value: numberValue(latest?.volume) === null ? "미관측" : formatInteger(latest?.volume) },
                 { key: "box-upper", label: helpLabel("40거래일 박스 상단", RAIL_HELP.boxUpper), value: displayPrice(detail?.box_upper) },
                 { key: "box-lower", label: helpLabel("40거래일 박스 하단", RAIL_HELP.boxLower), value: displayPrice(detail?.box_lower) },
                 ...(foreignAverage ? [{ key: "foreign-average", label: helpLabel(foreignAverageLabel(foreignAverage.key), RAIL_HELP.foreignAverage), value: displayPrice(foreignAverage.value) }] : []),

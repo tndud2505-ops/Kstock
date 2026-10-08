@@ -31,7 +31,11 @@ function attachPublicInfoHintListeners() {
   publicInfoHintListenersAttached = true;
 
   const closeOnEscape = (event: KeyboardEvent) => {
-    if (event.key === "Escape") dismissActivePublicInfoHint();
+    if (event.key === "Escape" && activePublicInfoHint) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      dismissActivePublicInfoHint();
+    }
   };
   const closeOnOutsidePointer = (event: PointerEvent) => {
     const activeHint = activePublicInfoHint;
@@ -42,7 +46,7 @@ function attachPublicInfoHintListeners() {
   };
   const closeOnViewportResize = () => dismissActivePublicInfoHint();
 
-  window.addEventListener("keydown", closeOnEscape);
+  window.addEventListener("keydown", closeOnEscape, true);
   document.addEventListener("pointerdown", closeOnOutsidePointer);
   window.addEventListener("resize", closeOnViewportResize);
 }
@@ -136,7 +140,7 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
           <strong>{label}</strong>
           <div>{detail}</div>
         </div>,
-        document.body,
+        hintRef.current?.closest("dialog") ?? document.body,
       )
     : null;
 
@@ -156,6 +160,12 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
           if (!pinned) hide();
         }}
         onClick={handleClick}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget || !["Enter", " "].includes(event.key)) return;
+          event.preventDefault();
+          if (pinned) hide();
+          else { setPinned(true); showFromElement(event.currentTarget); }
+        }}
         onFocus={(event) => {
           if (!touchEnabled && isCoarsePointer()) return;
           showFromElement(event.currentTarget);

@@ -11,7 +11,22 @@ import { EVIDENCE_REGISTRY } from "./evidenceRegistry";
 import "./patterns.css";
 
 /** Original schematic paths; never rendered as observed stock prices. */
-export function PatternSchematic({ kind, compact = false }: { kind: PatternKind; compact?: boolean }) {
+export function PatternSchematic({ kind, compact = false, roleReversal = false }: { kind: PatternKind; compact?: boolean; roleReversal?: boolean }) {
+  if (roleReversal && (kind === "support" || kind === "resistance")) {
+    const support = kind === "support", y = (v: number) => support ? v : 116 - v;
+    return <svg className="pattern-schematic is-structural" viewBox="0 0 224 116" role="img" aria-label={`${support ? "저항에서 지지" : "지지에서 저항"} 전환 개념도. 돌파·이탈 뒤 재접촉과 반응을 확인하는 예시이며 실제 종목 데이터가 아닙니다.`}>
+      <g transform={support ? undefined : "translate(0 116) scale(1 -1)"}>
+        <path d="M10 88 L40 58 L67 88 L92 58 L110 82 L133 30 L166 58 L206 20" className="pattern-schematic-price is-structural" />
+        <path d="M40 58 H92" className="pattern-schematic-guide is-observed" style={{ stroke: patternColor(kind) }} />
+        <path d="M92 58 H214" className="pattern-schematic-guide is-extension" style={{ stroke: patternColor(kind) }} />
+        {[40, 92, 166].map(x => <circle key={x} cx={x} cy="58" r="3" fill={patternColor(kind)} />)}
+      </g>
+      <text x="64" y={y(58) + (support ? -10 : 17)} textAnchor="middle" className="pattern-schematic-label">기존 {support ? "저항" : "지지"}</text>
+      <text x="132" y={y(30) + (support ? -10 : 17)} textAnchor="middle" className="pattern-schematic-label">{support ? "돌파" : "이탈"}</text>
+      <text x="166" y={y(58) + (support ? 17 : -10)} textAnchor="middle" className="pattern-schematic-label">재접촉</text>
+      <text x="204" y={y(20) + (support ? -10 : 17)} textAnchor="middle" className="pattern-schematic-label">{support ? "반등" : "반락"}</text>
+    </svg>;
+  }
   if (isStructureKind(kind)) {
     const level = kind === "support" || kind === "resistance";
     const mirror = kind === "support" || kind === "downtrend";

@@ -23,13 +23,15 @@ export function patternEvidence(match: PatternMatch, chart: PublicStockChart | n
   let summary = `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`;
   let compactSummary = summary;
   if (match.kind === "resistance" || match.kind === "support") {
-    const points = match.kind === "resistance" ? highs : lows;
+    const points = highs.length === 2 ? highs : lows;
     const guide = match.guides[0], last = chart?.candles?.[chart.candles.length - 1];
     if (points.length === 2 && guide) {
-      const basis = match.kind === "resistance" ? "고가" : "저가";
+      const basis = highs.length === 2 ? "고가" : "저가";
       const level = guide.from.price;
       const levelName = match.kind === "resistance" ? "저항대" : "지지대";
-      compactSummary = `${levelName} ${price(level)}`;
+      compactSummary = `${levelName} ${price(level)}${match.comparisonState ? ` · ${match.comparisonState}` : ""}`;
+      if (match.comparisonState) observations.push({ label: "현재 단계", value: match.comparisonState });
+      observations.push({ label: "가격대의 원래 근거", value: `두 ${basis}로 형성된 ${basis === "고가" ? "저항" : "지지"}대` });
       observations.push({ label: `${levelName} · 두 ${basis} 평균`, value: price(level) });
       summary = `${points.map(point => `${displayPatternDate(point.date)} ${basis} ${price(point.price)}`).join(" · ")}의 평균 ${price(level)}`;
       if (last && candleDateKey(last.date) === candleDateKey(match.asOf) && level > 0 && typeof last.close === "number" && Number.isFinite(last.close)) {
@@ -58,12 +60,16 @@ export function observedPatternOverlay(match: PatternMatch | null, chart?: Publi
       ...(isStructureKind(match.kind) ? [] : [{ points: match.trace, label: "실제 극점과 관측 종가 연결" }]),
       ...match.guides.flatMap((guide): StockChartOverlay["paths"] => {
         const structural = isStructureKind(match.kind);
-        const role = match.kind === "support" ? "지지대" : match.kind === "resistance" ? "저항대"
+        const levelRole = match.kind === "support" ? "지지" : "저항";
+        const levelCaption = match.comparisonState?.includes("전환 후보") ? `${levelRole} 전환 후보`
+          : match.comparisonState?.includes("전환") ? `${levelRole} 전환 확인` : `${levelRole}대`;
+        const role = match.kind === "support" || match.kind === "resistance" ? levelCaption
           : `${match.kind === "double_bottom" ? "W" : match.kind === "double_top" ? "M" : PATTERN_LABELS[match.kind]} ${guide.label}`;
         // Caption saved horizontal levels once; the chart places labels with leaders.
         const endLabel = guide.from.price === guide.to.price
           ? `${role} ${guide.to.price.toLocaleString("ko-KR", { maximumFractionDigits: 0 })}원` : undefined;
         const anchors = match.points.filter(point => {
+          if (match.kind === "support" || match.kind === "resistance") return point.label.includes("고점") || point.label.includes("저점");
           if (guide.label === "목선") return point.label.includes("목선");
           if (point.label.includes(guide.label === "저항선" ? "고점" : "저점")) return true;
           if (guide.label === "지지선" && point.label.includes("바닥")) return true;

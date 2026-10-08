@@ -1,4 +1,4 @@
-import { CHART_SCORE_HELP, TREND_SCORE_HELP, TOTAL_SCORE_HELP } from "@shared/utils/publicChartScoreHelp";
+import { CHART_SCORE_HELP, TREND_SCORE_HELP, TOTAL_SCORE_HELP, LEAD_LAG_SCORE_HELP, QUALITY_SCORE_HELP } from "@shared/utils/publicChartScoreHelp";
 import { formatNumber } from "@shared/utils/formatters";
 
 export type NumericField =
@@ -67,7 +67,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 60,
     inputStep: 1,
-    detail: "업종조정 수익률의 1~5거래일 시차와 이후 반응을 비교한 0~100점입니다. 유효한 선행·후행 역할 점수 중 높은 하나를 반영하며 상승확률은 아닙니다.",
+    detail: LEAD_LAG_SCORE_HELP,
   },
   {
     value: "quality_score",
@@ -76,7 +76,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 50,
     inputStep: 1,
-    detail: "14일 ATR과 5일/20일 평균 거래량 비율로 계산한 0~100점입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가하며 이동평균 값은 포함하지 않습니다.",
+    detail: QUALITY_SCORE_HELP,
   },
   {
     value: "chart_type_score",

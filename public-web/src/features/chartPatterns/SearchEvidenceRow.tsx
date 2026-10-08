@@ -10,6 +10,8 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onSelectDat
   const drawable = hasPriceGeometry(item);
   const patternId = item.id.replace(/^analysis:/, "").replace(/^pattern:/, "");
   const kind = (item.id.startsWith("pattern:") || item.id.startsWith("analysis:pattern:")) && patternId in PATTERN_LABELS ? patternId as PatternKind : undefined;
+  const level = kind === "support" || kind === "resistance";
+  const roleReversal = level && Boolean(item.overlay?.marks.some(mark => mark.label.includes(kind === "support" ? "고점" : "저점")));
   const latest = item.id.startsWith("pattern:") || item.id.startsWith("analysis:") ? undefined : item.observations?.[item.observations.length - 1];
   const dateLabel = item.group === "events" ? "발생일" : "충족일";
   const summary = latest?.value || item.compactSummary || item.explanation;
@@ -40,11 +42,11 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onSelectDat
             {readout.context && readout.context !== item.explanation && <p>{readout.context}</p>}
           </figure>;
         })}
-        {item.details && !kind && item.details !== item.explanation && !barReadouts.some(readout => readout.context === item.details) && <p className="search-result-proof">{item.details}</p>}
+        {item.details && (!kind || level) && item.details !== item.explanation && !barReadouts.some(readout => readout.context === item.details) && <p className="search-result-proof">{item.details}</p>}
         {item.help && <details className="search-result-help">
           <summary>{kind ? "설명·그림" : "조건 설명"}</summary>
-          {kind && <figure className="search-result-schematic"><PatternSchematic kind={kind} />
-            <figcaption>회색: 가격 · 색상 실선: 근거 · 점선: 연장<br />개념도이며 실제 종목 데이터가 아닙니다.</figcaption></figure>}
+          {kind && <figure className="search-result-schematic"><PatternSchematic kind={kind} roleReversal={roleReversal} />
+            <figcaption>{roleReversal ? "돌파·이탈 뒤 재접촉과 반응을 확인하는 예시" : "회색: 가격 · 색상 실선: 근거 · 점선: 연장"}<br />개념도이며 실제 종목의 현재 단계를 뜻하지 않습니다.</figcaption></figure>}
           <div className="search-result-help-copy">{item.help.split(/(?<=\.)\s+/).map((sentence, index) => <p key={index}>{sentence}</p>)}</div>
         </details>}
         {help}

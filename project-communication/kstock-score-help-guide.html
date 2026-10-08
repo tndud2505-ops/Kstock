@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KSTOCK 점수와 설정 사용 안내</title><link rel="icon" href="data:,">
+<style>
+body{margin:0;color:#202d3b;background:#fff;font:16px/1.75 system-ui,sans-serif}main{max-width:820px;margin:auto;padding:40px 24px}h1{font-size:30px;line-height:1.4}h2{font-size:21px;margin:32px 0 12px}p{margin:10px 0}small{color:#607184}table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:12px 8px;text-align:left;vertical-align:top;border-bottom:1px solid #dce3eb}th:first-child{width:30%}a{color:#1769ce}details{padding:12px 0;border-bottom:1px solid #dce3eb}summary{cursor:pointer;font-weight:600}@media(max-width:600px){main{padding:24px 16px}h1{font-size:25px}th,td{padding:10px 5px}}
+</style></head><body><main>
+<small>2026.10.08 · 로컬 검토본 · 운영 사이트 미배포</small>
+<h1>점수가 나온 이유와<br>내가 바꿀 수 있는 설정</h1>
+<p>종목정보에서 각 점수의 근거를 펼치면 관측값, 반영 비중, 현재 기여를 확인할 수 있습니다. 종목 목록의 점수 도움말도 같은 설명을 사용합니다.</p>
+<h2>점수는 이렇게 읽습니다</h2>
+<table><thead><tr><th>항목</th><th>확인할 내용</th></tr></thead><tbody>
+<tr><th>차트 점수</th><td>중립 50점에 가장 강한 상승 패턴 하나와 하락 패턴 하나를 반영합니다. 시간 감소 전 기여 → 경과 거래일에 따른 감소 → 현재 반영 순으로 봅니다.</td></tr>
+<tr><th>추세·가격 위치</th><td>고점·저점 흐름과 지지·저항 반응을 각각 평가합니다. 가격이 선에 가깝다는 이유만으로 점수를 더하지 않습니다.</td></tr>
+<tr><th>선행·후행</th><td>관계 상태, 기준 종목, 시차와 최종 관계점수를 봅니다. 현재 공개 자료에는 선행점수와 후행점수가 개별 제공되지 않아 ‘자료 없음’으로 표시합니다.</td></tr>
+<tr><th>거래 품질</th><td>ATR·거래량 관측값 → 항목 점수 → 내부 비중 → 기여를 봅니다. 관측되지 않은 항목은 제외하고 나머지에 비중을 재배분합니다.</td></tr>
+<tr><th>공매도·대차 감점</th><td>위험점수 ÷ 100 × 최대 감점입니다. 최대 감점이 0이면 차감하지 않습니다. 자료 부족과 실제 위험 0점은 구분합니다.</td></tr>
+</tbody></table>
+<h2>설정은 ‘적용’할 때 저장됩니다</h2>
+<p>네 점수의 종합 비중은 합계 100%입니다. 하나를 바꾸면 나머지를 조정합니다. 거래 품질 안의 ATR·거래량 비중도 별도로 합계 100%이며, 최대 감점은 독립된 점수 한도입니다.</p>
+<p><strong>설정값 변경 → 확인 → 적용</strong><br>취소·닫기·화면 바깥 클릭·Esc는 변경을 버립니다. ‘기본값 복원’도 적용 전까지는 저장되지 않습니다. 설정값 미리보기는 종목 점수의 가상 계산 화면이 아닙니다.</p>
+<p>현재 강도·과거 관계의 산식, 패턴 단계 배점, ATR·거래량 평가 기준은 고정 기준에서 확인합니다. 브라우저 설정은 서버 추천이나 실매매를 바꾸지 않습니다.</p>
+<details><summary>도움말 사용</summary><p>짧은 도움말은 마우스·키보드 초점으로 확인하고 클릭하면 유지됩니다. Esc를 한 번 누르면 도움말만 닫힙니다. 날짜와 긴 계산 기준은 해당 항목 안에서 펼쳐 읽습니다. 산업군 대비 수익률 차이는 %p(퍼센트포인트)입니다.</p></details>
+<details><summary>자료와 해석의 한계</summary><p>표시 설명은 공개 스냅샷과 저장된 계산 근거를 정해진 문구로 풀어쓴 것입니다. 별도 AI가 점수를 판단하거나 숫자를 만들어 넣지 않습니다. 반올림으로 표시값의 합계가 조금 다를 수 있습니다. 점수는 상승확률이나 자동 매수 신호가 아닙니다.</p><p>선행·후행 개별 점수와 세부 성분은 공개 데이터 제공 항목을 추가해야 실제 숫자로 확인할 수 있습니다.</p></details>
+<p><a href="http://127.0.0.1:4276/stocks/006730">종목정보 미리보기</a> · <a href="http://127.0.0.1:4276/">점수 설정 미리보기</a></p>
+</main></body></html>

@@ -16985,3 +16985,24 @@ a.anomaly-hub-stock-link:hover strong {
 .public-loading-chart-heading { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; color: var(--text); font-size: 1rem; }
 .public-loading-chart-heading a { display: grid; place-items: center; width: 2rem; height: 2rem; font-size: 1.5rem; }
 .public-loading-rows { margin-top: 1rem; height: 15rem; background: repeating-linear-gradient(to bottom, #f2f4f7 0, #f2f4f7 1px, transparent 1px, transparent 3rem); }
+
+/* Comparison settings: editable weights first, fixed criteria disclosed on demand. */
+.public-parameter-main-weights h3 { margin: 4px 0 18px; font-size: 14px; }
+.public-parameter-main-weights h3 small { display: block; margin-top: 5px; font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.public-parameter-main-weights .public-parameter-slider { margin: 8px 0; }
+.public-parameter-settings-panel { max-height: min(84vh, 44rem); }
+.public-parameter-settings-panel input[type="range"] { height: 28px; min-height: 28px; padding: 0; }
+.public-parameter-fixed-rule { padding: 10px 0; border-top: 1px solid var(--border-color, #e2e8f0); font-size: 12px; line-height: 1.65; }
+.public-parameter-fixed-rule > summary { display: list-item; cursor: pointer; }
+.public-parameter-fixed-rule > summary::after { content: none; }
+.public-parameter-fixed-rule small { margin-left: 8px; color: var(--text-secondary); }
+.public-parameter-fixed-rule p { margin: 8px 0; }
+.public-parameter-settings-apply { border: 0; background: #1769ce; color: white; border-radius: 4px; padding: 8px 18px; cursor: pointer; }
+.public-parameter-settings-apply:disabled { opacity: .45; cursor: default; }
+.public-parameter-settings-footer { position: sticky; bottom: -18px; background: var(--bg-surface, #fff); padding: 12px 0; flex-wrap: wrap; }
+.public-score-explanation { margin: 12px 0; font-size: 12px; line-height: 1.6; }
+.public-score-explanation > summary { cursor: pointer; padding: 6px 0; }
+.public-score-explanation dl { margin: 6px 0 12px; }
+.public-score-explanation dl > div { display: flex; gap: 12px; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border-color, #e2e8f0); }
+.public-score-explanation dt { flex: 0 0 34%; color: var(--text-secondary); }
+.public-score-explanation dd { margin: 0; text-align: right; white-space: pre-line; overflow-wrap: anywhere; }
