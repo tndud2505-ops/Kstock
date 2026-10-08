@@ -219,29 +219,38 @@ def _recent_large_drop(close_arr: list[float], window: int) -> float | None:
 
 
 def compute_box_levels(df: pd.DataFrame, window: int = 40) -> tuple[float | None, float | None]:
+    upper, lower, _ = compute_box_observation(df, window)
+    return upper, lower
+
+
+def compute_box_observation(df: pd.DataFrame, window: int = 40) -> tuple[float | None, float | None, str]:
+    """Return the existing box levels plus a display-only absence reason."""
     if df is None or len(df) < max(20, window // 2):
-        return None, None
+        return None, None, "insufficient_data"
     try:
+        if not {"high", "low", "close"}.issubset(df.columns):
+            return None, None, "insufficient_data"
         high = pd.to_numeric(df["high"], errors="coerce").dropna().tail(window)
         low = pd.to_numeric(df["low"], errors="coerce").dropna().tail(window)
         close = pd.to_numeric(df["close"], errors="coerce").dropna().tail(window)
         if len(high) < max(20, window // 2) or len(low) < max(20, window // 2):
-            return None, None
+            return None, None, "insufficient_data"
 
         upper = float(high.quantile(0.82))
         lower = float(low.quantile(0.18))
+        absence_status = "insufficient_data" if len(close) < max(20, window // 2) else "not_formed"
         if pd.isna(upper) or pd.isna(lower) or lower <= 0 or upper <= lower:
-            return None, None
+            return None, None, absence_status if upper == lower and lower > 0 else "unavailable"
 
         width_pct = (upper - lower) / lower * 100.0
         closes_in_band = ((close >= lower) & (close <= upper)).sum()
         if width_pct < 4.0 or width_pct > 35.0:
-            return None, None
+            return None, None, absence_status
         if closes_in_band < max(6, int(len(close) * 0.30)):
-            return None, None
-        return round(upper, 2), round(lower, 2)
+            return None, None, absence_status
+        return round(upper, 2), round(lower, 2), "observed"
     except Exception:
-        return None, None
+        return None, None, "unavailable"
 
 
 def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = None) -> dict[str, Any]:
@@ -312,7 +321,7 @@ def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = No
     rebound = _safe_pct(cur, recent_low_20) if recent_low_20 is not None else float("nan")
     vol_ratio = _avg_volume_ratio(df, 5, 20)
 
-    box_upper, box_lower = compute_box_levels(df, 40)
+    box_upper, box_lower, box_status = compute_box_observation(df, 40)
     box_width_pct = None
     breakout_proximity_pct = None
     if box_upper is not None and box_lower is not None and box_lower > 0:
@@ -344,6 +353,7 @@ def compute_feature_bundle(df: pd.DataFrame, *, current_price: float | None = No
             "vol_ratio_5_20": round(vol_ratio, 3) if not _is_nan(vol_ratio) else None,
             "box_upper": box_upper,
             "box_lower": box_lower,
+            "box_status": box_status,
             "box_width_pct": box_width_pct,
             "breakout_proximity_pct": breakout_proximity_pct,
             "recent_large_drop_pct_20d": _recent_large_drop(arr, 20),

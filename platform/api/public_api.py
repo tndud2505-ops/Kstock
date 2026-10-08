@@ -376,6 +376,7 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "vol_ratio",
     "box_upper",
     "box_lower",
+    "box_status",
     "box_width_pct",
     "breakout_proximity_pct",
     "days_since_bullish_alignment",

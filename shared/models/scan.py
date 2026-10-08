@@ -123,6 +123,7 @@ class MainRowData:
     foreign_avg_method: str | None = None
     box_upper: float | None = None
     box_lower: float | None = None
+    box_status: str | None = None
     box_width_pct: float | None = None
     breakout_proximity_pct: float | None = None
     days_since_bullish_alignment: int | None = None

@@ -78,6 +78,7 @@ export type PublicSignalRow = {
   vol_ratio?: number | null;
   box_upper?: number | null;
   box_lower?: number | null;
+  box_status?: "observed" | "not_formed" | "insufficient_data" | "unavailable" | null;
   box_width_pct?: number | null;
   breakout_proximity_pct?: number | null;
   days_since_bullish_alignment?: number | null;

@@ -61,7 +61,7 @@ _KST = ZoneInfo("Asia/Seoul")
 _PUBLIC_PRICE_CHANGE_MIN_PCT = -100.0
 _PUBLIC_PRICE_CHANGE_MAX_PCT = 1000.0
 _STOCK_EXPORT_CHECKPOINT_VERSION = "public-stock-export-checkpoint-v1"
-_STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-history-v2"
+_STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-history-box-status-v3"
 _STOCK_EXPORT_CHECKPOINT_NAME = ".stock-export-checkpoint"
 
 _ANOMALY_SCAN_PROJECTION_FIELDS = (

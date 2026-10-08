@@ -3,6 +3,32 @@ from __future__ import annotations
 import pandas as pd
 
 from shared.analysis.price_features import compute_feature_bundle, compute_foreign_avg_prices
+from shared.analysis.price_features import compute_box_levels, compute_box_observation
+
+
+def test_box_observation_distinguishes_absence_without_changing_levels() -> None:
+    formed = pd.DataFrame({"high": [110.0] * 40, "low": [90.0] * 40, "close": [100.0] * 40})
+    narrow = formed.assign(high=101.0, low=99.0)
+    wide = formed.assign(high=150.0)
+    outside = formed.assign(close=120.0)
+    flat = formed.assign(high=100.0, low=100.0)
+    cases = [
+        (formed, (110.0, 90.0, "observed")),
+        (narrow, (None, None, "not_formed")),
+        (wide, (None, None, "not_formed")),
+        (outside, (None, None, "not_formed")),
+        (flat, (None, None, "not_formed")),
+        (formed.iloc[:19], (None, None, "insufficient_data")),
+        (formed.assign(high=float("nan")), (None, None, "insufficient_data")),
+        (formed.assign(close=float("nan")), (None, None, "insufficient_data")),
+        (formed.drop(columns="close"), (None, None, "insufficient_data")),
+        (formed.assign(low=-1.0), (None, None, "unavailable")),
+        (None, (None, None, "insufficient_data")),
+    ]
+    for frame, expected in cases:
+        assert compute_box_observation(frame) == expected
+        assert compute_box_levels(frame) == expected[:2]
+    assert compute_feature_bundle(formed.iloc[:19]) == {}
 
 
 def test_feature_bundle_uses_true_range_for_standard_atr_percent() -> None:

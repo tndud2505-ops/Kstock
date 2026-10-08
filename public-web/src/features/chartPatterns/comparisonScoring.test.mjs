@@ -14,8 +14,20 @@ const settings = await compile("../../../../ui-shared/utils/publicParameterSetti
 const presentation = await compile("comparisonPresentation.ts");
 const scoreView = await compile("comparisonScoreView.ts");
 const scoreExplanation = await compile("../../../../ui-shared/utils/publicScoreExplanation.ts");
+const boxObservation = await compile("../../../../ui-shared/utils/publicBoxObservation.ts");
+const readModels = await compile("../../../../ui-shared/adapters/publicReadModels.ts");
 const characteristics = await compile("patternPresentation.ts");
 const overlay = await compile("patternOverlay.ts");
+
+test("box absence reasons survive detail normalization and do not guess legacy nulls", () => {
+  for (const [status, label] of [["not_formed", "박스권 미형성"], ["insufficient_data", "자료 부족"], ["unavailable", "확인 불가"], [undefined, "확인 불가"], ["observed", "확인 불가"]]) {
+    const detail = readModels.normalizePublicStockDetail({ code: "006730", name: "sample", box_status: status });
+    assert.equal(boxObservation.boxLevelText(detail.box_upper, detail.box_status), label);
+    assert.equal(boxObservation.boxLevelText(detail.box_lower, detail.box_status), label);
+  }
+  assert.equal(boxObservation.boxLevelText(41700, undefined), "41,700원");
+  assert.equal(boxObservation.boxLevelText(0, undefined), "확인 불가");
+});
 test("shared score explanations distinguish missing evidence, zero and normalized quality weights", () => {
   const quality = scoreExplanation.qualityExplanation({ atr: null, vol_ratio: 1.2 }, { atr: 62, vol_ratio: 7 });
   assert.match(quality[0].value, /미관측/);

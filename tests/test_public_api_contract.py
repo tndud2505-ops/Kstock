@@ -137,6 +137,7 @@ class PublicApiContractTest(unittest.TestCase):
                 "leader_code": "000660",
                 "leader_name": "SK hynix",
                 "leader_rs_value": 30.75,
+                "box_status": "not_formed",
                 "short_trade_qty": 123456,
                 "short_trade_qty_5d": 543210,
                 "short_trade_qty_20d": 987654,
@@ -161,6 +162,7 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(row["leader_code"], "000660")
         self.assertEqual(row["leader_name"], "SK hynix")
         self.assertEqual(row["leader_rs_value"], 30.75)
+        self.assertEqual(row["box_status"], "not_formed")
         self.assertEqual(row["short_trade_qty"], 123456)
         self.assertEqual(row["short_trade_qty_5d"], 543210)
         self.assertEqual(row["short_trade_qty_20d"], 987654)

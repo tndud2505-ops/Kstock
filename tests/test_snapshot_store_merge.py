@@ -31,6 +31,7 @@ class SnapshotStoreMergeTests(unittest.TestCase):
         row.rs_scoring_version = "industry-lead-lag-daily-role-max-v1"
         row.lead_lag_status = "waiting"
         row.lead_lag_days = 2
+        row.box_status = "not_formed"
         snapshot = RecommendationSnapshot(scanned_at=row.scanned_at, weights=RecommendationWeights(), items=[row])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "scan.json"
@@ -39,6 +40,7 @@ class SnapshotStoreMergeTests(unittest.TestCase):
         self.assertEqual(restored.rs_scoring_version, row.rs_scoring_version)
         self.assertEqual(restored.lead_lag_status, "waiting")
         self.assertEqual(restored.lead_lag_days, 2)
+        self.assertEqual(restored.box_status, "not_formed")
         self.assertEqual(restored.rs_score, row.rs_score)
         self.assertIsNone(restored.rs_gap)
         self.assertIsNone(restored.similarity)

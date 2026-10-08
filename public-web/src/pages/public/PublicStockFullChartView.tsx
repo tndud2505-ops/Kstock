@@ -1,4 +1,5 @@
 import { PUBLIC_METRIC_HELP } from "@shared/utils/publicMetricHelp";
+import { boxLevelText } from "@shared/utils/publicBoxObservation";
 import { PublicScoreExplanation } from "@shared/components/PublicScoreExplanation";
 import { totalExplanation, leadLagExplanation, qualityExplanation, penaltyExplanation, LEAD_LAG_FORMULA } from "@shared/utils/publicScoreExplanation";
 import { normalizeWeightMap } from "@shared/utils/userScore";
@@ -176,8 +177,6 @@ const RAIL_HELP = {
   open: "선택된 최신 일봉의 시가입니다. 배당을 포함한 총수익률 값이 아닙니다.",
   highLow: "선택된 최신 일봉의 장중 고가와 저가입니다.",
   volume: "선택된 최신 일봉의 거래량입니다. 미관측 값은 0으로 바꾸지 않습니다.",
-  boxUpper: "검색에 사용한 최근 40거래일 고가의 82백분위 기준선입니다. 박스 성립 조건을 충족한 경우만 표시합니다.",
-  boxLower: "검색에 사용한 최근 40거래일 저가의 18백분위 기준선입니다. 박스 성립 조건을 충족한 경우만 표시합니다.",
   foreignAverage: "외국인 기간 총매수대금 ÷ 기간 총매수수량입니다. 실제 보유 평단가가 아닙니다.",
   ...PUBLIC_METRIC_HELP,
 } as const;
@@ -613,8 +612,8 @@ export function PublicStockFullChartView({
                 { key: "open", label: "시가", value: displayPrice(latest?.open) },
                 { key: "high-low", label: "고가 / 저가", value: `${displayPrice(latest?.high)} / ${displayPrice(latest?.low)}` },
                 { key: "volume", label: "거래량", value: numberValue(latest?.volume) === null ? "미관측" : formatInteger(latest?.volume) },
-                { key: "box-upper", label: helpLabel("40거래일 박스 상단", RAIL_HELP.boxUpper), value: displayPrice(detail?.box_upper) },
-                { key: "box-lower", label: helpLabel("40거래일 박스 하단", RAIL_HELP.boxLower), value: displayPrice(detail?.box_lower) },
+                { key: "box-upper", label: helpLabel("40거래일 박스 상단", RAIL_HELP.boxUpper), value: boxLevelText(detail?.box_upper, detail?.box_status) },
+                { key: "box-lower", label: helpLabel("40거래일 박스 하단", RAIL_HELP.boxLower), value: boxLevelText(detail?.box_lower, detail?.box_status) },
                 ...(foreignAverage ? [{ key: "foreign-average", label: helpLabel(foreignAverageLabel(foreignAverage.key), RAIL_HELP.foreignAverage), value: displayPrice(foreignAverage.value) }] : []),
               ]}
             />

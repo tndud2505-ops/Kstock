@@ -1,3 +1,5 @@
+export type PublicBoxStatus = "observed" | "not_formed" | "insufficient_data" | "unavailable";
+
 export type PublicStockCandle = {
   date: string;
   open?: number | null;
@@ -135,6 +137,7 @@ export type PublicStockDetail = {
   box_width_pct?: number | null;
   box_upper?: number | null;
   box_lower?: number | null;
+  box_status?: PublicBoxStatus | null;
   vol_ratio?: number | null;
   action_hint?: string | null;
   reason?: string | null;

@@ -182,6 +182,7 @@ class RecommendationService:
                 vol_ratio=r.vol_ratio,
                 box_upper=r.box_upper,
                 box_lower=r.box_lower,
+                box_status=getattr(r, "box_status", None),
                 box_width_pct=r.box_width_pct,
                 breakout_proximity_pct=r.breakout_proximity_pct,
                 days_since_bullish_alignment=r.days_since_bullish_alignment,

@@ -3242,6 +3242,7 @@ def _autotrade_candidate_to_dict(
         vol_ratio=_safe_number(getattr(row, "vol_ratio", None), 2),
         box_upper=_safe_number(getattr(row, "box_upper", None), 2),
         box_lower=_safe_number(getattr(row, "box_lower", None), 2),
+        box_status=getattr(row, "box_status", None),
         pullback20=_safe_number(getattr(row, "pullback20", None), 2),
         rebound20=_safe_number(getattr(row, "rebound20", None), 2),
         group_leader_weakness_score=_safe_number(getattr(row, "group_leader_weakness_score", None), 2),

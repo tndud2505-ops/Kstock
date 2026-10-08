@@ -1,5 +1,7 @@
 /** Shared meanings for the same observation on lists and stock detail. */
 export const PUBLIC_METRIC_HELP = {
+  boxUpper: "최근 최대 40거래일 고가를 기준으로 정한 박스 상단입니다. 조건이 맞지 않으면 ‘박스권 미형성’, 가격 자료가 부족하면 ‘자료 부족’으로 표시합니다.",
+  boxLower: "최근 최대 40거래일 저가를 기준으로 정한 박스 하단입니다. 조건이 맞지 않으면 ‘박스권 미형성’, 가격 자료가 부족하면 ‘자료 부족’으로 표시합니다.",
   riskScore: "공매도 거래량·거래대금과 대차잔고 변화로 계산한 0~100점입니다. 하락확률이나 매도 신호가 아닙니다.",
   recommendationPenalty: "위험점수 ÷ 100 × 설정한 최대 감점을 종합점수에서 뺍니다. 최대 감점이 0점이면 차감하지 않습니다.",
   shortTradeRatio: "기준일 공매도 체결수량 ÷ 전체 거래량 × 100입니다. 남아 있는 공매도 잔고 비율은 아닙니다.",

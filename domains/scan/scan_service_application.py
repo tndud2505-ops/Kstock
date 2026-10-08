@@ -27,7 +27,7 @@ from domains.scan.signal_logic_domain import (
 )
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.stock_service_application import StockService
-from shared.analysis.price_features import compute_box_levels
+from shared.analysis.price_features import compute_box_observation
 from shared.analysis.chart_factors import SCORE_MODEL_VERSION, compute_chart_factor_batch, factor_metadata
 from scripts.market_data_lifecycle import KST, latest_completed_session_date
 from shared.analysis.signal_helpers import safe_float
@@ -288,7 +288,7 @@ class ScanService:
             feature=feature,
             rs_score=safe_float(getattr(rs_item, "total_score", None)),
         )
-        box_upper, box_lower = compute_box_levels(daily_df) if daily_df is not None else (None, None)
+        box_upper, box_lower, box_status = compute_box_observation(daily_df)
 
         rs_score = safe_float(getattr(rs_item, "total_score", None))
         risk_reasons = _build_risk_reasons(
@@ -373,6 +373,7 @@ class ScanService:
             foreign_avg_method=str(feature.get("foreign_avg_method")) if feature.get("foreign_avg_method") else None,
             box_upper=safe_float(feature.get("box_upper")) if feature.get("box_upper") is not None else box_upper,
             box_lower=safe_float(feature.get("box_lower")) if feature.get("box_lower") is not None else box_lower,
+            box_status=feature.get("box_status") or box_status,
             box_width_pct=safe_float(feature.get("box_width_pct")),
             breakout_proximity_pct=safe_float(feature.get("breakout_proximity_pct")),
             days_since_bullish_alignment=int(feature.get("days_since_bullish_alignment")) if feature.get("days_since_bullish_alignment") is not None else None,
