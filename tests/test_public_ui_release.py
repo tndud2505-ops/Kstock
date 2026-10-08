@@ -15,6 +15,8 @@ class PublicUiReleaseTests(unittest.TestCase):
                          "ui-shared/utils/publicChartScoreHelp.ts",
                          "ui-shared/utils/publicMetricHelp.ts",
                          "ui-shared/utils/publicScoreExplanation.ts",
+                         "ui-shared/utils/stockIndustryPerformance.ts",
+                         "ui-shared/types/publicStocks.ts",
                          "public-web/public/404.html",
                          "scripts/build_public_pages_bundle.ps1",
                          "ui-shared/components/DailyLeadLagWorkspace.tsx",

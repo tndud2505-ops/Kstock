@@ -47,19 +47,21 @@ HARNESS_FILES = {
     "public-web/public/404.html",
 }
 
-# Shared display copy/formatters only. Scoring and parameter utilities remain
-# outside this lane; these helpers read their results without changing them.
-PRESENTATION_UTILS = {
+# Shared display copy/formatters and existing-data view models only. Scoring
+# and parameter utilities remain outside this lane.
+PRESENTATION_FILES = {
     "ui-shared/utils/publicChartScoreHelp.ts",
     "ui-shared/utils/publicMetricHelp.ts",
     "ui-shared/utils/publicScoreExplanation.ts",
+    "ui-shared/utils/stockIndustryPerformance.ts",
+    "ui-shared/types/publicStocks.ts",
 }
 
 
 def assert_ui_paths(paths: list[str]) -> None:
     rejected = [p for p in paths if _is_sensitive(p) or not (
         p.startswith(("public-web/src/", "ui-shared/components/", "docs/", "project-communication/"))
-        or p in HARNESS_FILES | PRESENTATION_UTILS | {"AGENTS.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css"}
+        or p in HARNESS_FILES | PRESENTATION_FILES | {"AGENTS.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css"}
     )]
     if rejected:
         raise RuntimeError(f"Not a UI-only release; use the owning release workflow: {rejected}")
