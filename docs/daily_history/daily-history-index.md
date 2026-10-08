@@ -1,12 +1,15 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-06
+Last updated: 2026-10-08
 
+- [2026-10-08 — industry-detail flow chart hierarchy](2026-10-08.md): Removed the redundant public comparison title, enlarged the market-relative flow chart with `%p` axes, aligned desktop candidate rows and preserved the compact mobile detail flow.
 - [2026-10-07 — public chart score release](2026-10-07.md): New chart/trend basis, five settings groups, independent chart-score column and final AWS/public publication receipts.
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-10-08 — 산업군 상세 흐름 차트](2026-10-08.md): 중복 비교 제목을 제거하고 산업명·추세를 큰 시장 대비 `%p` 그래프의 제목으로 통합. 데스크톱 후보 행을 세로 정렬하고 기존 모바일 막대·상세 펼침은 유지.
 
 - [2026-10-06 — 공개 화면 표시·Adcash 배너·모바일 로딩](2026-10-06.md): 한국시간 통일, 패턴 조건 중복 제거와 산업군·검색어 링크 보존, 수평 가이드의 가격·역할 표시. PC 상세차트의 300×250 배너를 Adcash Display로 전환. 모바일 가격 축 축소, 페이지 코드 분리와 준비된 화면 우선 표시. 저장된 점수 설정을 적용 검색 조건에서 제외. 고점·박스 종합 조건과 구성 근거를 한 항목으로 묶고 실제 충족 분기로 설명.
 

@@ -1044,26 +1044,37 @@ export function LongTermStockWorkspace({
           ) : null}
           {selectedIndustry ? (
             <section className="longterm-stock-comparison-panel">
-              <header className="longterm-stock-comparison-header">
-                <div className="longterm-stock-comparison-title-row">
-                  <h2>{`${selectedIndustryLabel} 종목 비교`}</h2>
-                  {!publicControls ? <p>{`${formatInteger(sortedFilteredCandidates.length)} / ${formatInteger(industryCandidates.length)}개 종목`}</p> : null}
-                </div>
-                {!publicControls && rsIndustryHref ? (
-                  <div className="longterm-stock-comparison-actions">
-                    <a className="longterm-row-action longterm-stock-comparison-link" href={rsIndustryHref}>
-                      선행·후행 보기
-                    </a>
+              {!publicControls ? (
+                <header className="longterm-stock-comparison-header">
+                  <div className="longterm-stock-comparison-title-row">
+                    <h2>{`${selectedIndustryLabel} 종목 비교`}</h2>
+                    <p>{`${formatInteger(sortedFilteredCandidates.length)} / ${formatInteger(industryCandidates.length)}개 종목`}</p>
                   </div>
-                ) : null}
-              </header>
+                  {rsIndustryHref ? (
+                    <div className="longterm-stock-comparison-actions">
+                      <a className="longterm-row-action longterm-stock-comparison-link" href={rsIndustryHref}>
+                        선행·후행 보기
+                      </a>
+                    </div>
+                  ) : null}
+                </header>
+              ) : null}
               <div className="longterm-filtered-list longterm-industry-stocks longterm-stock-comparison-shell" id="longterm-industry-stocks">
                 {selectedIndustryIsUnclassified ? (
-                  <p className="longterm-unclassified-industry-note">
-                    산업군 분류가 확정되지 않은 종목은 산업군 흐름 비교 차트를 생략합니다.
-                  </p>
+                  <div className="longterm-industry-flow-fallback">
+                    {publicControls ? <h2>{selectedIndustryLabel}</h2> : null}
+                    <p className="longterm-unclassified-industry-note">
+                      산업군 분류가 확정되지 않은 종목은 산업군 흐름 비교 차트를 생략합니다.
+                    </p>
+                  </div>
                 ) : (
-                  renderSelectedIndustryFlow(selectedIndustryFlowRow, { showLabel: false, showSummary: true, mobileValues: publicControls })
+                  renderSelectedIndustryFlow(selectedIndustryFlowRow, { showLabel: false, showSummary: true, mobileValues: publicControls, expanded: publicControls })
+                  ?? (publicControls ? (
+                    <div className="longterm-industry-flow-fallback">
+                      <h2>{selectedIndustryLabel}</h2>
+                      <p className="longterm-unclassified-industry-note">기간별 산업군 흐름 데이터가 아직 없습니다.</p>
+                    </div>
+                  ) : null)
                 )}
                 <div className="longterm-stock-mobile-toolbar" role="search">
                   <label className="longterm-stock-search-field">

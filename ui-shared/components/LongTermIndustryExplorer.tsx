@@ -239,9 +239,17 @@ function selectedIndustryFlowTone(value: number | null | undefined) {
   return "flat";
 }
 
-function buildSelectedIndustryFlowScale(values: Array<number | null>) {
-  const chartTop = 18;
-  const chartBottom = 62;
+function niceSelectedIndustryTickStep(rawStep: number) {
+  const magnitude = 10 ** Math.floor(Math.log10(Math.abs(rawStep) || 1));
+  const normalized = rawStep / magnitude;
+  const niceNormalized = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
+  return niceNormalized * magnitude;
+}
+
+function buildSelectedIndustryFlowScale(
+  values: Array<number | null>,
+  { chartTop = 18, chartBottom = 62, includeTicks = false } = {},
+) {
   const numericValues = values.filter((value): value is number => value !== null);
 
   if (!numericValues.length) {
@@ -249,11 +257,28 @@ function buildSelectedIndustryFlowScale(values: Array<number | null>) {
     return {
       zeroY: middle,
       valueToY: () => middle,
+      ticks: [] as number[],
     };
   }
 
-  const maxValue = Math.max(0, ...numericValues);
-  const minValue = Math.min(0, ...numericValues);
+  let maxValue = Math.max(0, ...numericValues);
+  let minValue = Math.min(0, ...numericValues);
+  let ticks: number[] = [];
+
+  if (includeTicks) {
+    if (maxValue === minValue) {
+      maxValue = 1;
+      minValue = -1;
+    }
+    const step = niceSelectedIndustryTickStep((maxValue - minValue) / 4);
+    minValue = Math.floor(minValue / step) * step;
+    maxValue = Math.ceil(maxValue / step) * step;
+    ticks = Array.from(
+      { length: Math.round((maxValue - minValue) / step) + 1 },
+      (_, index) => Number((minValue + (index * step)).toFixed(10)),
+    );
+  }
+
   const range = maxValue - minValue || 1;
   const valueToY = (value: number | null) => {
     if (value === null) return chartBottom;
@@ -263,7 +288,13 @@ function buildSelectedIndustryFlowScale(values: Array<number | null>) {
   return {
     zeroY: valueToY(0),
     valueToY,
+    ticks,
   };
+}
+
+function formatSelectedIndustryAxisValue(value: number) {
+  const digits = Math.abs(value) > 0 && Math.abs(value) < 1 ? 1 : 0;
+  return formatNumber(value, digits);
 }
 
 function selectedIndustryFlowSummary(trendLabel: string) {
@@ -284,6 +315,7 @@ export function renderSelectedIndustryFlow(
     showLabel?: boolean;
     showSummary?: boolean;
     mobileValues?: boolean;
+    expanded?: boolean;
   },
 ) {
   if (!row) return null;
@@ -294,8 +326,16 @@ export function renderSelectedIndustryFlow(
     value: numberValue(row[horizon.key]),
   })).filter((item): item is SelectedIndustryFlowPoint => item.value !== null);
   if (!values.length) return null;
-  const scale = buildSelectedIndustryFlowScale(values.map((item) => item.value));
-  const points = buildWeightedHorizonXPositions(values, { left: 24, right: 276 }).map((item) => ({
+  const expanded = options?.expanded ?? false;
+  const frame = expanded
+    ? { width: 1000, height: 190, left: 52, right: 976, top: 24, bottom: 126, tickBottom: 136, labelY: 158, valueY: 178 }
+    : { width: 300, height: 122, left: 24, right: 276, top: 18, bottom: 62, tickBottom: 77, labelY: 94, valueY: 109 };
+  const scale = buildSelectedIndustryFlowScale(values.map((item) => item.value), {
+    chartTop: frame.top,
+    chartBottom: frame.bottom,
+    includeTicks: expanded,
+  });
+  const points = buildWeightedHorizonXPositions(values, { left: frame.left, right: frame.right }).map((item) => ({
     ...item,
     y: scale.valueToY(item.value),
   }));
@@ -303,27 +343,31 @@ export function renderSelectedIndustryFlow(
     const previousGap = index > 0 ? point.x - points[index - 1].x : null;
     const nextGap = index < points.length - 1 ? points[index + 1].x - point.x : null;
 
-    if (nextGap !== null && nextGap < 30) {
-      return { ...point, labelX: point.x - 4, textAnchor: "end" as const };
+    const compactGap = expanded ? 72 : 30;
+    if (nextGap !== null && nextGap < compactGap) {
+      return { ...point, labelX: point.x - (expanded ? 10 : 4), textAnchor: "end" as const };
     }
-    if (previousGap !== null && previousGap < 30) {
-      return { ...point, labelX: point.x + 4, textAnchor: "start" as const };
+    if (previousGap !== null && previousGap < compactGap) {
+      return { ...point, labelX: point.x + (expanded ? 10 : 4), textAnchor: "start" as const };
     }
     return { ...point, labelX: point.x, textAnchor: "middle" as const };
   });
   const path = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`).join(" ");
   const zeroY = scale.zeroY;
-  const areaPath = `${path} L${points[points.length - 1]?.x ?? 24} ${zeroY} L${points[0]?.x ?? 24} ${zeroY} Z`;
+  const areaPath = `${path} L${points[points.length - 1]?.x ?? frame.left} ${zeroY} L${points[0]?.x ?? frame.left} ${zeroY} Z`;
+  const chartDescription = values.map((point) => `${point.label} ${formatSignedIndustryReturn(point.value)}`).join(", ");
 
   return (
     <div
-      className={`longterm-selected-industry-flow is-in-analysis${showLabel ? "" : " is-compact"}${showSummary ? " has-summary" : ""}${options?.mobileValues ? " has-mobile-values" : ""}`}
+      className={`longterm-selected-industry-flow is-in-analysis${showLabel ? "" : " is-compact"}${showSummary ? " has-summary" : ""}${options?.mobileValues ? " has-mobile-values" : ""}${expanded ? " is-expanded" : ""}`}
       aria-label={row.industry}
     >
       {showSummary ? (
         <div className="longterm-selected-flow-copy-block">
-          <strong>{row.industry}</strong>
-          <span className={`longterm-selected-flow-trend is-${row.trendTone}`}>{row.trendLabel}</span>
+          <div className="longterm-selected-flow-heading">
+            {expanded ? <h2>{row.industry}</h2> : <strong>{row.industry}</strong>}
+            <span className={`longterm-selected-flow-trend is-${row.trendTone}`}>{row.trendLabel}</span>
+          </div>
           <p>{selectedIndustryFlowSummary(row.trendLabel)}</p>
         </div>
       ) : showLabel ? (
@@ -333,22 +377,31 @@ export function renderSelectedIndustryFlow(
       ) : null}
       <div className="longterm-selected-flow-body">
         {options?.mobileValues ? <div className="longterm-selected-flow-mobile-bars"><span>시장 대비 · %p</span><IndustryMobileBars row={row} /></div> : null}
-        <svg className="longterm-selected-flow-chart" viewBox="0 0 300 122" role="img" aria-label={row.industry}>
-          <line className="longterm-selected-flow-zero" x1="18" y1={zeroY} x2="286" y2={zeroY} />
+        <svg className="longterm-selected-flow-chart" viewBox={`0 0 ${frame.width} ${frame.height}`} role="img" aria-label={`${row.industry} 시장 대비 기간별 수익률: ${chartDescription}`}>
+          {expanded ? <text className="longterm-selected-flow-unit" x={frame.left} y="12">시장 대비 · %p</text> : null}
+          {expanded ? scale.ticks.map((tick) => {
+            const y = scale.valueToY(tick);
+            return (
+              <g key={`y-${tick}`}>
+                <line className={tick === 0 ? "longterm-selected-flow-zero" : "longterm-selected-flow-grid"} x1={frame.left} y1={y} x2={frame.right} y2={y} />
+                <text className="longterm-selected-flow-y-label" x={frame.left - 12} y={y + 4} textAnchor="end">{formatSelectedIndustryAxisValue(tick)}</text>
+              </g>
+            );
+          }) : <line className="longterm-selected-flow-zero" x1={frame.left - 6} y1={zeroY} x2={frame.right + 10} y2={zeroY} />}
           <path className="longterm-selected-flow-area" d={areaPath} />
           <path className="longterm-selected-flow-line" d={path} />
           {points.map((point) => (
             <g key={point.label} className={`is-${selectedIndustryFlowTone(point.value)}`}>
-              <circle cx={point.x} cy={point.y} r="4.8" />
+              <circle cx={point.x} cy={point.y} r={expanded ? 6.2 : 4.8} />
             </g>
           ))}
           {axisPoints.map((point) => (
             <g key={`${point.label}-axis`} className={`is-${selectedIndustryFlowTone(point.value)}`}>
-              <line className="longterm-selected-flow-tick" x1={point.x} y1="70" x2={point.x} y2="77" />
-              <text className="longterm-selected-flow-axis-label" x={point.labelX} y="94" textAnchor={point.textAnchor}>
+              <line className="longterm-selected-flow-tick" x1={point.x} y1={frame.bottom + 3} x2={point.x} y2={frame.tickBottom} />
+              <text className="longterm-selected-flow-axis-label" x={point.labelX} y={frame.labelY} textAnchor={point.textAnchor}>
                 {point.label}
               </text>
-              <text className="longterm-selected-flow-axis-value" x={point.labelX} y="109" textAnchor={point.textAnchor}>
+              <text className="longterm-selected-flow-axis-value" x={point.labelX} y={frame.valueY} textAnchor={point.textAnchor}>
                 {formatSignedIndustryReturn(point.value)}
               </text>
             </g>
