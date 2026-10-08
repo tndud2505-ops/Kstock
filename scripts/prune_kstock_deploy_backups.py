@@ -64,7 +64,7 @@ def prune_deploy_backups(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backup-root", type=Path, required=True)
-    parser.add_argument("--keep", type=int, default=3)
+    parser.add_argument("--keep", type=int, default=1)
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
     result = prune_deploy_backups(

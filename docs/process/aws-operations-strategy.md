@@ -488,11 +488,18 @@ to choose or promote candidate weights in this release.
   makes one bounded same-evening reconciliation attempt. Exact data is
   republished when available; otherwise the next 06:20 run remains the ordinary
   premarket recovery point and revalidates the bounded provider lag.
-- After a successful AWS deploy, the harness keeps the newest three timestamped
-  rollback image tags per service, removes older rollback tags and dangling
-  images, and bounds unused Docker build cache to 4 GB. The cleanup receipt in
+- After a successful AWS deploy, the harness keeps the newest one timestamped
+  rollback image tag per service and removes exact KSTOCK-owned older rollback,
+  completed prebuild, public-source, and retired one-off tags. It does not run
+  host-wide image or builder-cache pruning because AWS is shared with USED PICK.
+  The cleanup receipt in
   the deploy log records before/after Docker usage, reclaimed disk bytes, and
   cleanup duration. Running container images are never force-removed.
+- A successful public-source-only promotion runs the same exact KSTOCK image
+  cleanup after its transition marker is cleared. It keeps the newest public
+  rollback tag while removing completed content-addressed build aliases. A
+  subsequent full deploy removes that older public-source rollback because the
+  full deploy has sealed its own replacement rollback generation.
 - The immutable source revision label is applied after dependency installation
   in the Dockerfile. A source commit change must rebuild copied application
   code and the receipt, but must not invalidate apt, pip, or npm dependency
@@ -646,7 +653,9 @@ handoff evidence remain. A restage upgrades that empty, owned brake to a new
 handoff provenance token atomically only when those receipts match; it never
 releases the brake during recovery.
 Automatic `deploy-YYYYMMDDTHHMMSSZ` rollback directories retain the newest
-three copies by default (`KSTOCK_DEPLOY_BACKUP_KEEP`). Pruning runs before a
+one copy by default (`KSTOCK_DEPLOY_BACKUP_KEEP`). The retained rollback source
+is a verified shallow checkout of the exact prior commit instead of a duplicate
+of the multi-gigabyte Git object history. Pruning runs before a
 new source bundle is written and again after the backup is complete, so a full
 disk cannot turn normal backup growth into a deployment outage. Named manual,
 credential, DNS, and source-handoff evidence directories are outside this
@@ -664,6 +673,12 @@ retaining the brakes for operator inspection.
 selection from completed-session numeric evidence, seals the proposed profile,
 and binds the immutable upload to the exact source and data identities. Public
 feature-tape precomputation/transfer is no longer part of a source release.
+Content-addressed Git bundles under `/tmp` are deleted after a successful
+handoff. Before a new upload, owned bundle and partial-upload files older than
+24 hours are pruned by exact filename pattern; a cleanup warning cannot relabel
+an otherwise completed deployment as failed. While the handoff locks remain
+held, Git auto-compaction uses a one-pack threshold so repeated bundle fetches
+cannot rebuild duplicate multi-gigabyte pack history.
 
 Each non-preflight source handoff also runs
 `scripts/check_deployment_holdings_goal.py` against the exact target checkout.

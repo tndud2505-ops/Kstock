@@ -581,6 +581,36 @@ fi
         release = content.index("release_transient_deploy_pause >>")
         self.assertLess(transition_check, release)
 
+    def test_successful_handoff_bounds_git_pack_accumulation(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
+            encoding="utf-8"
+        )
+        finalize = content.index("retire_public_research_service.py finalize")
+        compact = content.index("-c gc.autoPackLimit=1", finalize)
+        success = content.index("handoff_succeeded=1", compact)
+
+        self.assertLess(finalize, compact)
+        self.assertLess(compact, success)
+        self.assertIn("-c gc.autoDetach=false", content[compact:success])
+        self.assertIn("gc --auto", content[compact:success])
+        self.assertIn("deployment remains complete", content[compact:success])
+
+    def test_public_source_handoff_prunes_only_exact_kstock_artifacts(self) -> None:
+        content = (ROOT / "scripts" / "run_aws_public_source_handoff.py").read_text(
+            encoding="utf-8"
+        )
+
+        promoted = content.index("status='source_promoted'")
+        marker_removed = content.index("marker.unlink();marker_owned=False", promoted)
+        cleanup = content.index("prune_kstock_docker_artifacts.py", marker_removed)
+        receipt = content.index("write_report(receipt,report)", cleanup)
+
+        self.assertLess(marker_removed, cleanup)
+        self.assertLess(cleanup, receipt)
+        self.assertIn("'--rollback-keep','1'", content[cleanup:receipt])
+        self.assertIn("'--public-source-rollback-keep','1'", content[cleanup:receipt])
+        self.assertIn("'status':'ok' if cleanup.returncode==0 else 'warning'", content[cleanup:receipt])
+
 
 if __name__ == "__main__":
     unittest.main()

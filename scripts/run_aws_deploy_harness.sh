@@ -300,8 +300,7 @@ print(OrderStore("cache/orders.json").compact_pre_submission_attempts())
 cleanup_docker_artifacts_after_success() {
   python3 scripts/prune_kstock_docker_artifacts.py \
     --project-root "$PROJECT_ROOT" \
-    --rollback-keep "${KSTOCK_DOCKER_ROLLBACK_KEEP:-3}" \
-    --build-cache-keep-storage "${KSTOCK_DOCKER_BUILD_CACHE_KEEP_STORAGE:-4GB}" \
+    --rollback-keep "${KSTOCK_DOCKER_ROLLBACK_KEEP:-1}" \
     --execute
 }
 
@@ -309,7 +308,7 @@ prune_old_deploy_backups() {
   local backup_root="$1"
   python3 scripts/prune_kstock_deploy_backups.py \
     --backup-root "$backup_root" \
-    --keep "${KSTOCK_DEPLOY_BACKUP_KEEP:-3}" \
+    --keep "${KSTOCK_DEPLOY_BACKUP_KEEP:-1}" \
     --execute
 }
 deploy_succeeded=0
@@ -2933,12 +2932,18 @@ capture_previous_private_runtime() {
     docker image tag "$old_morning_image_id" "$rollback_morning_image"
   fi
   rollback_source="$backup_path/rollback-source"
-  git clone --quiet --no-hardlinks --no-checkout "$PROJECT_ROOT" "$rollback_source"
   source_autocrlf="$(git -C "$PROJECT_ROOT" config --get core.autocrlf || true)"
+  git init --quiet "$rollback_source"
   if [[ -n "$source_autocrlf" ]]; then
     git -C "$rollback_source" config core.autocrlf "$source_autocrlf"
   fi
-  git -C "$rollback_source" checkout --quiet --detach "$old_commit"
+  git -C "$rollback_source" fetch --quiet --no-tags --depth=1 \
+    "file://$PROJECT_ROOT" "$old_commit"
+  git -C "$rollback_source" checkout --quiet --detach FETCH_HEAD
+  [[ "$(git -C "$rollback_source" rev-parse HEAD)" == "$old_commit" ]]
+  git -C "$rollback_source" diff --quiet
+  git -C "$rollback_source" diff --cached --quiet
+  git -C "$rollback_source" fsck --full --no-progress >/dev/null
   rollback_override_path="$backup_path/rollback.compose.yaml"
   cat >"$rollback_override_path" <<EOF
 services:

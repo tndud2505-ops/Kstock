@@ -311,7 +311,8 @@ The dirty primary checkout remains user-owned; strategy work was isolated before
 rebasing onto the deployed public `main`. The next AWS handoff must use the exact
 merged source commit across four services with matched pre/post pending receipts
 and zero deployment-window submissions. The retired public research container stays
-retired. Recovery follows the existing three-generation retention.
+retired. Recovery keeps one verified compact prior generation; older automatic
+deploy backups and source-upload bundles are retention-managed.
 The source-bound GPT seal retains50/10/25/15 from September8 completed-session
 evidence; profile fingerprint is
 `49e5b1e3f08bea939033b8f7a3bc2225d051b0991f1d671aefc75904248bf02a`.

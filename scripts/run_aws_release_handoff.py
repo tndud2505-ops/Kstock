@@ -32,6 +32,9 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 _TARGET_REF = re.compile(r"refs/heads/[A-Za-z0-9][A-Za-z0-9._/-]*")
 _SSH_HOST = re.compile(r"(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+")
 _REMOTE_ROOT = re.compile(r"/[A-Za-z0-9._/-]+")
+_REMOTE_BUNDLE = re.compile(
+    r"/tmp/kstock-[0-9a-f]{12}-[0-9a-f]{64}\.bundle"
+)
 
 _REMOTE_PUBLISH_SCRIPT = r"""
 import hashlib, os, stat, sys
@@ -80,6 +83,36 @@ for part in os.path.relpath(target, root).split(os.sep):
         observed = os.lstat(current)
     if not stat.S_ISDIR(observed.st_mode) or stat.S_ISLNK(observed.st_mode) or observed.st_uid not in {0, os.getuid()}:
         raise SystemExit("refused: upload directory chain is unsafe")
+""".strip()
+
+_REMOTE_PRUNE_BUNDLES_SCRIPT = r"""
+import json, os, re, stat, time
+pattern = re.compile(r"kstock-[0-9a-f]{12}-[0-9a-f]{64}\.bundle(?:\.partial-[0-9a-f]{8})?")
+cutoff = time.time() - 86400
+removed = []
+for entry in os.scandir("/tmp"):
+    if not pattern.fullmatch(entry.name):
+        continue
+    observed = os.lstat(entry.path)
+    if not stat.S_ISREG(observed.st_mode) or observed.st_uid != os.getuid():
+        continue
+    if observed.st_mtime >= cutoff:
+        continue
+    os.unlink(entry.path)
+    removed.append(entry.name)
+print(json.dumps({"removed": sorted(removed)}))
+""".strip()
+
+_REMOTE_REMOVE_BUNDLE_SCRIPT = r"""
+import os, re, stat, sys
+path = os.path.abspath(sys.argv[1])
+pattern = re.compile(r"/tmp/kstock-[0-9a-f]{12}-[0-9a-f]{64}\.bundle")
+if not pattern.fullmatch(path):
+    raise SystemExit("refused: remote bundle path is outside the owned pattern")
+observed = os.lstat(path)
+if not stat.S_ISREG(observed.st_mode) or observed.st_uid != os.getuid():
+    raise SystemExit("refused: remote bundle is not an owned regular file")
+os.unlink(path)
 """.strip()
 
 
@@ -296,6 +329,7 @@ def upload_and_verify_git_bundle(
     ssh_host: str,
     ssh_key: Path,
 ) -> str:
+    prune_remote_stale_git_bundles(ssh_host=ssh_host, ssh_key=ssh_key)
     digest = _sha256_file(bundle_path)
     # Git pack bytes can differ across retries of the same commit. Address the
     # immutable upload by both source identity and actual transport content.
@@ -310,6 +344,31 @@ def upload_and_verify_git_bundle(
         ssh_key=ssh_key,
     )
     return remote_final
+
+
+def prune_remote_stale_git_bundles(*, ssh_host: str, ssh_key: Path) -> None:
+    _remote(
+        ["python3", "-c", _REMOTE_PRUNE_BUNDLES_SCRIPT],
+        ssh_host=ssh_host,
+        ssh_key=ssh_key,
+        timeout=30,
+    )
+
+
+def remove_remote_git_bundle(
+    bundle_path: str,
+    *,
+    ssh_host: str,
+    ssh_key: Path,
+) -> None:
+    if _REMOTE_BUNDLE.fullmatch(bundle_path) is None:
+        raise ValueError("remote Git bundle path is invalid")
+    _remote(
+        ["python3", "-c", _REMOTE_REMOVE_BUNDLE_SCRIPT, bundle_path],
+        ssh_host=ssh_host,
+        ssh_key=ssh_key,
+        timeout=30,
+    )
 
 
 
@@ -623,6 +682,7 @@ def run_release_handoff(
     if not key.is_file():
         raise ValueError("SSH key is missing")
     target_commit = _resolve_target_commit(root, target_ref)
+    remote_bundle_cleanup: dict[str, str] = {"status": "not_uploaded"}
     with tempfile.TemporaryDirectory(prefix="kstock-release-handoff-") as temporary:
         workspace = Path(temporary)
         holdings_goal_check = prepare_deployment_holdings_goal_receipt(
@@ -666,12 +726,26 @@ def run_release_handoff(
             deployment_profile_path=deployment_profile["remote_path"],
             handoff_script=handoff_script,
         )
+        try:
+            remove_remote_git_bundle(
+                remote_bundle,
+                ssh_host=ssh_host,
+                ssh_key=key,
+            )
+        except Exception as exc:  # Cleanup must not relabel a completed deployment as failed.
+            remote_bundle_cleanup = {
+                "status": "warning",
+                "error": str(exc)[:500],
+            }
+        else:
+            remote_bundle_cleanup = {"status": "removed"}
     return {
         "ok": True,
         "target_commit": target_commit,
         "precompute_status": "public_simulation_removed",
         "precompute": None,
         "source_handoff_invoked": True,
+        "remote_bundle_cleanup": remote_bundle_cleanup,
         "deployment_profile": deployment_profile,
         "holdings_goal_check": holdings_goal_check,
     }
