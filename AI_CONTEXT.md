@@ -313,6 +313,10 @@ merged source commit across four services with matched pre/post pending receipts
 and zero deployment-window submissions. The retired public research container stays
 retired. Recovery keeps one verified compact prior generation; older automatic
 deploy backups and source-upload bundles are retention-managed.
+The retention source is merged to canonical `main`, but the AWS checkout still
+runs `47cd730d`: source handoff stopped before upload because the 14:35 KST scan
+does not prove the latest completed session. Activate only through the normal
+four-service handoff after a valid completed-session decision scan exists.
 The source-bound GPT seal retains50/10/25/15 from September8 completed-session
 evidence; profile fingerprint is
 `49e5b1e3f08bea939033b8f7a3bc2225d051b0991f1d671aefc75904248bf02a`.
