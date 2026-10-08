@@ -14,7 +14,7 @@ export function leadLagExplanation(row: Partial<Pick<PublicSignalRow, "lead_lag_
     { label: "현재 관계", value: LEAD_LAG_STATUS[row.lead_lag_status ?? ""] ?? "자료 없음" },
     { label: "기준 종목·시차", value: `${row.leader_name || row.leader_code || "자료 없음"}${row.lead_lag_days ? ` · ${row.lead_lag_days}거래일` : ""}` },
     { label: "선행 / 후행 개별 점수", value: "자료 없음 · 현재 공개 자료에는 최종 관계점수만 제공됩니다." },
-    { label: "현재 반영", value: neutral ? "관계 미확인·표본 부족 → 중립 50.0점" : number(row.lead_lag_score ?? row.rs_score) },
+    { label: "현재 반영", value: neutral ? "관계 미확인·표본 부족 → 중립 50.0점" : row.lead_lag_score == null && row.rs_score == null ? "자료 없음 · 현재 합산에는 0.0점 반영" : number(row.lead_lag_score ?? row.rs_score) },
   ];
 }
 

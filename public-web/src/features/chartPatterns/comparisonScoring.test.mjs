@@ -27,6 +27,7 @@ test("shared score explanations distinguish missing evidence, zero and normalize
   const lead = scoreExplanation.leadLagExplanation({ lead_lag_status: "relationship_unconfirmed", lead_lag_score: 82 });
   assert.match(lead.find(row => row.label === "현재 반영").value, /중립 50/);
   assert.match(lead.find(row => row.label === "선행 \/ 후행 개별 점수").value, /자료 없음/);
+  assert.match(scoreExplanation.leadLagExplanation({}).find(row => row.label === "현재 반영").value, /자료 없음.*0.0점 반영/);
 });
 const candidate = (data, kind) => {
   const matches = []; geometry.collectGeometryCandidates(data, c => { if (c.kind === kind) matches.push(c); });
