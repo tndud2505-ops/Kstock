@@ -1,3 +1,5 @@
+import { useMarketSession } from "../../features/chartPatterns/useMarketSession";
+import { dailyFreshnessLabel } from "../../features/chartPatterns/marketSession";
 import { PUBLIC_METRIC_HELP } from "@shared/utils/publicMetricHelp";
 import { boxLevelText } from "@shared/utils/publicBoxObservation";
 import { PublicScoreExplanation } from "@shared/components/PublicScoreExplanation";
@@ -27,7 +29,7 @@ import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { PanelDisplayOptions, usePanelDisplayOptions } from "../../features/chartPatterns/PanelDisplayOptions";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
-import { DEFAULT_PATTERN_OPTIONS, availablePatternMatches, readPatternOptions, displayPatternDate, PATTERN_LABELS, patternStageLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { DEFAULT_PATTERN_OPTIONS, availablePatternMatches, readPatternOptions, displayPatternDate, candleDateKey, PATTERN_LABELS, patternStageLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
 import { ChartAnalysisPanel } from "../../features/chartPatterns/ChartAnalysisPanel";
 import { PATTERN_EXPLANATIONS } from "../../features/chartPatterns/patternExplanations";
@@ -235,6 +237,7 @@ export function PublicStockFullChartView({
     () => readPublicParameterSettings(defaultParameterSettings, profileFingerprint),
   );
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart, parameterSettings.scoreBasis === "comparison");
+  const expectedSession = useMarketSession(publishedPattern.marketCalendar);
   const evidenceLoading = chartLoading || publishedPattern.loading;
   const patternAnalysis = publishedPattern.analysis;
   const recommendationSnapshot = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot, enabled: Boolean(chart?.candles?.length), retry: false });
@@ -249,6 +252,7 @@ export function PublicStockFullChartView({
   const availableMatches = useMemo(() => availablePatternMatches(patternAnalysis, { ...DEFAULT_PATTERN_OPTIONS, lookback: patternOptions.lookback, recent: parameterSettings.scoreBasis === "comparison" ? 20 : 10 }), [patternAnalysis, patternOptions.lookback, parameterSettings.scoreBasis]);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
+  const dailyFreshness = dailyFreshnessLabel(latest?.date ? candleDateKey(latest.date) : null, expectedSession, publishedPattern.marketCalendar);
   const latestClose = numberValue(latest?.close);
   const movePct = closeMovePct(candles);
   const foreignAverage = pickForeignAverage(chart);
@@ -470,6 +474,7 @@ export function PublicStockFullChartView({
                     <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
                     {movePct !== null ? <span className={movePct >= 0 ? "is-positive" : "is-negative"}>{movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%</span> : null}
                     <span className="chart-stock-date">{displayDate(latest?.date)} 종가</span>
+                    {!publishedPattern.loading && dailyFreshness ? <span className="chart-data-delay" role="status" title={expectedSession ? `최신 완료 거래일 ${displayPatternDate(expectedSession)}` : "거래일 달력을 확인할 수 없습니다"}>{dailyFreshness}</span> : null}
                   </div>
                 </>}
                 toolbarActions={isMobileChart ? <>

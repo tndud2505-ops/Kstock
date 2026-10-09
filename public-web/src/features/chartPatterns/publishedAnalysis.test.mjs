@@ -94,3 +94,29 @@ test("actual browser entry excludes legacy jobs and detector executable", () => 
   assert.ok(!code.includes("function reversalMatches("));
   assert.ok(code.includes("data/chart-analysis.json"));
 });
+
+const calendarApi = await compile("marketSession.ts");
+const marketCalendar = { valid_from: "20250101", valid_to: "20271231", closed_dates: ["20261009"], time_zone: "Asia/Seoul", close_minutes: 930 };
+test("daily freshness uses completed KRX sessions across holidays and weekends", () => {
+  const expected = (iso) => calendarApi.latestCompletedSession(marketCalendar, new Date(iso));
+  assert.equal(expected("2026-10-09T10:17:00+09:00"), "20261008");
+  assert.equal(expected("2026-10-12T15:29:00+09:00"), "20261008");
+  assert.equal(expected("2026-10-12T15:30:00+09:00"), "20261012");
+  assert.equal(calendarApi.sessionLag("20261006", "20261008", marketCalendar), 2);
+  assert.equal(calendarApi.sessionLag("20261008", "20261012", marketCalendar), 1);
+  assert.equal(calendarApi.sessionLag("20261008", "20261008", marketCalendar), 0);
+});
+test("missing or expired calendars never claim current market data", () => {
+  assert.equal(calendarApi.latestCompletedSession(undefined), null);
+  assert.equal(calendarApi.latestCompletedSession(marketCalendar, new Date("2028-01-03T16:00:00+09:00")), null);
+  assert.equal(calendarApi.latestCompletedSession({...marketCalendar, closed_dates: ["20260230"]}), null);
+  assert.equal(calendarApi.sessionLag("20261009", "20261008", marketCalendar), null);
+});
+
+test("detail freshness calls out unknown and future price dates", () => {
+  assert.equal(calendarApi.dailyFreshnessLabel("20261006", "20261008", marketCalendar), "2거래일 지연");
+  assert.equal(calendarApi.dailyFreshnessLabel("20261008", "20261008", marketCalendar), null);
+  assert.equal(calendarApi.dailyFreshnessLabel("20261009", "20261008", marketCalendar), "일봉 기준일 확인 필요");
+  assert.equal(calendarApi.dailyFreshnessLabel("20260230", "20261008", marketCalendar), "일봉 기준일 확인 필요");
+  assert.equal(calendarApi.dailyFreshnessLabel("20261008", null, undefined), "최신성 확인 불가");
+});

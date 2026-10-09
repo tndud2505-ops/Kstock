@@ -61,8 +61,8 @@ export const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   },
   {
     key: "breakout_watch",
-    label: "20일 고점·40일 상단 동시 근접",
-    detail: "20일 고점 근처 분류 중 40일 추정 상단보다 4% 아래~1% 위이며, 상단 근접 또는 좁은 가격대 조건도 충족한 후보입니다. 20일 고점은 최고 종가, 40일 상단은 고가·저가의 통계적 구간 기준입니다. 돌파 여부를 예측하는 조건은 아닙니다.",
+    label: "20일 최고 종가·40일 상단 동시 근접",
+    detail: "20일 최고 종가 근처 분류 중 40일 추정 상단보다 4% 아래~1% 위이며, 상단 근접 또는 좁은 가격대 조건도 충족한 후보입니다. 20일 조건은 최고 종가와 추세·거래량을 함께 보고, 40일 상단은 고가·저가의 통계적 구간으로 추정합니다. 돌파 여부를 예측하는 조건은 아닙니다.",
     patternName: "BREAKOUT_READY",
     chartConditions: ["BOX_TOP_NEAR"],
     metricRules: [

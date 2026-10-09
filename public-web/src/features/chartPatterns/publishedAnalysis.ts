@@ -1,4 +1,5 @@
 import type { ChartComparison } from "@shared/types/chartComparison";
+import type { MarketCalendar } from "./marketSession";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockCandle } from "@shared/types/publicStocks";
 import { fetchPublicDataManifest } from "../../api/publicDataMeta";
@@ -23,6 +24,7 @@ export type PublishedChartRow = {
   detail: AnalysisDescriptor | null; windows: Record<string, PatternAnalysis<PatternObservation>>;
 };
 export type PublishedChartIndex = {
+  market_calendar?: MarketCalendar | null;
   schema_version: number; scanner_as_of: string | null; scanner_sha256: string;
   algorithm_version: string; logic_sha256: string; rows: Record<string, PublishedChartRow>;
 };

@@ -120,7 +120,7 @@
   .public-shell .brand-page-summary,
   .public-shell .public-header > .public-parameter-settings { display: none; }
   .public-mobile-page-heading { display: block; flex: 1; padding: 0; margin: 0; font-size: 18px; line-height: 1.35; letter-spacing: -.04em; }
-  .public-shell .brand-date-prefix { display: none; }
+  .public-shell .brand-date-prefix { display: inline; }
   .public-shell .public-body { padding: 0 16px 12px; }
   .public-shell .public-content { padding: 0; min-width: 0; }
   .public-shell .page-grid, .public-shell .scanner-page-panel { gap: 4px; }

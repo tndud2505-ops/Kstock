@@ -20,7 +20,7 @@ export const DEFAULT_PATTERN_OPTIONS: PatternOptions = {
   kind: "", facts: [], setups: [], lookback: 120, recent: 10, stage: "active", volume: false,
 };
 export const SETUP_LABELS: Record<string, string> = {
-  TIGHT_BASE: "눌림목 기본 조건", BREAKOUT_READY: "20일 고점 근처 조건",
+  TIGHT_BASE: "눌림목 기본 조건", BREAKOUT_READY: "20일 최고 종가 근접 · 추세·거래량",
   EARLY_TURN: "단기 흐름 회복 조건", UP_CHANNEL: "종가 상승 추세 조건",
 };
 export const hasChartSelection = (options: PatternOptions) => Boolean(options.kind || options.facts.length || options.setups.length);

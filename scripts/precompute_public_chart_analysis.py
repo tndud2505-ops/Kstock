@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from shared.analysis.chart_setups import evaluate_chart_setups
 from scripts.public_search_history import build_search_history
-from scripts.market_data_lifecycle import latest_completed_session_date, KST
+from scripts.market_data_lifecycle import latest_completed_session_date, public_market_calendar, KST
 from shared.analysis.chart_factors import compute_chart_factor_batch, SOURCE_PATHS
 
 FACT_NUMBERS = (
@@ -139,7 +139,7 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
     payload = {"data_root": str(data_root), "previous_root": str(previous_root.resolve()) if previous_root else None,
                "accepted_codes": accepted_codes, "logic_sha256": identity.hexdigest(),
                "facts": facts, "histories": histories, "comparisons": comparisons,
-               "comparison_as_of": completed}
+               "comparison_as_of": completed, "market_calendar": public_market_calendar(datetime.now(KST))}
     result = subprocess.run(
         [node, "--experimental-strip-types", str(ROOT / "scripts/precompute_public_chart_analysis.mjs")],
         input=json.dumps(payload, allow_nan=False), text=True, encoding="utf-8",

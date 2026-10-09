@@ -33,6 +33,7 @@ const lookbacks = [60, 120, 240];
 const index = {
   schema_version: 1, algorithm_version: CLASSIC_PATTERN_VERSION, logic_sha256: input.logic_sha256,
   scanner_as_of: scan.snapshot?.scanned_at ?? null, scanner_sha256: hash(scanBytes),
+  market_calendar: input.market_calendar ?? null,
   comparison_as_of: input.comparison_as_of ?? null, default_window: 120, windows: lookbacks, score_effect: "public_comparison_only", rows: {},
   receipt: { computed: 0, reused: 0, unavailable: 0, warnings: [] },
 };

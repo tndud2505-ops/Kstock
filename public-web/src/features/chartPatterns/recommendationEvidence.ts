@@ -101,7 +101,7 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
           ? [{ label: "40일 박스 폭", value: `${row.box_width_pct!.toFixed(2)}% · 기준 16% 이하` }, proximity("pullback20", parts[1])] : [];
         const lower = facts.source.box40_lower ?? facts.source.box_lower;
         const boxDetail = `40일 고가의 82백분위·저가의 18백분위로 추정한 구간입니다. 횡보나 반복 저항을 확인한 박스는 아닙니다.${finite(lower) ? ` 하단 ${price(lower)}.` : ""}${finite(row.box_width_pct) ? ` 폭 ${row.box_width_pct.toFixed(2)}% (하단 기준).` : ""}`;
-        add(condition.key, near ? "40일 추정 상단 근처" : narrow ? "좁은 가격대·20일 고점 근접" : formatPublicChartCondition(condition.key),
+        add(condition.key, near ? "40일 추정 상단 근처" : narrow ? "좁은 가격대·20일 최고 종가 근접" : formatPublicChartCondition(condition.key),
           parts, `${condition.help}\n${boxDetail}`, false, { observations, details: undefined,
             compactSummary: near || narrow ? undefined : "저장된 조건 · 세부 수치 확인 필요" });
         continue;
@@ -144,6 +144,6 @@ export function groupRecommendationSearchEvidence(items: SearchChartEvidence[], 
     ...(composite ? [preset.label, ...removed.map(part => part.label)] : []), formatPublicChartCondition("BOX_TOP_NEAR")],
     compactSummary: composite ? "두 기준 근접 · 조건 충족" : item.label === "40일 추정 상단 근처"
       ? `상단 거리 분기로 충족 · ${item.observations?.[0]?.value || "수치 확인 필요"}`
-      : item.label === "좁은 가격대·20일 고점 근접" ? "좁은 가격대·20일 고점 분기로 충족" : item.compactSummary })),
+      : item.label === "좁은 가격대·20일 최고 종가 근접" ? "좁은 가격대·20일 최고 종가 분기로 충족" : item.compactSummary })),
     ...items.filter(item => !consumed.has(item.id))];
 }

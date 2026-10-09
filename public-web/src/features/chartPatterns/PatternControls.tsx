@@ -194,7 +194,7 @@ export function PatternProgress({ scan }: { scan: PatternScanProgress }) {
   return <section className="pattern-progress" aria-label="사전 분석 현황" data-ready={scan.ready} data-running={scan.running}>
     <div role="status" aria-live="polite"><span>{scan.running ? "사전 분석 불러오는 중" : scan.ready ? `저장 분석 ${scan.total.toLocaleString()}종목 기준` : "사전 분석 자료 확인 필요"}</span>
       {scan.firstDate && <PublicInfoHint label="차트 검색의 일봉 기준일" focusable={false}
-        detail="분석 대상 종목들이 보유한 마지막 일봉의 가장 이른 날짜와 가장 늦은 날짜입니다. 검색 결과 종목만의 날짜 범위는 아닙니다. 상단 ‘최근 자료’는 여러 공개 자료 중 가장 최근 기준일이므로 이 날짜와 다를 수 있습니다. 각 종목의 정확한 일봉 날짜는 상세 차트에서 확인할 수 있습니다.">
+        detail="분석 대상 종목들의 마지막 일봉 날짜 범위입니다. 상단 ‘자료 갱신’ 시각과 다릅니다. 지연은 휴장일을 제외한 완료 거래일 기준이며, 종목별 거래 정지나 자료 누락으로 날짜가 다를 수 있습니다.">
         <button type="button" className="pattern-date-help" data-public-info-trigger="true" aria-label="차트 검색의 일봉 기준일 도움말">
           종목별 일봉 {displayPatternDate(scan.firstDate)}{scan.lastDate !== scan.firstDate ? ` ~ ${displayPatternDate(scan.lastDate)}` : ""} · 실시간 아님 <span aria-hidden="true">ⓘ</span>
         </button>
@@ -202,7 +202,12 @@ export function PatternProgress({ scan }: { scan: PatternScanProgress }) {
     </div>
     {scan.message && <p role="alert">{scan.message}</p>}
     {(scan.insufficient > 0 || scan.invalid > 0 || scan.errors > 0) && <p>봉 수 부족 {scan.insufficient.toLocaleString()} · 일봉 오류 {scan.invalid.toLocaleString()} · 불러오기 실패 {scan.errors.toLocaleString()}</p>}
-    {scan.stale > 0 && <p className="pattern-stale">{scan.stale.toLocaleString()}종목은 10일 넘은 과거 자료입니다. 현재 시장 신호가 아닙니다.</p>}
+    {scan.expectedSession ? <p className={scan.stale > 0 || scan.future > 0 ? "pattern-stale" : undefined} role="status">
+      최신 완료 거래일 {displayPatternDate(scan.expectedSession)}
+      {scan.latestLag !== null && scan.latestLag > 0 ? ` · 가장 최근 일봉도 ${scan.latestLag}거래일 지연` : ""}
+      {scan.stale > 0 ? ` · ${scan.stale.toLocaleString()}종목 자료 지연` : ""}
+      {scan.future > 0 ? ` · ${scan.future.toLocaleString()}종목은 완료 거래일 이후 일봉 · 기준일 확인 필요` : ""}
+    </p> : scan.ready && <p>거래일 달력 확인 불가 · 최신성 확인 필요</p>}
     {!scan.running && (!scan.ready || scan.errors > 0) && <button type="button" onClick={scan.resume}>사전 분석 다시 불러오기</button>}
   </section>;
 }

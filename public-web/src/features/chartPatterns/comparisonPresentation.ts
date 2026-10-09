@@ -1,7 +1,7 @@
 import type { ChartComparison, ComparisonEvidence } from "@shared/types/chartComparison";
 import type { PatternAnalysis, PatternMatch, PatternKind } from "./classicPatterns";
 import { EVIDENCE_REGISTRY } from "./evidenceRegistry.ts";
-import { displayPatternDate } from "./patternPresentation";
+import { displayPatternDate } from "./classicPatterns.ts";
 
 const number = (n: number) => Number(n.toFixed(1)).toString();
 export function evidenceTiming(e: ComparisonEvidence, includeRate = true): string {

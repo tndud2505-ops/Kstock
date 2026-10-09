@@ -123,6 +123,8 @@ def test_saved_outputs_reuse_and_input_repair(tmp_path):
     assert first["receipt"]["unavailable"] == 1
     assert validate_chart_analysis(tmp_path)["details"] == 2
     index = json.loads((tmp_path / "chart-analysis.json").read_text(encoding="utf-8"))
+    assert index["market_calendar"]["time_zone"] == "Asia/Seoul"
+    assert index["market_calendar"]["closed_dates"]
     assert index["rows"]["000001"]["windows"]["240"]["status"] == "insufficient"
     assert index["rows"]["000002"]["windows"]["60"]["status"] == "insufficient"
     assert index["rows"]["000001"]["facts"] == project_chart_facts(rows[0])

@@ -822,6 +822,10 @@ class RestAnomalySummaryTest(unittest.TestCase):
             self.assertEqual(payload["phase"], "oauth")
             self.assertNotEqual(payload["run_id"], "stale")
             self.assertEqual(payload["error"], "oauth unavailable")
+            anomaly_refresh._write_diagnostics(diagnostics_path, {"status": "running", "run_id": "next"})
+            retained = json.loads((root / "diagnostics.last-failed.json").read_text(encoding="utf-8"))
+            self.assertEqual(retained, payload)
+
 
     def test_atomic_write_does_not_replace_valid_file_on_validation_failure(self) -> None:
         valid = _valid_summary_payload()

@@ -119,6 +119,16 @@ def latest_completed_session_date(
     return _previous_session_day(current.date(), closed).strftime("%Y%m%d")
 
 
+def public_market_calendar(now: datetime) -> dict:
+    """Bounded calendar lets a static reader detect missed sessions after publication."""
+    year = now.astimezone(KST).year
+    return {
+        "valid_from": f"{year - 1}0101", "valid_to": f"{year + 1}1231",
+        "closed_dates": sorted(parse_closed_dates(years=(year - 1, year, year + 1))),
+        "time_zone": "Asia/Seoul", "close_minutes": 15 * 60 + 30,
+    }
+
+
 def _valid_dates(frame: pd.DataFrame) -> pd.Series:
     return pd.to_datetime(frame["date"].astype(str).str.strip(), format="%Y%m%d", errors="coerce")
 

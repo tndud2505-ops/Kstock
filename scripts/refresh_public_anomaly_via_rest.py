@@ -163,6 +163,13 @@ def _write_json_atomic(path: Path, payload: dict) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _write_diagnostics(path: Path, payload: dict) -> None:
+    _write_json_atomic(path, payload)
+    if payload.get("status") == "failed":
+        # Keep one completed failure across the next run's running/success report.
+        _write_json_atomic(path.with_name(f"{path.stem}.last-failed{path.suffix}"), payload)
+
+
 def _retry_metrics(client) -> dict:
     getter = getattr(client, "retry_metrics", None)
     if not callable(getter):
@@ -249,7 +256,7 @@ def main() -> int:
     phase = "oauth"
     client = None
     archive_result: dict | None = None
-    _write_json_atomic(
+    _write_diagnostics(
         args.diagnostics_report,
         {
             "ok": False,
@@ -317,7 +324,7 @@ def main() -> int:
                 scoring_snapshots[0],
             )
     except Exception as exc:
-        _write_json_atomic(
+        _write_diagnostics(
             args.diagnostics_report,
             {
                 "ok": False,
@@ -341,7 +348,7 @@ def main() -> int:
         )
         raise
     snapshot = summary["snapshot"]
-    _write_json_atomic(
+    _write_diagnostics(
         args.diagnostics_report,
         {
             "ok": True,

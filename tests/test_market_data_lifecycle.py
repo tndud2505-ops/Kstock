@@ -11,6 +11,7 @@ import pandas as pd
 from scripts.market_data_lifecycle import (
     assess_daily_cache,
     latest_completed_session_date,
+    public_market_calendar,
     prune_quarantine,
     prune_scan_backup_residue,
     quarantine_daily_cache,
@@ -36,6 +37,14 @@ def _daily_frame(end_date: str = "20260717") -> pd.DataFrame:
 
 
 class MarketDataLifecycleTest(unittest.TestCase):
+    def test_public_calendar_shares_krx_holidays_with_collector(self) -> None:
+        now = datetime(2026, 10, 9, 10, 17, tzinfo=KST)
+        calendar = public_market_calendar(now)
+        self.assertIn("20261009", calendar["closed_dates"])
+        self.assertEqual(calendar["valid_from"], "20250101")
+        self.assertEqual(calendar["valid_to"], "20271231")
+        self.assertEqual(latest_completed_session_date(now), "20261008")
+
     def test_premarket_uses_previous_completed_session(self) -> None:
         now = datetime(2026, 7, 13, 8, 40, tzinfo=KST)  # Monday
 

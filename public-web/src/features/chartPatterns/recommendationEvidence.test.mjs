@@ -68,7 +68,7 @@ assert.match(combined[0].observations[1].value, /3.50% 아래/);
 assert.doesNotMatch(explain({ box_width_pct: null })[0].help, /박스 폭 16% 이하·20일/);
 assert.match(explain({ box_width_pct: null })[0].help, /세부 수치를 확인할 수 없습니다/);
 const standalone = explain({ primary_chart_state: "NONE", breakout_proximity_pct: 8 });
-assert.equal(standalone.find(item => item.id.endsWith(":BOX_TOP_NEAR")).label, "좁은 가격대·20일 고점 근접");
+assert.equal(standalone.find(item => item.id.endsWith(":BOX_TOP_NEAR")).label, "좁은 가격대·20일 최고 종가 근접");
 assert.ok(standalone.some(item => item.id.endsWith(":BREAKOUT_READY")), "Independent setup remains when composite does not match");
 assert.equal(explain({ primary_chart_state: "NONE", breakout_proximity_pct: 2 })[0].label, "40일 추정 상단 근처");
 // Search uses one recommendation with both price anchors, never two bound rows.

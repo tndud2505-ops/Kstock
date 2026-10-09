@@ -134,7 +134,7 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
 };
 
 const PATTERN_LABELS: Record<string, string> = {
-  BREAKOUT_READY: "20거래일 최고 종가 근처",
+  BREAKOUT_READY: SETUP_LABELS.BREAKOUT_READY,
   EARLY_TURN: "단기 흐름 회복 후보",
   TIGHT_BASE: "눌림목 후보",
   UP_CHANNEL: "20·60거래일 종가 상승 추세",
@@ -144,7 +144,7 @@ const PATTERN_LABELS: Record<string, string> = {
 };
 
 const PATTERN_HELP: Record<string, string> = {
-  BREAKOUT_READY: "최근 20거래일 최고 종가보다 0~4% 낮은 후보입니다. 고점 돌파 확정은 아닙니다.",
+  BREAKOUT_READY: "최근 20거래일 최고 종가보다 0~4% 낮고, 추세·20일선 거리·거래량 조건을 함께 충족한 후보입니다. 돌파 확인은 아닙니다.",
   EARLY_TURN: "이평선 혼조 상태에서 최근 20거래일 최저 종가 대비 5% 이상 반등하고 기울기·이격·ATR 조건을 충족한 후보입니다. 추세전환 확정은 아닙니다.",
   TIGHT_BASE: "20일선 대비 -2~+3%, 최근 20거래일 최고 종가 대비 3~12% 낮은 후보입니다. 기울기·ATR 조건도 적용하며 지지·반등 확정은 아닙니다.",
   UP_CHANNEL: "20·60거래일 종가의 회귀 기울기가 각각 0.03%/일·0.01%/일 초과, 현재가와 20일선 거리 -1.5~8%, 14일 ATR 3.8% 미만인 후보입니다. 매일 상승하거나 채널선이 확인됐다는 뜻은 아닙니다.",
@@ -1365,7 +1365,7 @@ export function ScannerPage() {
                 <SignalSnapshotStrip rows={filteredRows} snapshotMeta={snapshotMeta} />
               ) : null}
               </div>
-              {chartSelectionActive && !snapshotQuery.isLoading ? <PatternProgress scan={patternScan} /> : null}
+              {!snapshotQuery.isLoading ? <PatternProgress scan={patternScan} /> : null}
               {historySearchActive && patternScan.running ? <span role="status">검색 기간 자료 불러오는 중…</span> : null}
               {historySearchActive && patternScan.message ? <span role="status">{patternScan.message}</span> : null}
               {missingHistoryCount > 0 && <PublicInfoHint label="자료 부족" detail="전체 공개 종목 중 선택한 계산 기간·충족 기간의 값이 일부 없는 종목 수입니다. 확인된 날짜만 판정하며, 누락된 값은 0이나 추정값으로 대체하지 않습니다."><span>기간 자료 부족 {formatInteger(missingHistoryCount)}종목 ⓘ</span></PublicInfoHint>}

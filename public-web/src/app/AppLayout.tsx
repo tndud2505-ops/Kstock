@@ -261,11 +261,11 @@ export function AppLayout() {
           {mobilePageTitle ? <h1 className="public-mobile-page-heading">{mobilePageTitle}</h1> : null}
           <div className="brand-page-summary" ref={setSummaryTarget} aria-live="polite" />
           {recentDataAt ? (
-            <PublicInfoHint label="최근 자료 기준일" focusable={false}
-              detail={`공개 자료 중 가장 최근 기준 시각은 ${formatPublicDataDateTime(recentDataAt)} (한국시간)입니다. 실제 일봉 날짜는 검색 결과의 ‘종목별 일봉’에서 확인하세요. 실시간 시세가 아닙니다.`}>
+            <PublicInfoHint label="자료 갱신 시각" focusable={false}
+              detail={`공개 자료의 최근 갱신 시각은 ${formatPublicDataDateTime(recentDataAt)} (한국시간)입니다. 가격 기준일과 다릅니다. 실제 일봉 날짜는 검색 결과의 ‘종목별 일봉’에서 확인하세요. 실시간 시세가 아닙니다.`}>
               <button type="button" className="brand-recent-data" data-public-info-trigger="true"
-                aria-label={`최근 자료 ${formatPublicDataDate(recentDataAt)} 기준일 도움말${dateMismatch ? `. ${dateMismatch.label} ${formatPublicDataDate(dateMismatch.at)}` : ""}`}>
-                <span><span className="brand-date-prefix">최근 자료 </span>{formatPublicDataDate(recentDataAt)} <span aria-hidden="true">ⓘ</span></span>
+                aria-label={`자료 갱신 ${formatPublicDataDate(recentDataAt)} 갱신 시각 도움말${dateMismatch ? `. ${dateMismatch.label} ${formatPublicDataDate(dateMismatch.at)}` : ""}`}>
+                <span><span className="brand-date-prefix">자료 갱신 </span>{formatPublicDataDate(recentDataAt)} <span aria-hidden="true">ⓘ</span></span>
                 {dateMismatch ? <span className="brand-data-mismatch">{dateMismatch.label} {formatPublicDataDate(dateMismatch.at)}</span> : null}
               </button>
             </PublicInfoHint>
