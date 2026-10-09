@@ -273,7 +273,20 @@ def execute(args: argparse.Namespace) -> int:
             report['runtime_remote_main']=run(['docker','exec',actual['id'],'python','-c',remote_check])
             report.update(status='source_promoted',after=after,finished_at=datetime.now(timezone.utc).isoformat(),
                           publication='not_executed_by_source_handoff',scheduler='existing morning-pipeline; schedule unchanged')
-            marker.unlink();marker_owned=False;write_report(receipt,report)
+            marker.unlink();marker_owned=False
+            cleanup_script=Path(prepared['source'])/'scripts/prune_kstock_docker_artifacts.py'
+            cleanup=subprocess.run(
+                [sys.executable,str(cleanup_script),'--project-root',str(root),
+                 '--rollback-keep','1','--public-source-rollback-keep','1','--execute'],
+                capture_output=True,text=True,encoding='utf-8',errors='replace',check=False,
+            )
+            report['docker_artifact_cleanup']={
+                'status':'ok' if cleanup.returncode==0 else 'warning',
+                'exit_code':cleanup.returncode,
+                'receipt':cleanup.stdout.strip()[-4000:],
+                'error':cleanup.stderr.strip()[-1000:],
+            }
+            write_report(receipt,report)
             return 0
         except Exception as exc:
             report.update(status='failed',error=f'{type(exc).__name__}: {exc}')

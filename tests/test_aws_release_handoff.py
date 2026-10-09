@@ -8,6 +8,8 @@ import sys
 import pytest
 from pathlib import Path
 
+import pytest
+
 from scripts import run_aws_release_handoff as handoff
 
 
@@ -35,7 +37,13 @@ def test_source_upload_fixes_permissions_before_publication(tmp_path):
 
 def test_bundle_retries_use_content_addressed_immutable_uploads(monkeypatch, tmp_path):
     published = []
+    pruned = []
     monkeypatch.setattr(handoff, "_publish_one_remote_file", lambda **kw: published.append(kw))
+    monkeypatch.setattr(
+        handoff,
+        "prune_remote_stale_git_bundles",
+        lambda **kw: pruned.append(kw),
+    )
     bundle = tmp_path / "source.bundle"
     paths = []
     for content in (b"pack-one", b"pack-two", b"pack-one"):
@@ -47,6 +55,29 @@ def test_bundle_retries_use_content_addressed_immutable_uploads(monkeypatch, tmp
         assert published[-1]["expected_sha256"] == hashlib.sha256(content).hexdigest()
     assert paths[0] != paths[1]
     assert paths[0] == paths[2]
+    assert len(pruned) == 3
+
+
+def test_remote_bundle_cleanup_is_exact_and_owned(monkeypatch, tmp_path):
+    calls = []
+    bundle = "/tmp/kstock-" + "a" * 12 + "-" + "b" * 64 + ".bundle"
+    monkeypatch.setattr(
+        handoff,
+        "_remote",
+        lambda tokens, **kwargs: calls.append((tokens, kwargs)),
+    )
+    handoff.remove_remote_git_bundle(
+        bundle,
+        ssh_host="ubuntu@example.invalid",
+        ssh_key=tmp_path / "key",
+    )
+    assert calls[0][0][-1] == bundle
+    with pytest.raises(ValueError, match="invalid"):
+        handoff.remove_remote_git_bundle(
+            "/tmp/unrelated.bundle",
+            ssh_host="ubuntu@example.invalid",
+            ssh_key=tmp_path / "key",
+        )
 
 
 def test_source_handoff_command_preserves_existing_server_contract() -> None:
@@ -177,11 +208,17 @@ def test_removed_public_precompute_still_invokes_source_handoff(monkeypatch, tmp
     monkeypatch.setattr(handoff, "prepare_local_deployment_profile", lambda **kwargs: (
         events.append("local-gpt-seal") or {"remote_path": "/tmp/sealed-profile.json"}
     ))
-    monkeypatch.setattr(handoff, "upload_and_verify_git_bundle", lambda **kwargs: events.append("bundle"))
+    monkeypatch.setattr(
+        handoff,
+        "upload_and_verify_git_bundle",
+        lambda **kwargs: events.append("bundle")
+        or ("/tmp/kstock-" + "a" * 12 + "-" + "b" * 64 + ".bundle"),
+    )
     monkeypatch.setattr(handoff, "prepare_source_handoff_script", lambda **kwargs: (
         events.append("target-parent") or {"remote_path": "/tmp/parent.sh", "sha256": "b" * 64}
     ))
     monkeypatch.setattr(handoff, "invoke_remote_source_handoff", lambda **kwargs: events.append("handoff"))
+    monkeypatch.setattr(handoff, "remove_remote_git_bundle", lambda *args, **kwargs: events.append("cleanup"))
 
     result = handoff.run_release_handoff(
         project_root=tmp_path,
@@ -199,6 +236,7 @@ def test_removed_public_precompute_still_invokes_source_handoff(monkeypatch, tmp
         "bundle",
         "target-parent",
         "handoff",
+        "cleanup",
     ]
     assert result["precompute_status"] == "public_simulation_removed"
     assert result["precompute"] is None

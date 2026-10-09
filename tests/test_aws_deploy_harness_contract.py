@@ -330,7 +330,15 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
 
         self.assertLess(first_prune, bundle)
         self.assertLess(bundle, second_prune)
-        self.assertIn('KSTOCK_DEPLOY_BACKUP_KEEP:-3', content)
+        self.assertIn('KSTOCK_DEPLOY_BACKUP_KEEP:-1', content)
+        self.assertIn('git -C "$rollback_source" fetch --quiet --no-tags --depth=1', content)
+        self.assertIn('"file://$PROJECT_ROOT" "$old_commit"', content)
+        self.assertNotIn(
+            'git clone --quiet --no-hardlinks --no-checkout "$PROJECT_ROOT" "$rollback_source"',
+            content,
+        )
+        self.assertIn('KSTOCK_DOCKER_ROLLBACK_KEEP:-1', content)
+        self.assertNotIn('KSTOCK_DOCKER_BUILD_CACHE_KEEP_STORAGE', content)
 
     def test_failed_build_restores_mutable_compose_tags_and_refuses_mixed_runtime(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -639,7 +647,7 @@ exit 137
         self.assertIn("scripts/prune_kstock_docker_artifacts.py", content)
         self.assertEqual(content.count("cleanup_docker_artifacts_after_success >>"), 2)
         self.assertIn("--rollback-keep", content)
-        self.assertIn("--build-cache-keep-storage", content)
+        self.assertNotIn("--build-cache-keep-storage", content)
 
     def test_docker_smoke_tracks_and_health_checks_private_scheduler(self) -> None:
         content = (ROOT / ".github" / "workflows" / "docker-smoke.yml").read_text(

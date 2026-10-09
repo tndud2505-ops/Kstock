@@ -1153,5 +1153,14 @@ fi
 deployment_backup="$(cat -- "$handoff_dir/deploy-backup.path")"
 python3 scripts/retire_public_research_service.py finalize \
   --project-root "$PROJECT_ROOT" --backup "$deployment_backup"
+# Each immutable source bundle arrives as a separate pack. Compact duplicate
+# reachable objects while the source/deploy/runtime locks are still held so
+# repeated handoffs cannot recreate multi-gigabyte Git pack accumulation.
+if ! git -C "$PROJECT_ROOT" \
+    -c gc.autoPackLimit=1 \
+    -c gc.autoDetach=false \
+    gc --auto; then
+  echo "Source handoff warning: Git pack compaction failed; deployment remains complete." >&2
+fi
 handoff_succeeded=1
 printf '%s\n' "source_handoff=ok target_commit=$target_commit evidence=$handoff_dir"
