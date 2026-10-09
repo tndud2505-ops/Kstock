@@ -297,13 +297,13 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     # A manually selected chart condition survives removal of the bundle that also owns it.
     dialog = open_dialog("추천 조합")
     choices = dialog.locator(".condition-choice-grid")
-    choices.get_by_role("button", name=re.compile(r"^20일 고점·40일 상단 동시 근접\.")).click()
+    choices.get_by_role("button", name=re.compile(r"^20일 최고 종가·40일 상단 동시 근접\.")).click()
     choices.get_by_role("button", name=re.compile(r"^40일 상단 근접 또는 좁은 가격대\.")).click()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     page.reload(wait_until="domcontentloaded")
     dialog = open_dialog("추천 조합")
     assert choices.get_by_role("button", name=re.compile(r"^40일 상단 근접 또는 좁은 가격대\.")).get_attribute("aria-pressed") == "true"
-    choices.get_by_role("button", name=re.compile(r"^20일 고점·40일 상단 동시 근접\.")).click()
+    choices.get_by_role("button", name=re.compile(r"^20일 최고 종가·40일 상단 동시 근접\.")).click()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     _wait_for(lambda: "breakout_watch" not in current_url(), detail="remove preset while retaining manual box condition")
     assert route_state().get("condition") == ["BOX_TOP_NEAR"]
