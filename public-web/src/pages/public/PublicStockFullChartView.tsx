@@ -27,7 +27,7 @@ import { PUBLIC_PARAMETER_SETTINGS_EVENT, effectivePublicScore, readPublicParame
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { PanelDisplayOptions, usePanelDisplayOptions } from "../../features/chartPatterns/PanelDisplayOptions";
-import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
+import { DetailAdBanner } from "../../app/DetailAdBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
 import { DEFAULT_PATTERN_OPTIONS, availablePatternMatches, readPatternOptions, displayPatternDate, candleDateKey, PATTERN_LABELS, patternStageLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
@@ -441,7 +441,7 @@ export function PublicStockFullChartView({
       aria-busy={!detail && !detailError}
       data-detail-error={detailError ? "true" : undefined}
     >
-      {isMobileChart ? <KakaoAdFitChartBanner stockCode={code} className="mobile-chart-bottom-ad" /> : null}
+      {isMobileChart ? <DetailAdBanner stockCode={code} className="mobile-chart-bottom-ad" /> : null}
       <div
         className={`stock-full-chart-layout${infoOpen ? "" : " is-info-collapsed"}${isInfoRailResizing ? " is-info-rail-resizing" : ""}`}
         style={{ "--stock-full-chart-rail-width": `${infoRailWidth}px`, ...Object.fromEntries(Object.entries(evidenceLineColors).map(([key, value]) => [`--chart-${key}-color`, value])) } as CSSProperties}
@@ -693,7 +693,7 @@ export function PublicStockFullChartView({
                 </div>
               </div>
             </>
-          {!isMobileChart ? <KakaoAdFitChartBanner stockCode={code} /> : null}
+          {!isMobileChart ? <DetailAdBanner stockCode={code} /> : null}
         </aside>
       </div>
     </div>

@@ -340,7 +340,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("stock-full-chart-help-mark", full_chart)
         self.assertIn(".stock-full-chart-help-mark", global_css)
         self.assertIn("최근 공시 없음", full_chart)
-        self.assertIn("KakaoAdFitChartBanner", full_chart)
+        self.assertIn("DetailAdBanner", full_chart)
         self.assertIn("종목검색", full_chart)
         self.assertNotIn("leadlag", full_chart + industry_component + industry_model)
         self.assertIn("CHART_SCORE_HELP", full_chart)

@@ -503,8 +503,9 @@ Core public pages should be treated as product surfaces, not operator tools:
   chart-display checkboxes own overlays. Full-chart range shortcuts are removed;
   desktop zoom, pan and the neutral 최근 reset remain; mobile uses pinch and pan.
 - The detail advertisement sits below the information rail without covering
-  content. Desktop uses native 300x250 unit DAN-fXD8B0aG9OwvB1aY, registered
-  as KSTOCK_PC_상세차트_우측하단_300x250 on October 4.
+  content. Desktop uses approved Adsterra 300x250 placement `31644189`
+  (`300x250_1`) in an isolated sandboxed iframe document. The replaced Adcash
+  zone `12271226`, its component, and its static loader shell are removed.
   The deleted DAN-GTqJvgn78A4iTE9E is never reused. Mobile/tablet retains native
   320x50 DAN-BSqyibr7MQgFxk0p below the mobile chart, outside the dialog. Browser device signals own
   reporting; do not substitute mobile units for narrow desktop windows.

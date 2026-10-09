@@ -15,9 +15,11 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            'https://bauval.org/22/4c008a283dbf9b9394d7a3307914761b',
-            'width={160}',
-            'height={600}',
+            'id: "31574308"',
+            'key: "4c008a283dbf9b9394d7a3307914761b"',
+            'loaderSrc: "https://bauval.org/22/4c008a283dbf9b9394d7a3307914761b"',
+            'width: 160',
+            'height: 600',
             'sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"',
             '"(min-width: 1360px)"',
             "useDesktopAdVisibility",
@@ -32,23 +34,30 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         self.assertNotIn("DAN-BSqyibr7MQgFxk0p", banner)
         self.assertNotIn("public-adfit-banner.is-mobile", stylesheet)
 
-    def test_stock_chart_ad_preserves_native_size_and_device_identity(self) -> None:
-        banner = (PUBLIC_WEB / "src/app/KakaoAdFitChartBanner.tsx").read_text(encoding="utf-8")
+    def test_stock_chart_ad_uses_adsterra_on_desktop_and_adfit_on_mobile(self) -> None:
+        banner = (PUBLIC_WEB / "src/app/DetailAdBanner.tsx").read_text(encoding="utf-8")
         full_chart = (PUBLIC_WEB / "src/pages/public/PublicStockFullChartView.tsx").read_text(encoding="utf-8")
+        adsterra = (PUBLIC_WEB / "src/app/AdsterraBanner.tsx").read_text(encoding="utf-8")
         self.assertIn('HORIZONTAL_AD_UNITS[device]', banner)
         devices = (PUBLIC_WEB / "src/app/adFitDevice.ts").read_text(encoding="utf-8")
-        self.assertIn('ADCASH_RECTANGLE', banner)
-        adcash = (PUBLIC_WEB / "src/app/AdcashBanner.tsx").read_text(encoding="utf-8")
-        self.assertIn('id: "12271226", width: 300, height: 250', adcash)
-        ad_document = (PUBLIC_WEB / "public/ads/adcash-300x250.html").read_text(encoding="utf-8")
-        self.assertIn('https://acscdn.com/script/aclib.js', ad_document)
-        self.assertIn("zoneId: '12271226'", ad_document)
-        self.assertIn('id: "DAN-fXD8B0aG9OwvB1aY", width: 300, height: 250', devices)
+        self.assertIn('ADSTERRA_DETAIL_RECTANGLE', banner)
+        self.assertIn('<AdsterraDetailBanner />', banner)
+        for token in (
+            'id: "31644189"',
+            'key: "d98cfb7ed985d3b34d75cf5952772e3e"',
+            'loaderSrc: "https://bauval.org/22/d98cfb7ed985d3b34d75cf5952772e3e"',
+            'width: 300',
+            'height: 250',
+        ):
+            self.assertIn(token, adsterra)
+        self.assertFalse((PUBLIC_WEB / "src/app/AdcashBanner.tsx").exists())
+        self.assertFalse((PUBLIC_WEB / "public/ads/adcash-300x250.html").exists())
+        self.assertNotIn("DAN-fXD8B0aG9OwvB1aY", devices)
         self.assertIn('data-ad-onfail={callbackName}', banner)
         self.assertIn('if (device === "desktop" || !fits || !unit.id) return;', banner)
         self.assertNotIn('DAN-GTqJvgn78A4iTE9E', banner)
         self.assertIn('className="mobile-chart-bottom-ad"', full_chart)
-        self.assertGreater(full_chart.rindex('<KakaoAdFitChartBanner'), full_chart.index('id="stock-full-chart-rail-body"'))
+        self.assertGreater(full_chart.rindex('<DetailAdBanner'), full_chart.index('id="stock-full-chart-rail-body"'))
 
 
     def test_scanner_groups_filters_and_integrates_the_score_tab(self) -> None:

@@ -73,16 +73,15 @@ Five directional states are explanatory categories, not five fixed score knobs.
 Returned-but-alive and ended/unavailable states remain explicit. No recurring
 review schedule was authorized; the user clarified immediate review/improvement.
 
-## October 5 desktop advertising trial
+## October 10 desktop advertising state
 
 The desktop right rail (viewport >=1360px) now uses the approved Adsterra
-160x600 placement for kstockclock.com. On October 6, the PC chart's 300x250
-placement switches to Adcash Display zone 12271226; compact/list and mobile/tablet
-chart placements retain AdFit. Provider snippets run in their own iframe documents.
-Adcash needs `/ads/adcash-300x250.html` rather than `srcdoc` because its loader uses
-the document protocol. These same-origin frames separate globals, not security
-trust. No Adcash Autotag is embedded. See October 5/6 daily history for evidence
-and rollback.
+160x600 placement for kstockclock.com. The PC chart's 300x250 placement now uses
+the approved Adsterra placement 31644189, replacing Adcash Display zone 12271226;
+compact/list and mobile/tablet chart placements retain AdFit. Adsterra provider
+snippets run in sandboxed iframe documents so each placement keeps an independent
+global options object. The old Adcash component and static loader shell are removed.
+See October 10 daily history for the current evidence and rollback.
 
 ## October 4 five-year chart boundary
 
@@ -123,11 +122,11 @@ with analysis overlays initially off. Detail charts automatically load that stoc
 verified five-year history while retaining the initial recent viewport. Wheel/pinch
 can reach all loaded bars without a period selector; history arrival preserves the
 current view. Omit the redundant daily/bar-count and header close-date labels.
-Mobile has one bottom chart ad;
-desktop detail ads remain beneath the rail;
-new desktop 300x250 unit `DAN-fXD8B0aG9OwvB1aY` is registered and connected, while mobile
-retains its approved 320x50 device unit. Never resurrect the deleted rectangle
-ID. See `docs/daily_history/2026-10-04.md` for verification/publication status.
+Mobile has one bottom chart ad; desktop detail ads remain beneath the rail.
+Desktop uses Adsterra 300x250 placement `31644189`, while mobile retains its
+approved AdFit 320x50 device unit. Never resurrect the deleted AdFit rectangle
+ID or replaced Adcash zone. See `docs/daily_history/2026-10-10.md` for the current
+verification/publication status.
 
 ## September 21 chart static integration
 

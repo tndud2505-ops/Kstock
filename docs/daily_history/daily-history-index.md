@@ -1,7 +1,8 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-09
+Last updated: 2026-10-10
 
+- [2026-10-10 — compact scanner status and Adsterra detail placement](2026-10-10.md): Condensed scanner freshness copy and replaced the PC stock-detail Adcash 300×250 slot with the approved Adsterra placement while retaining the existing list rail and mobile AdFit unit.
 - [2026-10-09 — long-term market baseline and table alignment](2026-10-09.md): Removed the clipped desktop action column, aligned the four remaining candidate columns, and added the whole-candidate market baseline to industry and stock return comparisons.
 - [2026-10-08 — 점수 도움말·설정 및 산업군 UI](2026-10-08.md): 공통 도움말, 단계별 점수 근거, 적용·취소 설정과 산업군 그래프 개선. 최종 수정본 통합 배포 요청 및 검증 기록.
 - [2026-10-07 — public chart score release](2026-10-07.md): New chart/trend basis, five settings groups, independent chart-score column and final AWS/public publication receipts.
@@ -9,6 +10,8 @@ Last updated: 2026-10-09
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-10-10 — PC 상세차트 Adsterra 300×250](2026-10-10.md#pc-상세차트-adsterra-300250-전환): 승인된 상세 placement를 발급해 기존 Adcash 슬롯과 정적 로더를 제거하고, 목록 160×600 Adsterra 및 모바일/태블릿 AdFit은 유지했다.
 
 - [2026-10-09 — KSTOCK server storage retention](2026-10-09.md): Replaced
   multi-gigabyte full-history rollback clones with one verified shallow prior

@@ -33,9 +33,10 @@ existing objects are disconnected now and retained until rollback references exp
 - Desktop chart controls stay in one compact row. Do not restore a standalone
   candle-only toggle or chart-wide reset control.
 - Keep drawing undo/clear as drawing tools, not as chart-mode controls.
-- Use only the approved Kakao AdFit 300x250 detail unit
-  `DAN-GTqJvgn78A4iTE9E` in the information rail. Do not request a hidden
-  160x600 unit behind the chart, and remove the slot on no-fill.
+- Desktop stock details use the approved Adsterra 300x250 placement `31644189`
+  below the information rail. Mobile/tablet retains the approved Kakao AdFit
+  320x50 unit below the chart. Do not reuse the retired Adcash zone or deleted
+  AdFit rectangle, and do not request a hidden 160x600 unit behind the chart.
 - Do not restore repeated browser-setting, order, score/recommendation,
   return-methodology, raw ISO timestamp, or daily-session helper sentences.
 - These display rules do not change the objective short-sale v3 calculation or

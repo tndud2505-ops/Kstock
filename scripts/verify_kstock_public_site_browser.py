@@ -978,8 +978,6 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
             status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */"))
         context.route("**/bauval.org/**", lambda route: route.fulfill(
             status=200, content_type="application/javascript", body="/* Adsterra QA: no network ads */"))
-        context.route("**/acscdn.com/script/aclib.js", lambda route: route.fulfill(
-            status=200, content_type="application/javascript", body="window.aclib={runBanner:()=>{}};"))
         page = context.new_page()
         page.set_default_timeout(20_000)
         records = []
@@ -1003,13 +1001,13 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
                         [desktop] if width >= 728 else []))
                     if path != "/":
                         expected = ([mobile] if width >= 320 else []) if is_mobile else []
-                    adcash_chart = path != "/" and not is_mobile and width >= 300
-                    page.wait_for_function("expected => document.querySelectorAll('iframe[title=\"Adcash 광고\"]').length === expected", arg=int(adcash_chart))
-                    if adcash_chart:
-                        box = page.locator('iframe[title="Adcash 광고"]').bounding_box()
+                    adsterra_detail = path != "/" and not is_mobile and width >= 300
+                    page.wait_for_function("expected => document.querySelectorAll('iframe[title=\"Adsterra 상세 광고\"]').length === expected", arg=int(adsterra_detail))
+                    if adsterra_detail:
+                        box = page.locator('iframe[title="Adsterra 상세 광고"]').bounding_box()
                         usable = page.evaluate("document.documentElement.clientWidth")
                         if not box or abs(box["width"] - 300) > 1 or abs(box["height"] - 250) > 1 or box["x"] < -1 or box["x"] + box["width"] > usable + 1:
-                            raise RuntimeError(f"Adcash banner does not fit: {name}/{path}/{width}: {box}")
+                            raise RuntimeError(f"Adsterra detail banner does not fit: {name}/{path}/{width}: {box}")
                     page.wait_for_function("""expected => JSON.stringify([...document.querySelectorAll('ins.kakao_ad_area')]
                         .map(el => ['data-ad-unit','data-ad-width','data-ad-height'].map(key => el.getAttribute(key))))
                         === JSON.stringify(expected)""", arg=expected)
@@ -1026,7 +1024,7 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
                         usable = page.evaluate("document.documentElement.clientWidth")
                         if not box or abs(box["width"] - int(expected[0][1])) > 1 or box["x"] < -1 or box["x"] + box["width"] > usable + 1:
                             raise RuntimeError(f"AdFit creative does not fit: {name}/{path}/{width}: {box}")
-                    records.append({"path": path, "width": width, "units": expected, "adsterra_rail": desktop_rail, "adcash_chart": adcash_chart})
+                    records.append({"path": path, "width": width, "units": expected, "adsterra_rail": desktop_rail, "adsterra_detail": adsterra_detail})
                 # No-fill reclaims the actual layout space for either device bucket.
                 if page.locator("ins.kakao_ad_area").count():
                     page.evaluate("""() => { const el = document.querySelector('ins.kakao_ad_area');
