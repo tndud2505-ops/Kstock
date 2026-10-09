@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatPublicDataDateTime } from "../../api/publicDataMeta";
 import { PublicInfoHint } from "./ConditionInfoHint";
 import {
   DEFAULT_PATTERN_OPTIONS, PATTERN_GROUPS, PATTERN_LABELS, displayPatternDate, isStructureKind,
@@ -190,25 +191,41 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
   </details>;
 }
 
-export function PatternProgress({ scan }: { scan: PatternScanProgress }) {
-  return <section className="pattern-progress" aria-label="사전 분석 현황" data-ready={scan.ready} data-running={scan.running}>
-    <div role="status" aria-live="polite"><span>{scan.running ? "사전 분석 불러오는 중" : scan.ready ? `저장 분석 ${scan.total.toLocaleString()}종목 기준` : "사전 분석 자료 확인 필요"}</span>
-      {scan.firstDate && <PublicInfoHint label="차트 검색의 일봉 기준일" focusable={false}
-        detail="분석 대상 종목들의 마지막 일봉 날짜 범위입니다. 상단 ‘자료 갱신’ 시각과 다릅니다. 지연은 휴장일을 제외한 완료 거래일 기준이며, 종목별 거래 정지나 자료 누락으로 날짜가 다를 수 있습니다.">
-        <button type="button" className="pattern-date-help" data-public-info-trigger="true" aria-label="차트 검색의 일봉 기준일 도움말">
-          종목별 일봉 {displayPatternDate(scan.firstDate)}{scan.lastDate !== scan.firstDate ? ` ~ ${displayPatternDate(scan.lastDate)}` : ""} · 실시간 아님 <span aria-hidden="true">ⓘ</span>
-        </button>
-      </PublicInfoHint>}
-    </div>
-    {scan.message && <p role="alert">{scan.message}</p>}
-    {(scan.insufficient > 0 || scan.invalid > 0 || scan.errors > 0) && <p>봉 수 부족 {scan.insufficient.toLocaleString()} · 일봉 오류 {scan.invalid.toLocaleString()} · 불러오기 실패 {scan.errors.toLocaleString()}</p>}
-    {scan.expectedSession ? <p className={scan.stale > 0 || scan.future > 0 ? "pattern-stale" : undefined} role="status">
-      최신 완료 거래일 {displayPatternDate(scan.expectedSession)}
+export function PatternProgress({ scan, updatedAt, historyMissing = 0 }: { scan: PatternScanProgress; updatedAt?: string | null; historyMissing?: number }) {
+  const firstDate = displayPatternDate(scan.firstDate), lastDate = displayPatternDate(scan.lastDate);
+  const shortDate = (date: string) => firstDate.slice(0, 4) === lastDate.slice(0, 4) ? date.slice(5) : date;
+  const dateRange = scan.firstDate && scan.lastDate
+    ? `${shortDate(firstDate)}${scan.firstDate !== scan.lastDate ? `–${shortDate(lastDate)}` : ""}` : "";
+  const status = scan.running ? "불러오는 중" : !scan.ready || scan.message ? "자료 확인 필요"
+    : scan.future > 0 ? "기준일 확인 필요"
+    : !dateRange || !scan.expectedSession || scan.latestLag === null ? "최신성 확인 필요"
+    : scan.stale > 0 ? "자료 지연"
+    : scan.invalid > 0 || scan.insufficient > 0 || scan.errors > 0 || historyMissing > 0 ? "일부 자료 누락" : "";
+  const details = <div className="pattern-data-details">
+    <p>종목별 마지막 일봉 {scan.firstDate ? firstDate : "확인 불가"}{scan.lastDate && scan.lastDate !== scan.firstDate ? ` ~ ${lastDate}` : ""}. 실시간 시세가 아닙니다.</p>
+    <p>{scan.expectedSession ? `최신 완료 거래일 ${displayPatternDate(scan.expectedSession)}` : "거래일 달력 확인 불가 · 최신성 확인 필요"}
       {scan.latestLag !== null && scan.latestLag > 0 ? ` · 가장 최근 일봉도 ${scan.latestLag}거래일 지연` : ""}
       {scan.stale > 0 ? ` · ${scan.stale.toLocaleString()}종목 자료 지연` : ""}
-      {scan.future > 0 ? ` · ${scan.future.toLocaleString()}종목은 완료 거래일 이후 일봉 · 기준일 확인 필요` : ""}
-    </p> : scan.ready && <p>거래일 달력 확인 불가 · 최신성 확인 필요</p>}
-    {!scan.running && (!scan.ready || scan.errors > 0) && <button type="button" onClick={scan.resume}>사전 분석 다시 불러오기</button>}
+      {scan.future > 0 ? ` · ${scan.future.toLocaleString()}종목 기준일 확인 필요` : ""}</p>
+    {updatedAt && <p>자료 갱신 {formatPublicDataDateTime(updatedAt)} (한국시간). 가격 기준일과 다릅니다.</p>}
+    {(scan.insufficient > 0 || scan.invalid > 0 || scan.errors > 0 || historyMissing > 0) && <p>{[
+      scan.insufficient > 0 && `봉 수 부족 ${scan.insufficient.toLocaleString()}`,
+      scan.invalid > 0 && `일봉 오류 ${scan.invalid.toLocaleString()}`,
+      scan.errors > 0 && `불러오기 실패 ${scan.errors.toLocaleString()}`,
+      historyMissing > 0 && `선택 기간 자료 부족 ${historyMissing.toLocaleString()}종목`,
+    ].filter(Boolean).join(" · ")}</p>}
+    {scan.message && <p>{scan.message}</p>}
+  </div>;
+  return <section className="pattern-progress" aria-label="사전 분석 현황" data-ready={scan.ready} data-running={scan.running}>
+    <div role="status" aria-live="polite">
+      <PublicInfoHint label="일봉 기준일과 자료 상태" focusable={false} detail={details}>
+        <button type="button" className="pattern-date-help" data-public-info-trigger="true" aria-label="일봉 기준일과 자료 상태 자세히 보기">
+          {dateRange && <span>일봉 {dateRange}</span>}
+          {status && <span className={scan.running ? undefined : "pattern-stale"}>{dateRange ? " · " : ""}{status}</span>} <span aria-hidden="true">ⓘ</span>
+        </button>
+      </PublicInfoHint>
+    </div>
+    {!scan.running && (!scan.ready || scan.errors > 0) && <button type="button" onClick={scan.resume}>다시 불러오기</button>}
   </section>;
 }
 

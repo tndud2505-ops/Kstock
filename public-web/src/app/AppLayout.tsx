@@ -260,7 +260,7 @@ export function AppLayout() {
           </Link>
           {mobilePageTitle ? <h1 className="public-mobile-page-heading">{mobilePageTitle}</h1> : null}
           <div className="brand-page-summary" ref={setSummaryTarget} aria-live="polite" />
-          {recentDataAt ? (
+          {recentDataAt && !isScannerRoute ? (
             <PublicInfoHint label="자료 갱신 시각" focusable={false}
               detail={`공개 자료의 최근 갱신 시각은 ${formatPublicDataDateTime(recentDataAt)} (한국시간)입니다. 가격 기준일과 다릅니다. 실제 일봉 날짜는 검색 결과의 ‘종목별 일봉’에서 확인하세요. 실시간 시세가 아닙니다.`}>
               <button type="button" className="brand-recent-data" data-public-info-trigger="true"

@@ -39,10 +39,12 @@
 .pattern-help-body p { margin: 8px 0; font-size: 13px; line-height: 1.65; color: var(--muted); }
 .pattern-source-links { display: grid; gap: 8px; margin: 12px 0; font-size: 13px; }
 .pattern-source-links a { color: var(--info); overflow-wrap: anywhere; }
-.pattern-progress { margin: 0; padding: 0; min-width: 0; }
-.pattern-progress [role="status"] { display: flex; align-items: baseline; justify-content: flex-end; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 400; }
+.pattern-progress { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 0; min-width: 0; }
+.pattern-progress [role="status"] { font-size: inherit; font-weight: 400; }
 .pattern-date-help { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: help; line-height: 1.6; }
 .pattern-date-help:focus-visible { outline: 2px solid var(--info); outline-offset: 3px; }
+.pattern-data-details { display: grid; gap: 8px; }
+.pattern-data-details p { margin: 0; }
 .pattern-progress p { font-size: 12px; line-height: 1.6; color: var(--muted); margin: 6px 0; }
 .pattern-progress .pattern-stale, .pattern-inspector .pattern-stale { color: var(--warning); font-weight: 600; }
 .pattern-result { display: grid; gap: 3px; font-size: 12px; line-height: 1.4; }

@@ -1365,10 +1365,7 @@ export function ScannerPage() {
                 <SignalSnapshotStrip rows={filteredRows} snapshotMeta={snapshotMeta} />
               ) : null}
               </div>
-              {!snapshotQuery.isLoading ? <PatternProgress scan={patternScan} /> : null}
-              {historySearchActive && patternScan.running ? <span role="status">검색 기간 자료 불러오는 중…</span> : null}
-              {historySearchActive && patternScan.message ? <span role="status">{patternScan.message}</span> : null}
-              {missingHistoryCount > 0 && <PublicInfoHint label="자료 부족" detail="전체 공개 종목 중 선택한 계산 기간·충족 기간의 값이 일부 없는 종목 수입니다. 확인된 날짜만 판정하며, 누락된 값은 0이나 추정값으로 대체하지 않습니다."><span>기간 자료 부족 {formatInteger(missingHistoryCount)}종목 ⓘ</span></PublicInfoHint>}
+              {!snapshotQuery.isLoading ? <PatternProgress scan={patternScan} updatedAt={snapshotMeta?.scanned_at} historyMissing={missingHistoryCount} /> : null}
             </div>
           )}
           notices={hasDataConnectionIssue && !hasModelDataIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
