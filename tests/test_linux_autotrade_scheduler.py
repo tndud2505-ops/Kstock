@@ -83,6 +83,14 @@ def test_guarded_deploy_publication_recovery_uses_only_bounded_completed_collect
     with unittest.TestCase().assertRaisesRegex(RuntimeError, "sealed source"):
         recovery.recover(tmp_path, **fresh_args)
     assert len(calls) == 2
+    sealed_source.write_text(commit, encoding="utf-8")
+    scheduler_token = token.replace("T000000Z", "T000010Z")
+    for name in ("linux_autotrade.paused", "linux_autotrade.paused.deploy-owned"):
+        (temporary / name).write_bytes((scheduler_token + "\n").encode())
+    recovery._validate_fresh_handoff(tmp_path, token, commit)
+    (temporary / "linux_autotrade.paused.deploy-owned").write_bytes((token + "\n").encode())
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, "owned full handoff fences"):
+        recovery._validate_fresh_handoff(tmp_path, token, commit)
 
 
 def _args(root: Path) -> Namespace:

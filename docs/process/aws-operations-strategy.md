@@ -1060,6 +1060,11 @@ positions). Do not reuse quiescent prebuild health rules after starting the
 monitor or demand an old failed public receipt succeed before repairing it.
 Other services must be healthy; normal scheduler health and all final gates
 are still required after the new receipt. The option runs
+with distinct source-transition and scheduler-fence nonces: both must bind to
+the exact target source, and the scheduler pause/owner pair must match exactly.
+Guarded monitoring legitimately releases/reclaims the scheduler fence with a
+new nonce; timestamp equality with the parent handoff is not an identity gate.
+It runs
 one fresh canonical public pipeline behind BUY fences before anomaly/audit
 release gates, and disables completed-collection reuse for that run. It selects
 the scheduler's existing event identity, writes a real newer event receipt, and

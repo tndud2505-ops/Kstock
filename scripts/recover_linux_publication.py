@@ -23,12 +23,20 @@ def _validate_fresh_handoff(project_root: Path, token: str, source_commit: str) 
         rf"kstock-deploy-pause-v1:{source_commit}:[0-9]{{8}}T[0-9]{{6}}Z", token
     ):
         raise RuntimeError("fresh collection requires the current full handoff identity")
+    pause_bytes = None
     for name in ("linux_autotrade.paused", "linux_autotrade.paused.deploy-owned"):
         path = project_root / "tmp" / name
-        if path.is_symlink() or not path.is_file() or path.read_bytes() not in (
-            token.encode(), (token + "\n").encode(),
-        ):
+        if path.is_symlink() or not path.is_file():
             raise RuntimeError("fresh collection requires matching owned full handoff fences")
+        observed = path.read_bytes()
+        # Starting guarded monitoring releases/reclaims the scheduler fence
+        # with its own nonce. Keep exact pair ownership and source identity,
+        # not equality with the parent's different source-transition nonce.
+        if not re.fullmatch(
+            rf"kstock-deploy-pause-v1:{source_commit}:[0-9]{{8}}T[0-9]{{6}}Z\n?".encode(), observed
+        ) or (pause_bytes is not None and observed != pause_bytes):
+            raise RuntimeError("fresh collection requires matching owned full handoff fences")
+        pause_bytes = observed
     if not SEALED_SOURCE_PATH.is_file() or SEALED_SOURCE_PATH.read_text().strip() != source_commit:
         raise RuntimeError("fresh collection sealed source differs from the full handoff")
 
