@@ -43,6 +43,12 @@ if [[ -n "$LIVE_REQUIREMENT" && "$LIVE_REQUIREMENT" != "--require-live-orders" ]
   echo "Unknown option: $LIVE_REQUIREMENT" >&2
   exit 2
 fi
+refresh_public_data="${KSTOCK_DEPLOY_REFRESH_PUBLIC_DATA:-0}"
+if [[ "$refresh_public_data" != "0" && "$refresh_public_data" != "1" ]] \
+  || [[ "$refresh_public_data" == "1" && "$MODE" != "full" ]]; then
+  echo "Fresh public collection requires an explicit full source handoff." >&2
+  exit 2
+fi
 
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
@@ -1444,7 +1450,7 @@ if state.get("is_engine_active") is False and str(
 ).upper() == "STOPPED":
     print(json.dumps({"ok": True, "engine_state": "STOPPED"}))
     raise SystemExit(0)
-if state.get("is_engine_active") is True:
+if state.get("is_engine_active") is True or str(state.get("engine_state") or "").upper() == "ERROR":
     try:
         request(
             "/api/autotrade/stop",
@@ -1727,6 +1733,8 @@ from pathlib import Path
 from domains.execution.order_store_infra import OrderStore
 
 phase, report_name, control_name, orders_name, journal_name, env_name, output_name = sys.argv[1:]
+if phase not in {"pre", "post", "rollback", "recovery-before", "recovery-after"}:
+    raise SystemExit("unknown private receipt phase")
 KST = timezone(timedelta(hours=9))
 session_date = datetime.now(KST).date().isoformat()
 
@@ -1826,7 +1834,13 @@ if not str(auth.get("resolved_account_no") or "").strip():
     raise SystemExit("handoff receipt is missing the resolved account identity")
 if not (
     state.get("is_engine_active") is False
-    and str(state.get("engine_state") or "").upper() == "STOPPED"
+    and (
+        str(state.get("engine_state") or "").upper() == "STOPPED"
+        or (
+            phase == "recovery-before"
+            and str(state.get("engine_state") or "").upper() == "ERROR"
+        )
+    )
     and state.get("cycle_stalled") is not True
     and state.get("new_buys_paused") is True
 ):
@@ -1873,8 +1887,12 @@ if not isinstance(holdings_rows, list):
 # canonical OrderStore transition rules before inspecting local pending rows so
 # a filled order cannot survive the handoff only because its old cache row was
 # still SUBMITTED/fill_pending.
-order_store = OrderStore(orders_name)
-order_store.apply_order_history(order_history)
+# Recovery account_prepare already reconciles in the API owner process. Its
+# receipt is read-only: never introduce a second OrderStore writer while that
+# API remains running. Ordinary handoff keeps its existing transition path.
+if phase not in {"recovery-before", "recovery-after"}:
+    order_store = OrderStore(orders_name)
+    order_store.apply_order_history(order_history)
 orders_payload = load_json(orders_name) if Path(orders_name).is_file() else {"orders": []}
 rows = orders_payload.get("orders")
 if not isinstance(rows, list):
@@ -2054,6 +2072,8 @@ if holdings_count != len(holdings):
 receipt = {
     "schema": "kstock.private-handoff.v1",
     "phase": phase,
+    "engine_state": str(state.get("engine_state") or "").upper(),
+    "observed_at": datetime.now(KST).isoformat(),
     "session_date": session_date,
     "account_fingerprint": account_fingerprint,
     "holdings_count": holdings_count,
@@ -3707,6 +3727,37 @@ if [[ "$private_scope" -eq 1 ]]; then
     else
       ensure_guarded_position_monitoring >>"$LOG_PATH" 2>&1
     fi
+  fi
+  if [[ "$refresh_public_data" == "1" ]]; then
+    # Explicit recovery only, never an automatic conversion of a failed
+    # collection into a long deploy. Four target images and exact private
+    # reconciliation have passed; existing BUY fences remain engaged.
+    [[ "$source_handoff_marker_owned" -eq 1 && "$SCOPE" == "all" ]]
+    transient_pause_owned_by_deploy
+    verify_prebuild_runtime_coherence >>"$LOG_PATH" 2>&1
+    for service in public-api trading-api morning-pipeline trading-scheduler; do
+      fresh_container_id="$(compose_service_container_id "$service")"
+      [[ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$fresh_container_id")" == "$deployed_commit" ]]
+      [[ "$(docker exec -i "$fresh_container_id" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")" == "$deployed_commit" ]]
+      [[ "$(docker inspect --format '{{.State.Health.Status}}' "$fresh_container_id")" == "healthy" ]]
+    done
+    if ! docker compose exec -T \
+        -e KIWOM_REST_LIVE_ORDERS=0 -e KIWOM_GATEWAY_ENABLE_LIVE_ORDERS=0 \
+        -e KIWOOM_REST_TRADING_LIVE_ORDERS=0 -e KIWOM_LINUX_AUTOTRADE_ENABLED=0 \
+        -e KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE=0 morning-pipeline \
+        python scripts/recover_linux_publication.py --project-root /app --fresh-collection \
+        --handoff-token "$KSTOCK_SOURCE_HANDOFF_TOKEN" --source-commit "$deployed_commit" \
+        >>"$LOG_PATH" 2>&1; then
+      echo "deploy=failed phase=fresh-public-collection log=$LOG_PATH" >&2
+      exit 1
+    fi
+    # The existing scheduler constructor adopts its newer matching event
+    # receipt. Never hand-write its success status or heartbeat.
+    morning_container_id="$(compose_service_container_id morning-pipeline)"
+    docker restart "$morning_container_id" >>"$LOG_PATH" 2>&1
+    docker compose up -d --no-build --wait morning-pipeline >>"$LOG_PATH" 2>&1
+    [[ "$(compose_service_container_id morning-pipeline)" == "$morning_container_id" ]]
+    verify_shared_public_network_namespace >>"$LOG_PATH" 2>&1
   fi
   runtime_scan_path="$PROJECT_ROOT/cache/latest_scan.json"
   if [[ -f "$runtime_scan_path" ]]; then

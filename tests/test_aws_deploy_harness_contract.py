@@ -2509,6 +2509,25 @@ exit 137
             self.assertEqual(payload["working_orders"], [])
             self.assertEqual(payload["local_pending"], [])
 
+            # A current recovery baseline may truthfully observe inactive ERROR;
+            # ordinary deploy/rollback and recovery-after remain STOPPED-only.
+            recovery_control = dict(control_payload, engine_state="ERROR")
+            control.write_text(json.dumps(recovery_control), encoding="utf-8")
+            for phase, accepted in (("pre", False), ("post", False), ("rollback", False),
+                                    ("recovery-before", True), ("recovery-after", False)):
+                with self.subTest(recovery_phase=phase):
+                    recovered = subprocess.run(
+                        [sys.executable, "-c", python_source, phase, str(report), str(control),
+                         str(orders), str(journal), str(env), str(receipt)],
+                        capture_output=True, text=True, encoding="utf-8", check=False,
+                    )
+                    self.assertEqual(recovered.returncode == 0, accepted, recovered.stderr)
+                    if accepted:
+                        recovery_payload = json.loads(receipt.read_text(encoding="utf-8"))
+                        self.assertEqual(recovery_payload["engine_state"], "ERROR")
+                        self.assertEqual(recovery_payload["phase"], "recovery-before")
+            control.write_text(json.dumps(control_payload), encoding="utf-8")
+
             # HTTP success and empty arrays must not turn an incomplete
             # broker snapshot into a valid empty-account handoff receipt.
             original_report = report.read_text(encoding="utf-8")
@@ -2861,6 +2880,61 @@ exit 137
             "systemctl restart apt-daily.timer apt-daily-upgrade.timer",
             installer,
         )
+
+
+from scripts.recover_aws_failed_handoff import IDENTITY_FIELDS, OFFLINE_STOP, compare_receipts, embedded_python, key_values
+
+
+class FailedHandoffRecoveryTests(unittest.TestCase):
+    def test_recovery_extracts_real_redirected_control_and_nested_receipt_scripts(self) -> None:
+        harness = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        for function in ("capture_private_handoff_control_state", "capture_private_handoff_receipt"):
+            with self.subTest(function=function):
+                source = embedded_python(harness, function)
+                compile(source, function, "exec")
+                self.assertIn("import json", source)
+        receipt = embedded_python(harness, "capture_private_handoff_receipt")
+        self.assertIn('"holdings": holdings', receipt)
+        self.assertIn("os.replace(temporary, output)", receipt)
+
+    def test_explicit_fresh_public_collection_keeps_normal_private_gates(self) -> None:
+        harness = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        source = (ROOT / "scripts/run_aws_source_handoff.sh").read_text(encoding="utf-8")
+        self.assertIn("--refresh-public-data requires full mode", source)
+        self.assertIn('KSTOCK_DEPLOY_REFRESH_PUBLIC_DATA="$REFRESH_PUBLIC_DATA"', source)
+        fresh = harness.index("python scripts/recover_linux_publication.py --project-root /app --fresh-collection")
+        self.assertLess(harness.index("compare_private_handoff_receipts >>"), fresh)
+        self.assertLess(fresh, harness.index("deploy=failed phase=verify-anomaly-v2"))
+        self.assertLess(fresh, harness.index("deploy=failed phase=paused-live-audit"))
+        self.assertIn("KIWOOM_REST_TRADING_LIVE_ORDERS=0", harness[fresh - 400:fresh])
+
+    def test_current_recovery_preserves_every_private_identity(self) -> None:
+        before = dict.fromkeys(IDENTITY_FIELDS, "identity")
+        before.update(phase="recovery-before", engine_state="ERROR")
+        after = dict(before, phase="recovery-after", engine_state="STOPPED")
+        compare_receipts(before, after)
+        for field in (*IDENTITY_FIELDS, "phase", "engine_state"):
+            with self.subTest(field=field):
+                with self.assertRaises(RuntimeError):
+                    compare_receipts(before, dict(after, **{field: "changed"}))
+        with self.assertRaises(RuntimeError):
+            compare_receipts(dict(before, phase="pre"), after)
+
+    def test_marker_identity_rejects_duplicate_fields(self) -> None:
+        self.assertEqual(key_values(b"status=retry_required\n"), {"status": "retry_required"})
+        with self.assertRaises(RuntimeError):
+            key_values(b"status=retry_required\nstatus=ok\n")
+        with self.assertRaises(RuntimeError):
+            key_values(b"broken\n")
+
+    def test_offline_stop_uses_canonical_transition_not_an_order_or_state_override(self) -> None:
+        self.assertIn("service.stop()", OFFLINE_STOP)
+        self.assertNotIn("place_buy", OFFLINE_STOP)
+        self.assertNotIn("place_sell", OFFLINE_STOP)
+        self.assertNotIn("cancel_order", OFFLINE_STOP)
+        self.assertNotIn("'engine_state': 'STOPPED'", OFFLINE_STOP)
+        self.assertIn("last_cycle_error", OFFLINE_STOP)
+
 
 
 if __name__ == "__main__":

@@ -13465,7 +13465,10 @@ class WebShellService:
 
         state = self.state_store.load()
         current_engine_state = str(state.get("engine_state", "STOPPED")).upper()
-        if not self._is_engine_active_state(current_engine_state):
+        # ERROR is inactive, but an explicit stop must still run the canonical
+        # stop transition so deployment can confirm quiescence. Keep the error
+        # evidence; stopping does not cancel or submit broker orders.
+        if not self._is_engine_active_state(current_engine_state) and current_engine_state != "ERROR":
             append_jsonl_debug(
                 "autotrade_loop",
                 "stop_request_ignored",

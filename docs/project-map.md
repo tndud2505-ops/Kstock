@@ -92,6 +92,9 @@ type, read the listed docs, then inspect only the relevant code paths.
   evidence remains in logs; quick private deployment retains the same
   credential, exact-commit, pause, account-reconciliation, and final-audit
   safety gates.
+  `scripts/recover_aws_failed_handoff.py` handles only the fenced early failure
+  with a missing pre-receipt; it establishes a new current-state comparison,
+  preserves historical failure evidence and never releases BUY fences.
   Public collection and deployment stay in the morning/post-close orchestrator.
   The independent trading scheduler owns exact private clocks so a multi-hour
   collection cannot delay the 08:20 runtime-parameter profile, 09:01 long-term,

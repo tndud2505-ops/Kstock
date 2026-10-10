@@ -1016,6 +1016,51 @@ move a long-running service's mutable tag. The systemd unit performs its marker
 check and `compose up --no-build` while holding the same lock, and stopping the
 boot/reconcile unit does not tear down running containers.
 
+### Early handoff failure without a pre-receipt
+
+An inactive `ERROR` is not a confirmed stopped engine. Explicit API stop now
+performs the canonical STOPPED transition for ERROR while retaining the cycle
+error; it never submits or cancels broker orders. Ordinary handoff and rollback
+still require a real STOPPED receipt. If quiescence failed before the historical
+pre-receipt was captured, do not invent that receipt or remove failure markers.
+
+`scripts/recover_aws_failed_handoff.py` is the narrow current-state recovery for
+`rollback_exact_reconcile` with a missing historical pre-receipt. Run the reviewed
+script and validator from an owner-only sealed staging directory, with the
+explicit project root and validator SHA-256. Its default is preflight;
+`--execute` is the actual recovery. It holds both deployment/recreation locks,
+checks prior image/tag/source/configuration identity, disabled activation timer,
+owned full scheduler pause and durable/API BUY fences. Fresh account preparation
+reconciles in the API process; recovery receipt validation is read-only. It
+stops the API before calling the canonical execution stop in the exact old
+image, isolated with no network. It restarts the same old containers and compares
+new before/after account, holdings, pending identities and journal watermark.
+It preserves error evidence and archives the original markers only after those
+checks; it does not release BUY fences or claim the old rollback instant was
+proven. Failures retain fences and failure evidence, and never restart the
+scheduler against an unverified API.
+
+The ordinary four-service source handoff can then resume with
+`--resume-owned-full-brakes --require-live-orders`. For this user-authorized
+data repair, additionally use `--refresh-public-data`. This full-only explicit
+option verifies the owning handoff and four exact healthy target images, runs
+one fresh canonical public pipeline behind BUY fences before anomaly/audit
+release gates, and disables completed-collection reuse for that run. It selects
+the scheduler's existing event identity, writes a real newer event receipt, and
+restarts only that same morning scheduler so its existing constructor adopts
+the completed result. It never edits global scheduler success/heartbeat data.
+Default full deployment still only attempts bounded publication resume; it
+does not automatically turn a failed collection into a long deployment job.
+
+Public publication is read-only and has its own source, integrity, accepted-
+subset and browser checks. Its successful receipt may precede final private
+activation. If a later private gate fails, retain/restore the fenced private
+runtime and report partial completion; do not call the entire deployment
+successful from the public receipt or fabricate a rollback of public content.
+The existing coherent public release remains available while private recovery
+continues. Full completion requires the source-handoff postcheck and private
+final audit in addition to the actual Pages receipt.
+
 When `quick private` inherits an old stage-owned scheduler pause, it releases only that provenance-matched pause long enough to complete a current engine monitoring cycle behind the API and durable BUY brakes, then reclaims it. After all audits it removes the durable brake, releases the scheduler pause, and releases the API BUY pause last. A manual pause never follows this path.
 
 `stage-only` rebuilds and force-recreates all four Python runtimes because the

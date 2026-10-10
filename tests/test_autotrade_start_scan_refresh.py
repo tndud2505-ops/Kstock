@@ -2873,27 +2873,32 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             def list_pending(self, limit: int) -> list[dict]:
                 return []
 
-        service = object.__new__(web_shell_service.WebShellService)
-        service.state_store = _MemoryStateStore({"engine_state": "RUNNING", "mode": "real"})
-        service.execution_service = _Execution()
-        service.order_store = _Orders()
-        service.get_autotrade_state = lambda: self.fail(
-            "stop receipt must not build the heavyweight full autotrade state"
-        )
+        for engine_state in ("RUNNING", "ERROR"):
+            with self.subTest(engine_state=engine_state):
+                service = object.__new__(web_shell_service.WebShellService)
+                service.state_store = _MemoryStateStore(
+                    {"engine_state": engine_state, "mode": "real", "last_cycle_error": "retained evidence"}
+                )
+                service.execution_service = _Execution()
+                service.order_store = _Orders()
+                service.get_autotrade_state = lambda: self.fail(
+                    "stop receipt must not build the heavyweight full autotrade state"
+                )
 
-        result = web_shell_service.WebShellService.stop_autotrade(
-            service,
-            source="discord_autotrade_ops",
-            reason="discord_stop_command",
-        )
+                result = web_shell_service.WebShellService.stop_autotrade(
+                    service,
+                    source="discord_autotrade_ops",
+                    reason="discord_stop_command",
+                )
 
-        self.assertTrue(service.execution_service.stopped)
-        self.assertEqual(result["engine_state"], "STOPPING")
-        self.assertEqual(result["stop_requested_source"], "discord_autotrade_ops")
-        self.assertEqual(result["stop_requested_reason"], "discord_stop_command")
-        self.assertIsNotNone(result["stop_requested_at"])
-        self.assertFalse(result["is_engine_active"])
-        self.assertEqual(result["pending_orders_count"], 0)
+                self.assertTrue(service.execution_service.stopped)
+                self.assertEqual(result["engine_state"], "STOPPING")
+                self.assertEqual(result["stop_requested_source"], "discord_autotrade_ops")
+                self.assertEqual(result["stop_requested_reason"], "discord_stop_command")
+                self.assertIsNotNone(result["stop_requested_at"])
+                self.assertFalse(result["is_engine_active"])
+                self.assertEqual(result["pending_orders_count"], 0)
+                self.assertEqual(service.state_store.load()["last_cycle_error"], "retained evidence")
 
     def test_start_autotrade_rejects_concurrent_start_request(self) -> None:
         class _Execution:

@@ -12,6 +12,7 @@ RESUME_OWNED_FULL_BRAKES=0
 ALLOW_DEGRADED_PUBLIC_SCHEDULER=0
 RECOVER_STOPPED_PRIVATE=0
 NO_AUTO_ACTIVATE=0
+REFRESH_PUBLIC_DATA=0
 
 if [[ -z "$BUNDLE_PATH" || -z "$TARGET_REF" ]]; then
   echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--restage-owned-stage-brakes] [--resume-owned-full-brakes] [--allow-degraded-public-scheduler] [--recover-stopped-private]" >&2
@@ -47,12 +48,19 @@ for option in "${@:4}"; do
     --no-auto-activate)
       NO_AUTO_ACTIVATE=1
       ;;
+    --refresh-public-data)
+      REFRESH_PUBLIC_DATA=1
+      ;;
     *)
       echo "Unknown option: $option" >&2
       exit 2
       ;;
   esac
 done
+if [[ "$REFRESH_PUBLIC_DATA" -eq 1 && "$MODE" != "full" ]]; then
+  echo "--refresh-public-data requires full mode." >&2
+  exit 2
+fi
 if [[ "$NO_AUTO_ACTIVATE" -eq 1 && "$MODE" != "stage-only" ]]; then
   echo "--no-auto-activate requires stage-only mode." >&2
   exit 2
@@ -1080,6 +1088,7 @@ git checkout --quiet "$production_branch"
 
 if [[ "$MODE" == "full" ]]; then
   KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR="$handoff_dir" \
+    KSTOCK_DEPLOY_REFRESH_PUBLIC_DATA="$REFRESH_PUBLIC_DATA" \
     ./scripts/run_aws_deploy_harness.sh full "$LIVE_REQUIREMENT"
 else
   stage_options=()

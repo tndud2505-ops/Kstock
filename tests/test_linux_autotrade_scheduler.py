@@ -55,6 +55,34 @@ def test_guarded_deploy_publication_recovery_uses_only_bounded_completed_collect
         status_path.write_text(json.dumps({**prior, **override}), encoding="utf-8")
         assert recovery.recover(tmp_path)
     assert len(calls) == 1
+    # An explicit operator full-deploy request may collect afresh. It does not
+    # silently reuse the failed collection or forge scheduler health/markers.
+    scheduler_status = temporary / "linux_orchestrator.last.json"
+    scheduler_status.write_text(json.dumps({"last_pipeline": {"event": "morning", "ok": False}}), encoding="utf-8")
+    commit = "a" * 40
+    token = f"kstock-deploy-pause-v1:{commit}:20261011T000000Z"
+    sealed_source = tmp_path / "sealed-source"
+    sealed_source.write_text(commit, encoding="utf-8")
+    monkeypatch.setattr(recovery, "SEALED_SOURCE_PATH", sealed_source)
+    fresh_args = {"fresh_collection": True, "handoff_token": token, "source_commit": commit}
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, "owned full handoff fences"):
+        recovery.recover(tmp_path, **fresh_args)
+    for name in ("linux_autotrade.paused", "linux_autotrade.paused.deploy-owned"):
+        (temporary / name).write_bytes((token + "\n").encode())
+    assert recovery.recover(tmp_path, **fresh_args)
+    assert len(calls) == 2
+    assert calls[-1]["force_fresh_collection"] is True
+    assert calls[-1]["event"] == "morning" and calls[-1]["status_path"] == status_path
+    scheduler_status.write_text(json.dumps({"last_pipeline": {"event": "foreign"}}), encoding="utf-8")
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, "canonical scheduler event"):
+        recovery.recover(tmp_path, **fresh_args)
+    assert len(calls) == 2
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, "handoff identity"):
+        recovery.recover(tmp_path, **{**fresh_args, "handoff_token": token.replace("deploy-pause", "stage-only-pause")})
+    sealed_source.write_text("b" * 40, encoding="utf-8")
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, "sealed source"):
+        recovery.recover(tmp_path, **fresh_args)
+    assert len(calls) == 2
 
 
 def _args(root: Path) -> Namespace:

@@ -592,9 +592,10 @@ def _run_pipeline(
     deployment_mode: str,
     skip_deploy: bool,
     event: str = "manual",
+    force_fresh_collection: bool = False,
 ) -> tuple[bool, dict[str, Any]]:
     previous_status = _json_load(status_path) or {}
-    resume_after_collection = _can_resume_publication(previous_status, event)
+    resume_after_collection = not force_fresh_collection and _can_resume_publication(previous_status, event)
     resume_evidence_path = status_path.with_suffix(".resume.json")
     if resume_after_collection:
         _write_json_atomic(resume_evidence_path, previous_status)

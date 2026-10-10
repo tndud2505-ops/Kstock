@@ -1,5 +1,22 @@
 # KIWOM AI Context
 
+## October11 — explicit early-handoff recovery and fresh public collection
+
+The October10 full handoff stopped before a private pre-receipt could exist:
+the old API ignored stop requests in inactive `ERROR`. Explicit stop now calls
+the canonical engine transition for ERROR without submitting/cancelling orders
+or erasing the original cycle error. `recover_aws_failed_handoff.py` verifies
+the restored old source/images/configuration and owned fences, then compares a
+NEW recovery-before ERROR receipt to a recovery-after STOPPED receipt. It never
+reconstructs the missing historical pre-receipt; original failure markers are
+archived only after exact current reconciliation, and BUY fences remain held.
+Full source handoff may explicitly use `--refresh-public-data` to collect and
+publish new evidence before its normal release gates. The existing pipeline
+locks, source guard, public seal/QA and private final audit remain mandatory.
+Public publication and private activation have separate receipts: a successful
+public release alone is not proof of private completion. See October11 history
+and the AWS operations guide; actual completion is established by run receipts.
+
 ## October10 operational recovery — candidate contract
 
 The user authorized finishing guarded server recovery and actual publication.
