@@ -614,7 +614,7 @@ def _validate_anomaly(
     collected = int(_finite_number(snapshot.get("collected_count"), "anomaly.collected_count"))
     excluded = int(_finite_number(snapshot.get("excluded_count"), "anomaly.excluded_count"))
     coverage_ratio = collected / universe if universe else 0.0
-    if collected <= 0 or excluded < 0 or collected + excluded != universe:
+    if collected < 0 or excluded < 0 or collected + excluded != universe:
         raise QualityError("anomaly coverage/reconciliation failed")
     if minimum_coverage_ratio > 0 and coverage_ratio + 1e-12 < minimum_coverage_ratio:
         raise QualityError(
@@ -652,7 +652,7 @@ def _validate_anomaly(
         rows = payload.get(name)
         if not isinstance(rows, list):
             raise QualityError(f"anomaly {name} must be a list")
-        if not rows:
+        if not rows and not (name == "short_pressure" and collected == 0):
             raise QualityError(f"anomaly {name} is empty")
         for index, row in enumerate(rows):
             if not isinstance(row, dict) or not CODE_RE.fullmatch(str(row.get("code") or "")):
@@ -843,6 +843,8 @@ def _validate_anomaly(
             raise QualityError("anomaly risk_pressure contains duplicate codes")
         if is_full_risk and (len(risk_codes) != expected_universe_count or set(risk_codes) != expected_codes):
             raise QualityError("anomaly risk_pressure does not match the common scanner universe")
+        if is_full_risk and sum(row.get("short_component_status") == "observed" for row in risk_rows) != collected:
+            raise QualityError("anomaly collected count does not match observed risk rows")
     return warnings
 
 

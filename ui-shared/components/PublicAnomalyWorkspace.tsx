@@ -195,13 +195,13 @@ function mergeRiskRows(
       risk_policy_version: risk?.risk_policy_version ?? signal?.anomaly_risk_scoring_version ?? "short-loan-composite-risk-v1",
       status: shortObserved
         ? (loanObserved ? "공매도·대차 집계" : "공매도 집계")
-        : "공매도 미집계",
+        : "공매도 자료 없음",
     } satisfies PublicAnomalyRiskRow;
   });
 }
 
 function dataStatus(row: PublicAnomalyRiskRow) {
-  if (row.short_component_status !== "observed") return "공매도 미집계";
+  if (row.short_component_status !== "observed") return "공매도 자료 없음";
   if (row.loan_component_status === "observed") return "공매도·대차 5일";
   if (hasNumber(row.loan_balance)) return "공매도·대차 잔고";
   return "공매도";
@@ -489,6 +489,9 @@ export function PublicAnomalyWorkspace({
   const visibleRows = rankedRows.slice(pageIndex * ANOMALY_PAGE_SIZE, (pageIndex + 1) * ANOMALY_PAGE_SIZE);
   const riskScoreAvailableCount = mergedRows.filter((row) => riskMetrics(row, displaySettings).riskScore !== null).length;
   const observedShortCount = mergedRows.filter((row) => row.short_component_status === "observed").length;
+  const collectionLabel = summary
+    ? `공매도 수집 ${summary.snapshot.collected_count.toLocaleString("ko-KR")} / ${summary.snapshot.universe_count.toLocaleString("ko-KR")}종목`
+    : "공매도 수집 수 확인 불가";
 
   useEffect(() => {
     const syncSharedParameterSettings = () => {
@@ -697,7 +700,7 @@ export function PublicAnomalyWorkspace({
             <PublicInfoHint label="위험점수·추천 감점" detail={riskScoreHelp}>ⓘ</PublicInfoHint>
             <span className="mobile-list-sort-state">{normalizedMaxPenalty <= 0 ? "감점 미적용" : `감점 최대 ${formatNumber(normalizedMaxPenalty, 1)}점`}</span>
           </div>}
-          meta={<span>공매도 검색 결과 {rankedRows.length.toLocaleString("ko-KR")}종목</span>}
+          meta={<span className="anomaly-collection-meta">{collectionLabel}</span>}
         />
       ) : (
         <>
@@ -749,6 +752,7 @@ export function PublicAnomalyWorkspace({
               </button>
             </div>
           </div>
+          <div className="cell-subtle">{collectionLabel}</div>
         </>
       )}
 
@@ -790,7 +794,7 @@ export function PublicAnomalyWorkspace({
                     <td className="is-sticky-stock"><StockIdentity code={row.code} name={row.name} renderLink={renderStockLink} showCode={!publicControls} /></td>
                     <td className={`is-numeric is-emphasis is-sticky-score anomaly-score-cell${riskScore === null ? " is-unavailable" : ""}`}>
                       <strong>{riskScoreLabel(riskScore)}</strong>
-                      <span>{penaltyLabel(penalty, normalizedMaxPenalty)}</span>
+                      <span>{row.short_component_status === "missing" ? "공매도 자료 없음" : penaltyLabel(penalty, normalizedMaxPenalty)}</span>
                     </td>
                     <td className="is-numeric anomaly-metric-cell"><strong>{percentLabel(row.short_trade_ratio, 2)}</strong><span>{shortQuantityLabel(row.short_trade_qty) || "수량 미집계"}</span></td>
                     <td className="is-numeric anomaly-metric-cell"><strong>{percentLabel(row.short_trade_ratio_5d, 2)}</strong></td>

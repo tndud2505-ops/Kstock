@@ -1,5 +1,22 @@
 # KIWOM AI Context
 
+## October 10 — absent short-sale observations are informational
+
+The user approved the same partial-source policy for public pages, the site
+harness, and server/operator consumption. A verified empty or stale `ka10014`
+history stays `missing` with null metrics/risk score; it is not proof of zero
+short selling and no longer fails the whole morning pipeline or discards other
+observed rows below 90% coverage. Zero observed codes is acceptable only with a
+verified data/absence response, reconciled counts and full-universe rows. The
+anomaly page shows collected / active-universe counts, independent of filtering.
+Authentication, malformed responses, all-source failure, identity/freshness,
+paired snapshots and independent loan checks remain enforced. Live anomaly
+penalty remains shadow/0; no order, BUY, SELL or risk authority changed.
+The user requested valid changes on main while preserving branches/backups;
+historical distinct Git patches are not blanket approval to revive obsolete
+trading behavior. See October10 history and the AWS operations guide for the
+diagnosis, validation, deployment status and rollback.
+
 ## October 7 correction — AI judgment on every source deployment
 
 The user reaffirmed autonomous AI selection of bounded candidate weights at every

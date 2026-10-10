@@ -119,7 +119,6 @@ def backfill_quantity_windows(
     validate_anomaly_summary(
         summary,
         expected_universe_count=expected_count,
-        min_short_coverage_ratio=0.90,
     )
     risk_rows = summary.get("risk_pressure") or []
     return {

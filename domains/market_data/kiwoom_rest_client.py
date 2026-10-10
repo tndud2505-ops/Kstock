@@ -535,12 +535,19 @@ class KiwoomRestTransport:
         *,
         max_pages: int = 10,
         stop_after_rows: int | None = None,
+        require_list_key: bool = False,
     ) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         for response in self.iter_pages(api_id, path, body, max_pages=max_pages):
-            records = response.body.get(list_key) or []
+            if require_list_key and list_key not in response.body:
+                raise KiwoomRestApiError(-1, f"{api_id} response is missing field {list_key}")
+            records = response.body.get(list_key)
+            if not require_list_key:
+                records = records or []
             if not isinstance(records, list):
                 raise KiwoomRestApiError(-1, f"{api_id} response field {list_key} must be a list")
+            if require_list_key and any(not isinstance(record, dict) for record in records):
+                raise KiwoomRestApiError(-1, f"{api_id} response field {list_key} contains invalid rows")
             rows.extend(record for record in records if isinstance(record, dict))
             if stop_after_rows is not None and len(rows) >= stop_after_rows:
                 break
@@ -920,6 +927,7 @@ class KiwoomRestMarketDataClient:
             },
             "shrts_trnsn",
             max_pages=10,
+            require_list_key=True,
         )
 
     def get_daily_trade_details(self, code: str, start_date: str) -> list[dict[str, Any]]:

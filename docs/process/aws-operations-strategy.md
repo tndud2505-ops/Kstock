@@ -1,6 +1,30 @@
 # AWS Operations Strategy
 
-Last updated: 2026-10-02 KST
+Last updated: 2026-10-10 KST
+
+## Short-sale absence policy (October10)
+
+Verified empty or stale per-symbol `ka10014` histories no longer block the
+morning pipeline, publication, site harness, or operator scoring reader merely
+because recent short-sale coverage is below90%. Missing quantities and scores
+remain null, every active code remains in the full-universe snapshot, and the
+anomaly page shows collected / universe counts independently of search results.
+Even zero collected codes may be published when verified empty/stale responses
+exist; an all-source/API failure is not a valid absence snapshot. Authentication
+and read-only authority failures propagate, omitted/malformed REST list fields
+remain errors, and per-symbol diagnostics retain reason, row count and latest
+source date. Source/schema/freshness, count and membership/fingerprint integrity,
+paired artifact checks and the separate lending coverage policy remain intact.
+An explicit positive short-coverage floor is a special-run option, not the
+production default. Missing short evidence never creates a loan-only score.
+
+This is a server/data change, not UI-only publication. Use the ordinary guarded
+source handoff with a fresh successful AI profile review, exact canonical source,
+BUY fences, order/account reconciliation and rollback evidence, then verify the
+ordinary publisher's actual receipt. Rollback uses that handoff's saved prior
+source/images/profile and artifacts; do not remove BUY brakes on an uncertain
+rollback. Restoring the old source also restores its90% short gate. Live anomaly
+penalty stays shadow/0, and execution safeguards are unchanged.
 
 ## Collection and dated-order repair
 

@@ -14,6 +14,7 @@ import pandas as pd
 import requests
 
 from domains.market_data.kiwoom_rest_client import (
+    KiwoomRestApiError,
     KiwoomRestAuthenticationError,
     KiwoomRestConfig,
     KiwoomRestMarketDataClient,
@@ -77,6 +78,27 @@ def _config() -> KiwoomRestConfig:
 
 
 class KiwoomRestTransportTest(unittest.TestCase):
+    def test_short_list_absence_requires_a_verified_list_field(self) -> None:
+        for body, expected_error in (
+            ({"return_code": 0, "shrts_trnsn": []}, False),
+            ({"return_code": 0}, True),
+            ({"return_code": 0, "shrts_trnsn": "invalid"}, True),
+            ({"return_code": 0, "shrts_trnsn": None}, True),
+            ({"return_code": 0, "shrts_trnsn": {}}, True),
+            ({"return_code": 0, "shrts_trnsn": [None]}, True),
+        ):
+            with self.subTest(body=body):
+                session = _FakeSession([
+                    _FakeResponse({"token": "test-token", "expires_dt": "20991231235959"}),
+                    _FakeResponse(body),
+                ])
+                client = KiwoomRestMarketDataClient(KiwoomRestTransport(_config(), session=session, sleeper=lambda _: None))
+                if expected_error:
+                    with self.assertRaises(KiwoomRestApiError):
+                        client.get_short_sale_trend("005930", "20260701", "20260714")
+                else:
+                    self.assertEqual(client.get_short_sale_trend("005930", "20260701", "20260714"), [])
+
     def test_default_requests_transport_preserves_read_only_timeout_and_redirect_policy(self) -> None:
         session = _FakeSession([
             _FakeResponse({"token": "test-token", "expires_dt": "20991231235959"}),

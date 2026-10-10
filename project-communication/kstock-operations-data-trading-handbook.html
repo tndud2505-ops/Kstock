@@ -380,7 +380,7 @@
               <tr><td>최신 유효 일봉</td><td><code>reused</code></td><td>계산에 사용</td></tr>
               <tr><td>일봉 결측·부족</td><td><code>insufficient_history</code></td><td>공개 스캔·신규매수 후보 제외</td></tr>
               <tr><td>파일 손상</td><td><code>quarantined_corrupt</code></td><td>격리 후 부분 재수집</td></tr>
-              <tr><td>공매도 행 없음</td><td>판단 불가</td><td>전 종목 표에는 남기고 점수와 공매도 값은 미집계</td></tr>
+              <tr><td>공매도 행 없음·오래된 행</td><td>자료 없음, 0이 아님</td><td>전 종목 표 유지. 해당 값·점수만 미산출, 전체 수집·운영·배포는 계속</td></tr>
               <tr><td>공매도 최신 행 0</td><td>정상 0값</td><td>계산 포함, 압력이 낮아 상위에 거의 없음</td></tr>
               <tr><td>분류 신뢰도 부족</td><td><code>data_check</code></td><td>장기 점수 상한·랭킹 차단</td></tr>
               <tr><td>당일 API·이력 부족</td><td>일시 제외</td><td>다음 수집에서 자동 재시도, 영구 차단으로 승격하지 않음</td></tr>
@@ -395,7 +395,7 @@
           <div class="grid-3">
             <div class="panel"><h3>대차 입력</h3><p><code>ka90012</code> 시장 스냅샷과 <code>ka20068</code> 종목별 추이를 활성 공통 목록 전체에 수집합니다. 일부 상위표는 화면 표시용일 뿐 계산 범위를 줄이지 않습니다.</p></div>
             <div class="panel"><h3>공매도 입력</h3><p><code>ka10014</code>의 수량·거래대금·평균 체결가와 <code>ka10015</code>의 전체 거래대금으로 거래량 비중, 거래대금 비중, 직전 40관측일 대비를 계산합니다.</p></div>
-            <div class="panel"><h3>공개 통합표</h3><p>사이트는 공통 종목 전체의 v3 위험점수·연구 감점·원자료 상태를 검색하고 정렬합니다. 기간·공매도 근거·대차 비중과 최대 감점은 브라우저 연구값으로만 조절합니다.</p></div>
+            <div class="panel"><h3>공개 통합표</h3><p>공통 종목 전체를 유지하고 공매도 수집 건수 / 대상 종목 수를 표시합니다. 없는 자료는 0으로 채우지 않습니다. 기간·근거·대차 비중과 최대 감점은 브라우저 연구값입니다.</p></div>
           </div>
           <div class="rule warn"><strong>수급 관찰 감점</strong><p>v3는 기간별 거래량 비중 <code>50/30/20</code>, 거래량 흐름·거래대금 비중·40일 대비 <code>70/15/15</code>, 공매도 근거·대차 변화 <code>85/15</code>를 사용합니다. 40일 대비는 KSTOCK 내부 비교이며 공식 KRX 증가배율이 아닙니다. 사이트는 최대 10점 연구 비교만 하고 자동매매 설정을 바꾸지 않습니다.</p></div>
           <div class="rule warn"><strong>대차 해석</strong><p>대차잔고는 실제 공매도 물량이 아닙니다. 공매도 확인 근거가 없으면 대차잔고 5일 변화가 단독으로 위험점수를 만들지 못합니다. 공매도 순보유잔고와 과열종목 지정은 미수집·제외하며, 결측은 0이나 저위험으로 바꾸지 않습니다.</p></div>
@@ -744,12 +744,12 @@
           <div class="eyebrow">Scenarios 13–18 · Anomaly</div>
           <h2>대차·공매도 데이터</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
-            <tr><td>13</td><td>공매도 기록 행 없음</td><td>전 종목 표에는 유지하고 0점이 아닌 미집계로 표시</td><td>missing_or_stale reason</td></tr>
+            <tr><td>13</td><td>공매도 기록 행 없음</td><td>전 종목 표 유지, 자료 없음 표시. 전체 작업은 계속</td><td>정상 API 응답·missing 사유</td></tr>
             <tr><td>14</td><td>최신 행의 공매도 수량 0</td><td>정상 데이터로 포함하되 압력이 낮게 계산</td><td>latest date·qty=0</td></tr>
-            <tr><td>15</td><td>공매도 데이터가 4일 초과</td><td>stale로 제외</td><td>as_of와 latest row date</td></tr>
+            <tr><td>15</td><td>공매도 데이터가 4일 초과</td><td>해당 공매도 값만 자료 없음. 종목·전체 배포는 유지</td><td>as_of와 latest row date</td></tr>
             <tr><td>16</td><td>공매도 N건 최종 미집계</td><td>해당 종목만 1회 재수집한 뒤 코드·API·사유·재시도를 저장</td><td>excluded N개 필드 완전성</td></tr>
-            <tr><td>17</td><td>유효 수집률 90% 미만</td><td>품질 실패로 공개 배포 중단</td><td>coverage ratio</td></tr>
-            <tr><td>18</td><td>공매도 누락, 대차 정상</td><td>통합점수는 미집계, 대차잔고만 관측값으로 표시</td><td>데이터 충족도 열 확인</td></tr>
+            <tr><td>17</td><td>공매도 수집률 낮음·0건</td><td>정상 빈 응답이면 계속. 인증·API 전체 장애는 오류 유지</td><td>수집 건수·전체 대상·응답·합계 검증</td></tr>
+            <tr><td>18</td><td>공매도 누락, 대차 정상</td><td>통합점수는 미산출, 대차잔고만 관측값으로 표시</td><td>자료 없음·실제 대차 관측값</td></tr>
           </tbody></table>
         </section>
 
@@ -757,7 +757,7 @@
           <div class="eyebrow">Scenarios 19–25 · Publish</div>
           <h2>정적 빌드와 Cloudflare</h2>
           <table class="scenario-table"><thead><tr><th>#</th><th>상황</th><th>시스템 동작</th><th>운영자 확인</th></tr></thead><tbody>
-            <tr><td>19</td><td>장전 활성 목록 N, 공개 허용 N-k</td><td>정상 커버리지가 기본 90% 이상이면 허용된 상세·차트만 배포</td><td>source·accepted·quarantine 수</td></tr>
+            <tr><td>19</td><td>장전 활성 목록 N, 공개 허용 N-k</td><td>검증된 정상 상세·차트만 배포. 기본 비율 차단은 없음</td><td>source·accepted·quarantine 수</td></tr>
             <tr><td>20</td><td>활성 목록 수·구성·버전 표기가 변함</td><td>고정 숫자나 문자열 일치를 요구하지 않고 실제 reader 호환성과 공개 산출물 내부 일관성을 확인</td><td>parser compatibility·warning</td></tr>
             <tr><td>21</td><td>상세 JSON 한 개 누락</td><td>해당 종목만 격리하고 나머지 정상 산출물을 그대로 배포</td><td>누락 code·coverage·warning receipt</td></tr>
             <tr><td>22</td><td>Cloudflare token 오류</td><td>기존 사이트 유지, deploy 단계만 실패 기록</td><td>Wrangler error</td></tr>

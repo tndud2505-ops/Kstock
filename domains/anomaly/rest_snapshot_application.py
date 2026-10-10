@@ -67,7 +67,10 @@ SOURCE_API_IDS_BY_CALCULATION_VERSION = {
 }
 KIWOOM_SHORT_TRADE_VALUE_UNIT_KRW = 1_000
 KIWOOM_TOTAL_TRADE_VALUE_UNIT_KRW = 1_000_000
-MIN_PUBLISHABLE_SHORT_COVERAGE_RATIO = 0.90
+# Recent short-sale observations may legitimately be sparse. Keep absence null
+# and report its count; it is not a global collection/publication failure.
+MIN_PUBLISHABLE_SHORT_COVERAGE_RATIO = 0.0
+MIN_PUBLISHABLE_LOAN_COVERAGE_RATIO = 0.90
 
 
 @dataclass(frozen=True)
@@ -83,7 +86,7 @@ class AnomalyCollectionPolicy:
     max_lookback_calendar_days: int = 10
     history_calendar_days: int = 120
     max_source_row_age_calendar_days: int = 4
-    min_short_coverage_ratio: float = 0.90
+    min_short_coverage_ratio: float = MIN_PUBLISHABLE_SHORT_COVERAGE_RATIO
     min_loan_coverage_ratio: float = 0.90
 
     def __post_init__(self) -> None:
@@ -108,13 +111,13 @@ class AnomalyCollectionPolicy:
         if self.max_source_row_age_calendar_days < 0:
             raise ValueError("max_source_row_age_calendar_days must be zero or positive")
         if not MIN_PUBLISHABLE_SHORT_COVERAGE_RATIO <= self.min_short_coverage_ratio <= 1:
-            raise ValueError("min_short_coverage_ratio must be in [0.90, 1]")
-        if not MIN_PUBLISHABLE_SHORT_COVERAGE_RATIO <= self.min_loan_coverage_ratio <= 1:
+            raise ValueError("min_short_coverage_ratio must be in [0, 1]")
+        if not MIN_PUBLISHABLE_LOAN_COVERAGE_RATIO <= self.min_loan_coverage_ratio <= 1:
             raise ValueError("min_loan_coverage_ratio must be in [0.90, 1]")
 
 
 def _number(value: Any, *, absolute: bool = False) -> float | None:
-    text = str(value or "").strip().replace(",", "").replace(" ", "")
+    text = str("" if value is None else value).strip().replace(",", "").replace(" ", "")
     if not text:
         return None
     try:
@@ -498,6 +501,11 @@ def build_rest_anomaly_summary(
     diagnostic_callback: Callable[[dict[str, Any]], None] | None = None,
     scoring_snapshot_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    from domains.market_data.kiwoom_rest_client import (
+        KiwoomRestAuthenticationError,
+        KiwoomRestReadOnlyViolation,
+    )
+
     active_policy = policy or AnomalyCollectionPolicy()
     symbol_list = list(symbols)
     symbol_codes = [str(symbol.code).strip() for symbol in symbol_list]
@@ -551,6 +559,7 @@ def build_rest_anomaly_summary(
     short_history_by_code: dict[str, list[dict[str, Any]]] = {}
     short_rows: list[dict[str, Any]] = []
     short_failures = 0
+    short_response_count = 0
     for index, symbol in enumerate(symbol_list, start=1):
         code = str(symbol.code).strip()
         retries_before = _retry_total(client)
@@ -660,7 +669,11 @@ def build_rest_anomaly_summary(
                     "summary_line": " · ".join(summary_parts) or "공매도 집계값 미집계",
                 }
             )
+            short_response_count += 1
         except _FinalShortDataFailure as exc:
+            if str(exc) == "missing_or_stale_short_history":
+                # A verified empty/sparse response is different from a broken API.
+                short_response_count += 1
             short_failures += 1
             if diagnostic_callback is not None:
                 diagnostic_callback(
@@ -668,10 +681,14 @@ def build_rest_anomaly_summary(
                         "code": code,
                         "api_id": "ka10014",
                         "reason": str(exc),
+                        "row_count": len(history),
+                        "latest_date": (_latest_and_fifth(history)[0] or {}).get("dt"),
                         "retry_count": max(0, _retry_total(client) - retries_before),
                         "logical_refresh_count": logical_refresh_count,
                     }
                 )
+        except (KiwoomRestAuthenticationError, KiwoomRestReadOnlyViolation):
+            raise
         except Exception as exc:
             short_failures += 1
             if diagnostic_callback is not None:
@@ -687,6 +704,8 @@ def build_rest_anomaly_summary(
         if progress_callback is not None:
             progress_callback("short_sale", index, len(symbol_list), short_failures)
 
+    if symbol_list and short_response_count == 0:
+        raise RuntimeError("ka10014 failed for every symbol; no verified data or absence response")
     collected_count = len(short_metrics_by_code)
     coverage_ratio = collected_count / len(symbol_list) if symbol_list else 0.0
     if coverage_ratio < active_policy.min_short_coverage_ratio:
@@ -955,8 +974,8 @@ def build_rest_anomaly_summary(
                 ),
                 "loan_change_5d_pct": loan_row.get("loan_change_5d_pct"),
                 "risk_policy_version": RISK_POLICY_VERSION,
-                "status": "공매도 미집계",
-                "summary_line": "공매도 거래 미집계",
+                "status": "공매도 자료 없음",
+                "summary_line": "최근 공매도 자료 없음",
             }
         )
     public_risk_rows.sort(key=lambda row: str(row.get("name") or ""))
@@ -1120,6 +1139,14 @@ def validate_anomaly_scoring_snapshot(
         raise ValueError("anomaly scoring snapshot universe count is inconsistent")
     if int(snapshot.get("scoring_row_count") or 0) != len(rows):
         raise ValueError("anomaly scoring snapshot row count is inconsistent")
+    for key in ("collected_count", "excluded_count"):
+        value = snapshot.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"anomaly scoring snapshot {key} must be a non-negative integer")
+    if snapshot["collected_count"] + snapshot["excluded_count"] != len(rows):
+        raise ValueError("anomaly scoring snapshot coverage counts are inconsistent")
+    if sum(row.get("short_component_status") == "observed" for row in rows) != snapshot["collected_count"]:
+        raise ValueError("anomaly scoring snapshot collected count does not match observed rows")
     fingerprint = hashlib.sha256("\n".join(sorted(codes)).encode("ascii")).hexdigest()
     if snapshot.get("universe_fingerprint") != fingerprint:
         raise ValueError("anomaly scoring snapshot universe fingerprint is invalid")
@@ -1578,7 +1605,7 @@ def validate_anomaly_summary(
         rows = payload.get(section)
         if not isinstance(rows, list):
             raise ValueError(f"anomaly summary {section} must be a list")
-        if not rows:
+        if not rows and not (section == "short_pressure" and snapshot["collected_count"] == 0):
             empty_sections.append(section)
         seen_codes: set[str] = set()
         for row in rows:
@@ -1748,6 +1775,8 @@ def validate_anomaly_summary(
         risk_rows = payload.get("risk_pressure")
         if not isinstance(risk_rows, list) or len(risk_rows) != snapshot["universe_count"]:
             raise ValueError("anomaly risk_pressure must match the full universe count")
+        if sum(row.get("short_component_status") == "observed" for row in risk_rows) != snapshot["collected_count"]:
+            raise ValueError("anomaly risk_pressure collected count does not match observed rows")
         risk_codes = sorted(str(row.get("code") or "") for row in risk_rows)
         fingerprint = hashlib.sha256("\n".join(risk_codes).encode("ascii")).hexdigest()
         if not str(snapshot.get("universe_fingerprint") or ""):

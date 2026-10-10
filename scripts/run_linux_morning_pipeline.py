@@ -1091,7 +1091,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "--expected-count",
             str(count),
             "--min-coverage-ratio",
-            "0.90",
+            "0.0",
             "--progress-every",
             "100",
             "--output",

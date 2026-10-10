@@ -667,9 +667,9 @@ def _validated_snapshot(
                 )
             except ValueError:
                 return None
-    collected_count = int(snapshot.get("collected_count") or 0)
-    if collected_count < max(1, math.ceil(len(expected_codes) * 0.90)):
-        return None
+    # Partial short-sale observations do not invalidate the other verified rows.
+    # Missing components stay null; provenance, membership and freshness above
+    # remain admission checks rather than a percentage-coverage gate.
     as_of_date = _parse_date(snapshot.get("as_of_date"))
     if as_of_date is None:
         return None

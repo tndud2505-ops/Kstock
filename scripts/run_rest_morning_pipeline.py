@@ -403,7 +403,7 @@ def build_stage_plan(config: PipelineConfig) -> list[PipelineStage]:
                 "--expected-count",
                 str(tradable_core_count),
                 "--min-coverage-ratio",
-                "0.90",
+                "0.0",
                 "--output",
                 str(root / "cache" / "public_anomaly_summary.json"),
             ),

@@ -191,7 +191,9 @@ export function isPublishableAnomalySummary(value: unknown): value is PublicAnom
     !Number.isInteger(snapshot.universe_count) ||
     snapshot.universe_count <= 0 ||
     !Number.isInteger(snapshot.collected_count) ||
+    snapshot.collected_count < 0 ||
     !Number.isInteger(snapshot.excluded_count) ||
+    snapshot.excluded_count < 0 ||
     snapshot.collected_count + snapshot.excluded_count !== snapshot.universe_count
   ) {
     return false;
@@ -200,7 +202,7 @@ export function isPublishableAnomalySummary(value: unknown): value is PublicAnom
     !Array.isArray(payload.loan_pressure) ||
     payload.loan_pressure.length === 0 ||
     !Array.isArray(payload.short_pressure) ||
-    payload.short_pressure.length === 0
+    (payload.short_pressure.length === 0 && snapshot.collected_count !== 0)
   ) {
     return false;
   }
@@ -237,6 +239,9 @@ export function isPublishableAnomalySummary(value: unknown): value is PublicAnom
       if (snapshot.calculation_version === "kiwoom-rest-anomaly-v3") {
         if (!hasValidShortValueObservations(row)) return false;
       }
+    }
+    if (payload.risk_pressure.filter((row) => row.short_component_status === "observed").length !== snapshot.collected_count) {
+      return false;
     }
   }
   if (

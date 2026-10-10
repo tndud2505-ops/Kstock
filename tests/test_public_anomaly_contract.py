@@ -376,8 +376,8 @@ class PublicAnomalyContractTest(unittest.TestCase):
         snapshot.update(
             {
                 "universe_count": len(codes),
-                "collected_count": len(codes),
-                "excluded_count": 0,
+                "collected_count": 0,
+                "excluded_count": len(codes),
                 "calculation_version": "kiwoom-rest-anomaly-v2",
                 "universe_fingerprint": hashlib.sha256(
                     "\n".join(sorted(codes)).encode("ascii")
@@ -412,6 +412,11 @@ class PublicAnomalyContractTest(unittest.TestCase):
             for row in payload[section]:
                 row["risk_policy_version"] = "short-loan-composite-risk-v2"
                 row["net_short_component_status"] = "not_collected"
+        payload["short_pressure"] = []
+        warnings = _validate_anomaly(
+            payload, strict_freshness=False, expected_universe_count=len(codes), expected_codes=codes,
+        )
+        self.assertTrue(any("collected=0" in warning for warning in warnings))
         with tempfile.TemporaryDirectory() as tmp:
             snapshot_path = Path(tmp) / "anomaly.json"
             snapshot_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -420,6 +425,14 @@ class PublicAnomalyContractTest(unittest.TestCase):
                 result = module._public_anomaly_summary_payload()
 
         self.assertEqual(result["snapshot"]["universe_count"], len(codes))
+        self.assertEqual(result["snapshot"]["collected_count"], 0)
+
+    def test_collection_count_is_not_a_filtered_search_result_count(self) -> None:
+        workspace = (UI_SHARED / "components" / "PublicAnomalyWorkspace.tsx").read_text(encoding="utf-8")
+        self.assertIn("summary.snapshot.collected_count.toLocaleString", workspace)
+        self.assertIn("summary.snapshot.universe_count.toLocaleString", workspace)
+        self.assertIn("공매도 자료 없음", workspace)
+        self.assertIn('meta={<span className="anomaly-collection-meta">{collectionLabel}</span>}', workspace)
 
     def test_public_anomaly_frontend_scaffold_exists(self) -> None:
         expected_files = [
@@ -443,7 +456,11 @@ const compiled = ts.transpileModule(source, {{
   compilerOptions: {{ module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }},
 }}).outputText;
 const moduleValue = {{ exports: {{}} }};
-new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, require);
+const boundaryRequire = (name) => {{
+  if (name === "./publicDataMeta") return {{ fetchPublicDataManifest: () => {{ throw new Error("network outside boundary test"); }} }};
+  throw new Error(`unexpected runtime import: ${{name}}`);
+}};
+new Function("exports", "module", "require", compiled)(moduleValue.exports, moduleValue, boundaryRequire);
 const isPublishable = moduleValue.exports.isPublishableAnomalySummary;
 const now = new Date();
 const payload = {{
@@ -478,6 +495,19 @@ payload.risk_pressure[0].risk_policy_version = "short-loan-composite-risk-v2";
 payload.risk_pressure[0].net_short_component_status = "observed";
 payload.risk_pressure[0].net_short_balance_ratio = 0.25;
 if (isPublishable(payload)) throw new Error("fabricated net-short balance was accepted");
+payload.risk_pressure[0].net_short_component_status = "not_collected";
+payload.risk_pressure[0].net_short_balance_ratio = null;
+payload.snapshot.collected_count = 0;
+payload.snapshot.excluded_count = 1;
+payload.short_pressure = [];
+Object.assign(payload.risk_pressure[0], {{
+  short_component_status: "missing", anomaly_risk_score: null,
+  short_trade_ratio: null, short_trade_ratio_5d: null, short_trade_ratio_20d: null, short_trade_qty: null,
+}});
+if (!isPublishable(payload)) throw new Error("verified all-short-absent fixture was rejected");
+payload.snapshot.collected_count = 1;
+payload.snapshot.excluded_count = 0;
+if (isPublishable(payload)) throw new Error("fabricated collected count was accepted");
 """
         completed = subprocess.run(
             ["node", "-e", script],

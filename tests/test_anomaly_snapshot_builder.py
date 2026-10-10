@@ -233,6 +233,84 @@ def _valid_summary_payload() -> dict:
 
 
 class RestAnomalySummaryTest(unittest.TestCase):
+    def test_empty_short_responses_publish_but_request_failures_remain_diagnostic(self) -> None:
+        class _EmptyClient(_FakeAnomalyClient):
+            def get_short_sale_trend(self, *args) -> list[dict]:
+                return []
+
+        class _MixedClient(_EmptyClient):
+            def get_short_sale_trend(self, code: str, *args) -> list[dict]:
+                if code == "000001":
+                    raise RuntimeError("request failed")
+                return []
+
+        symbols = [SymbolMeta(code=f"{i:06d}", name=f"Test {i}", market="KOSPI") for i in range(2)]
+        for client, reasons in (
+            (_EmptyClient(), ["missing_or_stale_short_history", "missing_or_stale_short_history"]),
+            (_MixedClient(), ["missing_or_stale_short_history", "request failed"]),
+        ):
+            diagnostics: list[dict] = []
+            summary = build_rest_anomaly_summary(
+                client, symbols, end_date="20260715", policy=_policy(2), diagnostic_callback=diagnostics.append,
+            )
+            self.assertEqual(summary["snapshot"]["collected_count"], 0)
+            self.assertEqual(summary["short_pressure"], [])
+            self.assertEqual([row["reason"] for row in diagnostics], reasons)
+            self.assertTrue(all(row["anomaly_risk_score"] is None for row in summary["risk_pressure"]))
+
+    def test_sparse_short_observations_do_not_block_public_or_operator_rows(self) -> None:
+        class _SparseClient(_OneMissingShortRowClient):
+            def get_short_sale_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+                return _FakeAnomalyClient.get_short_sale_trend(self, code, start_date, end_date) if code == "000000" else []
+
+        symbols = [SymbolMeta(code=f"{i:06d}", name=f"Test {i}", market="KOSPI") for i in range(10)]
+        scoring: list[dict] = []
+        diagnostics: list[dict] = []
+        summary = build_rest_anomaly_summary(
+            _SparseClient(), symbols, end_date="20260715", policy=_policy(10),
+            scoring_snapshot_callback=scoring.append, diagnostic_callback=diagnostics.append,
+        )
+        self.assertEqual(summary["snapshot"]["collected_count"], 1)
+        self.assertEqual(summary["snapshot"]["excluded_count"], 9)
+        validate_anomaly_summary(summary, expected_universe_count=10)
+        risk = build_anomaly_risk_by_code(scoring[0], expected_codes={s.code for s in symbols}, today=date(2026, 7, 14))
+        self.assertIsNotNone(risk["000000"]["anomaly_risk_score"])
+        self.assertNotIn("000009", risk)  # No invented risk score or loan-only penalty.
+        self.assertEqual(summary["risk_pressure"][-1]["short_component_status"], "missing")
+        self.assertTrue(all(row["row_count"] == 0 and row["latest_date"] is None for row in diagnostics))
+
+        scoring[0]["snapshot"].update(collected_count=2, excluded_count=8)
+        with self.assertRaisesRegex(ValueError, "does not match observed rows"):
+            validate_anomaly_scoring_snapshot(scoring[0])
+
+    def test_explicit_numeric_zero_is_observed_not_missing(self) -> None:
+        class _ZeroClient(_FakeAnomalyClient):
+            def get_short_sale_trend(self, code: str, start_date: str, end_date: str) -> list[dict]:
+                rows = super().get_short_sale_trend(code, start_date, end_date)
+                rows[0].update(shrts_qty=0, trde_wght=0)
+                return rows
+
+        summary = build_rest_anomaly_summary(
+            _ZeroClient(), [SymbolMeta(code="000000", name="Test", market="KOSPI")],
+            end_date="20260715", policy=_policy(1),
+        )
+        self.assertEqual(summary["snapshot"]["collected_count"], 1)
+        self.assertEqual(summary["risk_pressure"][0]["short_trade_qty"], 0)
+        self.assertEqual(summary["risk_pressure"][0]["short_component_status"], "observed")
+
+    def test_authentication_failure_is_not_treated_as_absent_short_data(self) -> None:
+        from domains.market_data.kiwoom_rest_client import KiwoomRestAuthenticationError
+
+        class _AuthFailureClient(_FakeAnomalyClient):
+            def get_short_sale_trend(self, *args) -> list[dict]:
+                raise KiwoomRestAuthenticationError("token rejected")
+
+        with self.assertRaises(KiwoomRestAuthenticationError):
+            build_rest_anomaly_summary(
+                _AuthFailureClient(), [SymbolMeta(code="000000", name="Test", market="KOSPI")],
+                end_date="20260715", policy=_policy(1),
+            )
+
     def test_short_history_derives_value_ratio_prior_40_day_multiple_and_average_price(self) -> None:
         first = date(2026, 5, 1)
         rows = []
@@ -570,7 +648,7 @@ class RestAnomalySummaryTest(unittest.TestCase):
         diagnostics: list[dict] = []
         client = _MissingCoreShortMetricClient()
 
-        with self.assertRaisesRegex(RuntimeError, "ka10014 coverage below threshold"):
+        with self.assertRaisesRegex(RuntimeError, "no verified data or absence response"):
             build_rest_anomaly_summary(
                 client,
                 symbols,
@@ -610,7 +688,7 @@ class RestAnomalySummaryTest(unittest.TestCase):
         client = _TransportFailureShortClient()
         diagnostics: list[dict] = []
 
-        with self.assertRaisesRegex(RuntimeError, "ka10014 coverage below threshold"):
+        with self.assertRaisesRegex(RuntimeError, "no verified data or absence response"):
             build_rest_anomaly_summary(
                 client,
                 [SymbolMeta(code="000000", name="테스트0", market="KOSPI")],
@@ -637,19 +715,28 @@ class RestAnomalySummaryTest(unittest.TestCase):
                 policy=_policy(2),
             )
 
-    def test_stale_short_rows_do_not_receive_a_fresh_snapshot_date(self) -> None:
+    def test_all_stale_short_rows_publish_as_absent_without_fabricated_metrics(self) -> None:
         symbols = [
             SymbolMeta(code="000000", name="테스트0", market="KOSPI"),
             SymbolMeta(code="000001", name="테스트1", market="KOSDAQ"),
         ]
 
-        with self.assertRaisesRegex(RuntimeError, "ka10014 coverage below threshold"):
-            build_rest_anomaly_summary(
-                _StaleShortMetricClient(),
-                symbols,
-                end_date="20260715",
-                policy=_policy(2, max_source_row_age_calendar_days=4),
-            )
+        diagnostics: list[dict] = []
+        scoring: list[dict] = []
+        summary = build_rest_anomaly_summary(
+            _StaleShortMetricClient(), symbols, end_date="20260715",
+            policy=_policy(2, max_source_row_age_calendar_days=4),
+            diagnostic_callback=diagnostics.append, scoring_snapshot_callback=scoring.append,
+        )
+        self.assertEqual(summary["snapshot"]["collected_count"], 0)
+        self.assertEqual(summary["short_pressure"], [])
+        self.assertEqual(len(summary["risk_pressure"]), 2)
+        self.assertTrue(all(row["short_trade_qty"] is None and row["anomaly_risk_score"] is None for row in summary["risk_pressure"]))
+        self.assertTrue(all(row["latest_date"] == "20260620" for row in diagnostics))
+        self.assertTrue(all(row["history"] == [] for row in scoring[0]["rows"]))
+        validate_anomaly_summary(summary, expected_universe_count=2)
+        risk = build_anomaly_risk_by_code(scoring[0], expected_codes={s.code for s in symbols}, today=date(2026, 7, 14))
+        self.assertEqual(risk, {})  # Absent evidence creates no scoring overlay.
 
     def test_stale_lending_rows_do_not_receive_a_fresh_snapshot_date(self) -> None:
         symbols = [
@@ -850,7 +937,7 @@ class RestAnomalySummaryTest(unittest.TestCase):
             {"universe_count": 937, "collected_count": 468, "excluded_count": 469}
         )
         with self.assertRaisesRegex(ValueError, "coverage below threshold"):
-            validate_anomaly_summary(low_coverage)
+            validate_anomaly_summary(low_coverage, min_short_coverage_ratio=0.90)
 
     def test_validator_rejects_unsupported_nested_fields(self) -> None:
         invalid = {
