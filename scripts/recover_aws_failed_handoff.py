@@ -1,8 +1,10 @@
-"""Reconcile an early, missing-pre-receipt AWS failure; retain every BUY fence.
+"""Reconcile scoped AWS handoff failures; retain every BUY fence.
 
 This is not a replacement for a historical handoff receipt. It establishes a
 fresh recovery baseline and confirms the already restored runtime before a
-normal sealed source handoff may resume. Run on the AWS host, explicitly.
+normal sealed source handoff may resume. A stopped monitoring-restore failure
+requires real matching pre/post/rollback receipts and does not claim monitoring
+has resumed; only the subsequent fixed handoff can prove that. Run explicitly.
 """
 
 from __future__ import annotations
@@ -91,11 +93,12 @@ def embedded_python(harness: str, function: str) -> str:
     return body[start:body.index("\nPY\n", start)]
 
 
-def compare_receipts(before: dict, after: dict) -> None:
+def compare_receipts(before: dict, after: dict, *, baseline_state: str = "ERROR") -> None:
     require(before.get("phase") == "recovery-before" and after.get("phase") == "recovery-after",
             "not a current recovery receipt pair")
-    require(before.get("engine_state") == "ERROR" and after.get("engine_state") == "STOPPED",
-            "recovery must observe the real ERROR-to-STOPPED transition")
+    require(baseline_state in {"ERROR", "STOPPED"}
+            and before.get("engine_state") == baseline_state and after.get("engine_state") == "STOPPED",
+            "recovery must observe the real fenced baseline and STOPPED result")
     for field in IDENTITY_FIELDS:
         require(field in before and before[field] == after.get(field),
                 f"current recovery identity mismatch: {field}")
@@ -254,8 +257,10 @@ def recover(args: argparse.Namespace) -> dict:
         marker_paths = [root / "tmp/private_runtime_rollback.required", root / "tmp/prebuild_image_tag_restore.required"]
         marker_bytes = [owned_regular(path) for path in marker_paths]
         rollback, tags = map(key_values, marker_bytes)
-        require(rollback.get("rollback_status") == "retry_required" and rollback.get("failed_steps") == "rollback_exact_reconcile",
-                "recovery is scoped only to the early missing-pre-receipt failure")
+        failure = rollback.get("failed_steps")
+        require(rollback.get("rollback_status") == "retry_required"
+                and failure in {"rollback_exact_reconcile", "restore_guarded_monitoring"},
+                "recovery is scoped only to missing-pre or reconciled monitoring-restore failure")
         require(rollback.get("staged_activation_timer") == "disabled", "failed handoff did not retain a disabled activation timer")
         require(tags.get("status") == "mutation_in_progress", "not the expected early build mutation marker")
         backup = Path(rollback["rollback_backup"])
@@ -263,7 +268,18 @@ def recover(args: argparse.Namespace) -> dict:
         require(backup.parent == expected_backup_root and backup.resolve(strict=True) == backup,
                 "rollback backup is outside the canonical recovery root")
         require(owned_regular(backup / "trading-api.commit").decode().strip() == rollback["rollback_commit"], "rollback source identity differs")
-        require(not (backup / "private-handoff-pre.json").exists(), "use ordinary rollback comparison when a historical pre-receipt exists")
+        historical = None
+        if failure == "rollback_exact_reconcile":
+            require(not (backup / "private-handoff-pre.json").exists(), "use ordinary rollback comparison when a historical pre-receipt exists")
+        else:
+            historical = json.loads(owned_regular(backup / "private-handoff-pre.json"))
+            require(historical.get("phase") == "pre", "missing original pre receipt")
+            for name, phase in (("private-handoff-post.json", "post"), ("private-handoff-rollback.json", "rollback")):
+                saved = json.loads(owned_regular(backup / name))
+                require(saved.get("phase") == phase and saved.get("engine_state") == "STOPPED",
+                        "monitoring recovery requires a real stopped handoff/rollback receipt")
+                require(all(field in historical and historical[field] == saved.get(field) for field in IDENTITY_FIELDS),
+                        "historical rollback identity mismatch")
         pause_paths = [root / "tmp/linux_autotrade.paused", root / "tmp/linux_autotrade.paused.deploy-owned"]
         pause_bytes = owned_regular(pause_paths[0])
         require(pause_bytes == owned_regular(pause_paths[1]), "full scheduler fence ownership differs")
@@ -273,7 +289,11 @@ def recover(args: argparse.Namespace) -> dict:
         require(owned_regular(handoff_evidence / "pause-token") == pause_bytes
                 and owned_regular(handoff_evidence / "target-commit").decode().strip() == tags.get("deployed_commit"),
                 "owned full fence has no matching sealed handoff evidence")
-        require(owned_regular(root / "tmp/live_new_buys.paused") == b"", "unexpected durable fence ownership")
+        durable_bytes = owned_regular(root / "tmp/live_new_buys.paused")
+        if durable_bytes:
+            require(re.fullmatch(rb"kstock-source-handoff-durable-v1:[0-9a-f]{40}:[0-9]{8}T[0-9]{6}Z\n?", durable_bytes)
+                    and owned_regular(root / "tmp/live_new_buys.paused.source-handoff-owned") == durable_bytes,
+                    "unexpected durable fence ownership")
         containers = primary_containers(root)
         scheduler_stopped = inspect(containers["trading-scheduler"], root)["State"]["Status"] == "exited"
         # A prior interrupted current recovery may already have stopped this
@@ -295,27 +315,34 @@ def recover(args: argparse.Namespace) -> dict:
             run(["docker", "stop", "--time", "30", containers["trading-scheduler"]], root=root)
             verify_runtime(root, backup, rollback, tags, containers, stopped={"trading-scheduler"})
             before = capture_receipt(root, containers["trading-api"], evidence, "recovery-before", harness)
-            require(before["engine_state"] == "ERROR", "not the documented inactive ERROR failure")
-            run(["docker", "stop", "--time", "30", containers["trading-api"]], root=root)
-            verify_runtime(root, backup, rollback, tags, containers, stopped={"trading-api", "trading-scheduler"})
-            image = rollback["service.trading-api.expected_image"]
-            result = run(["docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--cpus", "0.5", "--memory", "512m", "--volumes-from",
-                          containers["trading-api"], "--workdir", "/app", "--entrypoint", "python", image, "-"],
-                         root=root, source=OFFLINE_STOP)
-            save_private(evidence / "canonical-offline-stop.json", result.stdout)
-            run(["docker", "start", containers["trading-api"]], root=root)
-            wait_healthy(root, containers["trading-api"])
+            baseline_state = "ERROR" if historical is None else "STOPPED"
+            require(before["engine_state"] == baseline_state, "not the documented fenced recovery baseline")
+            if historical is not None:
+                require(all(historical[field] == before.get(field) for field in IDENTITY_FIELDS),
+                        "current recovery differs from the real historical rollback identity")
+            else:
+                run(["docker", "stop", "--time", "30", containers["trading-api"]], root=root)
+                verify_runtime(root, backup, rollback, tags, containers, stopped={"trading-api", "trading-scheduler"})
+                image = rollback["service.trading-api.expected_image"]
+                result = run(["docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--cpus", "0.5", "--memory", "512m", "--volumes-from",
+                              containers["trading-api"], "--workdir", "/app", "--entrypoint", "python", image, "-"],
+                             root=root, source=OFFLINE_STOP)
+                save_private(evidence / "canonical-offline-stop.json", result.stdout)
+                run(["docker", "start", containers["trading-api"]], root=root)
+                wait_healthy(root, containers["trading-api"])
             after = capture_receipt(root, containers["trading-api"], evidence, "recovery-after", harness)
-            compare_receipts(before, after)
+            compare_receipts(before, after, baseline_state=baseline_state)
             run(["docker", "start", containers["trading-scheduler"]], root=root)
             wait_healthy(root, containers["trading-scheduler"])
             verify_runtime(root, backup, rollback, tags, containers)
             require(owned_regular(pause_paths[0]) == pause_bytes == owned_regular(pause_paths[1])
-                    and owned_regular(root / "tmp/live_new_buys.paused") == b"", "recovery fence changed")
+                    and owned_regular(root / "tmp/live_new_buys.paused") == durable_bytes, "recovery fence changed")
             for path, original in zip(marker_paths, marker_bytes):
                 require(owned_regular(path) == original, "recovery marker changed during reconciliation")
             receipt = {"ok": True, "action": "current_recovery_reconciled", "source": rollback["rollback_commit"],
-                       "historical_pre_receipt": "missing_not_reconstructed", "holdings_count": after["holdings_count"],
+                       "historical_pre_receipt": "verified" if historical is not None else "missing_not_reconstructed",
+                       "guarded_monitoring": "requires_fixed_handoff" if historical is not None else "not_started",
+                       "holdings_count": after["holdings_count"],
                        "working_orders_count": len(after["working_orders"]), "orders_submitted": 0, "brakes": "retained",
                        "evidence": str(evidence)}
             save_private(evidence / "receipt.json", json.dumps(receipt, sort_keys=True) + "\n")
@@ -334,7 +361,7 @@ def recover(args: argparse.Namespace) -> dict:
                         require(service != "trading-scheduler" or api_restored,
                                 "scheduler restore requires a verified stopped API")
                         require(owned_regular(pause_paths[0]) == pause_bytes == owned_regular(pause_paths[1])
-                                and owned_regular(root / "tmp/live_new_buys.paused") == b"", "failed recovery fence changed")
+                                and owned_regular(root / "tmp/live_new_buys.paused") == durable_bytes, "failed recovery fence changed")
                         runtime = inspect(containers[service], root)
                         require(runtime["Image"] == rollback[f"service.{service}.expected_image"],
                                 "failed recovery container identity changed")

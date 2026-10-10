@@ -1040,10 +1040,26 @@ checks; it does not release BUY fences or claim the old rollback instant was
 proven. Failures retain fences and failure evidence, and never restart the
 scheduler against an unverified API.
 
+The same tool also admits the single `restore_guarded_monitoring` failure only
+when the real original pre, post and rollback receipts agree exactly and the
+fresh stopped recovery still matches them. This reconciles service identity,
+not monitoring availability: its receipt says `requires_fixed_handoff` and all
+BUY fences remain. It must not restart an old API known to fail candidate
+conversion or claim an active monitor; the subsequent fixed source handoff
+must actually start and verify that monitor. Non-empty durable fences require
+their exact source-handoff ownership token.
+
 The ordinary four-service source handoff can then resume with
 `--resume-owned-full-brakes --require-live-orders`. For this user-authorized
 data repair, additionally use `--refresh-public-data`. This full-only explicit
-option verifies the owning handoff and four exact healthy target images, runs
+option verifies the owning handoff and four exact target image/tag/sealed
+identities. Before collecting, the trading scheduler is checked against its
+fresh heartbeat and the authenticated, fenced, zero-pending private runtime
+with an actual fresh successful real monitoring cycle (or STOPPED with no
+positions). Do not reuse quiescent prebuild health rules after starting the
+monitor or demand an old failed public receipt succeed before repairing it.
+Other services must be healthy; normal scheduler health and all final gates
+are still required after the new receipt. The option runs
 one fresh canonical public pipeline behind BUY fences before anomaly/audit
 release gates, and disables completed-collection reuse for that run. It selects
 the scheduler's existing event identity, writes a real newer event receipt, and

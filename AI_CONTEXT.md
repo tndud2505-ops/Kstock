@@ -16,6 +16,13 @@ locks, source guard, public seal/QA and private final audit remain mandatory.
 Public publication and private activation have separate receipts: a successful
 public release alone is not proof of private completion. See October11 history
 and the AWS operations guide; actual completion is established by run receipts.
+The later 629769154 run reached a real guarded monitor but incorrectly reused
+prebuild health before collecting; its rollback monitor also hit the old box
+contract bug. Pre-collection checks now retain exact image/tag/source identity
+and verify current authenticated fenced monitoring/heartbeat directly. A
+monitoring-restore-only recovery requires matching real pre/post/rollback and
+current stopped receipts, retains every fence and says `requires_fixed_handoff`.
+It is not a declaration that monitoring or public publication is complete.
 
 ## October10 operational recovery — candidate contract
 

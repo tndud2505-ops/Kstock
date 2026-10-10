@@ -2738,6 +2738,44 @@ raise SystemExit("guarded real engine did not complete a current position-monito
 PY
 }
 
+verify_fresh_collection_guard() {
+  docker exec -i "$1" python - <<'PY'
+import json
+from datetime import datetime, time, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+from scripts.check_linux_pipeline_health import probe_private_runtime
+
+now = datetime.now(timezone.utc)
+scheduler = json.loads(Path('/app/tmp/linux_trading_orchestrator.last.json').read_text())
+heartbeat = datetime.fromisoformat(str(scheduler.get('heartbeat_at') or '').replace('Z', '+00:00'))
+if scheduler.get('status') != 'running' or not 0 <= (now - heartbeat).total_seconds() <= 180:
+    raise SystemExit('fresh collection requires a live trading scheduler heartbeat')
+runtime = probe_private_runtime('http://trading-api:8200')
+gateway = runtime.get('gateway_status') or {}
+control = runtime.get('control_state') or {}
+if not (gateway.get('connected') is True and gateway.get('financial_snapshot_ready') is True
+        and (gateway.get('account_resolved') is True or str(gateway.get('resolved_account_no') or '').strip())
+        and not any(gateway.get(k) for k in ('last_gateway_error', 'last_error', 'error'))
+        and gateway.get('durable_buy_brake_engaged') is True and control.get('new_buys_paused') is True
+        and all(type(value) is int and value == 0 for value in
+                (gateway.get('live_open_orders_count'), control.get('pending_orders_count'), control.get('working_live_orders_count')))):
+    raise SystemExit('fresh collection requires authenticated fenced private state and zero pending orders')
+if control.get('is_engine_active') is True:
+    current = now.astimezone(ZoneInfo('Asia/Seoul'))
+    continuous_market = current.weekday() < 5 and time(9, 0) <= current.time().replace(tzinfo=None) < time(15, 40)
+    cycle = datetime.fromisoformat(str(control.get('last_cycle_at') or '').replace('Z', '+00:00'))
+    if not (control.get('mode') == 'real' and control.get('last_cycle_status') == 'OK'
+            and control.get('cycle_stalled') is False
+            and 0 <= (now - cycle).total_seconds() <= (300 if continuous_market else 1800)):
+        raise SystemExit('fresh collection requires a fresh successful real position-monitoring cycle')
+elif not (control.get('is_engine_active') is False and control.get('engine_state') == 'STOPPED'
+          and type(control.get('live_positions_count')) is int and control['live_positions_count'] == 0):
+    raise SystemExit('fresh collection cannot leave held positions without guarded monitoring')
+print(json.dumps({'ok': True, 'fresh_collection_private_guard': 'verified', 'engine_state': control.get('engine_state')}))
+PY
+}
+
 wait_for_restarted_scheduler_heartbeat() {
   local not_before_epoch="$1"
   python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" "$not_before_epoch" <<'PY'
@@ -3734,12 +3772,23 @@ if [[ "$private_scope" -eq 1 ]]; then
     # reconciliation have passed; existing BUY fences remain engaged.
     [[ "$source_handoff_marker_owned" -eq 1 && "$SCOPE" == "all" ]]
     transient_pause_owned_by_deploy
-    verify_prebuild_runtime_coherence >>"$LOG_PATH" 2>&1
     for service in public-api trading-api morning-pipeline trading-scheduler; do
       fresh_container_id="$(compose_service_container_id "$service")"
       [[ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$fresh_container_id")" == "$deployed_commit" ]]
       [[ "$(docker exec -i "$fresh_container_id" sh -c "tr -d '[:space:]' < /opt/kstock/source-commit")" == "$deployed_commit" ]]
-      [[ "$(docker inspect --format '{{.State.Health.Status}}' "$fresh_container_id")" == "healthy" ]]
+      [[ "$(docker inspect --format '{{.State.Status}}' "$fresh_container_id")" == "running" ]]
+      [[ "$(docker image inspect --format '{{.Id}}' "$(compose_image_ref_for_service "$service")")" == "$(docker inspect --format '{{.Image}}' "$fresh_container_id")" ]]
+      if [[ "$service" != "trading-scheduler" ]]; then
+        [[ "$(docker inspect --format '{{.State.Health.Status}}' "$fresh_container_id")" == "healthy" ]]
+      else
+        # This phase has an active fenced position-monitor, not the quiescent
+        # prebuild runtime. A failed old public receipt cannot prohibit its
+        # own repair; verify current private safety and scheduler liveness.
+        if ! verify_fresh_collection_guard "$fresh_container_id" >>"$LOG_PATH" 2>&1; then
+          echo "deploy=failed phase=fresh-public-private-guard log=$LOG_PATH" >&2
+          exit 1
+        fi
+      fi
     done
     if ! docker compose exec -T \
         -e KIWOM_REST_LIVE_ORDERS=0 -e KIWOM_GATEWAY_ENABLE_LIVE_ORDERS=0 \

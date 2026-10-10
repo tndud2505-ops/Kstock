@@ -2886,6 +2886,43 @@ from scripts.recover_aws_failed_handoff import IDENTITY_FIELDS, OFFLINE_STOP, co
 
 
 class FailedHandoffRecoveryTests(unittest.TestCase):
+    def test_fresh_collection_checks_live_guard_not_old_pipeline_success(self) -> None:
+        from contextlib import redirect_stdout
+        from copy import deepcopy
+        harness = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        source = embedded_python(harness, "verify_fresh_collection_guard")
+        now = datetime.now(timezone.utc)
+        scheduler = {"status": "running", "heartbeat_at": now.isoformat(), "ok": False,
+                     "last_pipeline": {"ok": False}}
+        runtime = {
+            "gateway_status": {"connected": True, "financial_snapshot_ready": True,
+                               "account_resolved": True, "durable_buy_brake_engaged": True,
+                               "live_open_orders_count": 0},
+            "control_state": {"is_engine_active": True, "mode": "real", "engine_state": "PAUSED",
+                              "last_cycle_status": "OK", "cycle_stalled": False,
+                              "last_cycle_at": now.isoformat(), "new_buys_paused": True,
+                              "live_positions_count": 15, "pending_orders_count": 0,
+                              "working_live_orders_count": 0},
+        }
+        def evaluate(status, private):
+            with patch("pathlib.Path.read_text", return_value=json.dumps(status)), \
+                 patch("scripts.check_linux_pipeline_health.probe_private_runtime", return_value=private), \
+                 redirect_stdout(io.StringIO()):
+                exec(compile(source, "fresh-collection-guard", "exec"), {})
+        evaluate(scheduler, runtime)
+        for section, key, value in (
+            ("gateway_status", "connected", False), ("gateway_status", "live_open_orders_count", 1),
+            ("gateway_status", "durable_buy_brake_engaged", False),
+            ("control_state", "pending_orders_count", 1), ("control_state", "new_buys_paused", False),
+            ("control_state", "cycle_stalled", True), ("control_state", "is_engine_active", False),
+            ("control_state", "last_cycle_at", (now - timedelta(hours=1)).isoformat()),
+        ):
+            bad = deepcopy(runtime)
+            bad[section][key] = value
+            with self.subTest(section=section, key=key), self.assertRaises(SystemExit):
+                evaluate(scheduler, bad)
+        with self.assertRaises(SystemExit):
+            evaluate(dict(scheduler, heartbeat_at=(now - timedelta(minutes=4)).isoformat()), runtime)
     def test_recovery_extracts_real_redirected_control_and_nested_receipt_scripts(self) -> None:
         harness = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
         for function in ("capture_private_handoff_control_state", "capture_private_handoff_receipt"):
@@ -2919,6 +2956,10 @@ class FailedHandoffRecoveryTests(unittest.TestCase):
                     compare_receipts(before, dict(after, **{field: "changed"}))
         with self.assertRaises(RuntimeError):
             compare_receipts(dict(before, phase="pre"), after)
+        stopped_before = dict(before, engine_state="STOPPED")
+        compare_receipts(stopped_before, after, baseline_state="STOPPED")
+        with self.assertRaises(RuntimeError):
+            compare_receipts(stopped_before, dict(after, journal_count="different"), baseline_state="STOPPED")
 
     def test_marker_identity_rejects_duplicate_fields(self) -> None:
         self.assertEqual(key_values(b"status=retry_required\n"), {"status": "retry_required"})
