@@ -92,6 +92,7 @@ class AutoTradeCandidateView:
     vol_ratio: float | None = None
     box_upper: float | None = None
     box_lower: float | None = None
+    box_status: str | None = None
     pullback20: float | None = None
     rebound20: float | None = None
     group_leader_weakness_score: float | None = None

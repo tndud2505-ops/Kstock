@@ -1,5 +1,16 @@
 # KIWOM AI Context
 
+## October10 operational recovery — candidate contract
+
+The user authorized finishing guarded server recovery and actual publication.
+An independent API read found real account readiness restored, but the engine
+retained `ERROR` from the candidate serializer passing `box_status` to a
+dataclass without that field. The optional field is now preserved in the
+candidate contract, including legacy/missing null values. No score, setup,
+order permission or risk gate changes. Focused candidate/start/health tests
+pass; actual deployment remains separate and must use the normal fenced
+four-service transaction and publication receipt.
+
 ## October 10 — absent short-sale observations are informational
 
 The user approved the same partial-source policy for public pages, the site

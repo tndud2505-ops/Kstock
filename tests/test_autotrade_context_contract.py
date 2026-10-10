@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 from domains.recommendation.recommendation_service_application import RecommendationService
 from domains.risk.risk_service_application import RiskService
 from shared.models.scan import MainRowData
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION, scoring_identity
 
 _WEB_SHELL_SERVICE_PATH = ROOT / "platform" / "api" / "web_shell_service.py"
 _WEB_SHELL_SERVICE_SPEC = spec_from_file_location("kiwom_web_shell_service_context_contract", _WEB_SHELL_SERVICE_PATH)
@@ -934,6 +935,36 @@ class AutoTradeContextContractTests(unittest.TestCase):
         self.assertTrue(trace["fast_overlay_applied"])
         self.assertIsNone(trace["fast_overlay_blocked_reason"])
 
+    def test_web_shell_candidate_snapshot_preserves_optional_box_status(self) -> None:
+        for status in (None, "BOX_TOP_NEAR", "INSIDE_BOX"):
+            with self.subTest(box_status=status):
+                row = SimpleNamespace(
+                    code="042700",
+                    name="Hanmi Semiconductor",
+                    group_key="semiconductor",
+                    signal_state="BULLISH_CANDIDATE",
+                    pattern_name="UP_CHANNEL",
+                    total_score=75.0,
+                    box_upper=103.0,
+                    box_lower=96.0,
+                    box_status=status,
+                    trade_plan=SimpleNamespace(
+                        trade_setup="pullback", execution_status="wait",
+                        entry_min=99.0, entry_max=101.0, stop_loss=97.0,
+                        risk_reward_1=2.0,
+                    ),
+                )
+                payload = _autotrade_candidate_to_dict(row)
+                self.assertEqual(payload["box_status"], status)
+                self.assertEqual(payload["box_upper"], 103.0)
+                self.assertEqual(payload["box_lower"], 96.0)
+                self.assertEqual(payload["total_score"], 75.0)
+                self.assertEqual(payload["execution_status"], "wait")
+                self.assertIsNone(payload["block_reason"])
+
+                del row.box_status
+                self.assertIsNone(_autotrade_candidate_to_dict(row)["box_status"])
+
     def test_web_shell_candidate_snapshot_preserves_context_scores(self) -> None:
         row = MainRowData(
             code="042700",
@@ -957,6 +988,14 @@ class AutoTradeContextContractTests(unittest.TestCase):
             box_upper=103.0,
             box_lower=96.0,
             breakout_proximity_pct=1.8,
+            chart_type_score=60.0,
+            trend_structure_score=65.0,
+            score_model_version=SCORE_MODEL_VERSION,
+            chart_factor_evidence={
+                "status": "ok", "calculation_id": scoring_identity(),
+                "input_id": "context-contract-fixture", "asOf": "20261008",
+                "chartScore": 60.0, "trendScore": 65.0,
+            },
             context_weakening_score=72.0,
             group_leader_weakness_score=86.0,
             group_breadth_weakness_score=64.0,
