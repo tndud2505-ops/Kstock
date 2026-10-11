@@ -35,6 +35,11 @@ post-close receipt. Audit now keeps both records: latest genuine collection driv
 collection health, while cache-publication failure remains a warning and separate
 evidence. Missing/failed actual collection still blocks the full audit; no source,
 publication authentication, order or recovery gate is removed.
+The integrated e5 full AWS handoff actually succeeded. Its subsequent public
+smoke stopped before upload because the browser test still selected fixed legacy
+`software`, while the UI now displays stored official industry identities.
+That test now selects a real sealed-snapshot industry and checks exact URL
+identity/retention; it does not change the UI, data, score or publication gates.
 
 ## October11 — report corrections and public industry source
 

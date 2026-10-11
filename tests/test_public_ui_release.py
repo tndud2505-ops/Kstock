@@ -3,9 +3,20 @@ import tempfile
 import unittest
 
 from scripts.run_public_ui_release import assert_ui_paths, deployed_data, identity
+from scripts.verify_kstock_public_site_browser import _public_industry_keys
 
 
 class PublicUiReleaseTests(unittest.TestCase):
+    def test_browser_industry_choices_follow_stored_public_identity(self):
+        self.assertEqual(_public_industry_keys([
+            {"group_key": "auto", "rs_group_key": "industry:보험업"},
+            {"group_key": "software", "rs_group_key": "industry:소프트웨어 개발 및 공급업"},
+            {"group_key": "legacy", "rs_group_key": "industry: "},
+            {"group_key": "fallback", "rs_group_key": "group:unknown"},
+            {},
+        ]), {"industry:보험업", "industry:소프트웨어 개발 및 공급업", "legacy", "fallback"})
+        self.assertEqual(_public_industry_keys([]), set())
+
     def test_scope_excludes_execution_data_and_scoring(self):
         for path in ("domains/execution/service.py", "public-web/public/data/manifest.json",
                      "ui-shared/utils/userScore.ts", "scripts/run_aws_release_handoff.py"):
