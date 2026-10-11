@@ -201,18 +201,18 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
         {section === "category" && <div className="condition-category-list">
           <input className="condition-item-search" type="search" aria-label="테마·산업군 찾기" placeholder="테마·산업군 찾기" value={query} onChange={event => setQuery(event.target.value)} />
           <section aria-label="테마 선택"><h3>테마</h3>
-            {themes.filter(theme => theme.label.includes(query.trim())).map(theme => <label key={theme.query}>
+            {themes.filter(theme => theme.label.toLowerCase().includes(query.trim().toLowerCase())).map(theme => <label key={theme.query}>
               <input type="checkbox" checked={selectedTheme?.query === theme.query} onChange={() => setSelection(prev => ({ ...prev, query: prev.query === theme.query ? "" : theme.query }))} />
               <span>{theme.label}</span>
             </label>)}
           </section>
           <section aria-label="산업군 선택"><h3>산업군</h3>
-            {industries.filter(industry => industry.label.includes(query.trim())).map(industry => <label key={industry.value}>
+            {industries.filter(industry => industry.label.toLowerCase().includes(query.trim().toLowerCase())).map(industry => <label key={industry.value}>
               <input type="checkbox" checked={selection.groupKey === industry.value} onChange={() => setSelection(prev => ({ ...prev, groupKey: prev.groupKey === industry.value ? "" : industry.value }))} />
               <span>{industry.label}</span><small>{industry.count.toLocaleString("ko-KR")}개</small>
             </label>)}
           </section>
-          {query && ![...themes, ...industries].some(item => item.label.includes(query.trim())) && <p role="status">일치하는 테마·산업군이 없습니다.</p>}
+          {query && ![...themes, ...industries].some(item => item.label.toLowerCase().includes(query.trim().toLowerCase())) && <p role="status">일치하는 테마·산업군이 없습니다.</p>}
         </div>}
         {section === "quick" && <div className="condition-choice-grid condition-preset-grid">
           {presets.map(item => <PublicInfoHint key={item.key} label={item.label} detail={item.detail} focusable={false}>
@@ -294,7 +294,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
         }}>{entry.kind === "metric" ? "이전 수치 조건 선택" : "이전 선 관계 선택"}</button>)}</details>}
       </div>
     </div>
-    <footer className="condition-dialog-footer"><span aria-live="polite">선택한 조건 <strong>{count}</strong>개{invalid && <span className="condition-input-error"> · 기준값 확인 필요</span>}</span>
+    <footer className="condition-dialog-footer"><span aria-live="polite">구성 검색 기준 <strong>{count}</strong>개{invalid && <span className="condition-input-error"> · 기준값 확인 필요</span>}</span>
       <button type="button" onClick={onClose}>취소</button><button type="button" className="condition-apply" disabled={invalid} onClick={apply}>검색에 적용</button>
     </footer>
   </dialog>;

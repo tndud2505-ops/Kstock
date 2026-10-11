@@ -20,7 +20,7 @@ const { CHART_FILTER_PRESETS: presets, matchesRecommendation, chartConditionsFor
 const { buildRecommendationEvidence, groupRecommendationSearchEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationEvidence.ts"));
 const { buildSearchChartEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/searchChartEvidence.ts"));
 const { remainingSearchConditions } = load(resolve(root, "public-web/src/features/chartPatterns/searchConditionSummary.ts"));
-const { numericRuleToken } = load(resolve(root, "public-web/src/features/chartPatterns/searchRuleHistory.ts"));
+const { numericRuleToken, lineRuleToken } = load(resolve(root, "public-web/src/features/chartPatterns/searchRuleHistory.ts"));
 const { DEFAULT_PATTERN_OPTIONS } = load(resolve(root, "public-web/src/features/chartPatterns/patternPresentation.ts"));
 const preset = key => presets.find(p => p.key === key);
 const pullback = { gap20: -2, pullback20: 3, slope20: .01, slope60: 0, ma20: 100, ma60: 90 };
@@ -108,6 +108,98 @@ assert.ok(boxItems[0].overlay.paths.length);
 assert.match(boxItems[0].compactSummary, /상단 거리 분기/);
 assert.match(boxItems[0].observations[0].value, /1.01% 아래/);
 assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, boxQuery, boxItems, ["40일 상단 근접 또는 좁은 가격대"]), []);
+// Selected OR flags survive direct links and show only the branch actually satisfied.
+const wind = { current_price: 55300, ma20: 53000, ma60: 46445.83, gap20: 55300 / 53000 * 100 - 100,
+  gap60: 55300 / 46445.83 * 100 - 100, atr: 4, vol_ratio: 2 };
+const windChart = { candles: [{ date: "20261008", close: wind.current_price, ma20: wind.ma20, ma60: wind.ma60 }] };
+const windFacts = { status: "ok", source: wind, setups: [] };
+const windAnalysis = { ...analysis, asOf: "20261008" };
+const extended = groupRecommendationSearchEvidence([], windChart, windFacts, windAnalysis, wind, 120, new URLSearchParams("condition=EXTENDED"));
+assert.equal(extended.length, 1);
+assert.match(extended[0].details, /19.06%/);
+assert.doesNotMatch(extended[0].details, /20일선/);
+assert.ok(extended[0].overlay.paths.some(path => path.lineKey === "ma60"));
+assert.equal(groupRecommendationSearchEvidence([], windChart, windFacts, windAnalysis, wind, 120,
+  new URLSearchParams("condition=VOLATILITY_EXPANSION&condition=VOLUME_EXPANSION")).length, 2);
+// One preset summarizes seven predicates; lower/upper pairs explain one range.
+const pullbackQuery = new URLSearchParams();
+for (const rule of preset("trend_pullback").metricRules) pullbackQuery.append("rule", numericRuleToken({ ...rule, origin: "quick", sourceKey: "trend_pullback", version: 2 }));
+for (const rule of preset("trend_pullback").comparisonRules) pullbackQuery.append("compare", lineRuleToken({ ...rule, origin: "quick", sourceKey: "trend_pullback", version: 2 }));
+const pullbackFacts = { status: "ok", source: pullback, setups: [] };
+const rawPullback = buildSearchChartEvidence(null, pullbackFacts, analysis, DEFAULT_PATTERN_OPTIONS, pullbackQuery).items;
+const groupedPullback = groupRecommendationSearchEvidence(rawPullback, null, pullbackFacts, analysis, pullback, 120, pullbackQuery);
+assert.equal(rawPullback.length, 7);
+assert.equal(groupedPullback.length, 1);
+assert.equal(groupedPullback[0].id, "analysis:recommendation:trend_pullback");
+assert.match(groupedPullback[0].details, /-2%~3%/);
+const incompleteQuery = new URLSearchParams(pullbackQuery);
+incompleteQuery.delete("compare");
+assert.deepEqual(groupRecommendationSearchEvidence(rawPullback, null, pullbackFacts, analysis, pullback, 120, incompleteQuery), rawPullback);
+// Official industry drives labels and filters without touching the stored risk group.
+const { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText, matchesPublicIndustry } = load(resolve(root, "public-web/src/features/publicIndustry.ts"));
+const { projectPublicLongTermIndustries } = load(resolve(root, "public-web/src/features/publicLongTermIndustries.ts"));
+const { buildPublicStockIndustryPerformance } = load(resolve(root, "ui-shared/utils/stockIndustryPerformance.ts"));
+const originalBoard = { candidates: [
+  { code: "001450", name: "현대해상", group_key: "auto", industry: "auto", longterm_score: 64, industry_turnaround_score: 50,
+    return_3m_pct: 28, return_6m_pct: 57.17, industry_excess_return_6m_pct: 70.36, linked_themes: ["ev", "vehicle"] },
+  { code: "000810", name: "보험 동종", group_key: "insurance", longterm_score: 0, return_3m_pct: 10, return_6m_pct: 10 },
+  { code: "000270", name: "기아", group_key: "shipbuilding", longterm_score: 50, return_3m_pct: -5, return_6m_pct: -20 },
+  { code: "000890", name: "보해양조", group_key: "shipbuilding", longterm_score: null, return_3m_pct: 1, return_6m_pct: 0 },
+  { code: "999999", name: "업종 없음", group_key: "auto", longterm_score: 90, return_6m_pct: 80 },
+] };
+const beforeProjection = structuredClone(originalBoard);
+const corrected = projectPublicLongTermIndustries(originalBoard, { industries: [{ industry: "auto", candidate_count: 3, avg_return_6m_pct: -13.19 }] }, [
+  { code: "A001450", rs_group_key: "industry:보험업" }, { code: "000810", rs_group_key: "industry:보험업" },
+  { code: "000270", rs_group_key: "industry:자동차용 엔진 및 자동차 제조업" },
+  { code: "000890", rs_group_key: "industry:알코올음료 제조업" }, { code: "999999", rs_group_key: "unclassified_999999" },
+]);
+assert.deepEqual(originalBoard, beforeProjection, "Public projection never rewrites private/source groups or scores");
+const insuranceCohort = corrected.taxonomy.industries.find(row => row.group_key === "insurance");
+assert.equal(insuranceCohort.candidate_count, 2);
+assert.equal(insuranceCohort.avg_return_6m_pct, 33.59);
+const hyundai = corrected.board.candidates.find(row => row.code === "001450");
+assert.equal(hyundai.group_key, "insurance");
+assert.equal(hyundai.industry, "보험업");
+assert.equal(hyundai.industry_excess_return_6m_pct, 23.59);
+assert.equal(hyundai.industry_relative_rank, 1);
+assert.equal(corrected.board.candidates.find(row => row.code === "000810").industry_relative_rank, 2);
+assert.equal(hyundai.industry_turnaround_score, null, "Old automotive turnaround score cannot describe insurance peers");
+assert.equal(hyundai.longterm_score, 64, "Stored research score is not recomputed by a UI classification correction");
+assert.deepEqual(hyundai.linked_themes, [], "Incompatible inherited automotive themes cannot classify an insurer");
+assert.equal(corrected.board.candidates.find(row => row.code === "000270").group_key, "auto");
+assert.equal(corrected.board.candidates.find(row => row.code === "000890").group_key, "알코올음료 제조업");
+assert.equal(corrected.board.candidates.find(row => row.code === "000890").industry_persistence_3m_label, "1/3 확인");
+assert.equal(corrected.taxonomy.industries.find(row => row.group_key === "other").avg_return_6m_pct, null);
+assert.equal(corrected.board.candidates.find(row => row.code === "999999").industry_excess_return_6m_pct, null);
+const comparison = buildPublicStockIndustryPerformance({ code: "001450", ...corrected });
+assert.equal(comparison.industry_label, "보험");
+assert.equal(comparison.periods.find(row => row.key === "6m").excess_return_pct, 23.59);
+const noIdentity = projectPublicLongTermIndustries(originalBoard, null, undefined);
+assert.ok(noIdentity.board.candidates.every(row => row.group_key === "other" && row.industry_excess_return_6m_pct === null), "Missing identities do not revive false legacy peer comparisons");
+const zeroScoreOrder = projectPublicLongTermIndustries({ candidates: [
+  { code: "111111", name: "관측 0점", longterm_score: 0, return_3m_pct: 0 },
+  { code: "222222", name: "점수 없음", longterm_score: null, return_3m_pct: 100 },
+] }, null, [{ code: "111111", rs_group_key: "industry:보험업" }, { code: "222222", rs_group_key: "industry:보험업" }]);
+assert.equal(zeroScoreOrder.board.candidates[0].industry_relative_rank, 1, "A valid zero research score ranks before a missing score");
+const insurer = { group_key: "auto", rs_group_key: "industry:보험업" };
+assert.equal(publicIndustryLabel(publicIndustryKey(insurer)), "보험업");
+assert.equal(matchesPublicIndustry(insurer, "auto"), false);
+assert.equal(matchesPublicIndustry(insurer, "industry:보험업"), true);
+assert.equal(matchesPublicIndustry(insurer, "insurance"), true);
+assert.equal(matchesPublicIndustry({ group_key: "insurance", rs_group_key: "industry:보험 및 연금관련 서비스업" }, "insurance"), true);
+const kia = { group_key: "shipbuilding", rs_group_key: "industry:자동차용 엔진 및 자동차 제조업" };
+assert.equal(matchesPublicIndustry(kia, "shipbuilding"), false);
+assert.equal(matchesPublicIndustry(kia, "auto"), true);
+assert.doesNotMatch(publicIndustrySearchText(kia), /조선|shipbuilding/);
+assert.equal(matchesPublicIndustry({ group_key: "shipbuilding", rs_group_key: "industry:알코올음료 제조업" }, "shipbuilding"), false);
+assert.equal(insurer.group_key, "auto");
+assert.equal(matchesPublicIndustry({ group_key: "semiconductor", rs_group_key: "industry:반도체 제조업" }, "semiconductor"), true, "Unmapped legacy bookmarks remain usable");
+// Failed contrary first breakout explains termination, without implying a price threshold crossing.
+const { oppositeBreakoutFailure, evidenceReason } = load(resolve(root, "public-web/src/features/chartPatterns/comparisonPresentation.ts"));
+assert.match(oppositeBreakoutFailure({ kind: "bear_flag", phase: "failed", direction: 1 }), /하락 가설.*상방 돌파/);
+assert.equal(oppositeBreakoutFailure({ kind: "bear_flag", phase: "failed", direction: -1 }), "");
+assert.equal(oppositeBreakoutFailure({ kind: "descending_triangle", phase: "failed", direction: 1 }), "");
+assert.match(evidenceReason({ kind: "bear_flag", phase: "failed", direction: 1, contribution: 0 }), /실패 가격 이탈로 종료된 것이 아닙니다/);
 const data = process.argv[2];
 if (data) {
   const scan = JSON.parse(readFileSync(resolve(data, "scan-snapshot.json"), "utf8"));

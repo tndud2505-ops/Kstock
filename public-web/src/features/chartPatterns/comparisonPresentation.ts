@@ -4,6 +4,11 @@ import { EVIDENCE_REGISTRY } from "./evidenceRegistry.ts";
 import { displayPatternDate } from "./classicPatterns.ts";
 
 const number = (n: number) => Number(n.toFixed(1)).toString();
+export function oppositeBreakoutFailure(e: { kind: string; phase: string; direction: number }): string {
+  const definition = EVIDENCE_REGISTRY[e.kind as keyof typeof EVIDENCE_REGISTRY];
+  if (e.phase !== "failed" || definition?.score !== "pattern" || !definition.expected || !e.direction || e.direction === definition.expected) return "";
+  return `${definition.expected > 0 ? "상승" : "하락"} 가설과 반대로 최초 종가가 ${e.direction > 0 ? "상방 돌파" : "하방 이탈"}해 사건을 종료했습니다.`;
+}
 export function evidenceTiming(e: ComparisonEvidence, includeRate = true): string {
   if (e.bucket === "reaction" || e.contribution === null || ["failed", "reached", "expired"].includes(e.phase)) return "";
   const origin = e.breakoutDate && e.breakoutDate >= e.knownAt ? "돌파" : "인식";
@@ -58,6 +63,8 @@ export function evidenceState(e: ComparisonEvidence): string {
 }
 export function evidenceReason(e: ComparisonEvidence): string {
   if (e.contribution === null) return "필수 관측값이 없어 미산출입니다. 중립 50점으로 대체하지 않습니다.";
+  const opposite = oppositeBreakoutFailure(e);
+  if (opposite) return `${opposite} 실패 가격 이탈로 종료된 것이 아닙니다. 기여를 종료해 50점입니다.`;
   if (["failed", "reached", "expired"].includes(e.phase)) return `${evidenceState(e)} 상태이므로 기여를 종료해 50점입니다.`;
   if (e.phase === "forming" && e.direction === 0) return `${e.label}이지만 종가 돌파 방향이 정해지지 않아 50점입니다.`;
   const levelHistory = e.bucket === "reaction" ? levelRoleHistory(e) : "";

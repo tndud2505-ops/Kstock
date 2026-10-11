@@ -838,6 +838,7 @@ export function LongTermStockWorkspace({
   autoSelectFirstIndustry = true,
   showSnapshotTimestamp = true,
   publicControls = false,
+  officialIndustryComparison = false,
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
@@ -849,6 +850,7 @@ export function LongTermStockWorkspace({
   autoSelectFirstIndustry?: boolean;
   showSnapshotTimestamp?: boolean;
   publicControls?: boolean;
+  officialIndustryComparison?: boolean;
 }) {
   const [selectedIndustryPageIndex, setSelectedIndustryPageIndex] = useState(readLongTermPageIndex);
   const [candidateSearch, setCandidateSearch] = useState(() => readLongTermSearchParam(LONGTERM_QUERY_KEYS.search));
@@ -863,7 +865,13 @@ export function LongTermStockWorkspace({
   const selectedIndustry = selectedIndustryState;
 
   const normalizedBoard = normalizePublicLongTermBoard(board);
+  // A stored research score is separate from the official-industry comparison.
+  // Do not revive the adapter's proxy turnaround score for reclassified peers.
+  if (officialIndustryComparison) normalizedBoard.candidates?.forEach(candidate => { candidate.industry_turnaround_score = null; });
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
+  const researchScoreDescription = officialIndustryComparison
+    ? "연구 점수는 수집 당시 연구분류로 계산된 값입니다. 업종 수익률 비교는 공개 저장본의 공식 업종을 사용하며, 기존 산업 전환 점수는 이 업종의 값으로 표시하지 않습니다."
+    : "산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.";
   const longTermUpdatedAt = normalizedBoard.updated_at || null;
   const longTermDataAsOf = normalizedBoard.snapshot_scanned_at || longTermUpdatedAt;
   const longTermIsStale = Boolean(normalizedBoard.freshness_status && normalizedBoard.freshness_status !== "fresh");
@@ -888,7 +896,7 @@ export function LongTermStockWorkspace({
     ? (normalizedTaxonomy.industries || []).find((row) => normalizeIndustrySelectionKey(row.group_key || row.industry) === selectedIndustry)
     : null;
   const selectedIndustryFlowRow = selectedIndustry
-    ? buildIndustryRows(normalizedBoard, normalizedTaxonomy).find((row) => row.groupKey === selectedIndustry)
+    ? buildIndustryRows(normalizedBoard, normalizedTaxonomy, officialIndustryComparison).find((row) => row.groupKey === selectedIndustry)
     : null;
   const selectedIndustryTrend = buildSelectedIndustryTrend(selectedIndustryRow);
   const selectedIndustryLabel = selectedIndustry ? formatPublicIndustryLabel(selectedIndustry) : "";
@@ -1004,8 +1012,8 @@ export function LongTermStockWorkspace({
             {publicControls ? <span>{selectedIndustry ? `${selectedIndustryLabel} 검색 결과 ${formatInteger(sortedFilteredCandidates.length)}종목 · ` : "산업군 · "}</span> : null}
             {showSnapshotTimestamp && longTermDataAsOf ? `${formatDateTime(longTermDataAsOf)} 기준 · ` : null}
             {publicControls ? (
-              <PublicInfoHint label="장기점수 구성" detail="산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.">
-                <span>장기점수 산업 {LONGTERM_SCORE_WEIGHTS.industryTurnaround} / 종목 {LONGTERM_SCORE_WEIGHTS.stockRecovery} / 안정성 {LONGTERM_SCORE_WEIGHTS.liquidityStability}</span>
+              <PublicInfoHint label="장기점수 구성" detail={researchScoreDescription}>
+                <span>{officialIndustryComparison ? "연구 스냅샷 점수 · 업종 비교는 공식 업종" : `장기점수 산업 ${LONGTERM_SCORE_WEIGHTS.industryTurnaround} / 종목 ${LONGTERM_SCORE_WEIGHTS.stockRecovery} / 안정성 ${LONGTERM_SCORE_WEIGHTS.liquidityStability}`}</span>
               </PublicInfoHint>
             ) : (
               <span>장기점수 산업 {LONGTERM_SCORE_WEIGHTS.industryTurnaround} / 종목 {LONGTERM_SCORE_WEIGHTS.stockRecovery} / 안정성 {LONGTERM_SCORE_WEIGHTS.liquidityStability}</span>
@@ -1015,7 +1023,7 @@ export function LongTermStockWorkspace({
         ) : null}
         {publicControls ? <div className="public-mobile-list-meta longterm-mobile-meta">
           {longTermIsStale ? <span>지연 데이터</span> : null}
-          <PublicInfoHint label="장기점수 구성" detail="산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.">ⓘ</PublicInfoHint>
+          <PublicInfoHint label="장기점수 구성" detail={researchScoreDescription}>ⓘ</PublicInfoHint>
         </div> : null}
         <div className="longterm-industry-helper">
           {showIndustryExplorer ? (
@@ -1027,6 +1035,7 @@ export function LongTermStockWorkspace({
               onSelectIndustry={handleIndustrySelection}
               autoSelectFirst={autoSelectFirstIndustry}
               publicMobileView={publicControls}
+              officialIndustryComparison={officialIndustryComparison}
             />
           ) : null}
           {selectedIndustry ? (

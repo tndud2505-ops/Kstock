@@ -9,7 +9,7 @@ export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf,
 }) {
   const drawable = hasPriceGeometry(item);
   const patternId = item.id.replace(/^analysis:/, "").replace(/^pattern:/, "");
-  const kind = (item.id.startsWith("pattern:") || item.id.startsWith("analysis:pattern:")) && patternId in PATTERN_LABELS ? patternId as PatternKind : undefined;
+  const kind = item.patternKind || ((item.id.startsWith("pattern:") || item.id.startsWith("analysis:pattern:")) && patternId in PATTERN_LABELS ? patternId as PatternKind : undefined);
   const level = kind === "support" || kind === "resistance";
   const roleReversal = level && Boolean(item.overlay?.marks.some(mark => mark.label.includes(kind === "support" ? "고점" : "저점")));
   const latest = item.id.startsWith("pattern:") || item.id.startsWith("analysis:") ? undefined : item.observations?.[item.observations.length - 1];

@@ -29,7 +29,7 @@ export function SearchResultsPanel({ items, hidden, onChange, onSelectDate, asOf
       const entries = items.filter((item) => (item.group || "general") === group.key);
       if (display.hidden.includes(group.key) || loading || error || (!entries.length && !(group.key === "general" && otherConditions.length))) return null;
       return <section key={group.key} className="search-results-group" data-result-group={group.key} aria-label={`${group.label} 검색결과`}>
-        <h2>{group.key === "general" ? "적용한 검색 조건" : `${group.label} 조건`}<span>{entries.length + (group.key === "general" ? otherConditions.length : 0)}개</span></h2>
+        <h2>{group.key === "general" ? "적용한 검색 조건" : `${group.label} 조건`}<span>요약 {entries.length + (group.key === "general" ? otherConditions.length : 0)}항목</span></h2>
         {entries.map(item => <SearchEvidenceRow key={item.id} item={item} checked={!hidden.has(item.id)} asOf={asOf} onSelectDate={onSelectDate}
           onToggle={visible => { const next = new Set(hidden); if (visible) next.delete(item.id); else next.add(item.id); onChange(next); }} />)}
         {group.key === "general" && otherConditions.length > 0 && <ul className="search-result-list-filters">{otherConditions.map((condition, i) => <li key={i}>{condition}</li>)}</ul>}

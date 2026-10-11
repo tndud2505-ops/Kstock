@@ -664,7 +664,7 @@ export function IndustryStateVisual({ label, row }: { label: string; row?: Indus
   );
 }
 
-export function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermTaxonomy) {
+export function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLongTermTaxonomy, officialIndustryComparison = false) {
   const taxonomyByGroupKey = new Map(
     (taxonomy.industries || []).map((item) => [normalizeIndustryGroupKey(item.group_key || item.industry), item] as const),
   );
@@ -757,6 +757,14 @@ export function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLo
     });
     row.trendLabel = trend.label;
     row.trendTone = trend.tone;
+    if (officialIndustryComparison && groupKey === "other") {
+      row.industryReturn5d = row.industryReturn1m = row.industryReturn3m = row.industryReturn6m = row.industryReturn12m = null;
+      row.excessReturn5d = row.excessReturn1m = row.excessReturn3m = row.excessReturn6m = row.excessReturn12m = null;
+      row.persistenceScore = row.leaderCount = row.leaderRatio = null;
+      row.persistenceLabel = "데이터 부족";
+      row.trendLabel = "데이터 보류";
+      row.trendTone = "mixed";
+    }
   }
 
   for (const taxonomyRow of taxonomy.industries || []) {
@@ -829,6 +837,7 @@ export function LongTermIndustryExplorer({
   onSelectIndustry,
   autoSelectFirst = true,
   publicMobileView = false,
+  officialIndustryComparison = false,
 }: {
   board: Partial<PublicLongTermBoard> | null | undefined;
   taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
@@ -839,13 +848,15 @@ export function LongTermIndustryExplorer({
   onSelectIndustry?: (industry: string | null) => void;
   autoSelectFirst?: boolean;
   publicMobileView?: boolean;
+  officialIndustryComparison?: boolean;
 }) {
   const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel | null>(null);
   const [mobileTrendFilter, setMobileTrendFilter] = useState<MobileIndustryFilterLabel | null>(null);
   const resizable = useResizableTableColumns(INDUSTRY_TABLE_COLUMNS);
   const normalizedBoard = normalizePublicLongTermBoard(board);
+  if (officialIndustryComparison) normalizedBoard.candidates?.forEach(candidate => { candidate.industry_turnaround_score = null; });
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
-  const allRows = buildIndustryRows(normalizedBoard, normalizedTaxonomy);
+  const allRows = buildIndustryRows(normalizedBoard, normalizedTaxonomy, officialIndustryComparison);
   const availableTrendFilters = INDUSTRY_TREND_FILTER_ORDER;
   const trendCounts = new Map(availableTrendFilters.map((label) => [label, 0]));
   allRows.forEach((row) => {
