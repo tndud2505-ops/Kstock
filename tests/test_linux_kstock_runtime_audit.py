@@ -23,6 +23,58 @@ from scripts.audit_linux_kstock_runtime import (
 
 
 class LinuxKstockRuntimeAuditTests(unittest.TestCase):
+    def test_cache_publication_does_not_replace_collection_health(self) -> None:
+        for collection_status in ("ok", "failed", None):
+            with self.subTest(collection_status=collection_status):
+                temporary, root = self._root()
+                self.addCleanup(temporary.cleanup)
+                cached = {
+                    "status": "failed", "ok": False,
+                    "started_at": "2026-07-22T10:30:00+09:00",
+                    "failed_stage": "public_deploy",
+                    "error": "canonical source authentication failed",
+                }
+                (root / "tmp" / "real_kstock_harness.deploy_cached.last.json").write_text(
+                    json.dumps(cached), encoding="utf-8"
+                )
+                if collection_status is not None:
+                    (root / "tmp" / "real_kstock_harness.post_close.last.json").write_text(
+                        json.dumps({
+                            "status": collection_status, "ok": collection_status == "ok",
+                            "started_at": "2026-07-22T09:00:00+09:00",
+                        }), encoding="utf-8"
+                    )
+                if collection_status == "failed":
+                    (root / "tmp" / "linux_pipeline_startup.last.json").write_text(
+                        json.dumps({
+                            "status": "ok", "ok": True,
+                            "started_at": "2026-07-21T09:00:00+09:00",
+                        }), encoding="utf-8"
+                    )
+
+                def fetch(url: str, timeout: int):
+                    del url, timeout
+                    raise OSError("unreachable")
+
+                _, report = build_report(
+                    project_root=root, public_api_base="http://public",
+                    trading_api_base="http://trading", public_origin="https://site",
+                    max_public_age_hours=96, fetch=fetch,
+                    now=datetime(2026, 7, 22, 2, 0, tzinfo=timezone.utc),
+                )
+                pipeline = report["pipeline"]
+                self.assertEqual(pipeline["latest"]["event"], "deploy_cached")
+                self.assertEqual(pipeline["latest_cache_publication"]["error"], cached["error"])
+                self.assertIn("cache_publication_failed", report["warnings"])
+                self.assertEqual(
+                    "pipeline_not_healthy_or_recovering" in report["critical_failures"],
+                    collection_status != "ok",
+                )
+                if collection_status is None:
+                    self.assertIsNone(pipeline["latest_collection"])
+                else:
+                    self.assertEqual(pipeline["latest_collection"]["status"], collection_status)
+
     def test_pipeline_discovery_includes_canonical_harness_receipts(self) -> None:
         temporary, root = self._root()
         self.addCleanup(temporary.cleanup)

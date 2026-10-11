@@ -582,8 +582,17 @@ def build_report(
     manifest = _read_json(project_root / "public-web" / "public" / "data" / "manifest.json") or {}
     active_event = str(public_scheduler.get("active_event") or "").strip()
     latest_pipeline = pipelines[0] if pipelines else None
-    pipeline_running = bool(latest_pipeline and latest_pipeline.get("status") == "running")
-    pipeline_ok = bool(latest_pipeline and latest_pipeline.get("ok") is True and latest_pipeline.get("status") in {"ok", "dry_run"})
+    # Cache-only publication never collects data. Its target/auth failure must
+    # remain visible without masking the latest actual collection receipt or
+    # forcing a rollback of otherwise verified private services.
+    latest_collection = next(
+        (pipeline for pipeline in pipelines if pipeline.get("event") != "deploy_cached"), None
+    )
+    latest_cache_publication = next(
+        (pipeline for pipeline in pipelines if pipeline.get("event") == "deploy_cached"), None
+    )
+    pipeline_running = bool(latest_collection and latest_collection.get("status") == "running")
+    pipeline_ok = bool(latest_collection and latest_collection.get("ok") is True and latest_collection.get("status") in {"ok", "dry_run"})
     recovery_active = bool(active_event and public_scheduler.get("active_pipeline_started_at"))
 
     public_api_ok = isinstance(public_health, dict) and public_health.get("ok") is not False
@@ -599,6 +608,8 @@ def build_report(
     critical_failures: list[str] = []
     warnings: list[str] = []
     public_lane_findings: list[str] = []
+    if latest_cache_publication and latest_cache_publication.get("status") == "failed":
+        warnings.append("cache_publication_failed")
     if not public_scheduler_liveness["status_running"]:
         public_lane_findings.append("scheduler_not_running")
     elif not public_scheduler_liveness["heartbeat_fresh"]:
@@ -1159,6 +1170,8 @@ def build_report(
         },
         "pipeline": {
             "latest": latest_pipeline,
+            "latest_collection": latest_collection,
+            "latest_cache_publication": latest_cache_publication,
             "recent": pipelines[:4],
         },
         "autotrade": {

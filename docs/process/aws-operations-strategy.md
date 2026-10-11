@@ -941,10 +941,15 @@ temporary source-transition adoption marker. Failure restores the adopted
 brake token from the handoff evidence directory.
 
 Public pipeline success and process health are separate signals. A completed
-public failure is reported as `degraded_public_pipeline`; it blocks public
+collection failure is reported as `degraded_public_pipeline`; it blocks public
 promotion and live BUY readiness but does not by itself mark private account
 refresh, private deployment, or the scheduler process as failed. Private
 authentication or account-refresh failure remains unhealthy.
+An independent `deploy_cached` retry failure does not revoke a genuine successful
+collection or the previously verified published site. It is warning-only for
+runtime readiness; broker authorization, account/order reconciliation, current
+trading-data freshness and all actual publication gates remain separate checks.
+Never report the failed retry as a successful release.
 
 ## External Credential Store Deployment Evidence
 
@@ -1043,6 +1048,14 @@ scope: trading API/scheduler, account, journal, source commit, and brakes remain
 hard gates, while a separate public collection or Pages failure is a warning
 and cannot prevent the already staged trading runtime from being activated.
 The normal/full audit keeps those public findings critical.
+Collection health uses the latest genuine collection receipt, not the separate
+`deploy_cached` operation. Cache-only publication does not collect or invalidate
+the existing verified data; its failure remains `cache_publication_failed` with
+the failed receipt/error visible. Both latest records are reported separately,
+and missing/failed actual collection remains critical in the full scope. Pages
+publication still requires authenticated canonical main, sealed integrity, smoke
+evidence and actual upload; this distinction never turns failed publication into
+success or clears its receipt.
 Private full/quick and source-handoff `stage-only` admission are independent of
 the wall clock. All use the
 same BUY-fence, engine-quiesce, pre/post exact reconciliation, rollback, guarded

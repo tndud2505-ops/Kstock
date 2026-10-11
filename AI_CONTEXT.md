@@ -29,6 +29,13 @@ now projects only those mounts and strict SSH settings into its public one-off,
 checks actual canonical main and keeps all broker settings out. No new key or
 authority is created; source/receipt/smoke and actual upload remain mandatory.
 
+The next full handoff rolled back safely because its audit treated the failed
+cache-only publication receipt as failed collection, masking the real successful
+post-close receipt. Audit now keeps both records: latest genuine collection drives
+collection health, while cache-publication failure remains a warning and separate
+evidence. Missing/failed actual collection still blocks the full audit; no source,
+publication authentication, order or recovery gate is removed.
+
 ## October11 — compact chart evidence rows
 
 Search-results and chart-analysis evidence rows keep checkbox, condition name,
