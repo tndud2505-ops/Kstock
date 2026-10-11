@@ -66,6 +66,27 @@ def public_auth_override(key: Path, known_hosts: Path) -> dict:
     ], 'environment': {'GIT_SSH_COMMAND': github_ssh_command(Path(PUBLIC_KEY_PATH), Path(PUBLIC_HOSTS_PATH))}}}}
 
 
+def cache_only_auth_override(managed: dict, project_root: Path) -> tuple[dict, Path, Path]:
+    """Project only the already approved repository reader into the one-off."""
+    publisher = managed['services']['morning-pipeline']
+    mounts = publisher.get('volumes', [])
+    selected = {}
+    for destination in (PUBLIC_KEY_PATH, PUBLIC_HOSTS_PATH):
+        matches = [m for m in mounts if isinstance(m, dict) and m.get('target') == destination]
+        if len(matches) != 1 or matches[0].get('type') != 'bind' or matches[0].get('read_only') is not True:
+            raise RuntimeError('The approved GitHub reader requires exact read-only mounts')
+        source = Path(matches[0]['source'])
+        if not source.is_absolute() or source.is_symlink() or source.resolve().is_relative_to(project_root.resolve()):
+            raise RuntimeError('GitHub reader files must remain outside the checkout')
+        selected[destination] = source.resolve()
+    expected = github_ssh_command(Path(PUBLIC_KEY_PATH), Path(PUBLIC_HOSTS_PATH))
+    if shlex.split(publisher.get('environment', {}).get('GIT_SSH_COMMAND', '')) != shlex.split(expected):
+        raise RuntimeError('The GitHub reader must retain strict host and identity checks')
+    key, hosts = selected[PUBLIC_KEY_PATH], selected[PUBLIC_HOSTS_PATH]
+    projection = public_auth_override(key, hosts)['services']['morning-pipeline']
+    return {'services': {'public-release': projection}}, key, hosts
+
+
 def verify_canonical_target(target: str, *, key: Path | None = None, known_hosts: Path | None = None) -> str:
     """Verify the public target without changing the private checkout's remote.
 

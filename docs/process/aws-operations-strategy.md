@@ -86,6 +86,15 @@ Production publication and cache-only upload retry still verify actual remote
 main. This prevents a stale local remote ref from blocking the data owner before
 collection, without admitting a stale source for production publication.
 
+The standalone cache-only publisher projects only the installed repository
+read-only key/verified-host mounts and strict `GIT_SSH_COMMAND` from the managed
+`public-source.compose.json` into `public-release`. It first verifies current
+canonical main using that existing identity. No private environment, broker
+mounts, memory policy or service settings are copied. The temporary auth-only
+overlay is removed on exit; keys remain external and read-only. Without an
+installed managed reader, the normal unauthenticated Git check still applies and
+private repositories fail closed. Never trust a stale origin/main or waive auth.
+
 The full private handoff retains BUY fences, scheduler stop, engine quiescence
 and exact pre/post account and working-order receipts. Before the pre receipt,
 `enrich_private_handoff_history.py` runs from the newly built sealed image with

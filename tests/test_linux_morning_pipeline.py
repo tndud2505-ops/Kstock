@@ -1431,6 +1431,51 @@ class PublicOnlySourceSnapshotTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'current approved canonical main'):
                     handoff.verify_canonical_target(target,key=key,known_hosts=hosts)
 
+    def test_cache_only_projects_existing_reader_without_other_settings(self):
+        from scripts import run_aws_public_source_handoff as handoff
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            key, hosts, root = base/'key', base/'hosts', base/'checkout'
+            managed = handoff.public_auth_override(key, hosts)
+            publisher = managed['services']['morning-pipeline']
+            publisher['environment']['KIWOOM_REST_APP_SECRET'] = 'never copy'
+            publisher['volumes'].append({'type':'bind','source':str(base/'private'), 'target':'/app/private'})
+            publisher['mem_limit'] = '1g'
+            projected, actual_key, actual_hosts = handoff.cache_only_auth_override(managed, root)
+            self.assertEqual(actual_key, key.resolve())
+            self.assertEqual(actual_hosts, hosts.resolve())
+            self.assertEqual(list(projected['services']), ['public-release'])
+            public = projected['services']['public-release']
+            self.assertEqual(set(public['environment']), {'GIT_SSH_COMMAND'})
+            self.assertEqual(len(public['volumes']), 2)
+            self.assertTrue(all(item['read_only'] for item in public['volumes']))
+            self.assertNotIn('mem_limit', public)
+
+    def test_cache_only_rejects_writable_or_unsafe_reader(self):
+        from scripts import run_aws_public_source_handoff as handoff
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            root, key, hosts = base/'checkout', base/'key', base/'hosts'
+            cases = ('writable', 'duplicate', 'inside-checkout', 'relaxed-ssh')
+            for case in cases:
+                with self.subTest(case=case):
+                    managed = handoff.public_auth_override(key, hosts)
+                    publisher = managed['services']['morning-pipeline']
+                    if case == 'writable': publisher['volumes'][0]['read_only'] = False
+                    if case == 'duplicate': publisher['volumes'].append(dict(publisher['volumes'][0]))
+                    if case == 'inside-checkout': publisher['volumes'][0]['source'] = str(root/'key')
+                    if case == 'relaxed-ssh': publisher['environment']['GIT_SSH_COMMAND'] = 'ssh -o StrictHostKeyChecking=no'
+                    with self.assertRaises(RuntimeError):
+                        handoff.cache_only_auth_override(managed, root)
+
+    def test_cache_harness_verifies_main_then_passes_only_auth_overlay(self):
+        content = (Path(__file__).resolve().parents[1]/'scripts/run_real_kstock_harness.sh').read_text()
+        cached = content[content.index('compose_file_args=()'):]
+        self.assertIn('cache_only_auth_override', cached)
+        self.assertLess(cached.index('verify_canonical_target(target'), cached.index('compose_file_args+=(-f'))
+        self.assertIn('trap \'rm -f -- "$public_auth_override_path"\' EXIT', cached)
+        self.assertIn('--reuse-current-cache', cached)
+
     def test_public_handoff_probes_canonical_origin_not_private_bundle_remote(self):
         from scripts import run_aws_public_source_handoff as handoff
         target = 'a' * 40
