@@ -1,5 +1,54 @@
 # Public Web Service Implementation Notes
 
+## October11 report corrections: public presentation only
+
+Pattern overlays and checkbox state are keyed by the saved event ID, not just
+pattern kind. Search and analysis share a drawing only for the same event.
+Distinct dates/directions remain independent; compact rows and + disclosure stay.
+A directional pattern whose first close breaks the opposite way explains that
+termination explicitly and omits inoperative target/failure thresholds.
+
+Selected chart flags reuse the verified recommendation evidence path in search
+results, including the actual satisfied EXTENDED OR branch. Complete selected
+presets become one summary item with inclusive bounds shown as ranges. Predicate
+matching is unchanged; manual, historical and co-owned rules remain independent.
+The dialog counts constituent search criteria; scanner/results count summary
+items; the chart count describes drawable overlays. Chosen score sorting has
+priority over query relevance, which only breaks ties. Category lookup case-folds
+both labels and queries.
+
+Public scanner labels/options/filter keys prefer the existing stored
+`rs_group_key=industry:...` identity. This corrects Hyundai Marine (001450) from
+the legacy auto label to 보험업, consistent with
+[KRX/KIND](https://kind.krx.co.kr/external/2025/03/27/001365/20250327003562/10800.htm).
+The same source keeps Kia/Bohae out of the old shipbuilding filter. Old auto,
+insurance and shipbuilding links map only to matching industry descriptions;
+unmapped old category links retain their prior membership for compatibility.
+New options use exact stored industry identities. Missing industry metadata keeps
+the existing fallback. Legacy shared `group_key`, private group limits, data,
+comparison scoring and live execution are untouched. Rollback is the previous
+sealed UI release; actual publication evidence belongs in October11 history.
+
+`publicLongTermIndustries.ts` also builds a public comparison view from the same
+stored identities and already-published candidate returns. Verified automotive,
+insurance and shipbuilding industries retain their broad link aliases; other
+cohorts use the exact official industry. It rebuilds cohort counts/means,
+stock-minus-cohort excess returns, whole-candidate baselines, persistence and
+within-cohort research-score order together. Both LongTermPage and stock-detail
+performance consume that paired view, so an insurer cannot retain automotive
+peer returns. Unclassified candidates keep their stock data but have no peer
+comparison. Input board/taxonomy JSON and return observations are never mutated.
+
+Collection-time `longterm_score` remains a separately labelled research score:
+its industry input was calculated under the research snapshot's classification.
+The public comparison does not recalculate that score or private scoring policy.
+It suppresses the old `industry_turnaround_score`, and the workspace/explorer's
+explicit `officialIndustryComparison` flag prevents adapter proxy scores from
+reappearing as official-cohort scores. Incompatible inherited auto/insurance/
+shipbuilding theme tags are omitted from this view. The flag defaults off for
+operator callers. This is an existing-data UI read model; backend, export,
+static JSON and live order/risk behavior remain untouched.
+
 ## Runtime Shape
 
 The public service has three separable layers:

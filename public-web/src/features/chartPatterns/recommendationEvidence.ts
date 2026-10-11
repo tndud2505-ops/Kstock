@@ -5,7 +5,7 @@ import { DEFAULT_PATTERN_OPTIONS, SETUP_LABELS, type PatternAnalysis } from "./p
 import { factsMatchRow, type ChartFacts } from "./publishedAnalysis";
 import { buildSearchChartEvidence, type SearchChartEvidence } from "./searchChartEvidence";
 import { numericRuleToken, lineRuleToken, type NumericSearchRule } from "./searchRuleHistory";
-import { parseNumericToken } from "./searchConditionDrafts";
+import { parseNumericToken, parseLineToken } from "./searchConditionDrafts";
 import { ruleSources } from "./recommendationSelection";
 
 /** Render the scanner's saved inputs; never infer missing flags or crossing dates from candles. */
@@ -125,24 +125,41 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
 export function groupRecommendationSearchEvidence(items: SearchChartEvidence[], chart: PublicStockChart | null | undefined,
   facts: ChartFacts | undefined, analysis: PatternAnalysis, row: PublicSignalRow | undefined,
   lookback: 60 | 120 | 240, params: URLSearchParams): SearchChartEvidence[] {
-  const preset = CHART_FILTER_PRESETS.find(p => p.key === "breakout_watch")!;
   const rules = params.getAll("rule").map(raw => ({ raw, rule: parseNumericToken(raw) }));
-  const owned = rules.filter(({ rule }) => rule && ruleSources(rule).includes(preset.key)
-    && !rule.recentDays && !rule.requireCurrent && preset.metricRules.some(expected =>
-      rule.field === expected.field && rule.operator === expected.operator && rule.value === expected.value));
-  const composite = params.getAll("quick_pattern").includes(`${preset.key}:${preset.patternName}`)
-    && preset.chartConditions!.every(key => params.getAll("condition").includes(key))
-    && preset.metricRules.every(expected => owned.some(({ rule }) => rule!.field === expected.field
-      && rule!.operator === expected.operator && rule!.value === expected.value));
-  const keys = composite ? [preset.key] : params.getAll("condition").includes("BOX_TOP_NEAR") ? ["BOX_TOP_NEAR"] : [];
+  const comparisons = params.getAll("compare").map(raw => ({ raw, rule: parseLineToken(raw) }));
+  const selectedConditions = params.getAll("condition");
+  const complete = CHART_FILTER_PRESETS.filter(preset =>
+    (!preset.patternName || params.getAll("quick_pattern").includes(`${preset.key}:${preset.patternName}`))
+    && (preset.chartConditions || []).every(key => selectedConditions.includes(key))
+    && preset.metricRules.every(expected => rules.some(({ rule }) => rule && ruleSources(rule).includes(preset.key)
+      && !rule.recentDays && !rule.requireCurrent && rule.field === expected.field
+      && rule.operator === expected.operator && rule.value === expected.value && rule.upper === expected.upper))
+    && preset.comparisonRules.every(expected => comparisons.some(({ rule }) => rule && ruleSources(rule).includes(preset.key)
+      && !rule.recentDays && !rule.requireCurrent && rule.left === expected.left && rule.operator === expected.operator
+      && rule.right === expected.right && rule.withinDays === expected.withinDays)));
+  const keys = [...complete.map(preset => preset.key), ...selectedConditions];
   const grouped = buildRecommendationEvidence(chart, facts, analysis, row, lookback, keys);
   if (!grouped.length) return items;
-  const consumed = new Set(composite ? owned.filter(({ rule }) => ruleSources(rule!).every(key => key === preset.key))
-    .map(({ raw }) => `metric:${raw}`) : []);
+  const representedPresets = complete.filter(preset => grouped.some(item => item.id === `analysis:recommendation:${preset.key}`));
+  const owners = new Set(representedPresets.map(preset => preset.key));
+  const consumed = new Set([
+    ...rules.filter(({ rule }) => rule && !rule.recentDays && !rule.requireCurrent
+      && ruleSources(rule).every(key => owners.has(key))
+      && representedPresets.some(preset => preset.metricRules.some(expected => rule.field === expected.field
+        && rule.operator === expected.operator && rule.value === expected.value && rule.upper === expected.upper)))
+      .map(({ raw }) => `metric:${raw}`),
+    ...comparisons.filter(({ rule }) => rule && !rule.recentDays && !rule.requireCurrent
+      && ruleSources(rule).every(key => owners.has(key))
+      && representedPresets.some(preset => preset.comparisonRules.some(expected => rule.left === expected.left
+        && rule.operator === expected.operator && rule.right === expected.right && rule.withinDays === expected.withinDays)))
+      .map(({ raw }) => `compare:${raw}`),
+  ]);
   const removed = items.filter(item => consumed.has(item.id));
   return [...grouped.map(item => ({ ...item, representedLabels: [item.label,
-    ...(composite ? [preset.label, ...removed.map(part => part.label)] : []), formatPublicChartCondition("BOX_TOP_NEAR")],
-    compactSummary: composite ? "두 기준 근접 · 조건 충족" : item.label === "40일 추정 상단 근처"
+    ...representedPresets.map(preset => preset.label), ...removed.map(part => part.label),
+    ...selectedConditions.filter(key => grouped.some(entry => entry.id === `analysis:recommendation:${key}`)
+      || representedPresets.some(preset => preset.chartConditions?.includes(key))).map(formatPublicChartCondition)],
+    compactSummary: item.id === "analysis:recommendation:breakout_watch" ? "두 기준 근접 · 조건 충족" : item.label === "40일 추정 상단 근처"
       ? `상단 거리 분기로 충족 · ${item.observations?.[0]?.value || "수치 확인 필요"}`
       : item.label === "좁은 가격대·20일 최고 종가 근접" ? "좁은 가격대·20일 최고 종가 분기로 충족" : item.compactSummary })),
     ...items.filter(item => !consumed.has(item.id))];

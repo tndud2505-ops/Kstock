@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
@@ -5,6 +6,7 @@ import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { LongTermStockWorkspace } from "@shared/components/LongTermStockWorkspace";
 import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
+import { projectPublicLongTermIndustries } from "../../features/publicLongTermIndustries";
 // autoSelectFirst={false}
 
 export function LongTermPage() {
@@ -15,7 +17,9 @@ export function LongTermPage() {
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
   const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
   const scannerQuery = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot });
-  const isLoading = boardQuery.isLoading || taxonomyQuery.isLoading;
+  const comparison = useMemo(() => projectPublicLongTermIndustries(boardQuery.data, taxonomyQuery.data, scannerQuery.data?.rows),
+    [boardQuery.data, taxonomyQuery.data, scannerQuery.data?.rows]);
+  const isLoading = boardQuery.isLoading || taxonomyQuery.isLoading || scannerQuery.isLoading;
 
   return (
     <div className="page-grid">
@@ -28,9 +32,9 @@ export function LongTermPage() {
       />
       {requestedIndustry ? <div className="longterm-mobile-detail-heading"><Link to="/longterm" aria-label="산업 목록으로 돌아가기">←</Link><h1>{industryLabel}</h1></div> : null}
       <section className="longterm-route-shell">
-        <LongTermStockWorkspace
-          board={boardQuery.data}
-          taxonomy={taxonomyQuery.data}
+        {!isLoading && !scannerQuery.data?.rows?.length ? <p role="status">공식 업종 자료를 불러오지 못해 업종 비교를 숨겼습니다.</p> : <LongTermStockWorkspace
+          board={comparison.board}
+          taxonomy={comparison.taxonomy}
           scannerSnapshotAt={scannerQuery.data?.snapshot?.scanned_at || null}
           candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}
           isLoading={isLoading}
@@ -38,7 +42,8 @@ export function LongTermPage() {
           autoSelectFirstIndustry={false}
           showSnapshotTimestamp={false}
           publicControls
-        />
+          officialIndustryComparison
+        />}
       </section>
     </div>
   );

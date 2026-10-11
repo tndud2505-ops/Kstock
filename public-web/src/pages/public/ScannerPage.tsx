@@ -3,6 +3,7 @@ import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HE
 import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
 import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays, formatChartSearchCondition } from "../../features/chartPatterns/recommendationDefinitions";
 import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
+import { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText, matchesPublicIndustry } from "../../features/publicIndustry";
 import { mergeRecommendationRules, recommendationKeys, removeRuleSource, ruleSources, withSources, MANUAL_SOURCE, type ConditionSources } from "../../features/chartPatterns/recommendationSelection";
 import { evaluateEventHistory, eventRuleToken, eventRuleLabel, eventCurrentLabel, eventValueLabel, parseEventRule, type SearchEventRule } from "../../features/chartPatterns/searchEvents";
 import { evaluateHistory, satisfies, numericRuleToken, lineRuleToken, tokenTiming, type NumericSearchRule, type LineSearchRule } from "../../features/chartPatterns/searchRuleHistory";
@@ -34,7 +35,7 @@ import type {
   PublicUserScoreWeights,
 } from "@shared/types/publicSignals";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
-import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "@shared/utils/publicLabels";
+import { formatPublicChartCondition, formatPublicSignalReason } from "@shared/utils/publicLabels";
 import {
   DEFAULT_CHART_TYPE_SCORES,
   DEFAULT_MAIN_WEIGHTS,
@@ -489,11 +490,12 @@ function mobileSignalLabel(value: string | null | undefined) {
 }
 
 function formatCategoryLabel(value: string | null | undefined) {
-  return formatPublicIndustryLabel(value);
+  return publicIndustryLabel(value);
 }
 
 function formatRowCategoryLabel(row: PublicSignalRow) {
-  return PUBLIC_INDUSTRY_OVERRIDES_BY_CODE[row.code] || formatCategoryLabel(row.group_key);
+  const key = publicIndustryKey(row);
+  return key.startsWith("industry:") ? publicIndustryLabel(key) : PUBLIC_INDUSTRY_OVERRIDES_BY_CODE[row.code] || publicIndustryLabel(key);
 }
 
 function formatSortLabel(value: string, fallback?: string | null) {
@@ -615,8 +617,7 @@ function buildRowSearchText(row: PublicSignalRow) {
   return [
     row.code,
     row.name,
-    row.group_key,
-    formatCategoryLabel(row.group_key),
+    publicIndustrySearchText(row),
     formatRowCategoryLabel(row),
     primaryChartState(row),
     formatPatternLabel(primaryChartState(row)),
@@ -640,7 +641,7 @@ function rankSearchMatch(row: PublicSignalRow, queryText: string, compactQuery: 
   const code = normalizeSearchToken(row.code);
   const name = normalizeSearchToken(row.name);
   const normalizedQueries = queryVariants.map(normalizeSearchToken).filter(Boolean);
-  const rawGroup = normalizeSearchToken(row.group_key);
+  const rawGroup = normalizeSearchToken(publicIndustryKey(row));
   const group = normalizeSearchToken(formatRowCategoryLabel(row));
   const pattern = normalizeSearchToken(`${primaryChartState(row)} ${formatPatternLabel(primaryChartState(row))} ${chartConditionsForRow(row).map(formatPublicChartCondition).join(" ")}`);
   if (normalizedQueries.some((query) => code === query || name === query)) return 0;
@@ -930,7 +931,7 @@ export function ScannerPage() {
   const baseFilteredRows = useMemo(() => {
     return [...rows]
       .filter((row) => {
-        if (groupKey && (row.group_key || "") !== groupKey) return false;
+        if (!matchesPublicIndustry(row, groupKey)) return false;
         if (patternName && primaryChartState(row) !== patternName) return false;
         if (!quickPatternRules.every((rule) => primaryChartState(row) === rule.patternName)) return false;
         if (selectedChartConditions.length) {
@@ -951,27 +952,25 @@ export function ScannerPage() {
         return true;
       })
       .sort((left, right) => {
-        if (deferredQuery) {
-          const rankDelta = rankSearchMatch(left, deferredQuery, compactQuery, queryVariants) - rankSearchMatch(right, deferredQuery, compactQuery, queryVariants);
-          if (rankDelta !== 0) return rankDelta;
-        }
+        const tieBreak = () => (deferredQuery ? rankSearchMatch(left, deferredQuery, compactQuery, queryVariants)
+          - rankSearchMatch(right, deferredQuery, compactQuery, queryVariants) : 0) || left.code.localeCompare(right.code);
         if (["user_score", "total_score", "chart_type_score", "trend_structure_score"].includes(sortBy)) {
           const map = sortBy === "chart_type_score" ? chartTypeScoreByCode : sortBy === "trend_structure_score" ? trendScoreByCode : displayTotalScoreByCode;
           const l = map.get(left.code), r = map.get(right.code);
-          if (l == null && r == null) return left.code.localeCompare(right.code);
+          if (l == null && r == null) return tieBreak();
           if (l == null) return 1;
           if (r == null) return -1;
-          return (sortDirection === "asc" ? l - r : r - l) || left.code.localeCompare(right.code);
+          return (sortDirection === "asc" ? l - r : r - l) || tieBreak();
         }
         if (sortBy === "anomaly_penalty") {
           const leftPenalty = anomalyPenaltyByCode.get(left.code);
           const rightPenalty = anomalyPenaltyByCode.get(right.code);
-          if (leftPenalty == null && rightPenalty == null) return left.code.localeCompare(right.code);
+          if (leftPenalty == null && rightPenalty == null) return tieBreak();
           if (leftPenalty == null) return 1;
           if (rightPenalty == null) return -1;
           const delta = rightPenalty - leftPenalty;
           const directedDelta = sortDirection === "asc" ? -delta : delta;
-          return directedDelta || left.code.localeCompare(right.code);
+          return directedDelta || tieBreak();
         }
         const rightValue =
           sortBy === "rs_score"
@@ -988,7 +987,7 @@ export function ScannerPage() {
         const delta = rightValue - leftValue;
         const directedDelta = sortDirection === "asc" ? -delta : delta;
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
-        return left.code.localeCompare(right.code);
+        return tieBreak();
       });
   }, [patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
@@ -1036,7 +1035,7 @@ export function ScannerPage() {
   const groupCounts = useMemo(() => {
     const counts = new Map<string, number>();
     rows.forEach((row) => {
-      const key = String(row.group_key || "").trim();
+      const key = publicIndustryKey(row);
       if (!key) return;
       counts.set(key, (counts.get(key) || 0) + 1);
     });
@@ -1048,7 +1047,7 @@ export function ScannerPage() {
       });
   }, [rows]);
   const populatedGroups = groupCounts.map((group) => group.value);
-  const industryOptions = uniqueValues([...(filters?.industry_options ?? []), ...(filters?.group_keys ?? []), ...populatedGroups]);
+  const industryOptions = populatedGroups;
   const selectedTheme = TOPIC_QUICK_SEARCHES.find((topic) => normalizeSearchToken(query) === normalizeSearchToken(topic.query));
   const matchedIndustry = deferredQuery
     ? industryOptions.find((industry) => normalizeSearchToken(industry) === compactQuery || normalizeSearchToken(industry).includes(compactQuery))
@@ -1373,7 +1372,7 @@ export function ScannerPage() {
             <>
               {activeChips.length ? (
                 <div className="scanner-selection-summary">
-                  <span className="scanner-selection-count">적용 조건 <strong>{activeChips.length}</strong></span>
+                  <span className="scanner-selection-count">요약 항목 <strong>{activeChips.length}</strong></span>
                   <div className="scanner-chip-row" aria-label="적용된 검색 조건">
                     {activeChips.map((chip) => (
                       <button

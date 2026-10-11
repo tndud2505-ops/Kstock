@@ -2,7 +2,7 @@
 
 Last updated: 2026-10-11
 
-- [2026-10-11 — early handoff recovery and fresh publication](2026-10-11.md): Added explicit ERROR stop and current-state recovery without recreating a missing historical receipt; full deployment can intentionally collect new public evidence behind existing BUY fences.
+- [2026-10-11 — report UI corrections, industry identity and handoff recovery](2026-10-11.md): Corrected event-to-overlay identity, selected condition evidence, score sorting, case-insensitive category lookup and count units; scanner and long-term peer comparisons use stored official-industry identity with research scores labelled separately. Also recorded guarded recovery and fresh publication.
 - [2026-10-10 — short-sale absence, compact scanner status and advertising](2026-10-10.md): Made verified absent short histories informational across collection, operator consumption and public validation, with collected-count UI; also compacted scanner status and replaced the desktop detail ad placement.
 - [2026-10-09 — long-term market baseline and table alignment](2026-10-09.md): Removed the clipped desktop action column, aligned the four remaining candidate columns, and added the whole-candidate market baseline to industry and stock return comparisons.
 - [2026-10-08 — 점수 도움말·설정 및 산업군 UI](2026-10-08.md): 공통 도움말, 단계별 점수 근거, 적용·취소 설정과 산업군 그래프 개선. 최종 수정본 통합 배포 요청 및 검증 기록.

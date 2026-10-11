@@ -1,5 +1,5 @@
 import type { ChartComparison, ComparisonEvidence } from "@shared/types/chartComparison";
-import { comparisonSummary, evidenceReason, evidenceState, evidenceContributionSteps, evidenceTiming, trendContributionSteps, levelRoleHistory } from "./comparisonPresentation";
+import { comparisonSummary, evidenceReason, evidenceState, evidenceContributionSteps, evidenceTiming, trendContributionSteps, levelRoleHistory, oppositeBreakoutFailure } from "./comparisonPresentation";
 import { displayPatternDate } from "./patternPresentation";
 const num = (n: number | null) => n === null ? "—" : n.toFixed(1);
 const componentLabels: Record<string, string> = {
@@ -37,7 +37,7 @@ export function ComparisonEvidenceDetails({ comparison }: { comparison?: ChartCo
         {evidenceTiming(e) && <p>{evidenceTiming(e)}</p>}
         {e.bucket === "pattern" && e.breakoutDate && <p>돌파 {displayPatternDate(e.breakoutDate)} · 거래량 {e.volumeRatio === null ? "확인 불가 · 보강 0점" : `${e.volumeRatio.toFixed(2)}배`}</p>}
         <p>인식 {displayPatternDate(e.knownAt)}{e.raw.terminalAt ? ` · 종료 ${displayPatternDate(String(e.raw.terminalAt))}` : ""}</p>
-        {e.target !== null && <p>고정 목표 {num(e.target)} · 실패 기준 {num(e.failureLevel)}</p>}
+        {e.target !== null && !oppositeBreakoutFailure(e) && <p>고정 목표 {num(e.target)} · 실패 기준 {num(e.failureLevel)}</p>}
       </details>
     </div>;
   };

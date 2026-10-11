@@ -22,6 +22,25 @@ Read preparation now uses that exact immutable image in a separate bounded,
 network-disabled, read-only container, without resident environment or broker
 authority. Existing API limits and all selection/source/activation checks remain.
 
+## October11 — report corrections and public industry source
+
+Public industry display/filter options prefer the stored industry identity in
+`rs_group_key`, while shared legacy `group_key` retains its private risk role.
+Hyundai Marine is 보험업; legacy auto/shipbuilding errors must not drive new
+public classification. Saved event IDs now own chart overlays, selected flags
+carry their verified OR-branch evidence into search results, score sorting takes
+priority over query relevance, and category lookup ignores letter case.
+Recommendation summary counts and constituent criteria counts have distinct
+labels; complete preset bounds are grouped for explanation only. Wrong-way first
+breakouts explain the actual termination without changing scores. Keep the
+compact + rows and removed isolation shortcut. See
+`docs/process/modules/public-web-service/IMPLEMENTATION.md` and October11 history.
+The public long-term comparison reader joins those same industry identities and
+regroups already-published returns for coherent peer means/excess/ranks. Existing
+collection-time research scores are labelled separately; stale industry-turnaround
+values and conflicting inherited category themes are suppressed in this view.
+Raw public JSON, private grouping, and scoring formulas remain unchanged.
+
 ## October11 — compact chart evidence rows
 
 Search-results and chart-analysis evidence rows keep checkbox, condition name,
