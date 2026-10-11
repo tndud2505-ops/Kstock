@@ -25,7 +25,9 @@ The same source keeps Kia/Bohae out of the old shipbuilding filter. Old auto,
 insurance and shipbuilding links map only to matching industry descriptions;
 unmapped old category links retain their prior membership for compatibility.
 New options use exact stored industry identities. Missing industry metadata keeps
-the existing fallback. Legacy shared `group_key`, private group limits, data,
+the existing fallback. The public lead/lag page also passes a copied industry
+view so its text search cannot match a discarded legacy automotive classification.
+Legacy shared `group_key`, private group limits, data,
 comparison scoring and live execution are untouched. Rollback is the previous
 sealed UI release; actual publication evidence belongs in October11 history.
 
