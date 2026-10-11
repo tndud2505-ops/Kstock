@@ -22,6 +22,13 @@ Read preparation now uses that exact immutable image in a separate bounded,
 network-disabled, read-only container, without resident environment or broker
 authority. Existing API limits and all selection/source/activation checks remain.
 
+The actual full handoff subsequently passed account/runtime gates. Cache-only
+publication then reached the deploy gate but its explicit standalone Compose
+file omitted the normal publisher's approved GitHub read-only mounts. That lane
+now projects only those mounts and strict SSH settings into its public one-off,
+checks actual canonical main and keeps all broker settings out. No new key or
+authority is created; source/receipt/smoke and actual upload remain mandatory.
+
 ## October11 — report corrections and public industry source
 
 Public industry display/filter options prefer the stored industry identity in

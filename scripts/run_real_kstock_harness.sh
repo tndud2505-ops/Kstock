@@ -173,6 +173,26 @@ pipeline_args=(
 compose_file_args=()
 if [[ "$CACHE_ONLY" == "true" ]]; then
   compose_file_args=(-f compose.public-release.yaml)
+  # Explicit -f intentionally excludes the normal publisher's Compose overlay.
+  # Reuse only its approved GitHub reader, never broker/env/service settings.
+  managed_public_auth="$CONFIG_HOME/public-source.compose.json"
+  if [[ -f "$managed_public_auth" ]]; then
+    public_auth_override_path="$(mktemp "$PROJECT_ROOT/tmp/public-release-auth.XXXXXXXX.json")"
+    trap 'rm -f -- "$public_auth_override_path"' EXIT
+    python3 - "$managed_public_auth" "$public_auth_override_path" "$PROJECT_ROOT" <<'PY'
+import json,sys,subprocess
+from pathlib import Path
+from scripts.run_aws_public_source_handoff import cache_only_auth_override,verify_canonical_target
+root=Path(sys.argv[3])
+managed_path=Path(sys.argv[1])
+if managed_path.is_symlink(): raise SystemExit('Managed public authentication must not be a symlink')
+payload,key,hosts=cache_only_auth_override(json.loads(managed_path.read_text()),root)
+target=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+verify_canonical_target(target,key=key,known_hosts=hosts)
+Path(sys.argv[2]).write_text(json.dumps(payload),encoding='utf-8')
+PY
+    compose_file_args+=(-f "$public_auth_override_path")
+  fi
   for index in "${!pipeline_args[@]}"; do
     if [[ "${pipeline_args[$index]}" == "morning-pipeline" ]]; then
       pipeline_args[$index]="public-release"
