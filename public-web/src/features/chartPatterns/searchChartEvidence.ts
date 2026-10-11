@@ -9,7 +9,7 @@ import { evaluateHistory, tokenTiming, numericRuleToken, satisfies, type SearchH
 import { buildEventEvidence, priceRangeBand } from "./searchEventEvidence";
 import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
 
-export type SearchChartEvidence = { id: string; group?: "general" | "events" | "scores"; label: string; caution?: boolean; explanation: string; compactSummary?: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string;
+export type SearchChartEvidence = { id: string; patternKind?: PatternOptions["kind"]; group?: "general" | "events" | "scores"; label: string; caution?: boolean; explanation: string; compactSummary?: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string;
   observations?: { label: string; value: string }[]; representedLabels?: string[]; overlay: StockChartOverlay | null };
 export const hasPriceGeometry = (item: SearchChartEvidence) => Boolean(item.overlay && (item.overlay.paths.some((path) => path.points.length) || item.overlay.marks.length || item.overlay.measurements?.length || item.overlay.bands?.length));
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -206,7 +206,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
   for (const kind of [...new Set([options.kind, ...options.facts])].filter(Boolean) as Array<Exclude<PatternOptions["kind"], "">>) {
     const match = matchingPattern(analysis, { ...options, kind });
     const label = PATTERN_LABELS[kind], overlay = observedPatternOverlay(match, chart);
-    items.push({ id: `pattern:${kind}`, label, overlay, help: PATTERN_EXPLANATIONS[kind],
+    items.push({ id: `pattern:${kind}`, patternKind: kind, label, overlay, help: PATTERN_EXPLANATIONS[kind],
       compactSummary: match ? patternEvidence(match, chart).compactSummary : undefined,
       observations: match ? patternEvidence(match, chart).observations : undefined,
       explanation: match ? patternEvidence(match, chart).summary

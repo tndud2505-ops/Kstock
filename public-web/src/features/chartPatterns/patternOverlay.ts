@@ -1,6 +1,7 @@
 import type { StockChartOverlay } from "@shared/components/StockPriceChart";
 import type { PublicStockChart } from "@shared/types/publicStocks";
 import { PATTERN_LABELS, displayPatternDate, candleDateKey, isStructureKind, patternStageLabel, patternColor, type PatternMatch } from "./patternPresentation";
+import { oppositeBreakoutFailure } from "./comparisonPresentation";
 
 /** Explain the saved anchors; this does not detect or change a search match. */
 export function patternEvidence(match: PatternMatch, chart: PublicStockChart | null | undefined) {
@@ -20,6 +21,8 @@ export function patternEvidence(match: PatternMatch, chart: PublicStockChart | n
     ...lows.map((point, index) => ({ label: `저가 ${index + 1}`, value: value(point) })),
   ] : match.points.map(point => ({ label: inputLabel(point.label), value: value(point) }));
   if (match.breakout) observations.push({ label: match.direction === "up" ? "상방 통과 종가" : "하방 통과 종가", value: value(match.breakout) });
+  const termination = oppositeBreakoutFailure({ kind: match.kind, phase: match.stage, direction: match.direction === "up" ? 1 : match.direction === "down" ? -1 : 0 });
+  if (termination) observations.push({ label: "종료 사유", value: termination });
   let summary = `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`;
   let compactSummary = summary;
   if (match.kind === "resistance" || match.kind === "support") {
@@ -54,7 +57,7 @@ export function observedPatternOverlay(match: PatternMatch | null, chart?: Publi
     id: match.id,
     color: patternColor(match.kind),
     label: `${PATTERN_LABELS[match.kind]} · ${patternStageLabel(match)} · ${displayPatternDate(match.asOf)} 기준`,
-    legendLabel: PATTERN_LABELS[match.kind],
+    legendLabel: `${PATTERN_LABELS[match.kind]} · ${displayPatternDate(match.breakoutDate || match.knownAt)} ${match.direction === "up" ? "상방" : match.direction === "down" ? "하방" : "방향 미정"}`,
     compactMarks: true,
     paths: [
       ...(isStructureKind(match.kind) ? [] : [{ points: match.trace, label: "실제 극점과 관측 종가 연결" }]),

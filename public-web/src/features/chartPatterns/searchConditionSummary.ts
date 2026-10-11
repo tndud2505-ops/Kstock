@@ -1,4 +1,4 @@
-import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
+import { publicIndustryLabel } from "../publicIndustry";
 import { patternChipLabel, type PatternOptions } from "./patternPresentation";
 
 /** Reconcile list-chip wording with the same condition's chart evidence. */
@@ -18,7 +18,7 @@ export function remainingSearchConditions(
   // A direct link still contains these filters, even without a saved selection.
   const industry = params.get("industry");
   if (industry && !remaining.some(label => label.startsWith("산업군:"))) {
-    remaining.push(`산업군: ${formatPublicIndustryLabel(industry)}`);
+    remaining.push(`산업군: ${publicIndustryLabel(industry)}`);
   }
   const query = params.get("q")?.trim();
   if (query && !remaining.some(label => /^(검색|테마):/.test(label))) remaining.push(`검색: ${query}`);

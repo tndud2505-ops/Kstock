@@ -289,13 +289,14 @@ export function PublicStockFullChartView({
     [rawSearchEvidence, chart, publishedPattern.facts, publishedPattern.scannerAsOf, patternAnalysis, recommendationRow, scannerMatch, originalOptions.lookback, originalSearch]);
   const otherConditions = remainingSearchConditions(originalOptions, originalSearch, searchEvidence.items, scannerMatch?.conditions);
   const analysisItems = useMemo<SearchChartEvidence[]>(() => [...availableMatches.map((match) => {
-    const id = `analysis:pattern:${match.kind}`;
+    const id = `analysis:pattern:${match.id}`;
     const evidence = patternEvidence(match, chart);
-    return { id, label: PATTERN_LABELS[match.kind], help: PATTERN_EXPLANATIONS[match.kind], details: match.explanation, explanation: evidence.summary, compactSummary: evidence.compactSummary, observations: evidence.observations,
-      overlay: { ...observedPatternOverlay(match, chart)!, id } };
+    return { id, patternKind: match.kind, label: PATTERN_LABELS[match.kind], help: PATTERN_EXPLANATIONS[match.kind], details: match.explanation, explanation: evidence.summary, compactSummary: evidence.compactSummary, observations: evidence.observations,
+      overlay: observedPatternOverlay(match, chart) };
   }), ...buildRecommendationEvidence(chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback)],
     [availableMatches, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
-  const overlayKey = (id: string) => id.replace(/^analysis:pattern:/, "pattern:");
+  // Search and analysis share a saved event only when its actual identity matches.
+  const overlayKey = (id: string) => [...searchEvidence.items, ...analysisItems].find(item => item.id === id)?.overlay?.id || id;
   const defaultOverlayVisible = (id: string) => !isMobileChart && (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!fromSearch && overlayKey(analysisItems.find(hasPriceGeometry)?.id || "") === overlayKey(id)));
   const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? defaultOverlayVisible(id);
   const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
