@@ -451,6 +451,17 @@ def prepare_source_handoff_script(*, project_root: Path, workspace: Path, target
     return {"remote_path": destination, "sha256": digest}
 
 
+def deployment_input_reader_command(container: str, image: str, source: str) -> list[str]:
+    if not re.fullmatch(r"[0-9a-f]{12,64}", container) or not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+        raise ValueError("deployment input reader requires an exact container and immutable image")
+    # Do not compete with the resident API inside its bounded memory cgroup.
+    # Reuse its exact image/inputs, never its environment or broker authority.
+    return ["sudo", "-n", "docker", "run", "--rm", "--network", "none", "--read-only",
+            "--cpus", "0.5", "--memory", "700m", "--memory-swap", "700m", "--pids-limit", "128",
+            "--volumes-from", f"{container}:ro", "--workdir", "/app", "--entrypoint", "python",
+            image, "-c", source, "/app"]
+
+
 def prepare_local_deployment_profile(
     *, project_root: Path, workspace: Path, target_commit: str,
     ssh_host: str, ssh_key: Path, remote_project_root: str,
@@ -508,7 +519,9 @@ print(json.dumps({'snapshot_text':snapshot_text, 'daily_bars':bars, 'previous_pr
                          ssh_host=ssh_host, ssh_key=ssh_key, timeout=30).stdout.split()
     if len(containers) != 1 or not re.fullmatch(r"[0-9a-f]{12,64}", containers[0]):
         raise RuntimeError("deployment inputs require one running public-api service")
-    result = _remote(["sudo", "-n", "docker", "exec", "-i", containers[0], "python", "-c", read_inputs, "/app"],
+    image = _remote(["sudo", "-n", "docker", "inspect", "--format", "{{.Image}}", containers[0]],
+                    ssh_host=ssh_host, ssh_key=ssh_key, timeout=30).stdout.strip()
+    result = _remote(deployment_input_reader_command(containers[0], image, read_inputs),
                      ssh_host=ssh_host, ssh_key=ssh_key, timeout=180)
     inputs = json.loads(result.stdout)
     decision_bytes = rebuild_decision_snapshot(inputs["snapshot_text"].encode("utf-8"), inputs["daily_bars"])

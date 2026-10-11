@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-10-10 KST
+Last updated: 2026-10-11 KST
 
 ## Short-sale absence policy (October10)
 
@@ -167,6 +167,16 @@ original decision evidence remain authoritative. Missing/invalid previous eviden
 blocks retention. Source rebinding changes the seal identity even when weights stay
 the same. This option is not the default for ordinary source selection and does not
 skip any upload, exact-target, BUY fence, pending-reconciliation or activation gate.
+
+Deployment input preparation resolves the one running public API's exact container
+and immutable image, then reads its mounted inputs in a separate `docker run`
+with read-only mounts/root, no network or copied runtime environment, 0.5 CPU,
+700 MiB memory/swap ceiling and128 PIDs. It does not use `docker exec` for this
+large reader: an October11 preparation was killed with exit137 inside the
+resident API's425 MiB cgroup while the API remained healthy. Kernel evidence
+confirmed the input child, not collection or short-sale coverage, caused that
+failure. Isolation preserves operating service limits; it grants no broker/order
+authority and does not waive source, completed-session or GPT selection checks.
 
 `run_aws_deploy_harness.sh` verifies the proposed seal without replacing the active
 one. It backs up the old seal (or absence) in the existing owner-only deployment

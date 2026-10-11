@@ -16,6 +16,12 @@ recovery receipts matched historical account/holdings/pending/journal evidence,
 with zero submissions and fences retained. Recovery is not final activation;
 the ordinary sealed full handoff remains the authority for completion.
 
+The next preparation failed before source handoff: the large daily-input reader
+shared the resident public API's memory cgroup and was killed with exit137.
+Read preparation now uses that exact immutable image in a separate bounded,
+network-disabled, read-only container, without resident environment or broker
+authority. Existing API limits and all selection/source/activation checks remain.
+
 ## October11 — compact chart evidence rows
 
 Search-results and chart-analysis evidence rows keep checkbox, condition name,

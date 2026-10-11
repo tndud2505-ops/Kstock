@@ -311,6 +311,25 @@ def test_deployment_handoff_publishes_advisory_holdings_goal_receipt(
     assert result["receipt_fingerprint"] in published[0]["remote_final"]
 
 
+def test_input_reader_is_isolated_bounded_and_read_only():
+    container = "a" * 64
+    image = "sha256:" + "b" * 64
+    command = handoff.deployment_input_reader_command(container, image, "print('input')")
+    assert command[:5] == ["sudo", "-n", "docker", "run", "--rm"]
+    for flag, value in (("--network", "none"), ("--memory", "700m"), ("--memory-swap", "700m"),
+                        ("--cpus", "0.5"), ("--pids-limit", "128"), ("--volumes-from", container + ":ro")):
+        assert command[command.index(flag) + 1] == value
+    assert "--read-only" in command
+    assert "--env" not in command and "--env-file" not in command
+    assert command[-4:] == [image, "-c", "print('input')", "/app"]
+
+
+def test_input_reader_rejects_mutable_or_wrong_identity():
+    for container, image in (("foreign", "sha256:" + "b" * 64), ("a" * 64, "kstock-public-api:latest")):
+        with pytest.raises(ValueError, match="exact container and immutable image"):
+            handoff.deployment_input_reader_command(container, image, "print('input')")
+
+
 def test_preflight_cli_failure_is_bounded_json(
     monkeypatch,
     tmp_path: Path,
