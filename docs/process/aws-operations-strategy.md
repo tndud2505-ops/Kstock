@@ -26,6 +26,28 @@ source/images/profile and artifacts; do not remove BUY brakes on an uncertain
 rollback. Restoring the old source also restores its90% short gate. Live anomaly
 penalty stays shadow/0, and execution safeguards are unchanged.
 
+### October11 recovery and publication integrity
+
+The actual public post-close release succeeded despite per-symbol short-sale
+absence. Public and private completion still require separate receipts. The
+later private rollback matched real historical pre/post/rollback and fresh
+current STOPPED receipts; recovery retained all BUY fences before the next
+normal full source handoff. Uncommitted host Compose edits must be preserved,
+not silently discarded or exempted from source-identity checks. The October11
+memory-limit delta is preserved under the failed deployment backup as
+`external-compose-preserved.*/compose.yaml` and `compose.patch`; it is not
+implicitly adopted into the reviewed release.
+
+Quarantine removes a rejected stock's exact stored chart-analysis artifact
+alongside its index reference before sealing. Otherwise a manifest-complete
+download differs from a production tree containing undeclared files. A UI-only
+release may reuse the actual hash-verified production cache but must never
+ignore this mismatch or fabricate inventory entries for rejected stocks.
+Final-audit output, original EXIT status and received deployment signals stay
+in the existing deployment/source-handoff evidence logs. The earlier late
+failure had no original exit/signal receipt, so interruption is only a
+hypothesis; the monitoring-restore HTTP500 was a separate rollback failure.
+
 ## Collection and dated-order repair
 
 ### Optional public chart archive (2026-10-04)

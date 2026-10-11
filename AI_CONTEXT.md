@@ -1,5 +1,21 @@
 # KIWOM AI Context
 
+## October11 — publication integrity and recovery evidence
+
+The compact-row UI was actually published on both public aliases; the underlying
+data stayed hash-identical. Manifest-based download had correctly omitted seven
+rejected stocks' unlisted chart-analysis files, making its whole-tree hash differ
+from the production seal. That UI release used the exact verified production
+cache, not a relaxed hash check. Quarantine now removes a rejected stock's exact
+analysis file as well as its index reference before sealing future releases.
+Deployment EXIT/signal and final-audit output are retained in existing evidence
+logs; the previous late failure's original trigger remains unproved. An external
+uncommitted AWS Compose memory-limit edit was preserved as an owner-only backup
+and patch, then the exact old source was restored with user approval. Fresh
+recovery receipts matched historical account/holdings/pending/journal evidence,
+with zero submissions and fences retained. Recovery is not final activation;
+the ordinary sealed full handoff remains the authority for completion.
+
 ## October11 — compact chart evidence rows
 
 Search-results and chart-analysis evidence rows keep checkbox, condition name,

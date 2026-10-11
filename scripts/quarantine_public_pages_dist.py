@@ -144,6 +144,18 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
                 histories.pop(code, None)
             index["search_history_payload"] = base64.b64encode(gzip.compress(json.dumps(histories, separators=(",", ":")).encode(), mtime=0)).decode()
         for code in rejected_codes:
+            detail = index["rows"].get(code, {}).get("detail")
+            if detail is not None:
+                public_path = detail.get("path", "")
+                if not re.fullmatch(rf"data/chart-analysis/{code}-[a-f0-9]{{64}}\.json", public_path):
+                    raise ValueError("invalid quarantined analysis path")
+                path = dist_root / public_path
+                if path.is_symlink() or not path.resolve().is_relative_to(data_root.resolve()):
+                    raise ValueError("quarantined analysis must stay inside the data tree")
+                # Removing the reference alone leaves an undeclared artifact
+                # in the sealed tree that manifest-based downloads cannot copy.
+                path.unlink(missing_ok=True)
+                removed_files.append(public_path)
             index["rows"][code] = {
                 "code": code, "facts": project_chart_facts(scan_rows[code]), "detail": None,
                 "windows": {str(period): {

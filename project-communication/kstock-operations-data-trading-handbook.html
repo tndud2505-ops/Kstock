@@ -340,7 +340,7 @@
             <div class="flow-step"><strong>5. Export</strong>공개 JSON·차트 생성</div>
             <div class="flow-step"><strong>6. Build/Deploy</strong>React 검증 후 Pages</div>
           </div>
-          <div class="rule ok"><strong>성공 원칙</strong><p>계산 입력은 장전 활성 공통 목록과 지문을 공유합니다. 공개 상세·차트 한 종목이 깨지면 그 종목만 격리하고 정상 파일을 다시 만들지 않습니다. 공개 manifest·상세·차트·route shell은 허용된 종목끼리 일치해야 하며, 정상 산출물이 하나 이상이면 커버리지를 경고·영수증으로 남기고 일관된 부분 집합을 배포합니다. 별도 릴리스가 명시한 비율만 예외적으로 gate가 됩니다. 이 공개 허용은 실거래 권한을 만들지 않습니다.</p></div>
+          <div class="rule ok"><strong>성공 원칙</strong><p>계산 입력은 장전 활성 공통 목록과 지문을 공유합니다. 공개 상세·차트 한 종목이 깨지면 그 종목만 격리하고 정상 파일을 다시 만들지 않습니다. 격리된 종목의 저장 분석 JSON도 배포본에서 함께 제외합니다. 공개 manifest·상세·차트·route shell은 허용된 종목끼리 일치해야 하며, 정상 산출물이 하나 이상이면 커버리지를 경고·영수증으로 남기고 일관된 부분 집합을 배포합니다. 별도 릴리스가 명시한 비율만 예외적으로 gate가 됩니다. 이 공개 허용은 실거래 권한을 만들지 않습니다.</p></div>
         </section>
 
         <section data-group="데이터" data-tab="append와 복구">

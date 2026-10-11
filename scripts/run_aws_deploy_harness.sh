@@ -2809,7 +2809,7 @@ run_final_live_audit() {
     && audit_args+=(--require-live-orders)
   for attempt in 1 2 3 4 5 6; do
     if KSTOCK_AUDIT_SCOPE="$runtime_audit_scope" \
-        ./scripts/run_real_kstock_harness.sh "${audit_args[@]}"; then
+        ./scripts/run_real_kstock_harness.sh "${audit_args[@]}" >>"$LOG_PATH" 2>&1; then
       [[ "$attempt" -eq 1 ]] \
         || echo "final_live_audit=recovered attempt=$attempt"
       return 0
@@ -3262,6 +3262,7 @@ rollback_private_runtime() {
 
 cleanup() {
   exit_code=$?
+  echo "deploy_exit=$exit_code source=$deployed_commit succeeded=$deploy_succeeded" >>"$LOG_PATH" || true
   prebuild_refs_restored=0
   prebuild_runtime_restored=0
   cleanup_sealed_build_context || true
@@ -3377,7 +3378,9 @@ else
 fi
 
 trap cleanup EXIT
-trap 'exit 130' HUP INT TERM
+trap 'echo "deploy_signal=HUP" >>"$LOG_PATH" || true; exit 130' HUP
+trap 'echo "deploy_signal=INT" >>"$LOG_PATH" || true; exit 130' INT
+trap 'echo "deploy_signal=TERM" >>"$LOG_PATH" || true; exit 130' TERM
 
 if [[ "$stage_only" -eq 1 ]]; then
   if ! disable_staged_activation_timer_for_restage >>"$LOG_PATH" 2>&1; then

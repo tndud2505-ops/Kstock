@@ -1019,6 +1019,9 @@ source_marker_runtime_is_safe_to_clear() {
 
 restore_handoff() {
   exit_code=$?
+  printf 'source_handoff_exit=%s child_completed=%s succeeded=%s\n' \
+    "$exit_code" "$child_deploy_completed" "$handoff_succeeded" \
+    >>"$handoff_dir/result.log" || true
   if [[ "$handoff_succeeded" -eq 0 ]]; then
     install -m 600 "$handoff_dir/pause-token" "$pause_path" || true
     install -m 600 "$handoff_dir/pause-token" "$pause_marker" || true

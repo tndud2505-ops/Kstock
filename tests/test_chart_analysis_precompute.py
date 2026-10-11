@@ -168,11 +168,19 @@ def test_late_stock_quarantine_keeps_saved_analysis_coherent(tmp_path):
     manifest["chart_analysis"] = result
     manifest["artifact_hashes"]["data/chart-analysis.json"] = result["descriptor"]
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    index_before = json.loads((data / "chart-analysis.json").read_text(encoding="utf-8"))
+    kept_path = tmp_path / "dist" / index_before["rows"]["000001"]["detail"]["path"]
+    removed_path = tmp_path / "dist" / index_before["rows"]["000002"]["detail"]["path"]
+    kept_bytes = kept_path.read_bytes()
     report = tmp_path / "quality.json"
     report.write_text(json.dumps({"ok": True, "partial_release": {
         "accepted_count": 1, "accepted_codes": ["000001"], "rejected_count": 1,
     }}), encoding="utf-8")
-    assert quarantine_dist(tmp_path / "dist", report)["quarantined_codes"] == ["000002"]
+    quarantine = quarantine_dist(tmp_path / "dist", report)
+    assert quarantine["quarantined_codes"] == ["000002"]
+    assert removed_path.relative_to(tmp_path / "dist").as_posix() in quarantine["removed_files"]
+    assert not removed_path.exists()
+    assert kept_path.read_bytes() == kept_bytes
     checked = validate_chart_analysis(data)
     assert checked["details"] == 1 and checked["unavailable"] == 2
     index = json.loads((data / "chart-analysis.json").read_text(encoding="utf-8"))

@@ -46,6 +46,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
                     '#!/usr/bin/env bash\n'
                     'count=0; [[ ! -f attempts ]] || read -r count < attempts\n'
                     'count=$((count + 1)); printf "%s\\n" "$count" > attempts\n'
+                    'echo "audit-attempt=$count"\n'
                     '[[ "$*" == "audit --require-live-orders" ]] || exit 8\n'
                     f'[[ "$count" -gt {failures} ]] || exit 7\n',
                     encoding="utf-8", newline="\n",
@@ -54,11 +55,13 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
                 result = subprocess.run(
                     [bash, "--noprofile", "--norc", "-s"],
                     input='LIVE_REQUIREMENT=--require-live-orders\nruntime_audit_scope=all\n'
+                          'LOG_PATH=audit.log\n'
                           'sleep() { :; }\n' + function + '\nrun_final_live_audit\n',
                     cwd=root, text=True, capture_output=True, check=False,
                 )
                 self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
                 self.assertEqual(int((root / "attempts").read_text()), attempts)
+                self.assertEqual((root / "audit.log").read_text().count("audit-attempt="), attempts)
 
     def test_final_live_audit_retries_without_relaxing_the_audit(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
@@ -1619,7 +1622,8 @@ exit 137
         self.assertIn('rm -f -- "$activation_receipt_path"', cleanup_body)
         self.assertIn("claim_stage_only_pause", cleanup_body)
         self.assertIn("set_current_new_buys_pause true aws_deploy_failure", cleanup_body)
-        self.assertIn("trap 'exit 130' HUP INT TERM", content)
+        for signal in ("HUP", "INT", "TERM"):
+            self.assertRegex(content, rf"trap '[^']*deploy_signal={signal}[^']*exit 130' {signal}")
         pause_body = content.split("set_current_new_buys_pause() {", 1)[1].split(
             "\n}\n\nverify_stage_only_runtime()", 1
         )[0]
