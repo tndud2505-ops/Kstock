@@ -3,9 +3,9 @@ import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidenc
 import { displayPatternDate, PATTERN_LABELS, type PatternKind } from "./patternPresentation";
 import { PatternSchematic } from "./PatternControls";
 
-export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onSelectDate, asOf, help }: {
+export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf, help }: {
   item: SearchChartEvidence; checked: boolean; onToggle: (visible: boolean) => void;
-  onOnly?: () => void; onSelectDate?: (id: string, date: string) => void; asOf: string; help?: ReactNode;
+  onSelectDate?: (id: string, date: string) => void; asOf: string; help?: ReactNode;
 }) {
   const drawable = hasPriceGeometry(item);
   const patternId = item.id.replace(/^analysis:/, "").replace(/^pattern:/, "");
@@ -17,13 +17,17 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onSelectDat
   const summary = latest?.value || item.compactSummary || item.explanation;
   const barReadouts = item.overlay?.readouts?.filter(readout => readout.bars?.length) || [];
   const swatch = item.overlay?.colorLineKey ? `var(--chart-${item.overlay.colorLineKey}-color, ${item.overlay.color})` : item.overlay?.color;
+  const label = item.label.replace(/ · 최신 (일봉|자료) 기준$/, "");
   return <article className="search-result-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
     {drawable ? <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} /> : <span className="search-result-no-plot" aria-hidden="true">·</span>}
     <details className="search-result-disclosure">
-      <summary><span className="search-result-title">{drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}{item.label.replace(/ · 최신 (일봉|자료) 기준$/, "")}</span>
-        <span className="search-result-current">{item.caution ? "주의 · " : ""}{summary}</span><span className="search-result-chevron" aria-hidden="true">›</span>
+      <summary aria-label={`${label} 상세 내용${item.caution ? " · 주의" : ""}`}>
+        <span className="search-result-title">{drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}<span className="search-result-title-text" title={label}>{label}</span></span>
+        {item.caution && <span className="search-result-caution">주의</span>}
+        <span className="search-result-disclosure-icon" aria-hidden="true"><span>＋</span><span>−</span></span>
       </summary>
       <div className="search-result-expanded">
+        <p className="search-result-current">{summary}</p>
         {item.matchedDates && item.matchedDates.length > 1 && <label className="search-result-date">{dateLabel}
           <select aria-label={`${item.label} ${dateLabel}`} value={item.selectedDate} onChange={event => onSelectDate?.(item.id, event.target.value)}>
             {item.matchedDates.map(match => <option key={match.date} value={match.date}>{displayPatternDate(match.date)}</option>)}
@@ -52,6 +56,5 @@ export function SearchEvidenceRow({ item, checked, onToggle, onOnly, onSelectDat
         {help}
       </div>
     </details>
-    {drawable && onOnly && <button className="search-result-only" type="button" aria-label={`${item.label}만 표시`} onClick={onOnly}>이 조건만 보기</button>}
   </article>;
 }

@@ -1,5 +1,14 @@
 # KIWOM AI Context
 
+## October11 — compact chart evidence rows
+
+Search-results and chart-analysis evidence rows keep checkbox, condition name,
+and + disclosure on one line. The per-row overlay-isolation shortcut is removed;
+checkboxes still control chart visibility, not search matching. Match/current
+status, dates, measurements and explanations remain inside native disclosure.
+Collapsed caution remains visible; opening a truncated name reveals its full text.
+This presentation-only change does not alter scoring, data or order authority.
+
 ## October11 — explicit early-handoff recovery and fresh public collection
 
 The October10 full handoff stopped before a private pre-receipt could exist:

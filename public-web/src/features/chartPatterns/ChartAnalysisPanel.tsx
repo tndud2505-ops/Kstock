@@ -27,7 +27,6 @@ export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading,
       <h2>{group.label}<span>{group.entries.length}</span></h2>
       {group.entries.map(item => <SearchEvidenceRow key={item.id} item={item} asOf={displayPatternDate(analysis.asOf)} checked={!hidden.has(item.id)}
         onToggle={visible => { const next = new Set(hidden); if (visible) next.delete(item.id); else next.add(item.id); onChange(next); }}
-        onOnly={drawable.length > 1 ? () => onChange(new Set(items.filter(other => other.id !== item.id).map(other => other.id))) : undefined}
         />)}
     </section>)}
   </div>;
