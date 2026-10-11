@@ -144,7 +144,7 @@ def _launch_browser(playwright: Any) -> Any:
     raise RuntimeError("; ".join(errors))
 
 
-def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
+def _verify_compact_scanner_filters(page: Any, base_url: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Exercise the real filter UI without changing score parameters or data."""
     origin = base_url.rstrip("/") + "/"
 
@@ -201,9 +201,23 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     search.fill("")
     _wait_for(lambda: "q" not in route_state(), detail="clear stock/theme query")
     dialog = open_dialog("테마·산업군")
-    industry.get_by_role("checkbox", name=re.compile(r"^소프트웨어\s*\d")).check()
+    # Choose an identity from this release's data instead of pinning an old
+    # manually curated category that the official industry picker no longer uses.
+    official_key = next((str(row.get("rs_group_key") or "").strip() for row in rows
+                         if str(row.get("rs_group_key") or "").strip().startswith("industry:")
+                         and str(row.get("rs_group_key") or "").strip()[9:].strip()), None)
+    if official_key:
+        industry.get_by_role("checkbox", name=re.compile(
+            rf"^{re.escape(official_key[9:].strip())}\s*\d")).check()
+    else:
+        industry.get_by_role("checkbox").first.check()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
-    _wait_for(lambda: route_state().get("industry") == ["software"], detail="industry filter URL")
+    _wait_for(lambda: bool(route_state().get("industry")), detail="industry filter URL")
+    selected_industry = route_state()["industry"][0]
+    if official_key:
+        assert selected_industry == official_key, "industry picker lost the stored official identity"
+    else:
+        assert selected_industry in {str(row.get("group_key") or "").strip() for row in rows}, "industry picker invented an identity"
 
     before = current_url()
     dialog = open_dialog("조건")
@@ -264,7 +278,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     themes.get_by_role("checkbox", name="반도체", exact=True).check()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     _wait_for(lambda: route_state().get("q") == ["반도체"], detail="theme combined with independent filters")
-    assert route_state().get("industry") == ["software"] and manual_rules.issubset(set(route_state().get("rule", [])))
+    assert route_state().get("industry") == [selected_industry] and manual_rules.issubset(set(route_state().get("rule", [])))
     before_tab_switch = route_state()
     dialog = open_dialog("테마·산업군")
     dialog.get_by_role("tab", name="테마·산업군", exact=True).focus()
@@ -404,6 +418,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     page.goto(origin, wait_until="domcontentloaded")
     page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
     return {"default_collapsed": True, "industry_selection_retained": True,
+            "selected_industry": selected_industry,
             "unified_quick_area": True, "stock_theme_shared_query": True, "category_escape_focus": True,
             "unified_category_panel": True, "category_tabs_preserve_filters": True,
             "category_keyboard_tabs": True, "closed_category_retains_both_values": True,
@@ -1120,7 +1135,7 @@ def verify_site(
             search.wait_for(state="visible")
             page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
 
-            checks["compact_scanner_filters"] = _verify_compact_scanner_filters(page, base_url)
+            checks["compact_scanner_filters"] = _verify_compact_scanner_filters(page, base_url, rows)
 
             search.fill(str(search_row["code"]))
             code_row = page.locator(".scanner-data-table tbody tr", has_text=str(search_row["code"])).first
