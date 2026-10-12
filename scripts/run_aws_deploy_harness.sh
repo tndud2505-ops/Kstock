@@ -1360,6 +1360,41 @@ PY
   echo "$observation"
 }
 
+capture_private_handoff_account_prepare() {
+  local container="$1" output="$2" temporary
+  [[ "$container" =~ ^[0-9a-f]{12,64}$ && ! -L "$output" ]] || return 1
+  temporary="$(mktemp "${output}.tmp.XXXXXX")"
+  # Transaction receipts need current broker/auth data. Recommendation analysis
+  # is checked by the final runtime audit after the shared pool is active.
+  if ! (umask 077; docker exec -i "$container" python - <<'PY' >"$temporary"
+import json
+import urllib.request
+
+checks = []
+for method, path, name in (
+    ("POST", "/api/account/prepare", "account_prepare"),
+    ("GET", "/api/account/auth-status", "account_auth_status"),
+):
+    request = urllib.request.Request(
+        "http://127.0.0.1:8200" + path,
+        data=b"{}" if method == "POST" else None,
+        headers={"Content-Type": "application/json"}, method=method,
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        envelope = json.load(response)
+    if not isinstance(envelope, dict) or envelope.get("ok") is not True or not isinstance(envelope.get("data"), dict):
+        raise SystemExit("Private account preparation response is not valid")
+    checks.append({"name": name, "ok": True, "data": envelope["data"]})
+print(json.dumps({"endpoint_checks": checks, "receipt_only": True, "orders_submitted": 0}))
+PY
+  ); then
+    printf '%s\n' '{"endpoint_checks":[],"receipt_only":true,"error":"account_read_failed"}' >"$temporary"
+    chmod 600 "$temporary" && mv -f -- "$temporary" "$output"
+    return 1
+  fi
+  chmod 600 "$temporary" && mv -f -- "$temporary" "$output"
+}
+
 account_prepare_report_ready() {
   local report_path="$1"
   python3 - "$report_path" <<'PY'
@@ -3125,6 +3160,7 @@ persist_rollback_retry_marker() {
 }
 
 rollback_private_runtime() {
+  local rollback_account_container="" rollback_account_prepare_valid=0
   local rollback_commit service container actual_image expected_image failed_steps
   local rollback_reconcile_ok=1
   local -a rollback_services rollback_failures=()
@@ -3223,11 +3259,13 @@ rollback_private_runtime() {
       if ! set_current_new_buys_pause true aws_deploy_rollback; then
         rollback_failures+=("restore_api_buy_pause")
       fi
-      docker compose -f "$backup_path/rollback-base.compose.json" -f "$rollback_override_path" exec -T trading-api \
-        python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 60 --json \
-        >"$backup_path/rollback-account-prepare.log" 2>&1 || true
-      if ! account_prepare_report_ready "$backup_path/rollback-account-prepare.log"; then
+      rollback_account_container="$(compose_service_container_id trading-api)"
+      if ! capture_private_handoff_account_prepare "$rollback_account_container" \
+          "$backup_path/rollback-account-prepare.log" \
+        || ! account_prepare_report_ready "$backup_path/rollback-account-prepare.log"; then
         rollback_failures+=("rollback_account_auth")
+      else
+        rollback_account_prepare_valid=1
       fi
     fi
     failed_steps="$(IFS=,; echo "${rollback_failures[*]}")"
@@ -3259,7 +3297,8 @@ rollback_private_runtime() {
     rollback_trading_container_id="$(compose_service_container_id trading-api 2>/dev/null || true)"
     if [[ -z "$rollback_trading_container_id" ]]; then
       rollback_failures+=("rollback_exact_reconcile_container")
-    elif ! reconcile_private_handoff_order_store \
+    elif [[ "$rollback_account_prepare_valid" -ne 1 ]] \
+      || ! reconcile_private_handoff_order_store \
         "$backup_path/rollback-account-prepare.log" >>"$LOG_PATH" 2>&1 \
       || ! capture_private_handoff_control_state "$rollback_trading_container_id" \
         "$handoff_rollback_control_path" >>"$LOG_PATH" 2>&1; then
@@ -3527,11 +3566,8 @@ if [[ "$activate_staged" -eq 1 ]]; then
     exit 1
   fi
   prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
-  docker exec -i "$activation_trading_container_id" \
-    python scripts/today_real_trade_check.py \
-    --base-url http://127.0.0.1:8200 --timeout 60 --json \
-    >"$prepare_log" 2>&1 || true
-  if ! account_prepare_report_ready "$prepare_log"; then
+  if ! capture_private_handoff_account_prepare "$activation_trading_container_id" "$prepare_log" \
+    || ! account_prepare_report_ready "$prepare_log"; then
     retain_guarded_position_monitoring_after_gate_failure \
       account-reconcile "$activation_trading_container_id"
     echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
@@ -3634,10 +3670,10 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
   quiesce_private_runtime_for_handoff "$handoff_trading_container_id" \
     >>"$LOG_PATH" 2>&1
   pre_handoff_prepare_log="$backup_path/private-handoff-pre-prepare.json"
-  docker exec -i "$handoff_trading_container_id" \
-    python scripts/today_real_trade_check.py \
-    --base-url http://127.0.0.1:8200 --timeout 60 --json \
-    >"$pre_handoff_prepare_log" 2>&1 || true
+  if ! capture_private_handoff_account_prepare "$handoff_trading_container_id" "$pre_handoff_prepare_log"; then
+    echo "deploy=failed phase=pre-handoff-account-read log=$LOG_PATH" >&2
+    exit 1
+  fi
   capture_private_handoff_control_state "$handoff_trading_container_id" \
     "$handoff_pre_control_path"
   # Release the old API's runtime ownership before the target client touches
@@ -3715,11 +3751,8 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     >>"$LOG_PATH" 2>&1
   new_buys_pause_engaged=1
   prepare_log="$LOG_DIR/kstock-account-prepare.${STAMP}.log"
-  docker compose exec -T trading-api \
-    python scripts/today_real_trade_check.py \
-    --base-url http://127.0.0.1:8200 --timeout 60 --json \
-    >"$prepare_log" 2>&1 || true
-  if ! account_prepare_report_ready "$prepare_log"; then
+  if ! capture_private_handoff_account_prepare "$activation_trading_container_id" "$prepare_log" \
+    || ! account_prepare_report_ready "$prepare_log"; then
     echo "deploy=failed phase=account-reconcile log=$prepare_log" >&2
     exit 1
   fi

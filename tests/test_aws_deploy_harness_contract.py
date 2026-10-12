@@ -28,6 +28,55 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_rejected_account_capture_does_not_read_a_stale_success(self) -> None:
+        git = shutil.which("git")
+        bash = str(Path(git).parents[1] / "bin/bash.exe") if os.name == "nt" and git else shutil.which("bash")
+        if not bash or not Path(bash).is_file():
+            self.skipTest("Bash is required for stale-account receipt fault injection")
+        content = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        function = "capture_private_handoff_account_prepare() {" + content.split(
+            "capture_private_handoff_account_prepare() {", 1
+        )[1].split("\n}\n\naccount_prepare_report_ready()", 1)[0] + "\n}\n"
+        start = '  if ! capture_private_handoff_account_prepare "$activation_trading_container_id" "$prepare_log"'
+        gate = start + content.split(start, 1)[1].split("\n  fi", 1)[0] + "\n  fi\n"
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            report = folder / "stale-success.json"
+            report.write_text('{"endpoint_checks":[{"ok":true}]}')
+            parsed = folder / "stale-parsed"
+            script = function + '''
+account_prepare_report_ready() { touch "$PARSED_ACCOUNT_REPORT"; return 0; }
+retain_guarded_position_monitoring_after_gate_failure() { :; }
+activation_trading_container_id=missing-container
+prepare_log="$STALE_ACCOUNT_REPORT"
+''' + gate
+            result = subprocess.run([bash, "-c", script], env=dict(os.environ,
+                PARSED_ACCOUNT_REPORT=parsed.as_posix(), STALE_ACCOUNT_REPORT=report.as_posix()),
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertFalse(parsed.exists(), "rejected capture must not authorize stale success")
+
+    def test_transaction_account_capture_uses_broker_auth_without_recommendation_reads(self) -> None:
+        from contextlib import redirect_stdout
+        from scripts.recover_aws_failed_handoff import embedded_python
+        source = embedded_python((ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8"),
+                                 "capture_private_handoff_account_prepare")
+        responses = [io.StringIO(json.dumps({"ok": True, "data": data}))
+                     for data in ({"prepare_completed": True, "order_history": [], "open_orders": []},
+                                  {"connected": True, "auth_status": "ready"})]
+        output = io.StringIO()
+        with patch("urllib.request.urlopen", side_effect=responses) as requests, redirect_stdout(output):
+            exec(compile(source, "transaction-account-capture", "exec"), {})
+        report = json.loads(output.getvalue())
+        self.assertEqual([row["name"] for row in report["endpoint_checks"]], ["account_prepare", "account_auth_status"])
+        self.assertEqual(report["endpoint_checks"][0]["data"]["order_history"], [])
+        self.assertEqual([(call.args[0].method, call.args[0].full_url) for call in requests.call_args_list],
+                         [("POST", "http://127.0.0.1:8200/api/account/prepare"),
+                          ("GET", "http://127.0.0.1:8200/api/account/auth-status")])
+        with patch("urllib.request.urlopen", return_value=io.StringIO(json.dumps({"ok": False, "data": {}}))), \
+                self.assertRaises(SystemExit), redirect_stdout(io.StringIO()):
+            exec(compile(source, "transaction-account-capture", "exec"), {})
+
     def test_memory_pool_parent_and_rollback_use_shared_budget_and_captured_limits(self) -> None:
         budget = memory_pool.host_budget("MemTotal: 8388608 kB\n")
         self.assertEqual(budget, (8 * 1024 - 1024) // 2 * memory_pool.MIB)
@@ -1334,8 +1383,7 @@ exit 137
             stop_body.index('state.get("is_engine_active") is True'),
         )
         self.assertIn("verify_stage_only_runtime 1", activate_body)
-        self.assertIn("today_real_trade_check.py", activate_body)
-        self.assertIn("--json", activate_body)
+        self.assertIn("capture_private_handoff_account_prepare", activate_body)
         self.assertIn("account_prepare_report_ready", activate_body)
         account_ready = content.split("account_prepare_report_ready() {", 1)[1].split(
             "\n}\n\nstop_current_autotrade_engine()", 1
@@ -1992,8 +2040,9 @@ exit 137
         rollback_body = content.split("rollback_private_runtime() {", 1)[1].split(
             "\n}\n\ncleanup()", 1
         )[0]
-        self.assertIn("today_real_trade_check.py", rollback_body)
-        self.assertIn('>"$backup_path/rollback-account-prepare.log" 2>&1 || true', rollback_body)
+        self.assertIn("capture_private_handoff_account_prepare", rollback_body)
+        self.assertIn('if ! capture_private_handoff_account_prepare', rollback_body)
+        self.assertIn('[[ "$rollback_account_prepare_valid" -ne 1 ]]', rollback_body)
         self.assertNotIn('rollback_failures+=("rollback_account_prepare")', rollback_body)
         self.assertIn("rollback_exact_reconcile", rollback_body)
         self.assertIn("local rollback_commit", rollback_body)
@@ -2246,7 +2295,7 @@ exit 137
         )
         self.assertIn('"$PROJECT_ROOT/cache/autotrade_state.json"', content)
         self.assertIn("execution commit does not match HEAD", content)
-        self.assertIn("today_real_trade_check.py", content)
+        self.assertIn("capture_private_handoff_account_prepare", content)
         self.assertIn("run_real_kstock_harness.sh", content)
 
     def test_staged_activation_monitors_positions_before_atomic_release(self) -> None:
