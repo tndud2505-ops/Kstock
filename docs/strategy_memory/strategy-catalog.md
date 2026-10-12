@@ -2,12 +2,14 @@
 
 ## October 12 chart structure redesign — proposed, offline only
 
+October 12 [three-month chart-entry simulation](../strategy_reviews/2026-10-12-chart-regime-three-month-simulation.md) is complete: 1,983 current-universe codes, 60 sessions. Basic-cost uniform reference -5.55% vs structural exits -3.96%, with worse drawdown for the candidate. All accepted entries were breakouts; pullback/reversal profitability remains untested. Research only, no live promotion.
+
 Follow-up [matched-entry exit experiment](../strategy_reviews/2026-10-12-matched-exit-validation.md)
 is complete: fixed 19 actual fills through October8 close, with 16 excluding
 unresolvable same-entry-day exits. Uniform 1R protection/1.5R partial was worse
 than the legacy daily model in every tested path/cost scenario; do not promote
 these numeric candidates. This does not validate or reject new chart-based entry
-selection, which was not simulated. No live behavior changed.
+selection in that earlier experiment. The subsequent three-month pilot above tests new entries. No live behavior changed.
 
 Production source `4a4603949554` was inspected directly: completed-session geometric
 chartScore/trendScore feed scan rows and recommendation ranking. The October 6 public-only design described the original delivery scope, not

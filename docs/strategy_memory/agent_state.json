@@ -111,6 +111,11 @@
   "recent_run_ledger": [
     {
       "date": "2026-10-12",
+      "summary": "Three-month offline chart-entry replay Jul13-Oct12, 1983 current-universe codes/60 observed sessions; all seven stale histories retained. 838 candidate events; only breakout83 pass default cost/price gates, reversal94 and pullback3 yield no valid entries. At fee10+slip10bps each side low-first, uniform reference56 trades -5.545%, family53 -3.955%; MDD -6.85 vs -7.19%. Same83 independent two-share pairs improve mean netR +0.4447 but median delta is zero and one event supplies roughly55% of improvement; this is not a cash-constrained portfolio. Both lose in every tested cost/path scenario. No full historical-engine benchmark, PIT membership or OOS claim; no live change. Nine financial/causality tests and independent source/ledger review.",
+      "review_path": "docs/strategy_reviews/2026-10-12-chart-regime-three-month-simulation.md"
+    },
+    {
+      "date": "2026-10-12",
       "summary": "Matched-entry exit replay implemented on isolated strategy branch: 19 actual fills, Oct8 common close; 3 same-entry-day exits explicitly separated, primary comparable subset16. Three cost assumptions and two OHLC paths yield no support for blanket1R protection/1.5R partial. No-cost16 legacy daily model17980.628 vs candidate10935.39,3better5worse8unchanged. Actual19 gross MTM3671 independently reconciled. Daily approximation, selected in-sample cohort, not new-entry or portfolio validation. Nine safety scenarios pass. No live change.",
       "review_path": "docs/strategy_reviews/2026-10-12-matched-exit-validation.md"
     },

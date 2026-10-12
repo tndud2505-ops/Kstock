@@ -4,6 +4,8 @@ Updated at: 2026-10-12 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
 
+October 12 [three-month chart-entry simulation](2026-10-12-chart-regime-three-month-simulation.md) is complete: 1,983 current-universe codes, 60 sessions. Basic-cost uniform reference -5.55% vs structural exits -3.96%, with worse drawdown for the candidate. All accepted entries were breakouts; pullback/reversal profitability remains untested. Research only, no live promotion.
+
 October 12 validation: [matched actual-entry exit comparison](2026-10-12-matched-exit-validation.md)
 finds no support for blanket 1R protection/1.5R partial; 19 total / 16 with no
 same-day exit, common October8 close, three cost assumptions and two OHLC paths.
