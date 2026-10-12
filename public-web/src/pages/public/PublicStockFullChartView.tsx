@@ -661,7 +661,7 @@ export function PublicStockFullChartView({
                 <h2>최근 공시</h2>
               </div>
               <div className="stock-full-chart-disclosure-meta">
-                <span>{disclosureRows.length ? `${disclosureRows.length}건` : "0건"}</span>
+                <span>{disclosures === undefined ? "불러오는 중" : disclosures === null ? "자료 미제공" : `${disclosureRows.length}건`}</span>
                 <a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 검색</a>
               </div>
             </div>
@@ -687,7 +687,7 @@ export function PublicStockFullChartView({
                 })}
               </ul>
             ) : (
-              <p className="stock-full-chart-footnote">최근 공시 없음</p>
+              <p className="stock-full-chart-footnote">{disclosures === undefined ? "공시 자료 불러오는 중…" : disclosures === null ? "공시 자료를 제공하지 않습니다. DART에서 확인하세요." : "최근 공시 없음"}</p>
             )}
           </section>
           </div>

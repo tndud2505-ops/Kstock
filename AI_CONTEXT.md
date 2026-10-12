@@ -1,25 +1,36 @@
 # KIWOM AI Context
 
-October12 corrective private source d8a7386 is active and healthy. Public upload
-was NOT proven: npx returned0 after its Wrangler child was OOM-killed; production
-markers remained4a460/Oct11. Public-only recovery now adds sealed live marker and
-asset proof, preserves actual installed memory limits and bounds uploader heap.
-Do not report publication from a pipeline exit code alone. Actual recovery
-receipts supersede this pending note; keep deferred memory-pool activation out
-of this task.
+## October 12 trading/site repair — deployed recovery
 
-## October 12 trading/site corrective source
+The stale September21 local bundle was replaced with verified public data; the
+default preview now synchronizes data in every ordinary browser profile. Root
+dev/schema compatibility was repaired while preserving unrelated dirty work.
+Full freshness validation and canonical4275 browser checks passed at12:14 KST.
+Corrective source is isolated and promoted to remote main, currently4c62a5a9c.
+It fixes actual long price-session/calendar guards and independent long profile
+identity. Existing18:05 planning remains the owner; no discretionary orders,
+strategy-weight changes or SELL-rule changes were made.
+First activation rolled back after a kernel-confirmed public-export OOM. It
+retained BUY fences and preserved account/14holdings/journal466/pending0 evidence.
+The public adapter now retains only the scorer's canonical120OHLCV instead of
+all420bars per stock; thirteen score/cache/history tests passed. Guarded private
+recovery completed on d8a7386a6. Public-only promotion preserved private services
+and caps. Actual4c62 publication completed14:16:57, verified at its deployment
+URL, both domains and28 browser assets. An OOM-killed Wrangler child had returned
+false success; bounded Pages batches and publication proof now prevent that.
+Existing memory caps and temporary scheduler8GiB remain preserved;
+the deferred aggregate pool is not activated. See
+[repair evidence](docs/strategy_reviews/2026-10-12-trading-site-root-cause-repair.md).
 
-User authorized fixing the trading/site review findings and September 21 stale
-preview root cause. Default previews now synchronize validated public data even
-in ui-fast scope; source age is checked independently of day equality. Long
-plans use actual completed price sessions, separate long parameter identity from
-short GPT evidence, and replan under the existing 18:05 owner after source changes.
-Source tests and full preview/browser checks passed; deployment remains pending
-until actual receipts are recorded. No discretionary orders or weight changes.
-Preserve current service memory caps (scheduler temporarily 8 GiB); do not
-activate the separately deferred aggregate memory-pool design in this repair.
-See [repair evidence](docs/strategy_reviews/2026-10-12-trading-site-root-cause-repair.md).
+Final root preview passed14:50:59 with verified deployed data, no sync fallback,
+and data SHA256 matching production. The missing1,972 history descriptors were
+backported to the primary checkout; history cache/atomic rollback integration
+passed. Native UI shows refresh10/12 and short-sale reference10/08; anomaly source
+remains10/11. At14:48 real engineRUNNING;14:49 active/cycleOK/quotes48/48/pending0,
+no BUY pause,181 candidates/0 actionable. Fresh14:50 broker history confirms
+today's earlier INVENI SELL14@14,490, not a post-repair fill; post-repair count0.
+New long18:05 plan and next-session execution are future evidence, not completion
+claims. Optional disclosure endpoints still produce warnings. No forced trades.
 
 ## October11 — publication integrity and recovery evidence
 

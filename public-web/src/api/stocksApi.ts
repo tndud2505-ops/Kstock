@@ -1,6 +1,6 @@
 import { createPublicStocksApi } from "@shared/api/publicStocksApi";
 import type { PublicStockDisclosurePayload } from "@shared/types/publicStocks";
-import { apiRequest } from "./client";
+import { apiRequest, PUBLIC_API_IS_STATIC_ONLY } from "./client";
 import { hasReadablePublicCandidateScoreModel } from "@shared/utils/dailyLeadLagScore";
 
 const publicStocksApi = createPublicStocksApi(apiRequest);
@@ -42,6 +42,9 @@ async function fetchStaticDisclosures(code: string) {
 export async function fetchStockDisclosures(code: string): Promise<PublicStockDisclosurePayload | null> {
   const staticPayload = await fetchStaticDisclosures(code);
   if (staticPayload) return staticPayload;
+  // A sealed static site has no disclosure API. Missing optional data is
+  // unavailable, not an observed empty result and not a reason to call a proxy.
+  if (PUBLIC_API_IS_STATIC_ONLY) return null;
   try {
     const payload = await apiRequest<PublicStockDisclosurePayload>(`/api/stocks/${encodeURIComponent(normalizedCode(code))}/disclosures`);
     return validDisclosurePayload(payload, code) ? payload : null;

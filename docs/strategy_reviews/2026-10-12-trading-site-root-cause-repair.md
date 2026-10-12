@@ -140,3 +140,114 @@ missing-target warning. Both upload failure and verification failure are
 excluded from automatic resume; read-back reconciliation precedes another
 operator-authorized attempt.62 tests and21 subtests passed, including an offline
 fake-package/real-child invocation and exact asset/marker verification.
+
+## Actual production and trading receipts
+
+The canonical cache-only release completed at14:16:57 KST. Its verified receipt
+binds public commit4c62a5a9caf9ee674d720d4948015cb1ee0eb44b to
+`https://9d6f7c18.kiwom-public-web.pages.dev`, both production aliases and28
+sealed browser assets. Independently reread both aliases: data SHA256
+`ca6170c7fcaa4f1787d8792735c612a59ed9646fd532600068877d20396055ad`
+and asset SHA256
+`b397e9a1de01efe8134d344ac4bd8544b4716a14fb5119f34cac716ee7774124`
+agree. Accepted1,976/source1,983 with seven explicit quarantines. The publisher's
+unchanged1,483MiB cgroup recorded `oom=0`, `oom_kill=0`; its filesystem cache still
+reached the cap, which is not evidence of ample unused memory. No cap was raised.
+
+The manifest was generated at12:48:41 KST onOctober12. Scanner/long-term source
+snapshots areOctober12 06:38; anomaly snapshot isOctober11 02:35. These are
+separate from the latest completed daily-bar/short-sale reference dateOctober8.
+Do not call every source today's data merely because the file was regenerated.
+
+Private source d8a7386 remains active. Public-only promotion preserved the shared
+checkout, private services/configuration and installed memory limits exactly.
+The passive private audit with `--require-live-orders` passed, with no critical
+failures or warnings. At14:24:22, actual control state showed active real engine,
+cycleOK at14:23:48, live quotes48/48,14 positions, zero pending/working orders and
+no BUY pause. A real cycle evaluated666 candidates; zero passed all entry guards,
+the BUY window was open and there was no technical BUY gate reason.
+
+Fresh broker order history at14:24:22 confirmed INVENI(015360) SELL14 at14,490KRW,
+order time10:16:24, residual0. Its broker order identifier exactly matches the
+local FILLED row/filled_qty14. This is today's actual fill, before the repair;
+post-repair fill count is0. Do not present runtime readiness or that earlier fill
+as proof of a new post-repair trade. Long-term remains active with the existing
+18:05 close-plan owner and next-session09:01-09:10 order window; future plan/order
+events are not yet observed.
+
+Evidence: host`tmp/linux_pipeline_morning.last.json`; public promotion receipt
+`tmp/public-source-recovery-20261012T045236Z/receipt.json`; passive audit
+`tmp/real_kstock_harness.audit.last.json`; external sanitized live proof
+`C:/DeVelop/KIWOM_Data/operational-recovery/2026-10-12/trading-site-repair-live-proof.json`.
+The last local rendered pass is being recorded separately after a Windows
+cp949 diagnostic-print failure; the preview harness now enables scoped UTF-8
+Python output. That local QA change does not advance deployed remote-main source.
+
+## Final local site and real-engine verification
+
+The last remaining local sync failure came from omitting `chart_history.stocks`
+from the root checkout's descriptor collector. The October12 manifest declares
+1,972 history files; the incomplete collector downloaded5,936 artifacts and then
+failed strict history validation, retaining the previousOctober11 bundle.
+The published4c62 source already includes this inventory; the primary checkout
+now includes it too. History code/membership/digest-derived paths, bytes and
+SHA256 remain checked. Atomic replacement preserves the previous good bundle
+on failure. The focused integration check includes installed history, independent
+repair of a corrupt cached history, cache reuse and failed replacement rollback;
+it passed in both primary checkout and isolated worktree.
+
+The complete sync installed7,908 declared artifacts plus manifest, with strict
+freshness/quality true, zero quality issues and85 warnings, including legitimate
+no-trade recent candles. Seven independent stock quarantines remain explicit.
+Canonical root preview passed at14:50:59 on4275: `verified_deployed_bundle`,
+`bundle_sync_warning=null`, new build rather than sealed old replay. Its data
+SHA256 exactly matches production `ca6170c7…`. Browser verification passed and
+the served assets matched the sealed local build. Optional disclosure404/500
+warnings remain; that endpoint availability is not repaired by this release.
+Native browser reload visibly shows `자료 갱신10/12` and `공매도 기준10/08`.
+The local source keeps the user's unrelated dirty chart/UI work; its asset hash
+therefore differs from the isolated production source, while data is identical.
+
+At14:48:38 the real engine wasRUNNING, cycle14:48:32OK, quotes48/48,
+14 positions and zero pending/working orders. At14:49:59 it was in its transient
+PRICE_WARMUP phase, remained active, and cycle14:49:29 wasOK; cycle counter
+advanced92031→92062. Latest181 candidates produced zero actionable entries,
+BUY window open, no technical BUY gate and no new-BUY pause. This is current
+monitoring and eligibility evidence, not an instruction to lower the strategy's
+conditions to manufacture trades.
+
+Fresh broker history at14:50:00 again contained today's single confirmed
+INVENI015360 SELL14 at14,490KRW, order10:16:24, residual0; the local order is
+FILLED14 at10:18:01. Post-repair fills remain0. No new live submission/fill or
+new long-term close plan has been observed after recovery. Long18:05 planning
+and next-session09:01-09:10 execution remain future evidence requirements.
+
+Final evidence: `tmp/recovery-root-sync-latest.log`,
+`tmp/kstock_site_harness.json`, `tmp/public_pages_quality_report.json`,
+and external `trading-site-repair-final-engine.json` in the same operational
+recovery directory as the earlier sanitized proof. Actual production publication
+is complete; no monitoring automation or duplicate trading/planning job was added.
+
+
+## Follow-up review before industry repair
+
+At15:07:54 the real engine remainedRUNNING/cycleOK, quotes48/48,14 positions,
+zero pending/working orders and persisted BUY pause/sell-only bothfalse. The
+passive private audit again passed ready/live-orders. Dedicated preclose rerank
+finished14:45:25 with190/190 quotes, no blockers/errors and zero attempts.
+Its15-minute evidence expires15:00:25, before the15:15 absolute order deadline;
+the subsequent default snapshot correctly cannot authorize preclose BUYs.
+A cache `built_at` does not refresh its older `scanned_at`. These bounds are
+unchanged. No extra rerank timer, forced order or weaker freshness gate was added.
+A retained resume reason can be misleading in the generic cycle reason; the
+specific `preclose_snapshot_buy_block_reason` records the actual source block.
+
+The last disclosure warnings were traced to optional absent static files and a
+static preview attempting its API proxy when no publicAPI listens on8100.
+Static-only disclosure reads now stop after the optional static lookup rather
+than calling that proxy. A missing payload shows `자료 미제공` and the DART search
+link; only a valid empty payload says `최근 공시 없음`, and pending is separate.
+The canonical4276 harness passed on production-identicalOctober12 data, and
+native ESTEC info-panel inspection confirmed the unavailable message. Missing
+optional static disclosure404 remains an availability observation, not proof of
+no corporate filings. No credential or disclosure collector was fabricated.

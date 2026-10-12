@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import unittest
+import subprocess
+import shutil
 from pathlib import Path
 
 
@@ -19,6 +21,41 @@ def load_exporter():
 
 
 class PublicStockDisclosureTests(unittest.TestCase):
+    def test_static_missing_disclosures_do_not_call_api_or_become_empty_payload(self) -> None:
+        script = r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const ts = require('./public-web/node_modules/typescript');
+const compiled = ts.transpileModule(fs.readFileSync('public-web/src/api/stocksApi.ts','utf8'), {
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+}).outputText;
+async function check(staticOnly, staticPayload, expectedApiCalls) {
+  const calls=[];
+  global.fetch=async url=>{calls.push(url);return {ok:staticPayload!==null,text:async()=>JSON.stringify(staticPayload)}};
+  const module={exports:{}};
+  const imports=id=>id==='./client' ? {
+    PUBLIC_API_IS_STATIC_ONLY:staticOnly,
+    apiRequest:async path=>{calls.push(path);return {code:'069510',disclosures:[]}}
+  } : id==='@shared/api/publicStocksApi' ? {createPublicStocksApi:()=>({})}
+    : id==='@shared/utils/dailyLeadLagScore' ? {hasReadablePublicCandidateScoreModel:()=>true}
+    : require(id);
+  new Function('require','module','exports',compiled)(imports,module,module.exports);
+  const result=await module.exports.fetchStockDisclosures('069510');
+  assert.equal(calls.filter(path=>path.startsWith('/api/')).length,expectedApiCalls);
+  if(staticOnly && staticPayload===null) assert.equal(result,null);
+  else assert.deepEqual(result,{code:'069510',disclosures:[]});
+}
+(async()=>{
+  await check(true,null,0);
+  await check(true,{code:'069510',disclosures:[]},0);
+  await check(false,null,1);
+})().catch(error=>{console.error(error);process.exitCode=1});
+'''
+        node = shutil.which("node")
+        self.assertIsNotNone(node, "Node runtime is required for the public reader")
+        result = subprocess.run([node, "-e", script], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_payload_keeps_only_official_rows_and_builds_dart_viewer_url(self) -> None:
         exporter = load_exporter()
         payload = exporter.build_public_disclosure_payload(

@@ -636,7 +636,7 @@ export function PublicStockDetailWorkspace({
                     </table>
                   </div>
                 ) : (
-                  <p className="stock-detail-disclosures-boundary">공시 자료를 불러오지 못했거나 최근 공시가 없습니다.</p>
+                  <p className="stock-detail-disclosures-boundary">{disclosures == null ? "공시 자료를 제공하지 않습니다. DART에서 확인하세요." : "최근 공시 없음"}</p>
                 )}
                 <p className="stock-detail-disclosures-boundary">공시는 사실 정보이며 추천·주문 신호가 아닙니다.</p>
               </section>
