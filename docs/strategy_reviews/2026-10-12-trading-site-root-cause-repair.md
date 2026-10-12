@@ -61,3 +61,34 @@ environment and account/order receipts. Do not remove fences on uncertain rollba
 The next scheduled long plan/order event is future evidence, not a proven fill.
 Profitability remains unproven; short trading refresh was healthy and no new
 entry/exit, sizing or risk strategy was introduced.
+
+## First activation and memory root cause
+
+The first full handoff reached the target images, with identical account,
+14 holdings, journal count 466 and zero local/broker pending orders before/after.
+Public export then died with SIGKILL. Kernel evidence at 12:13:34 KST identifies
+`CONSTRAINT_MEMCG`: the exporter Python process had 952,860 KiB anonymous RSS
+inside the unchanged 1,483 MiB pipeline cgroup, alongside its resident owners.
+Rollback restored source4a460 and all four healthy services; before/post/rollback
+account/order receipts agreed. BUY fences remained engaged for guarded recovery.
+Evidence: `deploy-20261012T025300Z` backup and
+`tmp/source-handoff.20261012T025253Z` on the host.
+
+The public chart adapter retained all 420 bars for every accepted stock, although
+the shared scorer consumes only the last 120 completed OHLCV bars. It now applies
+the exact existing normalizer per stock before retaining inputs and releases
+that map after scoring. Original charts and full canonical ATR seeds remain
+available to dated search-history generation. Score/cache identity and history
+precision tests passed (13 cases). No memory cap was raised and no shared memory
+pool was activated. The accepted universe/precision/price formulas are unchanged.
+
+The primary checkout also had missing dev dependencies and older public schema
+readers/build helpers. Those were repaired without replacing its unrelated dirty
+chart/UI/docs work. Old public data was preserved in
+`C:/DeVelop/KIWOM_Data/operational-recovery/2026-10-12/pre-repair-root-public-data`.
+Root full freshness validation passed; the same data was sealed after frontend
+build, and the canonical full browser harness passed at 12:14 KST on4275.
+That sealed smoke alone is not the freshness proof; the separate full quality
+receipt has `strict_freshness=true`. The root legacy browser fixture now recognizes
+the public reader's supported four-factor versions, preserving its actual parity
+checks. Current corrective source is released from the isolated worktree.

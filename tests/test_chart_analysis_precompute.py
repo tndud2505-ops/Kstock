@@ -219,6 +219,42 @@ def test_shared_factors_completed_cutoff_cache_and_missing(tmp_path):
     assert compute_chart_factor_batch({"x": bars}, as_of=day, cache_root=tmp_path)["x"] == result["full"]
 
 
+def test_factory_retains_only_canonical_score_input_but_preserves_history(tmp_path, monkeypatch):
+    import pandas as pd
+    from scripts import precompute_public_chart_analysis as factory
+    from shared.analysis.chart_factors import completed_candles, compute_chart_factor_batch
+
+    fixture_data(tmp_path)
+    bars = [{"date": day.strftime("%Y%m%d"), "open": 100 + i, "high": 103 + i,
+             "low": 98 + i, "close": 101 + i, "volume": 1000 + i}
+            for i, day in enumerate(pd.bdate_range(end="2026-09-21", periods=421))]
+    chart = {"code": "000001", "indicator_history": bars[:-120], "candles": bars[-120:]}
+    (tmp_path / "stocks/000001-chart.json").write_text(json.dumps(chart), encoding="utf-8")
+    baseline = compute_chart_factor_batch({"baseline": bars}, as_of="20260918", cache_root=tmp_path / "factor-cache")["baseline"]
+    seen = {}
+    real_history = factory.build_search_history
+
+    def history(source, *args, **kwargs):
+        if source.get("code") == "000001":
+            seen["history_bars"] = len(source["indicator_history"]) + len(source["candles"])
+        return real_history(source, *args, **kwargs)
+
+    def score(sources, *, as_of):
+        canonical = sources["000001"]
+        assert canonical == completed_candles(bars, as_of)
+        assert len(canonical) <= 120
+        assert all(set(row) == {"date", "open", "high", "low", "close", "volume"} for row in canonical)
+        result = compute_chart_factor_batch(sources, as_of=as_of, cache_root=tmp_path / "factor-cache")
+        assert result["000001"] == baseline
+        seen["scored"] = True
+        return result
+
+    monkeypatch.setattr(factory, "build_search_history", history)
+    monkeypatch.setattr(factory, "compute_chart_factor_batch", score)
+    factory.precompute_chart_analysis(tmp_path)
+    assert seen == {"history_bars": len(bars), "scored": True}
+
+
 def test_chart_policy_identity_is_portable_between_windows_and_linux(tmp_path, monkeypatch):
     from shared.analysis import chart_factors
     monkeypatch.setattr(chart_factors, "ROOT", tmp_path)

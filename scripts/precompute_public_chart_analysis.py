@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ if str(ROOT) not in sys.path:
 from shared.analysis.chart_setups import evaluate_chart_setups
 from scripts.public_search_history import build_search_history
 from scripts.market_data_lifecycle import latest_completed_session_date, public_market_calendar, KST
-from shared.analysis.chart_factors import compute_chart_factor_batch, SOURCE_PATHS
+from shared.analysis.chart_factors import completed_candles, compute_chart_factor_batch, SOURCE_PATHS
 
 FACT_NUMBERS = (
     "current_price", "ma5", "ma20", "ma60", "ma120", "slope20", "slope60",
@@ -116,6 +117,7 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
     facts = {}
     histories = {}
     factor_sources = {}
+    completed = comparison_session_date(scan.get("snapshot", {}).get("scanned_at"))
     accepted = set(accepted_codes)
     for row in rows:
         candles = None
@@ -128,14 +130,23 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
                 pass  # Node records the individual stock's unavailable state.
         facts[row["code"]] = project_chart_facts(row, candles)
         if chart and chart.get("code") == row["code"]:
-            factor_sources[row["code"]] = [*(chart.get("indicator_history") or []), *(candles or [])]
+            # Retain the scorer's canonical input, not every stock's full warmup
+            # object graph. Search history below still uses the original chart
+            # and full daily-cache ATR seed. The normalized score input/cache ID
+            # is identical to normalization inside compute_chart_factor_batch.
+            if completed:
+                try:
+                    factor_sources[row["code"]] = completed_candles(
+                        chain(chart.get("indicator_history") or [], candles or []), completed)
+                except (ValueError, TypeError, AttributeError):
+                    factor_sources[row["code"]] = []
             try:
                 scanner_date = str(scan.get("snapshot", {}).get("scanned_at") or "")[:10].replace("-", "")
                 histories[row["code"]] = build_search_history(chart, facts[row["code"]]["source"], daily_cache=(daily_cache_root or ROOT / "cache/daily") / f"{row['code']}.pkl", scanner_date=scanner_date or None)
             except (ValueError, KeyError, TypeError, OSError):
                 histories[row["code"]] = {"dates": [], "columns": {}}
-    completed = comparison_session_date(scan.get("snapshot", {}).get("scanned_at"))
     comparisons = compute_chart_factor_batch(factor_sources, as_of=completed) if completed else {}
+    factor_sources.clear()
     payload = {"data_root": str(data_root), "previous_root": str(previous_root.resolve()) if previous_root else None,
                "accepted_codes": accepted_codes, "logic_sha256": identity.hexdigest(),
                "facts": facts, "histories": histories, "comparisons": comparisons,
