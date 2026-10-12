@@ -201,6 +201,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_morning_opening_chain_contract",
         "test_public_gateway_refresh_contract",
         "test_public_deploy_fast_gate_contract",
+        "test_public_publication_receipt",
         "test_public_partial_release_policy",
         "test_public_rest_refresh_contract",
         "test_public_feature_tape_handoff",

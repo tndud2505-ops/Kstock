@@ -92,3 +92,31 @@ That sealed smoke alone is not the freshness proof; the separate full quality
 receipt has `strict_freshness=true`. The root legacy browser fixture now recognizes
 the public reader's supported four-factor versions, preserving its actual parity
 checks. Current corrective source is released from the isolated worktree.
+
+## Public uploader false success
+
+The d8a7386 full private handoff completed and all four services became healthy.
+However, its public uploader stopped at `Uploading... (2057/9968)`: kernel
+evidence at 13:04:52 KST identifies a Wrangler Node process killed by the same
+pipeline memory cgroup. Its npx wrapper returned zero, so the old Linux pipeline
+incorrectly recorded publication success. Independent reads of both production
+aliases still showed source4a460 and the October11 bundle. That receipt is not
+publication proof.
+
+The upload step now bounds V8's heap to512MiB, preserving the existing container
+cap, accepted universe and sealed dist. Actual memory improvement remains to be
+verified by the next upload. Publication success now requires the emitted exact
+deployment URL, matching sealed markers on that URL and both production aliases,
+and matching browser asset byte counts/hashes. Missing proof records a distinct
+verification failure that is excluded from automatic re-upload/resume. There is
+no upload retry loop.
+
+Public-only source promotion now retains an installed external memory-only
+overlay only when its limits exactly match the actual healthy services. Other
+configuration changes remain rejected, private services/source/configuration
+remain untouched, and the aggregate memory pool remains deferred.
+
+The corrected Linux pipeline and publication receipt tests passed:60 cases,
+21 subtests, four platform skips. The separate legacy public fast-gate contract
+still references deleted simulation surfaces/formulas in two tests; its code
+and resolver were not changed by this repair. Final publication is pending.

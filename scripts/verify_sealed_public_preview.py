@@ -41,7 +41,7 @@ def _local_base_url(value: str) -> str:
 def _fetch(url: str, *, timeout_seconds: float, maximum_bytes: int) -> bytes:
     request = urllib.request.Request(
         url,
-        headers={"Accept": "*/*", "Cache-Control": "no-store"},
+        headers={"Accept": "*/*", "Cache-Control": "no-store", "User-Agent": "KSTOCK-sealed-release-check/1"},
     )
     with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
         if int(response.status) != 200:

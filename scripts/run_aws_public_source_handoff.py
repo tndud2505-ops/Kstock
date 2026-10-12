@@ -141,7 +141,8 @@ def runtime_snapshot(root: Path) -> dict:
         if service in containers: raise RuntimeError('Ambiguous primary Compose service')
         containers[service]={'id':item['Id'],'image':item['Image'],'image_ref':item['Config']['Image'],
             'started_at':item['State']['StartedAt'],'revision':labels.get('org.opencontainers.image.revision'),
-            'health':item['State'].get('Health',{}).get('Status'),'running':item['State']['Running']}
+            'health':item['State'].get('Health',{}).get('Status'),'running':item['State']['Running'],
+            'memory':item['HostConfig']['Memory'],'memory_swap':item['HostConfig']['MemorySwap']}
     if set(containers)!={'public-api','trading-api','trading-scheduler','morning-pipeline'}:
         raise RuntimeError('Expected exactly the four existing primary services')
     if any(not c['running'] or c['health']!='healthy' for c in containers.values()):
@@ -156,6 +157,9 @@ def assert_preserved(before: dict, after: dict) -> None:
     for name in ('public-api','trading-api','trading-scheduler'):
         if before['services'][name]!=after['services'][name]:
             raise RuntimeError(f'Unrelated runtime changed during public promotion: {name}')
+    for field in ('memory','memory_swap'):
+        if before['services']['morning-pipeline'].get(field)!=after['services']['morning-pipeline'].get(field):
+            raise RuntimeError('Publisher memory limits changed during public promotion')
 
 
 def validate_public_switches(cid: str) -> None:
@@ -175,6 +179,29 @@ def configure_compose_credential_path() -> None:
         for line in config.read_text(encoding='utf-8').splitlines():
             if line.startswith(key+'='): os.environ[key]=line.split('=',1)[1].strip(); break
     if not os.environ.get(key): raise RuntimeError('The installed external credential path is missing')
+
+
+def reviewed_compose_files(root: Path, override: Path, existing: str, services: dict) -> list[Path]:
+    """Retain an installed memory-only overlay without changing live limits."""
+    entries=[line.split('=',1)[1].strip().strip('"\'') for line in existing.splitlines() if line.startswith('COMPOSE_FILE=')]
+    if len(entries)>1: raise RuntimeError('Ambiguous Compose configuration')
+    expected=[root/'compose.yaml',override]
+    files=[Path(value) for value in entries[0].split(':')] if entries else expected
+    if files[:2]!=expected: raise RuntimeError('An existing Compose override must be reviewed before public promotion')
+    for path in files[2:]:
+        if not path.is_absolute() or path.is_symlink() or path.resolve().is_relative_to(root.resolve()):
+            raise RuntimeError('Memory preservation overlay must remain an external regular file')
+        if not path.is_file() or path.stat().st_size>65536 or (os.name=='posix' and path.stat().st_mode & 0o022):
+            raise RuntimeError('Unsafe memory preservation overlay')
+        payload=json.loads(path.read_text(encoding='utf-8'))
+        if set(payload)!={'services'} or not payload['services']:
+            raise RuntimeError('Only installed service memory limits may be preserved')
+        for name, settings in payload['services'].items():
+            if name not in services or set(settings)!={'mem_limit','memswap_limit'}:
+                raise RuntimeError('Overlay changes more than installed memory limits')
+            if settings != {'mem_limit':services[name]['memory'],'memswap_limit':services[name]['memory_swap']}:
+                raise RuntimeError('Overlay differs from actual installed memory limits')
+    return files
 
 
 def execute(args: argparse.Namespace) -> int:
@@ -204,13 +231,10 @@ def execute(args: argparse.Namespace) -> int:
         # recreation, not only when this handoff passes explicit -f arguments.
         existing=(previous_compose_env or b'').decode('utf-8')
         for line in existing.splitlines():
-            if line.startswith('COMPOSE_FILE=') and line.split('=',1)[1].strip().strip('"\'')!=compose_files:
-                raise RuntimeError('An existing Compose override must be reviewed before public promotion')
             if line.startswith('COMPOSE_FILE=') and previous_override is None:
                 raise RuntimeError('The configured prior public Compose override is missing; restore it before promotion')
         if subprocess.run(['git','-C',str(root),'check-ignore','-q','.env']).returncode:
             raise RuntimeError('Operational Compose .env must be ignored by Git')
-        compose += ['-f', str(root/'compose.yaml'), '-f', str(override)]
     for commit in (args.target_commit,args.expected_runtime_commit):
         if not re.fullmatch(r'[0-9a-f]{40}',commit): raise RuntimeError('Exact source commits are required')
     if hashlib.sha256(bundle.read_bytes()).hexdigest()!=args.bundle_sha256:
@@ -232,6 +256,11 @@ def execute(args: argparse.Namespace) -> int:
         try:
             if marker.exists(): raise RuntimeError('An existing runtime image/source transition is unresolved')
             before=runtime_snapshot(root);report['before']=before
+            if key:
+                files=reviewed_compose_files(root,override,existing,before['services'])
+                compose_files=':'.join(str(path) for path in files)
+                for path in files: compose+=['-f',str(path)]
+                report['preserved_compose_files']=[str(path) for path in files]
             if before['commit']!=args.expected_runtime_commit: raise RuntimeError('Shared runtime source changed since review')
             publisher=before['services']['morning-pipeline'];validate_public_switches(publisher['id'])
             mutable=publisher['image_ref']

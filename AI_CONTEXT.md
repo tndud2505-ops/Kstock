@@ -1,5 +1,13 @@
 # KIWOM AI Context
 
+October12 corrective private source d8a7386 is active and healthy. Public upload
+was NOT proven: npx returned0 after its Wrangler child was OOM-killed; production
+markers remained4a460/Oct11. Public-only recovery now adds sealed live marker and
+asset proof, preserves actual installed memory limits and bounds uploader heap.
+Do not report publication from a pipeline exit code alone. Actual recovery
+receipts supersede this pending note; keep deferred memory-pool activation out
+of this task.
+
 ## October 12 trading/site corrective source
 
 User authorized fixing the trading/site review findings and September 21 stale

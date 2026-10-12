@@ -62,6 +62,7 @@ from scripts.public_scan_snapshot_release import (
 )
 from scripts.public_static_release_receipt import verify_receipt as verify_static_release_receipt
 from scripts.public_release_source import public_git_environment, public_calculation_environment, verify_remote_main
+from scripts.verify_sealed_public_preview import MARKER_FIELDS, _asset_path, _fetch
 KST = ZoneInfo("Asia/Seoul")
 REST_CREDENTIAL_ALIASES = (
     ("KIWOOM_REST_APP_KEY", "KIWOM_REST_APP_KEY"),
@@ -556,6 +557,52 @@ def _public_deploy_command(project_name: str, branch: str, commit: str) -> list[
         "--commit-hash",
         commit,
     ]
+
+
+def _public_upload_environment(environment: Mapping[str, str]) -> dict[str, str]:
+    result = _without_secrets(environment, include_cloudflare=True)
+    # Bound V8's heap while Wrangler hashes/encodes thousands of public assets;
+    # the publisher's existing container cap and sealed assets stay unchanged.
+    options = re.sub(r"--max[-_]old[-_]space[-_]size(?:=|\s+)\d+", "", result.get("NODE_OPTIONS", "")).strip()
+    result["NODE_OPTIONS"] = f"{options} --max-old-space-size=512".strip()
+    return result
+
+
+def _verify_public_deployment(project_name: str, output: str, receipt: Mapping[str, object], *, production: bool) -> dict:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", project_name):
+        raise RuntimeError("Invalid Pages project identity")
+    matches = re.findall(r"https://[0-9a-f]{8,32}\." + re.escape(project_name) + r"\.pages\.dev\b", output)
+    if not matches:
+        raise RuntimeError("Public upload has no deployment URL; exit code alone is not publication proof")
+    deployment_url = matches[-1]
+    bases = [deployment_url]
+    if production:
+        bases.extend(["https://www.kstockclock.com", "https://kstockclock.com"])
+    for base in bases:
+        for attempt in range(6):
+            try:
+                marker = json.loads(_fetch(base + "/release-marker.json", timeout_seconds=15, maximum_bytes=1024 * 1024))
+                if any(marker.get(field) != receipt.get(field) for field in MARKER_FIELDS):
+                    raise RuntimeError(f"Public release marker does not match the sealed release: {base}")
+                break
+            except (OSError, ValueError, RuntimeError):
+                if attempt == 5:
+                    raise
+                time.sleep(3)
+    # Check the immutable deployment's browser entry assets against the seal.
+    assets = receipt.get("asset_files")
+    if not isinstance(assets, list) or not assets:
+        raise RuntimeError("Sealed public release has no browser assets")
+    for descriptor in assets:
+        path = _asset_path(descriptor.get("path"))
+        size = int(descriptor["bytes"])
+        payload = _fetch(deployment_url + "/" + path, timeout_seconds=15, maximum_bytes=size)
+        if len(payload) != size or hashlib.sha256(payload).hexdigest() != descriptor["sha256"]:
+            raise RuntimeError(f"Deployed browser asset differs from the sealed release: {path}")
+    return {"status": "verified", "deployment_url": deployment_url,
+            "git_commit": receipt["git_commit"], "data_sha256": receipt["data_sha256"],
+            "asset_sha256": receipt["asset_sha256"], "verified_origins": bases,
+            "verified_asset_count": len(assets)}
 
 
 def _assert_release_source_unchanged(
@@ -1799,12 +1846,25 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "public_deploy",
             deploy_command,
             cwd=frontend_root,
-            environment=_without_secrets(environment, include_cloudflare=True),
+            environment=_public_upload_environment(environment),
             status=status,
             status_path=status_path,
             timeout_seconds=stage_timeout_seconds,
             log_path=log_path,
         )
+        try:
+            status["public_deployment_receipt"] = _verify_public_deployment(
+                project_name, status["stages"]["public_deploy"].get("stdout_tail", ""),
+                json.loads(dist_release_receipt_path.read_text(encoding="utf-8")),
+                production=args.deployment_mode == "production",
+            )
+        except Exception as exc:
+            # Ambiguous publication requires read-back reconciliation. Exclude
+            # this stage from automatic collection-resume/upload retries.
+            status["failed_stage"] = "public_deploy_verification"
+            status["error"] = f"Public deployment could not be verified: {type(exc).__name__}: {exc}"
+            _write_status(status_path, status)
+            raise
         status.pop("current_stage", None)
         status.pop("current_stage_started_at", None)
         _write_status(status_path, status)
