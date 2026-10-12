@@ -2,6 +2,11 @@ export type PublicDataManifest = {
   data_as_of?: Record<string, string | null>;
 };
 
+export function publicDataIsStale(value: string | null | undefined, maxAgeHours: number, now = Date.now()) {
+  const at = value ? Date.parse(value) : NaN;
+  return !Number.isFinite(at) || at > now || now - at > maxAgeHours * 60 * 60 * 1000;
+}
+
 let pendingManifest: Promise<PublicDataManifest | null> | null = null;
 
 // Share only concurrent reads; the next request still checks the current release.
@@ -76,17 +81,18 @@ export function publicDataDateMismatch(
   pageDates: { scanner?: string | null; longterm?: string | null; anomaly?: string | null } = {},
 ) {
   const recentDay = publicDataDay(latestPublicDataTimestamp(manifest));
-  if (!recentDay) return null;
 
   const source = pathname === "/anomaly"
     ? pageDates.anomaly
-      ? { label: "공매도 기준", at: pageDates.anomaly }
-      : { label: "공매도 갱신", at: manifest?.data_as_of?.anomaly }
+      ? { label: "공매도 기준", at: pageDates.anomaly, maxAgeHours: 10 * 24 }
+      : { label: "공매도 갱신", at: manifest?.data_as_of?.anomaly, maxAgeHours: 96 }
     : pathname === "/longterm" || pathname.startsWith("/longterm/")
-      ? { label: "산업군 갱신", at: pageDates.longterm ?? manifest?.data_as_of?.longterm }
+      ? { label: "산업군 갱신", at: pageDates.longterm ?? manifest?.data_as_of?.longterm, maxAgeHours: 7 * 24 }
       : pathname === "/" || pathname === "/rs"
-        ? { label: pathname === "/rs" ? "선행·후행 갱신" : "종목검색 갱신", at: pageDates.scanner ?? manifest?.data_as_of?.scanner }
+        ? { label: pathname === "/rs" ? "선행·후행 갱신" : "종목검색 갱신", at: pageDates.scanner ?? manifest?.data_as_of?.scanner, maxAgeHours: 72 }
         : null;
   const sourceDay = publicDataDay(source?.at);
-  return source && sourceDay && sourceDay !== recentDay ? source : null;
+  if (!source) return null;
+  const stale = publicDataIsStale(source.at, source.maxAgeHours);
+  return stale || sourceDay !== recentDay ? { ...source, stale } : null;
 }

@@ -33,7 +33,9 @@ export function projectPublicLongTermIndustries(
   scannerRows: Pick<PublicSignalRow, "code" | "group_key" | "rs_group_key">[] | undefined,
 ): { board: PublicLongTermBoard; taxonomy: PublicLongTermTaxonomy } {
   const identities = new Map((scannerRows || []).map(row => [codeKey(row.code), publicIndustryKey(row)]));
-  const candidates = (board?.candidates || []).map(candidate => {
+  // Visible scanner rows reflect the accepted stock-detail manifest. Keep
+  // accepted unclassified stocks while omitting quarantined detail links.
+  const candidates = (board?.candidates || []).filter(candidate => identities.has(codeKey(candidate.code))).map(candidate => {
     const identity = identities.get(codeKey(candidate.code)) || "";
     const official = identity.startsWith("industry:") && identity.slice(9).trim();
     const group = official ? verifiedPublicIndustryAlias(identity) || publicIndustryLabel(identity) : "other";

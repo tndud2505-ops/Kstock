@@ -21,6 +21,7 @@ PUBLIC_FILES = frozenset({
     'scripts/refresh_public_chart_history.py', 'scripts/run_linux_autotrade_scheduler.py',
     'scripts/public_static_release_receipt.py', 'scripts/verify_public_data_quality.py',
     'scripts/sync_kstock_public_bundle.py', 'shared/testing/suite_catalog.py',
+    'scripts/run_kstock_site_harness.ps1',
     'ui-shared/styles/chartSeries.css',
     'scripts/run_public_ui_release.py',
     'ui-shared/components/DailyLeadLagWorkspace.tsx',

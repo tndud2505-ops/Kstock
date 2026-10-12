@@ -2337,6 +2337,11 @@ class LongTermResearchService:
         sectors = self._build_sectors(rows, metrics_by_code, evidence, classification_by_code)
         sector_lookup = {item["sector"]: item for item in sectors}
         candidates = self._build_candidates(rows, metrics_by_code, sector_lookup, evidence, classification_by_code)
+        price_sessions = [
+            value.date().isoformat()
+            for candidate in candidates
+            if (value := _parse_datetime(str(candidate.get("price_as_of_date") or ""))) is not None
+        ]
         point_in_time_provenance = self._board_point_in_time_provenance(
             rows=rows,
             candidates=candidates,
@@ -2357,6 +2362,7 @@ class LongTermResearchService:
                 "autotrade_eligible": False,
                 "live_trading_approved": False,
                 "generated_at": generated_at,
+                "source_session_date": max(price_sessions) if price_sessions else None,
                 "score_calculation_profile_fingerprint": (
                     self.runtime_profile_metadata.get("profile_fingerprint")
                 ),

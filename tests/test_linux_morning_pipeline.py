@@ -1565,7 +1565,7 @@ class PublicOnlySourceSnapshotTest(unittest.TestCase):
 
     def test_public_path_boundary_rejects_private_formula_and_runtime_changes(self):
         from scripts.aws_public_source_snapshot import validate_public_paths
-        validate_public_paths(["public-web/src/page.ts", "scripts/public_search_history.py"])
+        validate_public_paths(["public-web/src/page.ts", "scripts/public_search_history.py", "scripts/run_kstock_site_harness.ps1"])
         validate_public_paths(["wiki/flows/linux-docker-pages-autotrade.md",
                                "scripts/run_test_suite.py", "config/wiki_code_rag_scenarios.json"])
         validate_public_paths(["domains/market_data/public_chart_history.py",

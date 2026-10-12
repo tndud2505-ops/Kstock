@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## October 12 trading/site corrective source
+
+User authorized fixing the trading/site review findings and September 21 stale
+preview root cause. Default previews now synchronize validated public data even
+in ui-fast scope; source age is checked independently of day equality. Long
+plans use actual completed price sessions, separate long parameter identity from
+short GPT evidence, and replan under the existing 18:05 owner after source changes.
+Source tests and full preview/browser checks passed; deployment remains pending
+until actual receipts are recorded. No discretionary orders or weight changes.
+Preserve current service memory caps (scheduler temporarily 8 GiB); do not
+activate the separately deferred aggregate memory-pool design in this repair.
+See [repair evidence](docs/strategy_reviews/2026-10-12-trading-site-root-cause-repair.md).
+
 ## October11 — publication integrity and recovery evidence
 
 The compact-row UI was actually published on both public aliases; the underlying

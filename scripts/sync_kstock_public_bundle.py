@@ -157,6 +157,14 @@ def sync_bundle(
 
         def download_one(item: tuple[str, dict[str, Any]]) -> tuple[str, bytes]:
             public_path, descriptor = item
+            cached = target / _safe_relative(public_path)
+            if cached.is_file():
+                try:
+                    raw = cached.read_bytes()
+                    _verify_bytes(raw, descriptor)
+                    return public_path, raw
+                except (OSError, RuntimeError):
+                    pass  # Repair changed or corrupt artifacts independently.
             raw = _download(base_url, public_path, timeout)
             _verify_bytes(raw, descriptor)
             return public_path, raw

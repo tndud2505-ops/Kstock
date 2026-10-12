@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from common.json_store_utils import load_json_dict, save_json_dict
+from scripts.market_data_lifecycle import latest_completed_session_date
 from domains.execution.longterm_plan_identity import longterm_plan_identity
 from domains.risk.daily_buy_budget_policy import (
     cap_buy_qty_to_remaining_budget,
@@ -395,12 +396,18 @@ class LongTermEngineService:
                     return datetime.fromisoformat(value[:10]).date().isoformat()
                 except ValueError:
                     continue
-        generated_at = str(board.get("generated_at") or "").strip()
-        if generated_at:
+        # A rebuild timestamp does not establish which exchange session supplied
+        # the prices. Legacy boards may recover only from their actual bar dates.
+        dates = []
+        for candidate in board.get("candidates") or []:
+            if not isinstance(candidate, dict):
+                continue
             try:
-                return datetime.fromisoformat(generated_at.replace("Z", "+00:00")).date().isoformat()
+                dates.append(datetime.fromisoformat(str(candidate.get("price_as_of_date") or "")[:10]).date().isoformat())
             except ValueError:
-                return None
+                continue
+        if dates:
+            return max(dates)
         return None
 
     @staticmethod
@@ -412,6 +419,20 @@ class LongTermEngineService:
     def _identify_plan(self, plan: dict[str, Any], *, board: dict[str, Any]) -> dict[str, Any]:
         identified = dict(plan)
         source_session_date = self._source_session_date(board)
+        candidates = {str(row.get("code") or "").strip(): row for row in board.get("candidates") or [] if isinstance(row, dict)}
+        guarded_actions = []
+        for raw in identified.get("actions") or []:
+            action = dict(raw)
+            candidate = candidates.get(str(action.get("code") or "").strip(), {})
+            price_date = str(candidate.get("price_as_of_date") or "")[:10]
+            action["price_as_of_date"] = price_date or None
+            if action.get("action") in {"BUY", "HOLD"} and price_date != source_session_date:
+                action.update(action="HOLD_NO_ADD" if int(action.get("current_qty") or 0) else "SKIP",
+                              qty=0, target_qty=int(action.get("current_qty") or 0),
+                              reason="source_session_price_evidence_missing")
+            guarded_actions.append(action)
+        identified["actions"] = guarded_actions
+        identified["actionable_count"] = sum(1 for action in guarded_actions if action.get("action") in {"BUY", "SELL"} and int(action.get("qty") or 0) > 0)
         identified.update(identity_version=2, runtime_commit=self._runtime_commit_hash or None,
                           source_session_date=source_session_date)
         identity_payload = longterm_plan_identity(identified)
@@ -444,7 +465,14 @@ class LongTermEngineService:
         if not value:
             return False
         try:
-            return self._now().date() > datetime.fromisoformat(value[:10]).date()
+            now = self._now()
+            source = datetime.fromisoformat(value[:10]).date()
+            today = now.strftime("%Y%m%d")
+            return (
+                source < now.date()
+                and source.strftime("%Y%m%d") == latest_completed_session_date(now)
+                and today == latest_completed_session_date(now.replace(hour=15, minute=30))
+            )
         except ValueError:
             return False
 
@@ -744,6 +772,14 @@ class LongTermEngineService:
                 "close_cycle_guard": close_cycle_guard,
                 "readiness": readiness,
             }
+        expected_session = datetime.strptime(latest_completed_session_date(now), "%Y%m%d").date().isoformat()
+        if source_session_date != expected_session:
+            guard = {"source_session_date": source_session_date, "expected_source_session_date": expected_session,
+                     "checked_at": self._now_iso(), "plan_created": False, "orders_submitted": False}
+            saved = self._save_state({**state, "last_close_cycle_guard": guard, "last_cycle_error": None})
+            return {**saved, "ran": False,
+                    "reason": "source_session_evidence_missing" if not source_session_date else "source_session_not_latest_completed",
+                    "close_cycle_guard": guard, "readiness": readiness}
         prior_plan = (
             state.get("last_rebalance_plan")
             if isinstance(state.get("last_rebalance_plan"), dict)
@@ -777,6 +813,7 @@ class LongTermEngineService:
         )
         profile_change_replan_required = bool(
             prior_profile_guard.get("new_close_plan_required")
+            or (prior_plan and prior_plan.get("runtime_commit") != self._runtime_commit_hash)
             or (
                 prior_longterm_profile_id
                 and current_longterm_profile_id

@@ -197,7 +197,7 @@ function renderMobileIndustryReturn(row: IndustryHelperRow) {
   const value = numberValue(row.industryReturn3m);
   return (
     <span className={`longterm-mobile-industry-return is-${value === null ? "empty" : signedTone(value)}`} aria-label={`${row.industry} 3개월 산업 평균수익률`}>
-      <small>3개월 평균</small>
+      <small>업종 3개월 수익률</small>
       <strong>{value === null ? "미관측" : formatSignedIndustryReturn(value)}</strong>
     </span>
   );

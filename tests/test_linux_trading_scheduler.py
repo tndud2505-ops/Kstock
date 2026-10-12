@@ -38,6 +38,22 @@ def _scheduler(root: Path) -> scheduler_module.LinuxTradingScheduler:
     return scheduler
 
 
+def test_restart_preserves_longterm_failure_evidence_and_retry_cooldown(tmp_path: Path) -> None:
+    now = datetime.now(KST)
+    path = tmp_path / "tmp" / "linux_trading_orchestrator.last.json"
+    path.parent.mkdir(parents=True)
+    receipt = {"ok": False, "at": (now - timedelta(seconds=10)).isoformat(),
+               "status": "failed", "reason": "longterm_profile_changed_since_plan"}
+    attempted = (now - timedelta(seconds=2)).isoformat()
+    path.write_text(json.dumps({"scheduler": "linux_trading_scheduler",
+        "last_longterm_open": receipt, "event_attempts": {"longterm_open": attempted}}), encoding="utf-8")
+    restarted = _scheduler(tmp_path)
+    assert restarted.runtime_status["last_longterm_open"] == receipt
+    assert restarted.runtime_status["event_attempts"]["longterm_open"] == attempted
+    assert not restarted._retry_due("longterm_open", now)
+    assert not restarted._marker("longterm_open", now).exists()
+
+
 def _account_prepare_response() -> dict:
     return {
         "data": {

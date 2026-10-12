@@ -111,6 +111,19 @@ def test_deployment_profile_seals_four_factor_identity_and_applies_zero_live_pen
     assert policy["effective"]["anomaly_parameters"]["max_penalty"] == 0.0
 
 
+def test_longterm_identity_is_independent_of_shortterm_deployment_evidence() -> None:
+    first = build_deployment_runtime_profile(_sealed(), session_date="2026-09-08", generated_at=GENERATED_AT)
+    changed = seal_deployment_score_profile(
+        _proposal(lead_lag=45, chart_type=5, trend_structure=35, quality=15),
+        source_commit="b" * 40, reference_trading_date="2026-09-07",
+        decision_data=b'{"market":"different-completed-evidence"}', generated_at=GENERATED_AT,
+    )
+    second = build_deployment_runtime_profile(changed, session_date="2026-09-08", generated_at=GENERATED_AT)
+    assert first["lanes"]["longterm"]["profile_id"] == second["lanes"]["longterm"]["profile_id"]
+    assert first["lanes"]["shortterm"]["profile_id"] != second["lanes"]["shortterm"]["profile_id"]
+    assert first["profile_fingerprint"] != second["profile_fingerprint"]
+
+
 @pytest.mark.parametrize(
     "weights",
     [

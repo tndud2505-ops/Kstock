@@ -1872,6 +1872,20 @@ def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp
         assert not (target / "sentinel.json").exists()
         installed_manifest = (target / "manifest.json").read_bytes()
 
+        downloads = []
+        def tracked_download(base_url: str, public_path: str, timeout: int) -> bytes:
+            downloads.append(public_path)
+            return source_download(base_url, public_path, timeout)
+        module._download = tracked_download
+        module.sync_bundle(base_url="https://bundle.test", data_root=target, timeout=10, max_workers=2)
+        assert downloads == ["data/manifest.json"]
+
+        # A changed sealed artifact must be downloaded, and corrupt replacement
+        # bytes must leave the previous valid installation intact.
+        scan_path = source / "scan-snapshot.json"
+        scan_path.write_text(json.dumps(json.loads(scan_path.read_text(encoding="utf-8")), indent=3), encoding="utf-8")
+        _refresh_manifest_hashes(source)
+
         def corrupt_download(base_url: str, public_path: str, timeout: int) -> bytes:
             raw = source_download(base_url, public_path, timeout)
             return raw + b"corrupt" if public_path == "data/scan-snapshot.json" else raw

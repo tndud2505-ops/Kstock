@@ -266,7 +266,7 @@ export function AppLayout() {
               <button type="button" className="brand-recent-data" data-public-info-trigger="true"
                 aria-label={`자료 갱신 ${formatPublicDataDate(recentDataAt)} 갱신 시각 도움말${dateMismatch ? `. ${dateMismatch.label} ${formatPublicDataDate(dateMismatch.at)}` : ""}`}>
                 <span><span className="brand-date-prefix">자료 갱신 </span>{formatPublicDataDate(recentDataAt)} <span aria-hidden="true">ⓘ</span></span>
-                {dateMismatch ? <span className="brand-data-mismatch">{dateMismatch.label} {formatPublicDataDate(dateMismatch.at)}</span> : null}
+                {dateMismatch ? <span className="brand-data-mismatch">{dateMismatch.label}{dateMismatch.stale ? " 지연" : ""} {formatPublicDataDate(dateMismatch.at)}</span> : null}
               </button>
             </PublicInfoHint>
           ) : null}

@@ -833,6 +833,15 @@ class LinuxTradingScheduler:
             self.runtime_status["last_premarket_weights"] = dict(
                 previous_status["last_premarket_weights"]
             )
+        if isinstance(previous_status, dict) and previous_status.get("scheduler") == "linux_trading_scheduler":
+            for key in ("last_longterm_review_capture", "last_longterm_close", "last_longterm_open"):
+                if isinstance(previous_status.get(key), dict):
+                    self.runtime_status[key] = dict(previous_status[key])
+            if isinstance(previous_status.get("event_attempts"), dict):
+                self.runtime_status["event_attempts"] = {
+                    event: at for event, at in previous_status["event_attempts"].items()
+                    if (age := base._age_minutes(at, now=self.now())) is not None and age >= 0
+                }
         restored_weekly_cache = self._load_weekly_parameter_cache_receipt()
         if restored_weekly_cache is not None:
             self.runtime_status["last_weekly_parameter_cache"] = (

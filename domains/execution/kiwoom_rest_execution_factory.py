@@ -24,6 +24,7 @@ from domains.execution.kiwoom_rest_execution_adapter import (
 )
 from domains.execution.order_store_infra import OrderStore
 from domains.execution.longterm_plan_identity import longterm_plan_identity
+from scripts.market_data_lifecycle import latest_completed_session_date
 from domains.execution.preclose_rerank_contract import (
     STRATEGY_ID as PRECLOSE_STRATEGY_ID,
     SUBMIT_WINDOW_END as PRECLOSE_SUBMIT_WINDOW_END,
@@ -1723,6 +1724,9 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         source_session_date = _text(plan.get("source_session_date"))
         try:
             if not source_session_date or date.fromisoformat(source_session_date[:10]) >= current.date():
+                return False
+            if (date.fromisoformat(source_session_date[:10]).strftime("%Y%m%d") != latest_completed_session_date(current)
+                or current.strftime("%Y%m%d") != latest_completed_session_date(current.replace(hour=15, minute=30))):
                 return False
         except ValueError:
             return False

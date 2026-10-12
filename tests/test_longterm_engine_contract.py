@@ -17,6 +17,51 @@ from domains.longterm.engine_service_application import (
 
 
 class LongTermEngineContractTests(unittest.TestCase):
+    def test_generated_timestamp_cannot_replace_actual_price_session(self) -> None:
+        self.assertIsNone(LongTermEngineService._source_session_date({"generated_at": "2026-10-12T18:05:00+09:00"}))
+        board = {"generated_at": "2026-10-12T18:05:00+09:00", "freshness_status": "fresh",
+                 "candidates": [{"code": "005930", "close": 80_000, "price_as_of_date": "2026-10-08"}],
+                 "scenario_review": {"scenarios": [{"scenario_id": "quality_core_monthly", "allocations": [{"code": "005930", "paper_weight_pct": 10}]}]}}
+        service = self._build_service(board=board, now=datetime(2026, 10, 12, 18, 5, tzinfo=timezone(timedelta(hours=9))))
+        board.pop("source_session_date")  # Exercise real legacy price-date recovery.
+        service.start()
+        result = service.run_close_cycle()
+        self.assertFalse(result["ran"])
+        self.assertEqual(result["reason"], "source_session_not_latest_completed")
+        self.assertEqual(result["close_cycle_guard"]["source_session_date"], "2026-10-08")
+
+    def test_mixed_price_sessions_keep_only_current_session_actions(self) -> None:
+        board = {"generated_at": "2026-10-12T18:05:00+09:00", "source_session_date": "2026-10-12", "freshness_status": "fresh",
+                 "candidates": [{"code": "005930", "close": 80_000, "price_as_of_date": "2026-10-12"},
+                                {"code": "000660", "close": 80_000, "price_as_of_date": "2026-10-08"}],
+                 "scenario_review": {"scenarios": [{"scenario_id": "quality_core_monthly", "allocations": [
+                     {"code": "005930", "paper_weight_pct": 10}, {"code": "000660", "paper_weight_pct": 10}]}]}}
+        service = self._build_service(board=board, now=datetime(2026, 10, 12, 18, 5, tzinfo=timezone(timedelta(hours=9))))
+        service.start()
+        result = service.run_close_cycle()
+        self.assertTrue(result["ran"])
+        actions = {action["code"]: action for action in result["rebalance_plan"]["actions"]}
+        self.assertEqual(actions["005930"]["action"], "BUY")
+        self.assertGreater(actions["005930"]["qty"], 0)
+        self.assertEqual(actions["000660"]["qty"], 0)
+        self.assertEqual(actions["000660"]["reason"], "source_session_price_evidence_missing")
+        guarded = service._identify_plan({"actions": [
+            {"code": "000660", "action": "HOLD", "qty": 0, "current_qty": 2},
+            {"code": "999999", "action": "SELL", "qty": 2, "current_qty": 2},
+        ]}, board=board)["actions"]
+        self.assertEqual(guarded[0]["action"], "HOLD_NO_ADD")
+        self.assertEqual(guarded[1]["action"], "SELL")
+        self.assertEqual(guarded[1]["qty"], 2)
+
+    def test_next_session_rejects_holiday_and_expired_plan(self) -> None:
+        service = self._build_service(now=datetime(2026, 10, 9, 9, 1, tzinfo=timezone(timedelta(hours=9))))
+        plan = {"source_session_date": "2026-10-08"}
+        self.assertFalse(service._next_session_reached(plan))
+        service._now_provider = lambda: datetime(2026, 10, 12, 9, 1, tzinfo=timezone(timedelta(hours=9)))
+        self.assertTrue(service._next_session_reached(plan))
+        service._now_provider = lambda: datetime(2026, 10, 13, 9, 1, tzinfo=timezone(timedelta(hours=9)))
+        self.assertFalse(service._next_session_reached(plan))
+
     def test_only_exact_legacy_route_block_shape_is_retryable(self) -> None:
         incident = {
             "status": "PREVIEW_BLOCKED",
@@ -63,6 +108,11 @@ class LongTermEngineContractTests(unittest.TestCase):
             "candidates": [],
             "scenario_review": {"scenarios": []},
         }
+        # Synthetic fixtures explicitly declare their bar session. Production
+        # must never infer it from a board's regeneration timestamp.
+        payload.setdefault("source_session_date", str(payload.get("generated_at") or "")[:10])
+        for candidate in payload.get("candidates") or []:
+            candidate.setdefault("price_as_of_date", payload["source_session_date"])
         submitted: list[dict] = []
         order_submitter = submitter or (lambda action: submitted.append(dict(action)) or {
             "ok": True,
@@ -688,8 +738,8 @@ class LongTermEngineContractTests(unittest.TestCase):
             live_execution_enabled=True,
             now=datetime(
                 2026,
-                7,
-                1,
+                6,
+                30,
                 18,
                 30,
                 tzinfo=timezone(timedelta(hours=9)),
@@ -697,6 +747,7 @@ class LongTermEngineContractTests(unittest.TestCase):
         )
         service.start()
         first = service.run_close_cycle()
+        service._now_provider = lambda: datetime(2026, 7, 1, 9, 1, tzinfo=timezone(timedelta(hours=9)))
         allocation_policy["longterm_profile_id"] = "longterm-profile-new"
         mismatch = service.run_next_session_orders()
 
@@ -717,6 +768,9 @@ class LongTermEngineContractTests(unittest.TestCase):
         )
 
         board["generated_at"] = "2026-07-01T18:20:00+09:00"
+        board["source_session_date"] = "2026-07-01"
+        board["candidates"][0]["price_as_of_date"] = "2026-07-01"
+        service._now_provider = lambda: datetime(2026, 7, 1, 18, 30, tzinfo=timezone(timedelta(hours=9)))
         board["runtime_parameter_profile"] = {
             "profile_id": "longterm-profile-new",
         }
@@ -901,8 +955,8 @@ class LongTermEngineContractTests(unittest.TestCase):
             board=board,
             now=datetime(
                 2026,
-                7,
-                3,
+                6,
+                30,
                 18,
                 10,
                 tzinfo=timezone(timedelta(hours=9)),
@@ -913,6 +967,9 @@ class LongTermEngineContractTests(unittest.TestCase):
         first_plan_id = first["rebalance_plan"]["plan_id"]
 
         board["generated_at"] = "2026-07-01T18:20:00+09:00"
+        board["source_session_date"] = "2026-07-01"
+        board["candidates"][0]["price_as_of_date"] = "2026-07-01"
+        service._now_provider = lambda: datetime(2026, 7, 1, 18, 30, tzinfo=timezone(timedelta(hours=9)))
         deferred = service.run_close_cycle()
 
         self.assertFalse(deferred["ran"])
@@ -934,6 +991,9 @@ class LongTermEngineContractTests(unittest.TestCase):
         )
 
         board["generated_at"] = "2026-07-02T18:20:00+09:00"
+        board["source_session_date"] = "2026-07-02"
+        board["candidates"][0]["price_as_of_date"] = "2026-07-02"
+        service._now_provider = lambda: datetime(2026, 7, 2, 18, 30, tzinfo=timezone(timedelta(hours=9)))
         due = service.run_close_cycle()
 
         self.assertTrue(due["ran"])

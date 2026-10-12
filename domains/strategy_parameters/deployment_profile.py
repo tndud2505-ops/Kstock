@@ -200,7 +200,10 @@ def build_deployment_runtime_profile(
     shortterm["outer_weights"] = deepcopy(sealed["weights"])
     shortterm["mutation_paths"] = ["shortterm.scoring.final.outer_weights"]
     shortterm["profile_id"] = f"deployment-gpt:{sealed['profile_fingerprint'][:16]}:short"
-    longterm["profile_id"] = f"deployment-gpt:{sealed['profile_fingerprint'][:16]}:long-default"
+    # GPT changes only the short-term outer weights. The long lane keeps its
+    # own effective-parameter identity; source/evidence/consumer seals remain
+    # separately exact and must not masquerade as a long-term rule change.
+    longterm["profile_id"] = f"longterm-default:{profile_fingerprint(longterm)[:16]}"
     profiles = {"shortterm": shortterm, "longterm": longterm}
     lanes = {
         lane: {

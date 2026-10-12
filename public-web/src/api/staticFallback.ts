@@ -3,6 +3,7 @@ import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicParameterDefaults } from "@shared/types/publicParameters";
 import type { PublicScannerSnapshot, PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart, PublicStockDetail } from "@shared/types/publicStocks";
+import { publicDataIsStale } from "./publicDataMeta";
 import { fetchPublicDataManifest } from "./publicDataMeta";
 
 type StaticPayload =
@@ -459,6 +460,8 @@ export async function loadStaticFallback<T>(path: string): Promise<T | null> {
     if (!board) return null;
     return ({
       ...board,
+      freshness_status: publicDataIsStale(board.snapshot_scanned_at || board.updated_at, 7 * 24)
+        ? "stale" : board.freshness_status,
       candidates: (board.candidates || []).map((candidate) => ({
         ...candidate,
         atr: candidate.atr_definition === "wilder_true_range_14_v1" ? candidate.atr : null,
