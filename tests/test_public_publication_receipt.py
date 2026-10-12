@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
+import shutil
 from pathlib import Path
 from unittest import mock
 
@@ -28,6 +30,7 @@ def test_zero_exit_progress_is_not_publication_proof():
             pipeline._verify_public_deployment("kiwom-public-web", "Uploading... (2057/9968)", receipt, production=True)
     fetch.assert_not_called()
     assert "public_deploy_verification" not in pipeline.COLLECTION_RESUME_FAILURE_STAGES
+    assert "public_deploy" not in pipeline.COLLECTION_RESUME_FAILURE_STAGES
 
 
 def test_publication_requires_exact_markers_and_sealed_asset():
@@ -64,6 +67,55 @@ def test_upload_heap_is_bounded_without_mutating_owner_environment():
     result = pipeline._public_upload_environment(owner)
     assert result["NODE_OPTIONS"] == "--trace-warnings --max-old-space-size=512"
     assert owner["NODE_OPTIONS"].endswith("4096")
+
+
+def test_pages_batches_bound_transport_without_changing_worker_uploads():
+    script = Path(__file__).resolve().parents[1] / "scripts/run_bounded_public_upload.mjs"
+    code = """
+      const { boundedPagesSource, childExitCode } = await import(process.argv[1]);
+      const original = 'MAX_BUCKET_SIZE = 40 * 1024 * 1024; BULK_UPLOAD_CONCURRENCY2 = 3; BULK_UPLOAD_CONCURRENCY = 3;';
+      const actual = boundedPagesSource(original);
+      if (!actual.includes('MAX_BUCKET_SIZE = 8 * 1024 * 1024;') ||
+          !actual.includes('BULK_UPLOAD_CONCURRENCY2 = 1;') ||
+          !actual.includes('BULK_UPLOAD_CONCURRENCY = 3;')) throw Error('transport mismatch');
+      for (const changed of ['', original + original]) {
+        let rejected = false; try { boundedPagesSource(changed); } catch { rejected = true; }
+        if (!rejected) throw Error('unreviewed uploader accepted');
+      }
+      if (childExitCode({status: null, signal: 'SIGKILL'}) !== 1 || childExitCode({status: 37}) !== 37) throw Error('child failure hidden');
+    """
+    subprocess.run(["node", "--input-type=module", "-e", code, script.as_uri()], check=True)
+
+
+def test_bounded_wrapper_invokes_pinned_cli_and_propagates_failure(tmp_path):
+    package = tmp_path / "wrangler"
+    binary = package / "bin"
+    cli = package / "wrangler-dist"
+    binary.mkdir(parents=True)
+    cli.mkdir()
+    (binary / "wrangler").write_text("pinned package locator")
+    metadata = package / "package.json"
+    metadata.write_text(json.dumps({"name": "wrangler", "version": "4.111.0"}))
+    (cli / "cli.js").write_text("""
+      let MAX_BUCKET_SIZE, BULK_UPLOAD_CONCURRENCY2, BULK_UPLOAD_CONCURRENCY;
+      MAX_BUCKET_SIZE = 40 * 1024 * 1024;
+      BULK_UPLOAD_CONCURRENCY2 = 3;
+      BULK_UPLOAD_CONCURRENCY = 3;
+      console.log(JSON.stringify({bucket:MAX_BUCKET_SIZE, concurrency:BULK_UPLOAD_CONCURRENCY2,
+        worker:BULK_UPLOAD_CONCURRENCY, args:process.argv.slice(2)}));
+      process.exit(37);
+    """)
+    script = Path(__file__).resolve().parents[1] / "scripts/run_bounded_public_upload.mjs"
+    environment = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"])
+    result = subprocess.run([shutil.which("node"), str(script), "pages", "deploy", "dist"],
+                            env=environment, capture_output=True, text=True)
+    assert result.returncode == 37
+    assert json.loads(result.stdout) == {"bucket": 8 * 1024 * 1024, "concurrency": 1,
+                                        "worker": 3, "args": ["pages", "deploy", "dist"]}
+    assert list(cli.glob("kstock-pages-*.js")) == []
+    metadata.write_text(json.dumps({"name": "wrangler", "version": "4.112.0"}))
+    wrong = subprocess.run([shutil.which("node"), str(script)], env=environment, capture_output=True, text=True)
+    assert wrong.returncode == 1 and "Pinned Wrangler" in wrong.stderr
 
 
 @pytest.mark.skipif(os.name != "posix", reason="AWS-only Compose overlay admission uses Linux paths")

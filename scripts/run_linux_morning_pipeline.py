@@ -84,7 +84,6 @@ COLLECTION_RESUME_FAILURE_STAGES = frozenset(
         "public_release_receipt_dist_verify",
         "public_dist_quarantine",
         "public_smoke",
-        "public_deploy",
     }
 )
 COLLECTION_RESUME_MAX_AGE_SECONDS = 12 * 60 * 60
@@ -544,9 +543,8 @@ def _public_deploy_command(project_name: str, branch: str, commit: str) -> list[
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise RuntimeError("public deploy commit must be an exact 40-hex git commit")
     return [
-        "npx",
-        "--yes",
-        "wrangler@4.111.0",
+        "npm", "exec", "--yes", "--package=wrangler@4.111.0", "--",
+        "node", "../scripts/run_bounded_public_upload.mjs",
         "pages",
         "deploy",
         "dist",
@@ -559,8 +557,10 @@ def _public_deploy_command(project_name: str, branch: str, commit: str) -> list[
     ]
 
 
-def _public_upload_environment(environment: Mapping[str, str]) -> dict[str, str]:
+def _public_upload_environment(environment: Mapping[str, str], project_root: Path | None = None) -> dict[str, str]:
     result = _without_secrets(environment, include_cloudflare=True)
+    if project_root is not None:
+        result = public_git_environment(project_root, result)
     # Bound V8's heap while Wrangler hashes/encodes thousands of public assets;
     # the publisher's existing container cap and sealed assets stay unchanged.
     options = re.sub(r"--max[-_]old[-_]space[-_]size(?:=|\s+)\d+", "", result.get("NODE_OPTIONS", "")).strip()
@@ -1846,12 +1846,14 @@ def run_pipeline(args: argparse.Namespace) -> int:
             "public_deploy",
             deploy_command,
             cwd=frontend_root,
-            environment=_public_upload_environment(environment),
+            environment=_public_upload_environment(environment, project_root),
             status=status,
             status_path=status_path,
             timeout_seconds=stage_timeout_seconds,
             log_path=log_path,
         )
+        status["current_stage"] = "public_deploy_verification"
+        _write_status(status_path, status)
         try:
             status["public_deployment_receipt"] = _verify_public_deployment(
                 project_name, status["stages"]["public_deploy"].get("stdout_tail", ""),

@@ -120,3 +120,23 @@ The corrected Linux pipeline and publication receipt tests passed:60 cases,
 21 subtests, four platform skips. The separate legacy public fast-gate contract
 still references deleted simulation surfaces/formulas in two tests; its code
 and resolver were not changed by this repair. Final publication is pending.
+
+The first bounded-heap upload still exceeded the cgroup at13:43. Installed pinned
+Wrangler4.111.0 confirms both root causes: its Pages uploader concurrently builds
+three40MiB buffers/base64/JSON payloads, and its launcher maps a child's null exit
+status (signal termination) to0. See the official pinned
+[Pages uploader](https://github.com/cloudflare/workers-sdk/blob/wrangler@4.111.0/packages/wrangler/src/pages/upload.ts)
+and [launcher](https://github.com/cloudflare/workers-sdk/blob/wrangler@4.111.0/packages/wrangler/bin/wrangler.js).
+
+A repo-owned wrapper now retains that exact upstream uploader/protocol but runs
+one8MiB target bucket at a time, with a direct512MiB Node child and faithful
+signal/nonzero propagation. It changes only two uniquely identified Pages
+transport constants in a temporary sibling copy; Worker transport, files,
+hashes, manifest and existing upload retries remain unchanged. A single larger
+allowed asset may exceed the bucket target and is uploaded alone. Unexpected
+upstream source/version fails before upload. The upload Git environment now
+uses the publisher's public-only Git identity, avoiding the old shared checkout's
+missing-target warning. Both upload failure and verification failure are
+excluded from automatic resume; read-back reconciliation precedes another
+operator-authorized attempt.62 tests and21 subtests passed, including an offline
+fake-package/real-child invocation and exact asset/marker verification.

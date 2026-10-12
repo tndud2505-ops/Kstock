@@ -23,6 +23,7 @@ PUBLIC_FILES = frozenset({
     'scripts/sync_kstock_public_bundle.py', 'shared/testing/suite_catalog.py',
     'scripts/run_kstock_site_harness.ps1',
     'scripts/verify_sealed_public_preview.py',
+    'scripts/run_bounded_public_upload.mjs',
     'ui-shared/styles/chartSeries.css',
     'scripts/run_public_ui_release.py',
     'ui-shared/components/DailyLeadLagWorkspace.tsx',
