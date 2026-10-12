@@ -142,7 +142,9 @@ def runtime_snapshot(root: Path) -> dict:
         containers[service]={'id':item['Id'],'image':item['Image'],'image_ref':item['Config']['Image'],
             'started_at':item['State']['StartedAt'],'revision':labels.get('org.opencontainers.image.revision'),
             'health':item['State'].get('Health',{}).get('Status'),'running':item['State']['Running'],
-            'memory':item['HostConfig']['Memory'],'memory_swap':item['HostConfig']['MemorySwap']}
+            'memory':item['HostConfig']['Memory'],'memory_swap':item['HostConfig']['MemorySwap'],
+            'cgroup_parent':item['HostConfig'].get('CgroupParent',''),
+            'oom_score_adj':item['HostConfig']['OomScoreAdj']}
     if set(containers)!={'public-api','trading-api','trading-scheduler','morning-pipeline'}:
         raise RuntimeError('Expected exactly the four existing primary services')
     if any(not c['running'] or c['health']!='healthy' for c in containers.values()):
@@ -157,7 +159,7 @@ def assert_preserved(before: dict, after: dict) -> None:
     for name in ('public-api','trading-api','trading-scheduler'):
         if before['services'][name]!=after['services'][name]:
             raise RuntimeError(f'Unrelated runtime changed during public promotion: {name}')
-    for field in ('memory','memory_swap'):
+    for field in ('memory','memory_swap','cgroup_parent','oom_score_adj'):
         if before['services']['morning-pipeline'].get(field)!=after['services']['morning-pipeline'].get(field):
             raise RuntimeError('Publisher memory limits changed during public promotion')
 
@@ -197,9 +199,13 @@ def reviewed_compose_files(root: Path, override: Path, existing: str, services: 
         if set(payload)!={'services'} or not payload['services']:
             raise RuntimeError('Only installed service memory limits may be preserved')
         for name, settings in payload['services'].items():
-            if name not in services or set(settings)!={'mem_limit','memswap_limit'}:
+            if name not in services or not {'mem_limit','memswap_limit'}.issubset(settings) \
+                or set(settings)-{'mem_limit','memswap_limit','cgroup_parent','oom_score_adj'}:
                 raise RuntimeError('Overlay changes more than installed memory limits')
-            if settings != {'mem_limit':services[name]['memory'],'memswap_limit':services[name]['memory_swap']}:
+            installed={'mem_limit':services[name]['memory'],'memswap_limit':services[name]['memory_swap'],
+                       'cgroup_parent':services[name].get('cgroup_parent',''),
+                       'oom_score_adj':services[name].get('oom_score_adj',0)}
+            if any(value!=installed[key] for key,value in settings.items()):
                 raise RuntimeError('Overlay differs from actual installed memory limits')
     return files
 

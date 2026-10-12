@@ -1,0 +1,27 @@
+# PREPARED ONLY: do not apply directly to the live trading stack.
+# First install/verify deployment/systemd/kstock.slice (aggregate 3397 MiB),
+# then use the existing private deployment fences, order reconciliation and
+# exact-source admission. Add this LAST, after any public-source override.
+# The parent slice caps the SUM; child ceilings intentionally overlap.
+# Requires container recreation. docker update cannot change cgroup_parent.
+services:
+  public-api:
+    cgroup_parent: kstock.slice
+    mem_limit: 3397m
+    memswap_limit: 3397m
+    oom_score_adj: -500
+  trading-api:
+    cgroup_parent: kstock.slice
+    mem_limit: 3397m
+    memswap_limit: 3397m
+    oom_score_adj: -500
+  morning-pipeline:
+    cgroup_parent: kstock.slice
+    mem_limit: 3397m
+    memswap_limit: 3397m
+    oom_score_adj: 500
+  trading-scheduler:
+    cgroup_parent: kstock.slice
+    mem_limit: 3397m
+    memswap_limit: 3397m
+    oom_score_adj: -250

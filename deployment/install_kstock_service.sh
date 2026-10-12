@@ -75,6 +75,13 @@ if [[ "$ACTION" == "install" ]]; then
   fi
   echo "runtime_lock=acquired inherited=$RUNTIME_LOCK_INHERITED"
 
+  POOL_PLAN="$("$PYTHON_BIN" "$ROOT_DIR/scripts/kstock_memory_pool.py" --project-root "$ROOT_DIR")"
+  POOL_REQUESTED="$("$PYTHON_BIN" -c 'import json,sys; print(json.loads(sys.argv[1])["requested"])' "$POOL_PLAN")"
+  if [[ "$POOL_REQUESTED" == "True" && "$RUNTIME_LOCK_INHERITED" != "1" ]]; then
+    echo "Pool setup requires the existing guarded private deployment; standalone service activation is refused." >&2
+    exit 1
+  fi
+
   DOCKER_DNS_PRIMARY="${KSTOCK_DOCKER_DNS_PRIMARY:-169.254.169.253}"
   DOCKER_DNS_SECONDARY="${KSTOCK_DOCKER_DNS_SECONDARY:-}"
   DOCKER_DNS_ARGS=(
@@ -160,6 +167,14 @@ if [[ "$ACTION" == "--render-only" ]]; then
 fi
 
 sudo install -m 0644 "$TEMP_UNIT" "$UNIT_PATH"
+# This does not install/start the parent. The separately approved private
+# rollout must already have installed and verified it before recreation.
+# Keep the drop-in once installed: its check is a no-op without a pool request.
+if [[ "$POOL_REQUESTED" == "True" ]]; then
+  sudo install -d -m 0755 "$UNIT_PATH.d"
+  sudo install -m 0644 "$ROOT_DIR/deployment/systemd/kstock-public-pipeline.memory-pool.conf" \
+    "$UNIT_PATH.d/memory-pool.conf"
+fi
 sudo systemctl daemon-reload
 if [[ "$RUNTIME_LOCK_INHERITED" == "1" ]]; then
   # The deploy harness already owns and reconciles the running stack. Enabling

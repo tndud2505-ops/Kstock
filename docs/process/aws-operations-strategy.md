@@ -1362,3 +1362,104 @@ Activated with explicit operator approval on 2026-07-23.
 - The remaining after-hours warnings are stale same-day weights and CTX. They
   were outside their required windows and must be verified at the next
   08:20/08:40/09:01 sequence.
+
+## Shared-host memory pool preparation — October 12, NOT applied
+
+The user's current authorization covers read-only host inspection, local prepared
+configuration and preflight. It does not authorize slice installation, container
+recreation, trading restart, BUY fence mutation or any USED PICK service/DB change.
+The reviewed candidate is isolated on `codex/memory-pool-preparation-20261012`.
+Do not treat these local source changes as a deployed memory policy.
+
+At16:53:39 KST the measured host MemTotal is8005632KiB, swap0. The rule is
+`floor((MemTotal_KiB / 1024 - 1024) / 2)` MiB per project; currently3397MiB.
+USED PICK's real `/usedpick.slice/memory.max` is3562012672bytes. Query1536,
+statistics2501 and tunnel128MiB are active child ceilings; backup512MiB is
+configured in the inactive `used-market-backup-storage.service`. Their ceilings
+overlap; the parent controls their sum. USED PICK was not changed.
+
+Kstock's implicit `kstock.slice` has no unit file/control group, is inactive and
+reports MemoryMax=infinity. All four containers remain under `/system.slice`:
+public640, trading849, publisher1483MiB; scheduler's actual cap is8GiB. The
+small old scheduler425MiB ceiling caused the10:44 OOM and must not be restored.
+Additional kernel-confirmed cgroup OOMs affected tradingAPI14:37 and Chrome
+publisher15:37. TradingAPI has restart_count1 and is now healthy; the publisher's
+running container retains an OOMKilled flag without a container restart. The
+last kernel OOM remains15:37 at the final baseline; no new host OOM was induced
+by this preparation. Recreated-container counters alone do not erase history.
+
+Prepared files are `deployment/systemd/kstock.slice`,
+`deployment/compose.memory-pool.yaml`, and
+`deployment/systemd/kstock-public-pipeline.memory-pool.conf`. All four child
+ceilings equal the parent budget so idle capacity can be borrowed inside the
+project. API OOM scores -500, scheduler -250, analysis +500 express survival
+preference; they do not guarantee continuity. No new RSS-based ceiling was added.
+The parent has no swap and MemoryHigh=infinity. Parent exhaustion can still
+invoke OOM; prefer failing analysis over weakening trading/source integrity.
+See [Docker OOM preference](https://docs.docker.com/reference/compose-file/services/#oom_score_adj)
+and [kernel memory.max semantics](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html).
+
+The prior rollback used explicit `-f compose.yaml -f rollback.compose.yaml`,
+which discarded external overlays. The prepared harness now seals the resolved
+Compose base in the existing owner-only backup, then inserts captured actual
+HostConfig memory/swap/parent/OOM values. Rollback uses that sealed base plus the
+existing pinned-image/env override. It restores the previous persistent selector
+and its effective runtime.env selector without overwriting unrelated env fields.
+The snapshot contains private environment data: keep it mode600 inside the
+existing mode700 backup; never publish or print it. Missing historical selector
+or base snapshots require explicit recovery, not a guessed425MiB/default fallback.
+
+`scripts/kstock_memory_pool.py` defaults to read-only config/parent checks. It
+rejects missing/lost pool selection, validates real host budget and systemd/v2,
+and verifies all four actual labels, cgroup paths, limits and OOM preference on
+post-activation readback. Parent OOM counters are compared with the before receipt,
+so past counts do not masquerade as a new failure. The existing private harness
+calls it before activation and before BUY-brake release. Selector persistence is
+only after runtime readback; the helper itself never installs a slice, recreates
+a container or changes broker/BUY state. The conditional boot drop-in uses the
+same check. Keep its parent unit installed for the drop-in's lifetime; any future
+deactivation/removal needs a separately guarded transition. Standalone service
+installation for a requested pool is refused without the inherited deploy lock.
+Public-only source promotion preserves actual installed parent/OOM settings along
+with limits, and rejects resource overlays that change unrelated authority fields.
+
+Future approved activation uses the existing full private source-handoff lane:
+
+1. Re-measure host budget and inspect current Compose labels/config hashes.
+   Preserve `/home/ubuntu/Kstock/compose.yaml`, the external public-source override
+   and current external recovery overlay; do not overwrite unrelated dirty work.
+2. Seal/commit the reviewed source, validate exact target/authentication and
+   establish the existing rollback evidence. Confirm no owner job is duplicated.
+3. Install the reviewed parent unit, reload/start only the empty parent slice and
+   verify its actual memory.max and swap.max before moving any container. Update
+   both prepared capacities if the host was resized. This is not deployment proof.
+4. Materialize the reviewed memory-only overlay as owner-only external
+   `~/.config/kstock/memory-pool.compose.json`, matching the prepared YAML fields.
+   Pass it LAST through process-only `COMPOSE_FILE` for the guarded rollout,
+   after the current base/public-source/recovery files. Do not change persistent
+   selectors before the old configuration has been captured. No standalone up.
+5. Use the existing full private harness's BUY fences, exact broker/local pending
+   reconciliation, engine quiescence and sealed-source gates. It owns recreation;
+   the prepared checks do not replace these money/authority safeguards.
+6. Verify actual `/kstock.slice/docker-*.scope` membership and parent3397MiB,
+   all four child ceilings/swap/OOM settings, services, restart counts and OOM
+   deltas. Preserve private account/positions/orders/cooldowns through receipts.
+   The harness persists the successful selector and installs the conditional
+   boot guard inside its inherited lock before completing the deployment.
+7. On failure, use the existing captured rollback path. Recover the captured
+   actual limits, including scheduler8GiB if that was the before state; retain
+   BUY brakes until exact recovery/audit passes. Restore saved persistent
+   selectors while in-process recovery checks use the captured rollback Compose
+   files, so an incoming process override cannot switch the inspection target.
+   Do not improvise defaults.
+
+Preflight passed: actual AWS Compose merge with proposed override on stdin;
+existing config hashes unchanged; planned four3397MiB/zero-swap fields and
+priorities match. The Linux read-only probe reports requested=false and does not
+claim an applied pool. Linux fixture admission accepts preserved pool fields
+and rejects a changed OOM score. Local shell syntax passed, deployment contract
+tests94 passed/5 environment skips/56 subtests; counter-reset/pool-loss and
+incoming Compose selector fault checks also passed. No live workload stress or
+activation was attempted. Raw evidence is under
+`C:\DeVelop\KIWOM_Data\operational-recovery\2026-10-12\memory-*.json`;
+use explicit before/after receipts during future execution.

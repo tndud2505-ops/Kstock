@@ -54,6 +54,19 @@ PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
 CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
 RUNTIME_ENV_FILE="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
+# Direct harness calls must use the same non-secret Compose selection as boot
+# and source handoff. Docker itself reads the checkout .env when this is absent.
+if [[ -z "${COMPOSE_FILE:-}" && -f "$RUNTIME_ENV_FILE" ]]; then
+  selected_compose_files="$(python3 - "$RUNTIME_ENV_FILE" <<'PY'
+import sys
+from pathlib import Path
+values=[line.split('=',1)[1].strip().strip('"\'') for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith('COMPOSE_FILE=')]
+if len(values)>1: raise SystemExit('Ambiguous runtime Compose selection')
+print(values[0] if values else '')
+PY
+  )"
+  if [[ -n "$selected_compose_files" ]]; then export COMPOSE_FILE="$selected_compose_files"; fi
+fi
 LOG_DIR="${KSTOCK_DEPLOY_LOG_DIR:-/tmp}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 LOG_PATH="$LOG_DIR/kstock-deploy.${MODE}.${SCOPE}.${STAMP}.log"
@@ -3003,6 +3016,11 @@ capture_previous_private_runtime() {
   git -C "$rollback_source" diff --cached --quiet
   git -C "$rollback_source" fsck --full --no-progress >/dev/null
   rollback_override_path="$backup_path/rollback.compose.yaml"
+  # Explicit -f rollback must retain the resolved external public/memory
+  # overlays. Resource limits below come from captured running containers,
+  # including the temporary scheduler cap, rather than new/base defaults.
+  docker compose config --format json >"$backup_path/rollback-base.compose.json"
+  python3 scripts/kstock_memory_pool.py --seal-rollback "$backup_path"
   cat >"$rollback_override_path" <<EOF
 services:
   trading-api:
@@ -3036,7 +3054,7 @@ EOF
       --project-root "$PROJECT_ROOT" --backup "$backup_path" \
       --public-container "$public_container"
   fi
-  docker compose -f compose.yaml -f "$rollback_override_path" config --quiet
+  docker compose -f "$backup_path/rollback-base.compose.json" -f "$rollback_override_path" config --quiet
   printf '%s\n' "$old_trading_image_id" >"$backup_path/trading-api.image-id"
   printf '%s\n' "$old_scheduler_image_id" >"$backup_path/trading-scheduler.image-id"
   printf '%s\n' "$old_commit" >"$backup_path/trading-api.commit"
@@ -3166,8 +3184,16 @@ rollback_private_runtime() {
       || rollback_failures+=("restore_runtime_env")
   fi
 
+  if ! python3 scripts/kstock_memory_pool.py --restore-selection "$backup_path" >/dev/null; then
+    rollback_failures+=("restore_compose_selection")
+  fi
+  # All in-process rollback checks must inspect the same captured project and
+  # overlays as recreation, even when the incoming process selector differed
+  # from both saved files. Persistent selectors above retain the prior policy.
+  export COMPOSE_FILE="$backup_path/rollback-base.compose.json:$rollback_override_path"
+
   for service in "${rollback_services[@]}"; do
-    if ! docker compose -f compose.yaml -f "$rollback_override_path" \
+    if ! docker compose -f "$backup_path/rollback-base.compose.json" -f "$rollback_override_path" \
         up -d --no-build --force-recreate --no-deps --wait "$service"; then
       rollback_failures+=("restore_service:$service")
     fi
@@ -3175,7 +3201,7 @@ rollback_private_runtime() {
       if ! set_current_new_buys_pause true aws_deploy_rollback; then
         rollback_failures+=("restore_api_buy_pause")
       fi
-      docker compose -f compose.yaml -f "$rollback_override_path" exec -T trading-api \
+      docker compose -f "$backup_path/rollback-base.compose.json" -f "$rollback_override_path" exec -T trading-api \
         python scripts/today_real_trade_check.py --base-url http://127.0.0.1:8200 --timeout 60 --json \
         >"$backup_path/rollback-account-prepare.log" 2>&1 || true
       if ! account_prepare_report_ready "$backup_path/rollback-account-prepare.log"; then
@@ -3376,6 +3402,11 @@ if [[ "$activate_staged" -eq 0 ]]; then
 else
   docker compose config --quiet
 fi
+
+memory_before_args=()
+[[ "$activate_staged" -eq 1 ]] && memory_before_args+=(--runtime)
+python3 scripts/kstock_memory_pool.py "${memory_before_args[@]}" \
+  --output "$LOG_PATH.memory.before.json" >>"$LOG_PATH" 2>&1
 
 trap cleanup EXIT
 trap 'echo "deploy_signal=HUP" >>"$LOG_PATH" || true; exit 130' HUP
@@ -3712,6 +3743,8 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       python3 scripts/retire_public_research_service.py finalize \
         --project-root "$PROJECT_ROOT" --backup "$backup_path" >>"$LOG_PATH" 2>&1
     fi
+    python3 scripts/kstock_memory_pool.py --runtime --persist-selection --before "$LOG_PATH.memory.before.json" \
+      --output "$LOG_PATH.memory.after.json" >>"$LOG_PATH" 2>&1
     deploy_succeeded=1
     if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
       echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2
@@ -3921,6 +3954,9 @@ PY
     exit 1
   fi
 fi
+
+python3 scripts/kstock_memory_pool.py --runtime --persist-selection --before "$LOG_PATH.memory.before.json" \
+  --output "$LOG_PATH.memory.after.json" >>"$LOG_PATH" 2>&1
 
 if [[ "$private_scope" -eq 1 ]]; then
   if [[ "$activate_staged" -eq 1 ]] \

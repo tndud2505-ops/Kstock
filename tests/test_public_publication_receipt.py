@@ -154,3 +154,14 @@ def test_public_handoff_preserves_only_actual_memory_overlay(tmp_path):
     memory.write_text(json.dumps({"services": {"morning-pipeline": {"mem_limit": 654321, "memswap_limit": 246912}}}))
     with pytest.raises(RuntimeError, match="actual installed"):
         reviewed_compose_files(root, override, existing, services)
+    settings = {"mem_limit": 123456, "memswap_limit": 246912,
+                "cgroup_parent": "kstock.slice", "oom_score_adj": 500}
+    services["morning-pipeline"].update(cgroup_parent="kstock.slice", oom_score_adj=500)
+    memory.write_text(json.dumps({"services": {"morning-pipeline": settings}}))
+    assert reviewed_compose_files(root, override, existing, services)[-1] == memory
+    memory.write_text(json.dumps({"services": {"morning-pipeline": {**settings, "oom_score_adj": -500}}}))
+    with pytest.raises(RuntimeError, match="actual installed"):
+        reviewed_compose_files(root, override, existing, services)
+    memory.write_text(json.dumps({"services": {"morning-pipeline": {**settings, "environment": {"UNREVIEWED": "1"}}}}))
+    with pytest.raises(RuntimeError, match="more than installed"):
+        reviewed_compose_files(root, override, existing, services)

@@ -21,12 +21,116 @@ from scripts.deploy_pause_provenance import (
     release_owned_pause,
     write_activation_receipt_atomic,
 )
+from scripts import kstock_memory_pool as memory_pool
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_memory_pool_parent_and_rollback_use_shared_budget_and_captured_limits(self) -> None:
+        budget = memory_pool.host_budget("MemTotal: 8388608 kB\n")
+        self.assertEqual(budget, (8 * 1024 - 1024) // 2 * memory_pool.MIB)
+        services = {name: {"cgroup_parent": "kstock.slice", "mem_limit": str(budget),
+                    "memswap_limit": str(budget), "oom_score_adj": 500 if name == "morning-pipeline" else -500}
+                    for name in memory_pool.SERVICES}
+        self.assertTrue(memory_pool.verify_plan({"services": services}, budget))
+        services["trading-scheduler"]["mem_limit"] = str(budget // 8)
+        with self.assertRaisesRegex(RuntimeError, "shared host budget"):
+            memory_pool.verify_plan({"services": services}, budget)
+        services["trading-scheduler"]["cgroup_parent"] = "wrong.slice"
+        with self.assertRaisesRegex(RuntimeError, "unreviewed cgroup parent"):
+            memory_pool.verify_plan({"services": services}, budget)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "memory.max").write_text(str(budget))
+            (root / "memory.swap.max").write_text("0")
+            (root / "memory.current").write_text("100")
+            (root / "memory.events").write_text("oom 4\noom_kill 3\n")
+            self.assertEqual(memory_pool.read_parent(root, budget)["events"]["oom_kill"], 3)
+            (root / "memory.max").write_text(str(budget - memory_pool.MIB))
+            with self.assertRaisesRegex(RuntimeError, "parent memory.max"):
+                memory_pool.read_parent(root, budget)
+            config = {"services": {"trading-scheduler": {"image": "current", "environment": {"sentinel": "preserve"},
+                      "cgroup_parent": "kstock.slice", "mem_limit": budget}}}
+            (root / "rollback-base.compose.json").write_text(json.dumps(config))
+            prior = {"Memory": 8 * 1024 * memory_pool.MIB, "MemorySwap": 16 * 1024 * memory_pool.MIB,
+                     "CgroupParent": "", "OomScoreAdj": 0, "MemoryReservation": 0}
+            (root / "trading-scheduler.inspect.json").write_text(json.dumps([{"HostConfig": prior}]))
+            memory_pool.seal_rollback(root)
+            restored = json.loads((root / "rollback-base.compose.json").read_text())["services"]["trading-scheduler"]
+            self.assertEqual(restored["mem_limit"], prior["Memory"])
+            self.assertEqual(restored["cgroup_parent"], "")
+            self.assertEqual(restored["environment"], {"sentinel": "preserve"})
+            (root / ".env").write_bytes(b'OTHER=preserve\r\nCOMPOSE_FILE=base:external\r\n')
+            memory_pool.seal_rollback(root, root)
+            previous = json.loads((root / "previous-compose-selection.json").read_text())
+            memory_pool.write_compose_selection(root, "base:external:pool")
+            self.assertIn(b'OTHER=preserve\r\n', (root / ".env").read_bytes())
+            memory_pool.write_compose_selection(root, previous["dot_env"])
+            self.assertEqual(memory_pool.compose_selection(root), "base:external")
+            memory_pool.write_compose_selection(root, None)
+            (root / "runtime.env").write_text("COMPOSE_FILE=base:runtime\n")
+            memory_pool.seal_rollback(root, root)
+            memory_pool.write_compose_selection(root, "base:runtime:pool")
+            output = io.StringIO()
+            from contextlib import redirect_stdout
+            with patch.object(sys, "argv", ["memory", "--project-root", str(root), "--restore-selection", str(root)]), redirect_stdout(output):
+                self.assertEqual(memory_pool.main(), 0)
+            self.assertEqual(output.getvalue().strip(), "base:runtime")
+            self.assertIsNone(memory_pool.compose_selection(root))
+
+    def test_memory_pool_rollback_inspection_uses_captured_project(self) -> None:
+        git = shutil.which("git")
+        bash = (str(Path(git).parents[1] / "bin" / "bash.exe")
+                if os.name == "nt" and git else shutil.which("bash"))
+        if not bash or not Path(bash).is_file():
+            self.skipTest("Bash is required for rollback selector fault injection")
+        content = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        block = '  if ! python3 scripts/kstock_memory_pool.py --restore-selection' + content.split(
+            '  if ! python3 scripts/kstock_memory_pool.py --restore-selection', 1
+        )[1].split('  for service in "${rollback_services[@]}"; do', 1)[0]
+        for restore_exit in (0, 1):
+            with self.subTest(restore_exit=restore_exit):
+                result = subprocess.run(
+                    [bash, "--noprofile", "--norc", "-s"],
+                    input='COMPOSE_FILE=another-project:incoming-pool\n'
+                          'backup_path=/captured\nrollback_override_path=/captured/images.yaml\n'
+                          'rollback_failures=()\n'
+                          f'python3() {{ echo base:previous-runtime; return {restore_exit}; }}\n'
+                          + block + '\nprintf "%s\\n" "$COMPOSE_FILE" "${#rollback_failures[@]}"\n',
+                    text=True, capture_output=True, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [
+                    "/captured/rollback-base.compose.json:/captured/images.yaml", str(restore_exit)
+                ])
+
+    def test_memory_pool_checks_new_oom_without_rejecting_historical_counts(self) -> None:
+        budget = memory_pool.host_budget("MemTotal: 8388608 kB\n")
+        config = {"services": {name: {"cgroup_parent": "kstock.slice", "mem_limit": budget,
+                  "memswap_limit": budget, "oom_score_adj": 500 if name == "morning-pipeline" else -500}
+                  for name in memory_pool.SERVICES}}
+        before = {"requested": True, "parent": {"events": {"oom": 4, "oom_kill": 3}}}
+        with patch.object(memory_pool, "command", side_effect=[json.dumps(config), json.dumps({"CgroupDriver":"systemd","CgroupVersion":"2"})]), \
+             patch.object(memory_pool.Path, "read_text", return_value="MemTotal: 8388608 kB\n"), \
+             patch.object(memory_pool, "read_parent", return_value={"events":{"oom":4,"oom_kill":3}}):
+            self.assertEqual(memory_pool.check(ROOT, before=before)["event_delta"]["oom"], 0)
+        with patch.object(memory_pool, "command", side_effect=[json.dumps(config), json.dumps({"CgroupDriver":"systemd","CgroupVersion":"2"})]), \
+             patch.object(memory_pool.Path, "read_text", return_value="MemTotal: 8388608 kB\n"), \
+             patch.object(memory_pool, "read_parent", return_value={"events":{"oom":5,"oom_kill":4}}):
+            with self.assertRaisesRegex(RuntimeError, "new parent memory OOM"):
+                memory_pool.check(ROOT, before=before)
+        with patch.object(memory_pool, "command", return_value=json.dumps({"services":{}})), \
+             patch.object(memory_pool.Path, "read_text", return_value="MemTotal: 8388608 kB\n"):
+            with self.assertRaisesRegex(RuntimeError, "pool disappeared"):
+                memory_pool.check(ROOT, before=before)
+        with patch.object(memory_pool, "command", side_effect=[json.dumps(config), json.dumps({"CgroupDriver":"systemd","CgroupVersion":"2"})]), \
+             patch.object(memory_pool.Path, "read_text", return_value="MemTotal: 8388608 kB\n"), \
+             patch.object(memory_pool, "read_parent", return_value={"events":{"oom":0,"oom_kill":0}}):
+            with self.assertRaisesRegex(RuntimeError, "counters reset"):
+                memory_pool.check(ROOT, before=before)
+
     def test_final_live_audit_propagates_failure_and_accepts_recovery(self) -> None:
         git = shutil.which("git")
         bash = (str(Path(git).parents[1] / "bin" / "bash.exe")

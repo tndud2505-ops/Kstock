@@ -1,0 +1,12 @@
+# Prepared configuration; install only in the separately approved rollout.
+[Unit]
+Description=Kstock shared memory budget
+
+[Slice]
+MemoryAccounting=true
+# Current shared 8 GiB AWS host: reserve 1024 MiB for OS, split remainder.
+# Recalculate floor((MemTotal_KiB / 1024 - 1024) / 2) after resizing the host.
+MemoryMax=3397M
+MemoryHigh=infinity
+MemorySwapMax=0
+

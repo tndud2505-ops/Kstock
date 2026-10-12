@@ -1,5 +1,29 @@
 # KIWOM AI Context
 
+## October 12 memory pool — prepared source, NOT applied
+
+Read-only AWS baseline16:53 confirms MemTotal8005632KiB, the requested OS reserve
+1024MiB and project budget3397MiB. USED PICK's parent is active at that budget;
+Kstock has no installed/active capped parent. Its actual limits remain public640,
+trading849, publisher1483MiB and temporary scheduler8GiB. Today's scheduler10:44,
+tradingAPI14:37 and publisher15:37 OOMs are historical observations; all four are
+currently healthy. Do not restore scheduler425MiB or infer a new cap from RSS.
+
+The isolated `codex/memory-pool-preparation-20261012` candidate adds the prepared
+slice/override, boot check and resource/Compose-selection preservation to the
+existing guarded private deploy/rollback path. It is not merged to main, installed
+on AWS or activated. No BUY change, trading restart or USED PICK mutation occurred.
+Future rollout still requires separate recreation approval, verified parent first,
+exact source and order reconciliation, engine quiescence and actual cgroup/OOM
+readback before existing gates are released. Use the shared-memory preparation
+section in `docs/process/aws-operations-strategy.md`; do not run standalone Compose.
+
+Industry04e46cb65 is committed and local browser QA passed. Actual production is
+still4c62; public-source479077c smoke failed before upload. Latest17:00 private
+cycle isOK,14positions/pending0, but new BUY is paused for public data readiness.
+No post-repair fill is observed. The public-publisher recreation exception is
+awaiting the user's response to the latest recreation-deferral instruction.
+
 ## October 12 trading/site repair — deployed recovery
 
 The stale September21 local bundle was replaced with verified public data; the
