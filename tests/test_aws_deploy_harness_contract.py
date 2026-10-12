@@ -106,6 +106,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
                     "/captured/rollback-base.compose.json:/captured/images.yaml", str(restore_exit)
                 ])
 
+    @patch.dict(os.environ, {"KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL": "0"})
     def test_memory_pool_checks_new_oom_without_rejecting_historical_counts(self) -> None:
         budget = memory_pool.host_budget("MemTotal: 8388608 kB\n")
         config = {"services": {name: {"cgroup_parent": "kstock.slice", "mem_limit": budget,
