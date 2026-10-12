@@ -193,6 +193,22 @@ assert.equal(matchesPublicIndustry(kia, "auto"), true);
 assert.doesNotMatch(publicIndustrySearchText(kia), /조선|shipbuilding/);
 assert.equal(matchesPublicIndustry({ group_key: "shipbuilding", rs_group_key: "industry:알코올음료 제조업" }, "shipbuilding"), false);
 assert.equal(insurer.group_key, "auto");
+const estec = { group_key: "other", rs_group_key: "industry:영상 및 음향기기 제조업" };
+assert.equal(publicIndustryLabel(publicIndustryKey(estec)), "영상 및 음향기기 제조업");
+assert.equal(matchesPublicIndustry(estec, "other"), false, "Officially classified stocks cannot enter the unclassified bucket");
+assert.equal(matchesPublicIndustry(estec, estec.rs_group_key), true);
+assert.equal(matchesPublicIndustry({ group_key: "other" }, "other"), true);
+assert.equal(matchesPublicIndustry({ group_key: "other", rs_group_key: "industry:  " }, "other"), true);
+assert.equal(estec.group_key, "other", "Public classification does not mutate legacy trading groups");
+const industrySample = [estec, { group_key: "other" }, insurer, kia];
+for (const key of new Set(industrySample.map(publicIndustryKey))) {
+  assert.equal(industrySample.filter(row => publicIndustryKey(row) === key).length,
+    industrySample.filter(row => matchesPublicIndustry(row, key)).length, "Menu membership and filter results share the resolved identity");
+}
+assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, new URLSearchParams("industry=other"), [], undefined, estec),
+  ["산업군: 기타/미분류 · 현재 분류: 영상 및 음향기기 제조업 (조건 미충족)"], "Old direct links disclose a current classification mismatch");
+assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, new URLSearchParams("industry="+encodeURIComponent(estec.rs_group_key)), [], undefined, estec),
+  ["산업군: 영상 및 음향기기 제조업"]);
 assert.equal(matchesPublicIndustry({ group_key: "semiconductor", rs_group_key: "industry:반도체 제조업" }, "semiconductor"), true, "Unmapped legacy bookmarks remain usable");
 // Failed contrary first breakout explains termination, without implying a price threshold crossing.
 const { oppositeBreakoutFailure, evidenceReason } = load(resolve(root, "public-web/src/features/chartPatterns/comparisonPresentation.ts"));

@@ -130,6 +130,19 @@ def _set_range(locator: Any, value: float) -> None:
 
 
 
+def _browser_launch_args() -> list[str]:
+    # V8 otherwise sizes its heap from the host, beyond a smaller publisher
+    # cgroup. Leave most of the existing limit for Chromium's native processes.
+    if not sys.platform.startswith("linux"):
+        return []
+    try:
+        limit = int(Path("/sys/fs/cgroup/memory.max").read_text().strip())
+    except (OSError, ValueError):
+        return []
+    heap_mb = max(64, min(512, limit // (4 * 1024 * 1024)))
+    return [f"--js-flags=--max-old-space-size={heap_mb}"]
+
+
 def _launch_browser(playwright: Any) -> Any:
     errors: list[str] = []
     for kwargs in (
@@ -138,7 +151,7 @@ def _launch_browser(playwright: Any) -> Any:
         {"headless": True},
     ):
         try:
-            return playwright.chromium.launch(**kwargs)
+            return playwright.chromium.launch(**kwargs, args=_browser_launch_args())
         except Exception as exc:  # noqa: BLE001 - keep all browser fallback evidence.
             errors.append(f"{kwargs}: {type(exc).__name__}: {exc}")
     raise RuntimeError("; ".join(errors))
@@ -1256,7 +1269,10 @@ def verify_site(
             ]
         except Exception:
             screenshot_path.parent.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(screenshot_path), full_page=False, timeout=10_000)
+            try:
+                page.screenshot(path=str(screenshot_path), full_page=False, timeout=10_000)
+            except Exception as capture_error:
+                print(f"Diagnostic screenshot unavailable: {capture_error}", file=sys.stderr)
             raise
         finally:
             context.close()

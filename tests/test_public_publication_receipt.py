@@ -12,6 +12,28 @@ import pytest
 
 from scripts import run_linux_morning_pipeline as pipeline
 from scripts.run_aws_public_source_handoff import reviewed_compose_files
+from scripts import verify_kstock_public_site_browser as browser_check
+
+
+def test_browser_heap_follows_existing_cgroup_budget():
+    with mock.patch.object(browser_check.sys, "platform", "linux"), mock.patch.object(
+        browser_check.Path, "read_text", return_value=str(1024 * 1024 * 1024),
+    ):
+        assert browser_check._browser_launch_args() == ["--js-flags=--max-old-space-size=256"]
+        launch = mock.Mock(return_value="browser")
+        playwright = mock.Mock()
+        playwright.chromium.launch = launch
+        assert browser_check._launch_browser(playwright) == "browser"
+        assert launch.call_args.kwargs["args"] == browser_check._browser_launch_args()
+    with mock.patch.object(browser_check.sys, "platform", "linux"), mock.patch.object(
+        browser_check.Path, "read_text", return_value="max",
+    ):
+        assert browser_check._browser_launch_args() == []
+    with mock.patch.object(browser_check.sys, "platform", "win32"), mock.patch.object(
+        browser_check.Path, "read_text",
+    ) as read:
+        assert browser_check._browser_launch_args() == []
+        read.assert_not_called()
 
 
 def sealed_receipt():

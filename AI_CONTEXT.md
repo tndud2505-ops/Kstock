@@ -6,7 +6,7 @@ The stale September21 local bundle was replaced with verified public data; the
 default preview now synchronizes data in every ordinary browser profile. Root
 dev/schema compatibility was repaired while preserving unrelated dirty work.
 Full freshness validation and canonical4275 browser checks passed at12:14 KST.
-Corrective source is isolated and promoted to remote main, currently4c62a5a9c.
+Corrective source is isolated and promoted to remote main on the recovery branch.
 It fixes actual long price-session/calendar guards and independent long profile
 identity. Existing18:05 planning remains the owner; no discretionary orders,
 strategy-weight changes or SELL-rule changes were made.
@@ -21,6 +21,17 @@ false success; bounded Pages batches and publication proof now prevent that.
 Existing memory caps and temporary scheduler8GiB remain preserved;
 the deferred aggregate pool is not activated. See
 [repair evidence](docs/strategy_reviews/2026-10-12-trading-site-root-cause-repair.md).
+
+Public industry menus and search now use the same resolved official identity.
+`other` excludes stocks with an official industry even when their private legacy
+group is `other`; saved/direct links disclose a current classification mismatch.
+ESTEC069510 belongs to audio/video equipment manufacturing. Legacy trading
+groups and research scores are unchanged. Publication of this follow-up must be
+proved separately from the actual4c62 deployment receipt above. The subsequent
+479077c public smoke failed from a kernel-confirmed Chromium cgroup OOM before
+upload; the browser now derives its V8 budget from the existing container cap.
+Aggregate3397MiB remains preparation only; do not activate the deferred pool or
+restore the scheduler425MiB cap during this follow-up.
 
 Final root preview passed14:50:59 with verified deployed data, no sync fallback,
 and data SHA256 matching production. The missing1,972 history descriptors were

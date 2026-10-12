@@ -1,7 +1,7 @@
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 
-type IndustryRow = Pick<PublicSignalRow, "group_key" | "rs_group_key">;
+export type IndustryRow = Pick<PublicSignalRow, "group_key" | "rs_group_key">;
 // Public display uses the stored industry identity; legacy trading groups are untouched.
 export function publicIndustryKey(row: IndustryRow): string {
   const official = row.rs_group_key?.trim();
@@ -28,6 +28,9 @@ export function matchesPublicIndustry(row: IndustryRow, selected: string): boole
   if (!selected) return true;
   const key = publicIndustryKey(row);
   if (key === selected) return true;
+  // "Other" is a missing-classification bucket, not a legacy broad industry.
+  // An official identity must agree with both its menu count and its filter.
+  if (selected === "other") return false;
   // Keep old bookmarked broad filters where the official industry verifies the category.
   const alias = industryAliases.find(item => item.key === selected);
   if (key.startsWith("industry:") && alias) return alias.matches.test(publicIndustryLabel(key));

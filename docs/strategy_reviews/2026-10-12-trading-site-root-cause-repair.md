@@ -231,6 +231,34 @@ is complete; no monitoring automation or duplicate trading/planning job was adde
 
 ## Follow-up review before industry repair
 
+## Public industry follow-up and second browser failure
+
+The unchanged accepted public snapshot reproduced menu `other`189 versus
+filter235. The menu resolved official `rs_group_key`; legacy `group_key=other`
+added46 officially classified stocks in search. `other` now requires the same
+resolved identity as its menu. ESTEC069510 is `industry:영상 및 음향기기 제조업`;
+the raw trading group stays untouched. Its old `?industry=other` direct link
+preserves the requested filter and discloses current category/condition mismatch.
+Counts are observations, not fixed-universe regression gates. Synthetic Node
+tests check membership parity dynamically, legacy compatible bookmarks, absent
+official identities and direct-link wording. TypeScript and4276 browser QA passed
+at15:40:44; Root4275 harness also passed15:58:59. Native4275 shows189 other,14 official audio/video rows including
+ESTEC, and the corrected direct-link text. The Root harness's obsolete software
+fixture was replaced with an identity derived from the current public rows.
+
+Public-source promotion479077c preserved private source d8a7386, services and
+caps. Its subsequent cache-only publication failed before upload in `public_smoke`.
+Kernel evidence15:37:22 killed `chrome-headless` inside the1483MiB publisher
+cgroup; `memory.events` reported oom1/oom_kill1. This is a second failure mode,
+separate from earlier Wrangler buffering. The browser now derives its V8 old
+space budget from the existing finite cgroup cap, leaving nominal native-process
+headroom. This is not a totalRSS ceiling. Screenshot capture errors no longer
+mask the original verification error. Actual full smoke and new OOM counters
+must confirm this mitigation before reporting follow-up publication completed.
+The aggregate memory pool remains deferred. New memory work is preparation only.
+
+### Earlier follow-up runtime and disclosure evidence
+
 At15:07:54 the real engine remainedRUNNING/cycleOK, quotes48/48,14 positions,
 zero pending/working orders and persisted BUY pause/sell-only bothfalse. The
 passive private audit again passed ready/live-orders. Dedicated preclose rerank
