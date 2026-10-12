@@ -6,6 +6,8 @@ Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
 
+- [2026-10-12 — matched-entry exit validation](../strategy_reviews/2026-10-12-matched-exit-validation.md): 19 actual entries / 16 excluding same-day exits, October8 common close. Blanket1R/1.5R candidate underperforms legacy daily model; no live change.
+
 - [2026-10-12 — loss analysis and chart-structure redesign](2026-10-12.md): Separate branch from d3a9975a9; offline evaluator, 19-entry descriptive evidence and operator proposal. Eight focused checks pass; no live activation or profit validation.
 
 - [2026-10-01 — trading review and authorized tomorrow-readiness repair](2026-10-01.md): Official unfilled SELL cancellation confirmed; stale-source collection preflight, scoped long-term freshness and dated order reconciliation repaired and locally tested. Guarded latest AWS release and data/plan receipts pending.

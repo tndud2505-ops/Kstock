@@ -111,6 +111,11 @@
   "recent_run_ledger": [
     {
       "date": "2026-10-12",
+      "summary": "Matched-entry exit replay implemented on isolated strategy branch: 19 actual fills, Oct8 common close; 3 same-entry-day exits explicitly separated, primary comparable subset16. Three cost assumptions and two OHLC paths yield no support for blanket1R protection/1.5R partial. No-cost16 legacy daily model17980.628 vs candidate10935.39,3better5worse8unchanged. Actual19 gross MTM3671 independently reconciled. Daily approximation, selected in-sample cohort, not new-entry or portfolio validation. Nine safety scenarios pass. No live change.",
+      "review_path": "docs/strategy_reviews/2026-10-12-matched-exit-validation.md"
+    },
+    {
+      "date": "2026-10-12",
       "summary": "User requested chart-structure strategy redesign. Production geometric chart/trend scores already rank candidates but evidence geometry is stripped before trade plans. Implemented independent research-only evaluator, frozen-risk pre-partial protection proposal, and operator HTML. Prior-close reconstruction: 6/19 confirmed bullish shapes; 3/19 geometry plans, all entry_eligible false with trigger/cost/sizing checks pending. Eight focused checks pass. No live code, profile, order or deployment changes; profitability unverified.",
       "review_path": "docs/strategy_reviews/2026-10-12-chart-structure-redesign.md"
     },

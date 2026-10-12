@@ -2,6 +2,13 @@
 
 ## October 12 chart structure redesign — proposed, offline only
 
+Follow-up [matched-entry exit experiment](../strategy_reviews/2026-10-12-matched-exit-validation.md)
+is complete: fixed 19 actual fills through October8 close, with 16 excluding
+unresolvable same-entry-day exits. Uniform 1R protection/1.5R partial was worse
+than the legacy daily model in every tested path/cost scenario; do not promote
+these numeric candidates. This does not validate or reject new chart-based entry
+selection, which was not simulated. No live behavior changed.
+
 Production source `4a4603949554` was inspected directly: completed-session geometric
 chartScore/trendScore feed scan rows and recommendation ranking. The October 6 public-only design described the original delivery scope, not
 the production ranking boundary observed on October 12. Detailed pattern evidence is stripped from

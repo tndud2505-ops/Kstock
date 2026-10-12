@@ -4,6 +4,10 @@ Updated at: 2026-10-12 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
 
+October 12 validation: [matched actual-entry exit comparison](2026-10-12-matched-exit-validation.md)
+finds no support for blanket 1R protection/1.5R partial; 19 total / 16 with no
+same-day exit, common October8 close, three cost assumptions and two OHLC paths.
+
 October 12 follow-up: [chart-structure strategy redesign v0](2026-10-12-chart-structure-redesign.md)
 implements an offline proposal evaluator and operator explanation. Six of 19 prior-close
 entries have confirmed bullish patterns; three have geometric price plans with additional
