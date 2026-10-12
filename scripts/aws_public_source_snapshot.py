@@ -31,6 +31,7 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/LongTermStockWorkspace.tsx',
     'ui-shared/components/MobileResearchRow.tsx',
     'ui-shared/components/PublicAnomalyWorkspace.tsx',
+    'ui-shared/components/PublicStockDetailWorkspace.tsx',
     'ui-shared/components/PublicControlShell.tsx',
     'ui-shared/components/ScannerResultsTable.tsx',
     # Browser-only comparison controls/types; no execution consumer imports these.
