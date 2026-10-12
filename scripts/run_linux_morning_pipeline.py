@@ -560,7 +560,9 @@ def _public_deploy_command(project_name: str, branch: str, commit: str) -> list[
 def _public_upload_environment(environment: Mapping[str, str], project_root: Path | None = None) -> dict[str, str]:
     result = _without_secrets(environment, include_cloudflare=True)
     if project_root is not None:
-        result = public_git_environment(project_root, result)
+        git_environment = public_git_environment(project_root, result)
+        if git_environment is not None:
+            result = git_environment
     # Bound V8's heap while Wrangler hashes/encodes thousands of public assets;
     # the publisher's existing container cap and sealed assets stay unchanged.
     options = re.sub(r"--max[-_]old[-_]space[-_]size(?:=|\s+)\d+", "", result.get("NODE_OPTIONS", "")).strip()

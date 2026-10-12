@@ -13863,21 +13863,27 @@ class WebShellService:
             }
         except (TypeError, ValueError) as exc:
             raise ValueError("Current short-term snapshot signal counts are invalid.") from exc
-        expected_source_scan_fingerprint = hashlib.sha256(
-            json.dumps(
-                {
-                    "scanned_at": snapshot.get("scanned_at"),
-                    "total_items": source_universe_count,
-                    "signal_counts": normalized_signal_counts,
-                    "universe_fingerprint": expected_source_membership_fingerprint,
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
-        ).hexdigest()
+        source_path = Path(str(snapshot.get("source_path") or "")).resolve()
+        allowed_sources = {
+            DEFAULT_SNAPSHOT_PATH.resolve(): "default",
+            _PRECLOSE_SNAPSHOT_PATH.resolve(): "preclose_intraday",
+        }
+        if allowed_sources.get(source_path) != snapshot.get("source_kind"):
+            raise ValueError("Current short-term snapshot source path is invalid.")
+        # The canonical proof also binds every row's score inputs. A second,
+        # metadata-only hash cannot validate the scanner's complete identity.
+        source_meta = get_snapshot_meta(path=source_path)
+        expected_source_scan_fingerprint = str(source_meta.get("scan_fingerprint") or "")
         if (
             snapshot.get("source_scan_status") != "complete"
             or snapshot.get("source_scan_complete") is not True
+            or source_meta.get("rows_match_scanned_at") is not True
+            or source_meta.get("scanned_at") != snapshot.get("scanned_at")
+            or source_meta.get("total_items") != source_universe_count
+            or source_meta.get("signal_counts") != normalized_signal_counts
+            or source_meta.get("universe_codes") != sorted_source_codes
+            or source_meta.get("universe_fingerprint") != expected_source_membership_fingerprint
+            or not re.fullmatch(r"[0-9a-f]{64}", expected_source_scan_fingerprint)
             or source_universe_count != len(sorted_source_codes)
             or source_candidate_signal_count != declared_count
             or normalized_signal_counts.get("BULLISH_CANDIDATE", 0)

@@ -91,6 +91,24 @@ def test_upload_heap_is_bounded_without_mutating_owner_environment():
     assert owner["NODE_OPTIONS"].endswith("4096")
 
 
+def test_unified_source_upload_preserves_its_environment(tmp_path):
+    owner = {"NODE_OPTIONS": "--trace-warnings --max-old-space-size=4096",
+             "CLOUDFLARE_API_TOKEN": "publication-fixture-token"}
+    result = pipeline._public_upload_environment(owner, tmp_path)
+    assert result["CLOUDFLARE_API_TOKEN"] == owner["CLOUDFLARE_API_TOKEN"]
+    assert result["NODE_OPTIONS"] == "--trace-warnings --max-old-space-size=512"
+    assert owner["NODE_OPTIONS"].endswith("4096")
+
+
+def test_independent_public_source_upload_uses_its_git_environment(tmp_path):
+    with mock.patch.object(pipeline, "public_git_environment", return_value={
+        "GIT_DIR": "/opt/kstock/public-source.git", "NODE_OPTIONS": "--trace-warnings",
+    }):
+        result = pipeline._public_upload_environment({}, tmp_path)
+    assert result["GIT_DIR"] == "/opt/kstock/public-source.git"
+    assert result["NODE_OPTIONS"] == "--trace-warnings --max-old-space-size=512"
+
+
 def test_pages_batches_bound_transport_without_changing_worker_uploads():
     script = Path(__file__).resolve().parents[1] / "scripts/run_bounded_public_upload.mjs"
     code = """

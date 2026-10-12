@@ -51,17 +51,21 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
             (root / "memory.max").write_text(str(budget - memory_pool.MIB))
             with self.assertRaisesRegex(RuntimeError, "parent memory.max"):
                 memory_pool.read_parent(root, budget)
-            config = {"services": {"trading-scheduler": {"image": "current", "environment": {"sentinel": "preserve"},
+            config = {"services": {"trading-scheduler": {"image": "current", "environment": {
+                      "sentinel": "target", "KIWOOM_REST_TRADING_COMMIT_HASH": "b" * 40}, "env_file": ["target.env"],
                       "cgroup_parent": "kstock.slice", "mem_limit": budget}}}
             (root / "rollback-base.compose.json").write_text(json.dumps(config))
             prior = {"Memory": 8 * 1024 * memory_pool.MIB, "MemorySwap": 16 * 1024 * memory_pool.MIB,
                      "CgroupParent": "", "OomScoreAdj": 0, "MemoryReservation": 0}
-            (root / "trading-scheduler.inspect.json").write_text(json.dumps([{"HostConfig": prior}]))
+            captured_env = {"sentinel": "preserve", "KIWOOM_REST_TRADING_COMMIT_HASH": "a" * 40}
+            (root / "trading-scheduler.inspect.json").write_text(json.dumps([{"HostConfig": prior,
+                "Config": {"Env": [key + "=" + value for key, value in captured_env.items()]}}]))
             memory_pool.seal_rollback(root)
             restored = json.loads((root / "rollback-base.compose.json").read_text())["services"]["trading-scheduler"]
             self.assertEqual(restored["mem_limit"], prior["Memory"])
             self.assertEqual(restored["cgroup_parent"], "")
-            self.assertEqual(restored["environment"], {"sentinel": "preserve"})
+            self.assertEqual(restored["environment"], captured_env)
+            self.assertNotIn("env_file", restored)
             (root / ".env").write_bytes(b'OTHER=preserve\r\nCOMPOSE_FILE=base:external\r\n')
             memory_pool.seal_rollback(root, root)
             previous = json.loads((root / "previous-compose-selection.json").read_text())

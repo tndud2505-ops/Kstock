@@ -338,6 +338,7 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
                     "total_items": len(source_codes),
                     "signal_counts": signal_counts,
                     "universe_fingerprint": source_membership_fingerprint,
+                    "row_scores": [[code, "fixture-four-factor", 60.0] for code in source_codes],
                 },
                 sort_keys=True,
                 separators=(",", ":"),
@@ -383,6 +384,16 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
                 raise AssertionError("research endpoint must not mutate state")
 
         service = object.__new__(module.WebShellService)
+        snapshot["source_path"] = str(module.DEFAULT_SNAPSHOT_PATH)
+        module.get_snapshot_meta = mock.Mock(return_value={
+            "scanned_at": snapshot.get("scanned_at"),
+            "total_items": snapshot.get("source_universe_count"),
+            "signal_counts": snapshot.get("source_signal_counts"),
+            "universe_codes": snapshot.get("source_universe_codes"),
+            "rows_match_scanned_at": True,
+            "universe_fingerprint": snapshot.get("source_universe_membership_fingerprint"),
+            "scan_fingerprint": snapshot.get("source_scan_fingerprint"),
+        })
         service.state_store = ReadOnlyStateStore({"candidate_snapshot": snapshot})
         service._load_candidate_snapshot = mock.Mock(
             side_effect=AssertionError("research endpoint must not refresh candidates")
@@ -465,6 +476,7 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
                     "universe_fingerprint": zero_snapshot[
                         "source_universe_membership_fingerprint"
                     ],
+                    "row_scores": [[code, "fixture-four-factor", 60.0] for code in zero_snapshot["source_universe_codes"]],
                 },
                 sort_keys=True,
                 separators=(",", ":"),
@@ -525,6 +537,39 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
             web_shell.WebShellService.get_shortterm_candidate_research_snapshot(
                 service
             )
+
+    def test_research_candidate_contract_rejects_replaced_scan_proof(self) -> None:
+        web_shell = _load_module(
+            "kiwom_web_shell_research_candidate_replaced_proof",
+            WEB_SHELL_SERVICE_PATH,
+        )
+        for key, changed in (
+            ("scan_fingerprint", "d" * 64),
+            ("scanned_at", "2020-01-01T00:00:00+09:00"),
+            ("rows_match_scanned_at", False),
+            ("total_items", 0),
+            ("signal_counts", {"BULLISH_CANDIDATE": 0}),
+            ("universe_codes", ["999999"]),
+        ):
+            with self.subTest(changed_field=key):
+                service = self._research_service(web_shell, self._fresh_candidate_snapshot(2))
+                web_shell.get_snapshot_meta.return_value[key] = changed
+                with self.assertRaises(ValueError):
+                    service.get_shortterm_candidate_research_snapshot()
+                service._load_candidate_snapshot.assert_not_called()
+                service._save_state_patch.assert_not_called()
+
+    def test_research_candidate_contract_rejects_unrelated_source_path(self) -> None:
+        web_shell = _load_module(
+            "kiwom_web_shell_research_candidate_source_path",
+            WEB_SHELL_SERVICE_PATH,
+        )
+        snapshot = self._fresh_candidate_snapshot(2)
+        service = self._research_service(web_shell, snapshot)
+        snapshot["source_path"] = "cache/unrelated.json"
+        with self.assertRaises(ValueError):
+            service.get_shortterm_candidate_research_snapshot()
+        web_shell.get_snapshot_meta.assert_not_called()
 
     def test_research_candidate_api_wraps_exact_total_and_unready_503(self) -> None:
         module = _load_module(

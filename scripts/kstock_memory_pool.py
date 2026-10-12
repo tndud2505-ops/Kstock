@@ -168,7 +168,7 @@ def write_compose_selection(root: Path, value: str | None, path: Path | None = N
 
 
 def seal_rollback(directory: Path, root: Path | None = None) -> None:
-    """Preserve the resolved file chain and captured actual resource settings.
+    """Preserve the resolved file chain and captured runtime settings.
 
     Existing backups already store owner-only private env/inspect records. This
     owner-only resolved base also contains private env and must never be printed.
@@ -179,8 +179,20 @@ def seal_rollback(directory: Path, root: Path | None = None) -> None:
         inspected = directory / f"{name}.inspect.json"
         if not inspected.is_file():
             continue
-        actual = json.loads(inspected.read_text())[0]["HostConfig"]
+        captured = json.loads(inspected.read_text())[0]
+        actual = captured["HostConfig"]
         settings = config["services"][name]
+        entries = captured["Config"]["Env"]
+        environment = {}
+        for entry in entries:
+            key, separator, value = entry.partition("=")
+            if not separator or not key or key in environment:
+                raise RuntimeError("Captured rollback environment is ambiguous: " + name)
+            environment[key] = value
+        # Source handoff pins host env before this backup is resolved. Restore
+        # the prior container's actual authority, not the target's inline pins.
+        settings["environment"] = environment
+        settings.pop("env_file", None)
         settings.update(mem_limit=actual["Memory"], memswap_limit=actual["MemorySwap"],
                         cgroup_parent=actual.get("CgroupParent", ""), oom_score_adj=actual["OomScoreAdj"],
                         mem_reservation=actual.get("MemoryReservation", 0))
