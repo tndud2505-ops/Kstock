@@ -1,5 +1,21 @@
 # KIWOM Strategy Catalog
 
+## October 12 chart structure redesign — proposed, offline only
+
+Production source `4a4603949554` was inspected directly: completed-session geometric
+chartScore/trendScore feed scan rows and recommendation ranking. The October 6 public-only design described the original delivery scope, not
+the production ranking boundary observed on October 12. Detailed pattern evidence is stripped from
+normal row metadata; its entry/failure/target geometry does not drive trade plans.
+
+The user requested connecting that structure to entry, invalidation and profit
+protection. [The v0 proposal](../strategy_reviews/2026-10-12-chart-structure-redesign.md)
+defines trend pullback/support reclaim, breakout/retest, and confirmed bottom
+families; frozen initial risk, pre-partial protection, and a separate long-term
+structural-risk exit remain research candidates. An independent offline evaluator
+and [operator explanation](../../project-communication/kstock-chart-structure-strategy-proposal.html)
+are implemented. Nineteen prior-close entry reconstructions are descriptive coverage,
+not profit validation. No live imports, profile changes, orders or deployment.
+
 Last updated: 2026-09-16 KST
 
 ## Current override: four-factor source-deployment policy

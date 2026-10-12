@@ -110,6 +110,16 @@
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
     {
+      "date": "2026-10-12",
+      "summary": "User requested chart-structure strategy redesign. Production geometric chart/trend scores already rank candidates but evidence geometry is stripped before trade plans. Implemented independent research-only evaluator, frozen-risk pre-partial protection proposal, and operator HTML. Prior-close reconstruction: 6/19 confirmed bullish shapes; 3/19 geometry plans, all entry_eligible false with trigger/cost/sizing checks pending. Eight focused checks pass. No live code, profile, order or deployment changes; profitability unverified.",
+      "review_path": "docs/strategy_reviews/2026-10-12-chart-structure-redesign.md"
+    },
+    {
+      "date": "2026-10-12",
+      "summary": "Read-only current AWS loss autopsy: Sep1+ gross realized -107994 KRW; October +23238. At10:36 position-level unrealized -133393 (short -37247/long -96146), distinct from earlier account snapshot -123427. Sep14-Oct6 rebound15 entries/10 closed all losing,5 still open; median T1 +12.54% and trailing only after partial. Four long risk_review holdings lose with separate minimum20-session/state exit rules. Production4a460 current profile45/10/30/15 v2; historical fills span earlier profiles. No live code, order, risk, deployment or pause changed. Exact period equity return, benchmark attribution and net-cost counterfactual remain unproven.",
+      "review_path": "docs/strategy_reviews/2026-10-12-loss-autopsy.md"
+    },
+    {
       "date": "2026-10-01",
       "summary": "Read-only intraday review at13:24: four healthy43079d8c services,12 short-term holdings, zero pending/current-session submissions and current monitoring; morning source preflight BUY pause and long-term plan/profile blockage. Long-term September18/22/25 BUY batches hit shared30-minute scan freshness. At13:31 a separate source handoff to fcdca341 was in progress and short engine was deployment-STOPPED behind fences; this review did not initiate it. Runtime recovery needs its terminal receipts.",
       "review_path": "docs/strategy_reviews/2026-10-01-server-trading-runtime-review.md"
