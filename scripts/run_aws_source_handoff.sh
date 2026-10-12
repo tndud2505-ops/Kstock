@@ -124,10 +124,20 @@ prebuild_tag_restore_marker="$PROJECT_ROOT/tmp/prebuild_image_tag_restore.requir
   echo "Source handoff refused: prior service image-tag restoration is unresolved." >&2
   exit 1
 }
+invocation_compose_files="${COMPOSE_FILE:-}"
+invocation_pool_requirement="${KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL:-0}"
 set -a
 # shellcheck disable=SC1090
 source "$RUNTIME_ENV_FILE"
 set +a
+# A reviewed process override takes precedence over persistent boot selection.
+# Keep the old files untouched until the child proves the installed pool.
+if [[ -n "$invocation_compose_files" ]]; then
+  export COMPOSE_FILE="$invocation_compose_files"
+fi
+if [[ "$invocation_pool_requirement" == "1" ]]; then
+  export KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL=1
+fi
 
 command -v flock >/dev/null 2>&1 || {
   echo "Source handoff requires flock." >&2

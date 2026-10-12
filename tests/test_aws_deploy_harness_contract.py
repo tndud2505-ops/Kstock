@@ -89,7 +89,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
         content = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
         block = '  if ! python3 scripts/kstock_memory_pool.py --restore-selection' + content.split(
             '  if ! python3 scripts/kstock_memory_pool.py --restore-selection', 1
-        )[1].split('  for service in "${rollback_services[@]}"; do', 1)[0]
+        )[1].split('  # The previous source may predate', 1)[0]
         for restore_exit in (0, 1):
             with self.subTest(restore_exit=restore_exit):
                 result = subprocess.run(
@@ -125,11 +125,79 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
              patch.object(memory_pool.Path, "read_text", return_value="MemTotal: 8388608 kB\n"):
             with self.assertRaisesRegex(RuntimeError, "pool disappeared"):
                 memory_pool.check(ROOT, before=before)
+        with patch.dict(os.environ, {"KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL": "1"}), \
+             patch.object(memory_pool, "command", return_value=json.dumps({"services":{}})), \
+             patch.object(memory_pool.Path, "read_text", return_value="MemTotal: 8388608 kB\n"):
+            with self.assertRaisesRegex(RuntimeError, "requires the shared memory pool"):
+                memory_pool.check(ROOT)
+        with patch.object(memory_pool, "command", return_value=json.dumps({"services":{}})), \
+             patch.object(memory_pool.Path, "read_text", return_value="MemTotal: 8388608 kB\n"):
+            with self.assertRaisesRegex(RuntimeError, "requires the shared memory pool"):
+                memory_pool.check(ROOT, require_pool=True)
         with patch.object(memory_pool, "command", side_effect=[json.dumps(config), json.dumps({"CgroupDriver":"systemd","CgroupVersion":"2"})]), \
              patch.object(memory_pool.Path, "read_text", return_value="MemTotal: 8388608 kB\n"), \
              patch.object(memory_pool, "read_parent", return_value={"events":{"oom":0,"oom_kill":0}}):
             with self.assertRaisesRegex(RuntimeError, "counters reset"):
                 memory_pool.check(ROOT, before=before)
+
+    def test_memory_pool_process_selection_and_boot_guard_rollback(self) -> None:
+        git = shutil.which("git")
+        bash = (str(Path(git).parents[1] / "bin" / "bash.exe")
+                if os.name == "nt" and git else shutil.which("bash"))
+        if not bash or not Path(bash).is_file():
+            self.skipTest("Bash is required for pool activation fault injection")
+        handoff = (ROOT / "scripts/run_aws_source_handoff.sh").read_text(encoding="utf-8")
+        selection = 'invocation_compose_files=' + handoff.split('invocation_compose_files=', 1)[1].split('command -v flock', 1)[0]
+        deploy = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        capture = '  if [[ -f "$pool_boot_guard_path"' + deploy.split('  if [[ -f "$pool_boot_guard_path"', 1)[1].split('  docker inspect "$trading_container"', 1)[0]
+        restore = '  if [[ -f "$backup_path/memory-pool.conf"' + deploy.split('  if [[ -f "$backup_path/memory-pool.conf"', 1)[1].split('  for service in "${rollback_services[@]}"; do', 1)[0]
+        for previous_guard in (False, True):
+            with self.subTest(previous_guard=previous_guard), TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "backup").mkdir()
+                (root / "unit").mkdir()
+                guard = root / "unit/memory-pool.conf"
+                if previous_guard:
+                    guard.write_text("previous-guard\n")
+                (root / "runtime.env").write_text("COMPOSE_FILE=base:existing\nKSTOCK_DEPLOY_REQUIRE_MEMORY_POOL=0\n")
+                result = subprocess.run([bash, "--noprofile", "--norc", "-s"], cwd=root,
+                    input='set -e\nCOMPOSE_FILE=base:existing:pool\nKSTOCK_DEPLOY_REQUIRE_MEMORY_POOL=1\nRUNTIME_ENV_FILE=runtime.env\n'
+                          + selection + '\n[[ "$COMPOSE_FILE" == "base:existing:pool" && "$KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL" == 1 ]]\n'
+                          'backup_path=backup\npool_boot_guard_path=unit/memory-pool.conf\nrollback_failures=()\n'
+                          'sudo() { "$@"; }\nsystemctl() { :; }\n' + capture
+                          + '\nprintf "new-helper-only-guard\\n" > "$pool_boot_guard_path"\n'
+                          + restore + '\n[[ "${#rollback_failures[@]}" == 0 ]]\n',
+                    text=True, capture_output=True, check=False)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(guard.read_text() if guard.exists() else None, "previous-guard\n" if previous_guard else None)
+        final_audit = deploy.index('if ! run_final_live_audit; then')
+        final_readback = deploy.index('python3 scripts/kstock_memory_pool.py --runtime --before', final_audit)
+        self.assertLess(final_readback, deploy.index('deploy_succeeded=1', final_audit))
+        guard = (ROOT / "deployment/systemd/kstock-public-pipeline.memory-pool.conf").read_text()
+        self.assertIn("scripts/kstock_memory_pool.py --require-pool", guard)
+
+    def test_memory_pool_persists_effective_boot_selector_before_checkout(self) -> None:
+        from contextlib import redirect_stdout
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / "runtime.env"
+            runtime.write_text("COMPOSE_FILE=base:existing\n")
+            (root / ".env").write_text("COMPOSE_FILE=base:existing\n")
+            original_write = memory_pool.write_compose_selection
+            def interrupted_write(target, value, path=None):
+                if path is None:
+                    raise OSError("interrupted before checkout selector persistence")
+                original_write(target, value, path)
+            with patch.object(memory_pool, "check", return_value={"requested":True,"pool_runtime_verified":True}), \
+                 patch.object(memory_pool, "runtime_env_path", return_value=runtime), \
+                 patch.object(memory_pool, "write_compose_selection", side_effect=interrupted_write), \
+                 patch.dict(os.environ, {"COMPOSE_FILE":"base:existing:pool"}), \
+                 patch.object(sys, "argv", ["memory", "--project-root", str(root), "--runtime", "--persist-selection"]), \
+                 redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(OSError, "interrupted"):
+                    memory_pool.main()
+            self.assertEqual(memory_pool.compose_selection(root, runtime), "base:existing:pool")
+            self.assertEqual(memory_pool.compose_selection(root), "base:existing")
 
     def test_final_live_audit_propagates_failure_and_accepts_recovery(self) -> None:
         git = shutil.which("git")

@@ -169,7 +169,8 @@ fi
 sudo install -m 0644 "$TEMP_UNIT" "$UNIT_PATH"
 # This does not install/start the parent. The separately approved private
 # rollout must already have installed and verified it before recreation.
-# Keep the drop-in once installed: its check is a no-op without a pool request.
+# Keep the drop-in once installed: it requires the pool even if an interrupted
+# deployment has not yet persisted its selector. Rollback restores prior state.
 if [[ "$POOL_REQUESTED" == "True" ]]; then
   sudo install -d -m 0755 "$UNIT_PATH.d"
   sudo install -m 0644 "$ROOT_DIR/deployment/systemd/kstock-public-pipeline.memory-pool.conf" \

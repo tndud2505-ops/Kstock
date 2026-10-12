@@ -1,5 +1,21 @@
 # KIWOM AI Context
 
+## October 12 full AWS rollout and pool — approved, receipt pending
+
+The user superseded the morning-pipeline exclusion and explicitly approved all
+four services on final main plus aggregate3397MiB activation. USED PICK remains
+untouched. Latest19:39 kernel evidence confirms further tradingAPI OOMs under
+the old849MiB cap; shared capacity is not yet active at this authorization point.
+Preserve existing auth-only public-source and recovery overlays; pool goes LAST.
+
+The sealed source handoff preserves the invocation's Compose selector and
+required-pool expectation across runtime.env. The existing private harness
+captures/restores prior boot-drop-in presence, actual resource settings and
+persistent selectors, and checks pool identity/OOM deltas before BUY release and
+again after final audit. Tests96 passed/5 environment skips/58 subtests and shell
+syntax passed. Preparation, source deployment and actual pool/publication receipts
+remain distinct; report activation only from actual four-member runtime evidence.
+
 ## October 12 memory pool — prepared source, NOT applied
 
 Read-only AWS baseline16:53 confirms MemTotal8005632KiB, the requested OS reserve

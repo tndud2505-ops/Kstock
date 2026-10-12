@@ -54,6 +54,7 @@ PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
 CONFIG_HOME="${KSTOCK_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/kstock}"
 RUNTIME_ENV_FILE="${KSTOCK_RUNTIME_ENV_FILE:-$CONFIG_HOME/runtime.env}"
+pool_boot_guard_path="/etc/systemd/system/kstock-public-pipeline.service.d/memory-pool.conf"
 # Direct harness calls must use the same non-secret Compose selection as boot
 # and source handoff. Docker itself reads the checkout .env when this is absent.
 if [[ -z "${COMPOSE_FILE:-}" && -f "$RUNTIME_ENV_FILE" ]]; then
@@ -2960,6 +2961,14 @@ capture_previous_private_runtime() {
     return 1
   }
   umask 077
+  if [[ -f "$pool_boot_guard_path" && ! -L "$pool_boot_guard_path" ]]; then
+    install -m 600 "$pool_boot_guard_path" "$backup_path/memory-pool.conf"
+  elif [[ ! -e "$pool_boot_guard_path" && ! -L "$pool_boot_guard_path" ]]; then
+    : >"$backup_path/memory-pool.conf.absent"
+  else
+    echo "Private rollback capture refused: pool boot guard is not a regular file." >&2
+    return 1
+  fi
   docker inspect "$trading_container" >"$backup_path/trading-api.inspect.json"
   docker inspect "$scheduler_container" >"$backup_path/trading-scheduler.inspect.json"
   docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$trading_container" >"$backup_path/trading-api.container.env"
@@ -3191,6 +3200,19 @@ rollback_private_runtime() {
   # overlays as recreation, even when the incoming process selector differed
   # from both saved files. Persistent selectors above retain the prior policy.
   export COMPOSE_FILE="$backup_path/rollback-base.compose.json:$rollback_override_path"
+
+  # The previous source may predate the helper invoked by the new boot guard.
+  # Restore its exact prior presence before the parent restores that source.
+  if [[ -f "$backup_path/memory-pool.conf" ]]; then
+    sudo install -m 0644 "$backup_path/memory-pool.conf" "$pool_boot_guard_path" \
+      || rollback_failures+=("restore_pool_boot_guard")
+  elif [[ -f "$backup_path/memory-pool.conf.absent" ]]; then
+    sudo rm -f -- "$pool_boot_guard_path" \
+      || rollback_failures+=("restore_pool_boot_guard_absence")
+  else
+    rollback_failures+=("missing_pool_boot_guard_backup")
+  fi
+  sudo systemctl daemon-reload || rollback_failures+=("reload_restored_pool_boot_guard")
 
   for service in "${rollback_services[@]}"; do
     if ! docker compose -f "$backup_path/rollback-base.compose.json" -f "$rollback_override_path" \
@@ -4134,6 +4156,9 @@ else
   fi
   echo "KSTOCK activation audit=OK ready=yes live-orders=yes source=bounded-deploy-gates"
 fi
+
+python3 scripts/kstock_memory_pool.py --runtime --before "$LOG_PATH.memory.before.json" \
+  --output "$LOG_PATH.memory.after.json" >>"$LOG_PATH" 2>&1
 
 rm -f -- "$rollback_retry_marker_path"
 cleanup_legacy_runtime_debug

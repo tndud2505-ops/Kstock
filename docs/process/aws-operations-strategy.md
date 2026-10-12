@@ -1417,7 +1417,10 @@ so past counts do not masquerade as a new failure. The existing private harness
 calls it before activation and before BUY-brake release. Selector persistence is
 only after runtime readback; the helper itself never installs a slice, recreates
 a container or changes broker/BUY state. The conditional boot drop-in uses the
-same check. Keep its parent unit installed for the drop-in's lifetime; any future
+same check with an explicit required-pool expectation, so an interrupted rollout
+cannot boot outside the pool. Existing boot selection is persisted before the
+checkout selector. Rollback restores the prior boot-drop-in presence/content.
+Keep its parent unit installed for the drop-in's lifetime; any future
 deactivation/removal needs a separately guarded transition. Standalone service
 installation for a requested pool is refused without the inherited deploy lock.
 Public-only source promotion preserves actual installed parent/OOM settings along
@@ -1463,3 +1466,16 @@ incoming Compose selector fault checks also passed. No live workload stress or
 activation was attempted. Raw evidence is under
 `C:\DeVelop\KIWOM_Data\operational-recovery\2026-10-12\memory-*.json`;
 use explicit before/after receipts during future execution.
+
+### Subsequent full rollout authorization
+
+The user explicitly authorized morning-pipeline plus the other three services
+on final main and aggregate3397MiB activation. The earlier recreation deferral
+and publisher exclusion are superseded. USED PICK remains out of scope.
+Pass the reviewed final Compose chain and `KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL=1`
+in the REMOTE handoff process; the local release CLI does not forward local
+environment variables through SSH. The sealed target parent preserves those
+values across runtime.env. Keep prior selectors unchanged until readback.
+The full harness checks the pool before releasing BUY fences and again after
+the final live audit. A failed rollout restores prior limits, selectors and boot
+guard; an interrupted selector transaction fails closed at boot.

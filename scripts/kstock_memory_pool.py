@@ -73,10 +73,13 @@ def command(args: list[str], root: Path) -> str:
     return subprocess.check_output(args, cwd=root, text=True, timeout=40, env=environment).strip()
 
 
-def check(root: Path, *, runtime: bool = False, before: dict | None = None) -> dict:
+def check(root: Path, *, runtime: bool = False, before: dict | None = None,
+          require_pool: bool = False) -> dict:
     config = json.loads(command(["docker", "compose", "config", "--format", "json"], root))
     budget = host_budget(Path("/proc/meminfo").read_text())
     if not verify_plan(config, budget):
+        if require_pool or os.environ.get("KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL") == "1":
+            raise RuntimeError("This approved deployment requires the shared memory pool")
         if before and before.get("requested"):
             raise RuntimeError("The shared pool disappeared during deployment")
         ids = command(["docker", "compose", "ps", "-q"], root).splitlines()
@@ -197,6 +200,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
     parser.add_argument("--runtime", action="store_true")
+    parser.add_argument("--require-pool", action="store_true")
     parser.add_argument("--before", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--seal-rollback", type=Path)
@@ -213,7 +217,7 @@ def main() -> int:
         value = previous["runtime_env"] or previous["dot_env"]
         print(value.strip().strip('"\'') if value else "")
         return 0
-    report = check(args.project_root.resolve(), runtime=args.runtime,
+    report = check(args.project_root.resolve(), runtime=args.runtime, require_pool=args.require_pool,
                    before=json.loads(args.before.read_text()) if args.before else None)
     if args.persist_selection and report.get("requested"):
         if not args.runtime:
@@ -224,11 +228,13 @@ def main() -> int:
                     or compose_selection(args.project_root.resolve()))
         if not selected:
             raise RuntimeError("No explicit final Compose selection to persist")
-        write_compose_selection(args.project_root.resolve(), selected)
         if compose_selection(args.project_root.resolve(), runtime) is not None:
             # Preserve an already-existing boot selector, without adding a
             # second selector to the normal credential-reference-only env.
             write_compose_selection(args.project_root.resolve(), selected, runtime)
+        # An existing EnvironmentFile selector outranks the checkout's .env at
+        # boot. Update it first; interruption cannot silently select the old caps.
+        write_compose_selection(args.project_root.resolve(), selected)
         report["compose_selection_persisted"] = True
     if args.output:
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
