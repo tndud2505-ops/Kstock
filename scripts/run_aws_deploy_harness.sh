@@ -329,6 +329,7 @@ prune_old_deploy_backups() {
   python3 scripts/prune_kstock_deploy_backups.py \
     --backup-root "$backup_root" \
     --keep "${KSTOCK_DEPLOY_BACKUP_KEEP:-1}" \
+    --protect-live-mounts \
     --execute
 }
 deploy_succeeded=0

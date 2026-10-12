@@ -4,11 +4,42 @@ import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from scripts.prune_kstock_deploy_backups import prune_deploy_backups
+from scripts.prune_kstock_deploy_backups import mounted_deploy_backups, prune_deploy_backups
 
 
 class DeployBackupPruneTests(unittest.TestCase):
+    def test_keeps_old_backup_while_a_container_still_mounts_its_source(self) -> None:
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            old = root / "deploy-20260820T010000Z"
+            unused = root / "deploy-20260821T010000Z"
+            newest = root / "deploy-20260822T010000Z"
+            for directory in (old, unused, newest):
+                directory.mkdir()
+            result = prune_deploy_backups(root, keep=1, execute=True, protected_paths={old})
+            self.assertTrue(old.is_dir())
+            self.assertTrue(newest.is_dir())
+            self.assertFalse(unused.exists())
+            self.assertEqual(result["removed"], [unused.name])
+
+    def test_discovers_bind_dependencies_without_reading_container_environment(self) -> None:
+        import json
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir).resolve()
+            old = root / "deploy-20260820T010000Z"
+            mounts = [
+                {"Type": "bind", "Source": str(old / "rollback-source" / ".git")},
+                {"Type": "bind", "Source": str(root.parent / "unrelated" / old.name)},
+                {"Type": "volume", "Source": str(root / "deploy-20260821T010000Z")},
+            ]
+            with patch("scripts.prune_kstock_deploy_backups.subprocess.check_output",
+                       side_effect=["old-api\n", json.dumps(mounts)+"\n"]) as command:
+                self.assertEqual(mounted_deploy_backups(root), {old})
+            self.assertEqual(command.call_args_list[1].args[0],
+                             ["docker", "inspect", "--format", "{{json .Mounts}}", "old-api"])
+
     def test_retains_newest_automatic_backups_and_unrelated_directories(self) -> None:
         with TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
