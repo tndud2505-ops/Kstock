@@ -2,6 +2,13 @@
 
 ## October 13 single-main consolidation
 
+Latest paper-engine code is `7f5d073af`: Linux Docker run `38410732505`
+passed 149 rehearsal and 14 scan-release tests, plus a separate three-container
+paper deployment. Downloaded inspect/report receipts match that image/source and
+local cash, fill, owner and quantity results. This is synthetic CI deployment,
+not operating-server or real-account activation. The latest documentation-only
+commit can be newer than this tested image. See today's receipts below.
+
 Local and remote now retain only `main`. Reviewed changes and the disabled
 prototype were pushed as `ca6da3055`; Linux Docker smoke run `38403987592`
 passed 135 rehearsal and 14 scan-release tests, with no broker credentials or
