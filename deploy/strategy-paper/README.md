@@ -27,7 +27,8 @@ slippage, market impact, or broker reconciliation.
 The existing manual **Linux Docker smoke** workflow builds the image and runs
 `scripts/run_strategy_paper_docker.py`. Its `strategy-paper-evidence` artifact
 contains the source commit/image ID, complete pre/post inspect, container logs,
-worker outputs, private synthetic account state and final report. Local Linux
+worker outputs and final report. Private account state stays inside the isolated
+execution output and is not exported by CI. Local Linux
 Docker usage with an already built, revision-labelled image:
 
 ```sh

@@ -80,7 +80,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: strategy-paper-evidence
-          path: ${{ runner.temp }}/strategy-paper
+          # Private account projections intentionally retain container-only
+          # permissions. Reports and inspect receipts are the exported proof.
+          path: |
+            ${{ runner.temp }}/strategy-paper/receipt.json
+            ${{ runner.temp }}/strategy-paper/*.log
+            ${{ runner.temp }}/strategy-paper/input
+            ${{ runner.temp }}/strategy-paper/legacy
+            ${{ runner.temp }}/strategy-paper/chart
+            ${{ runner.temp }}/strategy-paper/executor/report.json
           if-no-files-found: warn
 
       - name: Verify public scan release ordering on Linux
