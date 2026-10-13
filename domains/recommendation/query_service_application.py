@@ -136,6 +136,11 @@ def _load_snapshot_meta_cached(
 ) -> dict[str, Any]:
     del device, inode, size, modified_ns
     snap = load_snapshot_json(path_text)
+    return snapshot_metadata(snap)
+
+
+def snapshot_metadata(snap) -> dict[str, Any]:
+    """Describe one loaded generation, including an in-memory runtime overlay."""
     if snap is None:
         return {
             "scanned_at": None,
@@ -160,7 +165,7 @@ def _load_snapshot_meta_cached(
         "signal_counts": counts,
         "universe_fingerprint": universe_fingerprint,
         "row_scores": [
-            [row.code, row.score_model_version, row.lead_lag_score, row.chart_type_score,
+            [row.code, row.scanned_at, row.score_model_version, row.lead_lag_score, row.chart_type_score,
              row.trend_structure_score, row.quality_score, row.ma20_slope, row.ma60_slope,
              row.chart_factor_evidence]
             for row in sorted(snap.items, key=lambda item: item.code)

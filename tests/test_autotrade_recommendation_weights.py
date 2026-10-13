@@ -29,7 +29,8 @@ from domains.strategy_parameters.runtime_profile import (
     profile_fingerprint,
     write_runtime_profile_atomic,
 )
-from shared.models.recommendation import RecommendationRowData, TradePlan
+from shared.models.recommendation import RecommendationRowData, RecommendationSnapshot, RecommendationWeights, TradePlan
+from storage.snapshot_store import save_snapshot_json
 
 
 class _MemoryStateStore:
@@ -238,6 +239,45 @@ def _deployed_profile(tmp_path: Path, monkeypatch) -> dict:
     write_sealed_deployment_score_profile(seal, seal_path)
     monkeypatch.setattr(web_shell_service, "_DEPLOYMENT_SCORE_PROFILE_PATH", seal_path)
     return build_deployment_runtime_profile(seal, session_date=now.date(), generated_at=now)
+
+
+def test_partial_runtime_candidate_metadata_tracks_current_full_generation(tmp_path, monkeypatch):
+    service = _service()
+    profile_path = tmp_path / "active.json"
+    write_runtime_profile_atomic(_runtime_profile(), path=profile_path)
+    monkeypatch.setattr(web_shell_service, "_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH", profile_path)
+    full_path = tmp_path / "latest_scan.json"
+    partial_path = tmp_path / "latest_scan_partial.json"
+    monkeypatch.setattr(web_shell_service, "DEFAULT_SNAPSHOT_PATH", full_path)
+    monkeypatch.setattr(web_shell_service, "_RUNTIME_PARTIAL_SNAPSHOT_PATH", partial_path)
+    monkeypatch.setattr(web_shell_service, "load_tradable_core_codes", lambda: ["000001", "000002"])
+    service._active_runtime_snapshot_path = lambda: partial_path
+    now = web_shell_service._now_kst()
+    old = (now - timedelta(hours=2)).isoformat()
+    fresh = (now - timedelta(minutes=1)).isoformat()
+    def write(path, stamp, codes):
+        rows = [_candidate(code=code, rs_score=70, pattern_score=70) for code in codes]
+        save_snapshot_json(RecommendationSnapshot(scanned_at=stamp, weights=RecommendationWeights(), items=rows), path)
+    write(full_path, old, ["000001", "000002"])
+    write(partial_path, fresh, ["000001"])
+    service.optimize_candidate_weights_before_market()
+    first = service._load_candidate_snapshot(force=True)
+    assert first["scanned_at"] == fresh
+    assert first["source_universe_count"] == 2
+    assert first["source_signal_counts"] == {"BULLISH_CANDIDATE": 2}
+    assert len(first["source_scan_fingerprint"]) == 64
+    assert first["source_scan_complete"] is False
+    assert first["source_kind"] == "runtime_partial"
+    assert Path(first["source_path"]) == partial_path
+    assert {row["code"]: row["snapshot_scanned_at"] for row in first["candidates"]} == {"000001": fresh, "000002": old}
+    # Same partial timestamp, new full publication: the cache must rebase.
+    newer_base = (now - timedelta(seconds=90)).isoformat()
+    write(full_path, newer_base, ["000001", "000002"])
+    second = service._load_candidate_snapshot(force=False)
+    assert second["scanned_at"] == fresh
+    assert second["source_scan_fingerprint"] != first["source_scan_fingerprint"]
+    assert {row["code"]: row["snapshot_scanned_at"] for row in second["candidates"]} == {"000001": fresh, "000002": newer_base}
+    assert second["source_scan_complete"] is False
 
 
 @pytest.mark.parametrize("legacy_kind", ["missing_version", "legacy_components"])

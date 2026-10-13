@@ -23,7 +23,7 @@ class RealScanScriptTests(unittest.TestCase):
 
         self.assertEqual(interval, 50)
 
-    def test_partial_scan_publishes_with_append_merge_by_default(self) -> None:
+    def test_partial_scan_uses_private_overlay_by_default(self) -> None:
         path, publish_reason = run_real_scan._resolve_snapshot_path(
             default_path=Path("cache/latest_scan.json"),
             universe_size=250,
@@ -32,8 +32,20 @@ class RealScanScriptTests(unittest.TestCase):
             explicit_output_path=None,
         )
 
-        self.assertEqual(path, Path("cache/latest_scan.json"))
-        self.assertIn("append", publish_reason)
+        self.assertEqual(path, Path("cache/latest_scan_partial.json"))
+        self.assertIn("partial", publish_reason)
+
+    def test_partial_publish_flag_cannot_overwrite_full_source(self) -> None:
+        for explicit in (None, "cache/latest_scan.json"):
+            with self.subTest(explicit=explicit):
+                kwargs = dict(universe_size=2, full_universe_size=5,
+                              publish_partial=True, explicit_output_path=explicit)
+                if explicit:
+                    with self.assertRaisesRegex(ValueError, "canonical"):
+                        run_real_scan._resolve_snapshot_path(**kwargs)
+                else:
+                    path, _ = run_real_scan._resolve_snapshot_path(**kwargs)
+                    self.assertEqual(path, Path("cache/latest_scan_partial.json"))
 
     def test_full_scan_publishes_to_latest_scan(self) -> None:
         path, publish_reason = run_real_scan._resolve_snapshot_path(

@@ -14,6 +14,9 @@ sys.path.insert(0, str(ROOT / "platform"))
 
 from api import web_shell_service
 from scripts import run_linux_trading_scheduler as trading_scheduler
+from scripts import run_real_scan
+from shared.models import RecommendationRowData, RecommendationSnapshot, RecommendationWeights
+from storage.snapshot_store import load_snapshot_json, save_snapshot_json
 
 
 class _MemoryStateStore:
@@ -28,6 +31,62 @@ class _MemoryStateStore:
 
 
 class AutotradeStartScanRefreshTests(unittest.TestCase):
+    def test_partial_writers_preserve_full_source_and_overlay_latest_generation(self) -> None:
+        def snapshot(stamp, rows):
+            return RecommendationSnapshot(scanned_at=stamp, weights=RecommendationWeights(), items=[
+                RecommendationRowData(rank=0, total_score=score, signal_state="BULLISH_CANDIDATE",
+                    code=code, name=code, group_key="other", pattern_name="UP_CHANNEL",
+                    pattern_score=60, rs_score=61, quality_score=62, reason="test", scanned_at=stamp)
+                for code, score in rows
+            ])
+        old = "2026-10-13T09:00:00+09:00"
+        fresh = "2026-10-13T09:30:00+09:00"
+        newer = "2026-10-13T09:40:00+09:00"
+        writers = (web_shell_service._save_runtime_scan_snapshot, run_real_scan._save_snapshot_with_publish_mode)
+        for writer in writers:
+            with self.subTest(writer=writer.__module__), tempfile.TemporaryDirectory() as tmp:
+                full_path = Path(tmp) / "latest_scan.json"
+                partial_path = full_path.with_name("latest_scan_partial.json")
+                save_snapshot_json(snapshot(old, [("000001", 50), ("000002", 60)]), full_path)
+                before = full_path.read_bytes()
+                service = type("Saver", (), {"save_snapshot_json": staticmethod(save_snapshot_json)})()
+                with patch.object(web_shell_service, "DEFAULT_SNAPSHOT_PATH", full_path), patch.object(run_real_scan, "DEFAULT_SNAPSHOT_PATH", full_path):
+                    writer(service, snapshot(fresh, [("000001", 80)]), path=partial_path,
+                           universe_size=1, full_universe_size=2)
+                    self.assertEqual(full_path.read_bytes(), before)
+                    self.assertEqual(len(load_snapshot_json(partial_path).items), 1)
+                    overlay = web_shell_service._load_runtime_partial_snapshot(partial_path)
+                    rows = {row.code: row for row in overlay.items}
+                    self.assertEqual(rows["000001"].scanned_at, fresh)
+                    self.assertEqual(rows["000002"].scanned_at, old)
+                    # Full publication may finish after the partial write. Read
+                    # against that new generation instead of a persisted old base.
+                    save_snapshot_json(snapshot(newer, [("000001", 90), ("000002", 95)]), full_path)
+                    overlay = web_shell_service._load_runtime_partial_snapshot(partial_path)
+                    self.assertTrue(all(row.scanned_at == newer for row in overlay.items))
+                    self.assertEqual({row.code: row.total_score for row in overlay.items}, {"000001": 90, "000002": 95})
+                    with self.assertRaisesRegex(ValueError, "canonical"):
+                        writer(service, snapshot(fresh, [("000001", 80)]), path=full_path,
+                               universe_size=1, full_universe_size=2)
+
+    def test_partial_path_selection_preserves_full_and_preclose_ownership(self) -> None:
+        resolve = web_shell_service._resolve_runtime_scan_snapshot_path
+        self.assertEqual(resolve(universe_size=2, full_universe_size=3), Path("cache/latest_scan_partial.json"))
+        self.assertEqual(resolve(universe_size=3, full_universe_size=3), Path("cache/latest_scan.json"))
+        self.assertEqual(resolve(default_path=web_shell_service._PRECLOSE_SNAPSHOT_PATH,
+            universe_size=2, full_universe_size=3, preclose_mode=True), web_shell_service._PRECLOSE_SNAPSHOT_PATH)
+        service = object.__new__(web_shell_service.WebShellService)
+        now = datetime(2026, 10, 13, 10, 0, tzinfo=timezone(timedelta(hours=9)))
+        def meta(*, path):
+            if path == web_shell_service._RUNTIME_PARTIAL_SNAPSHOT_PATH:
+                return {"scanned_at": "2026-10-13T09:50:00+09:00"}
+            if path == web_shell_service.DEFAULT_SNAPSHOT_PATH:
+                return {"scanned_at": "2026-10-13T09:30:00+09:00"}
+            return {}
+        with patch.object(web_shell_service, "get_snapshot_meta", side_effect=meta):
+            self.assertEqual(service._active_runtime_snapshot_path(now=now), web_shell_service._RUNTIME_PARTIAL_SNAPSHOT_PATH)
+        self.assertEqual(service._snapshot_source_kind(web_shell_service._RUNTIME_PARTIAL_SNAPSHOT_PATH), "runtime_partial")
+
     def test_runtime_status_uses_common_core_count_instead_of_legacy_master(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -475,7 +534,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "valid daily data"):
                 web_shell_service.WebShellService._run_real_scan_with_existing_session(service, scan_limit=0)
 
-    def test_existing_session_partial_scan_publishes_to_latest_snapshot_with_append_merge(self) -> None:
+    def test_existing_session_partial_scan_writes_dedicated_runtime_snapshot(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)
         service.client = type("Client", (), {"is_connected": lambda self: True})()
         service._save_state_patch = lambda **updates: None
@@ -547,7 +606,7 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
 
         self.assertEqual(result["coverage_scope"], "partial")
         self.assertEqual(result["publish_mode"], "append")
-        self.assertEqual(saved_paths, [Path("cache/latest_scan.json")])
+        self.assertEqual(saved_paths, [Path("cache/latest_scan_partial.json")])
 
     def test_existing_session_scan_can_target_explicit_codes_for_append_refresh(self) -> None:
         service = object.__new__(web_shell_service.WebShellService)

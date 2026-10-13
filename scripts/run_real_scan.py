@@ -24,7 +24,7 @@ from domains.market_data.provider_factory import create_market_data_client
 from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.scan_service_application import ScanService
-from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, load_snapshot_json, merge_snapshots
+from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH
 
 
 _KST = timezone(timedelta(hours=9))
@@ -60,13 +60,14 @@ def _resolve_snapshot_path(
     publish_partial: bool,
     explicit_output_path: str | Path | None,
 ) -> tuple[Path, str]:
+    partial = 0 < universe_size < full_universe_size
     if explicit_output_path:
+        if partial and Path(explicit_output_path).resolve() == Path(default_path).resolve():
+            raise ValueError("Partial scans cannot replace the canonical full snapshot.")
         return Path(explicit_output_path), "explicit output path"
-    if full_universe_size <= 0 or universe_size >= full_universe_size:
+    if not partial:
         return Path(default_path), "full scan publish"
-    if publish_partial:
-        return Path(default_path), "partial append publish requested"
-    return Path(default_path), "partial append publish"
+    return Path(default_path).with_name("latest_scan_partial.json"), "partial runtime overlay"
 
 
 def _scan_interval_ms(*, universe_size: int, full_universe_size: int, provider: str = "openapi_inprocess") -> int:
@@ -148,9 +149,9 @@ def _save_snapshot_with_publish_mode(
     full_universe_size: int,
 ) -> tuple[Path, str]:
     publish_mode = "replace" if full_universe_size <= 0 or universe_size >= full_universe_size else "append"
-    if publish_mode == "append":
-        base_snapshot = load_snapshot_json(path)
-        snapshot = merge_snapshots(base_snapshot, snapshot) if base_snapshot is not None else snapshot
+    if publish_mode == "append" and Path(path).resolve() == DEFAULT_SNAPSHOT_PATH.resolve():
+        raise ValueError("Partial scans cannot replace the canonical full snapshot.")
+    # A partial file contains only this refresh; the runtime overlays current full data.
     saved_path = recommendation_service.save_snapshot_json(snapshot, path)
     return saved_path, publish_mode
 
@@ -219,7 +220,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run a market-data scan and refresh cache/latest_scan.json")
     parser.add_argument("--limit", type=int, default=0, help="Scan only the first N symbols from the default universe")
     parser.add_argument("--codes", nargs="*", default=None, help="Optional explicit symbol list to scan")
-    parser.add_argument("--publish-partial", action="store_true", help="Allow limited/code scans to overwrite cache/latest_scan.json")
+    parser.add_argument("--publish-partial", action="store_true", help="Compatibility flag; limited/code scans use the private partial snapshot")
     parser.add_argument("--output-path", default=None, help="Optional snapshot output path")
     parser.add_argument("--keep-stale-cache", action="store_true", help="Keep stale cache/daily/*.pkl files instead of deleting them first")
     parser.add_argument(

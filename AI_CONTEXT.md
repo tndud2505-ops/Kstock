@@ -1,5 +1,23 @@
 # KIWOM AI Context
 
+## October 13 current recovery — deployed52db; partial-scan repair under review
+
+Computer shutdown is cancelled. Actual full52db handoff finished10:45:05 with
+exit0/source_handoff=ok/all-scope live audit OK. All four exact revisions are
+healthy/restart0, under persistent shared3397MiB, with OOM/kill0. USED PICK is
+unchanged. Normal SELL fills054050qty49 and040300qty69 are confirmed; BUY risk
+cap0 and public-data readiness remain independent gates. One accepted SELL was
+still awaiting fill in fresh broker sync; no forced test orders.
+
+The canonical true morning collector started10:52:04, PID2275661, exact publisher
+and source52db. Its result belongs to tmp/approved-full-52dbd9e74682; do not start
+a duplicate or change remote main before its source-bound publication finishes.
+Local4275 was restored from an existing sealed October12 preview; synchronize
+it after today's actual production receipt. Current uncommitted repair isolates
+partial scans from full publication and gates live BUY freshness by row time.
+See today's history and trading-operations-strategy; preparation/tests are not
+proof this subsequent repair has been deployed.
+
 ## October 13 continuation — source completion and caller-pipe recovery
 
 The user cancelled shutdown. Overnight A026 publication actually succeeded at

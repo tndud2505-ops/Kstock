@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from datetime import timedelta
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
@@ -146,6 +147,32 @@ class _BlockingRiskService:
 
 
 class AutoTradeContextContractTests(unittest.TestCase):
+    def test_live_buy_uses_actual_row_age_even_when_partial_scan_is_fresh(self) -> None:
+        service = object.__new__(WebShellService)
+        service.risk_service = _BlockingRiskService()
+        service.order_store = _DummyOrderStore()
+        service.position_service = _DummyPositionService()
+        service.execution_service = _DummyExecutionService()
+        now = _WEB_SHELL_SERVICE_MODULE._now_kst()
+        for row_stamp, expected_fresh in ((now.isoformat(), True),
+                ((now - timedelta(hours=2)).isoformat(), False), (None, False),
+                ((now + timedelta(minutes=5)).isoformat(), False)):
+            with self.subTest(row_stamp=row_stamp):
+                candidate = _autotrade_candidate_to_dict(SimpleNamespace(code="111111", scanned_at=row_stamp),
+                    snapshot_scanned_at=now.isoformat())
+                self.assertEqual(candidate["snapshot_scanned_at"], row_stamp)
+                candidate.update(trade_setup="pullback", entry_min=99, entry_max=101, stop_loss=95,
+                                 target_1=110, risk_reward_1=1.8, suggested_position_pct=10)
+                result = service._decorate_candidate_for_runtime(candidate, mode="real",
+                    available_cash=2_000_000, account_equity=2_000_000,
+                    price_map={"111111": 100}, source_by_code={"111111": "live"},
+                    buy_window_open=True, buy_gate_reason=None,
+                    snapshot_built_at=now.isoformat(), snapshot_scanned_at=now.isoformat(),
+                    context_watch_set={"categories": {}}, context_feed={"status": "OFF"},
+                    live_group_context={}, context_brake_enabled=True)
+                self.assertEqual(result["real_scan_fresh"], expected_fresh)
+                self.assertFalse(result["preflight_ready"])
+
     def test_runtime_consumer_preserves_funded_capacity_with_hard_ceiling(self) -> None:
         bounded = _WEB_SHELL_SERVICE_MODULE._bounded_runtime_shortterm_profile
         self.assertEqual(bounded({"maximum_positions": 24})["maximum_positions"], 24)

@@ -571,6 +571,18 @@ class OperatorApiBoundaryContractTest(unittest.TestCase):
             service.get_shortterm_candidate_research_snapshot()
         web_shell.get_snapshot_meta.assert_not_called()
 
+    def test_research_candidate_contract_rejects_runtime_overlay_as_full_proof(self) -> None:
+        web_shell = _load_module("kiwom_research_partial_proof", WEB_SHELL_SERVICE_PATH)
+        snapshot = self._fresh_candidate_snapshot(2)
+        snapshot["source_path"] = str(web_shell._RUNTIME_PARTIAL_SNAPSHOT_PATH)
+        snapshot["source_kind"] = "runtime_partial"
+        service = self._research_service(web_shell, snapshot)
+        with self.assertRaisesRegex(ValueError, "source path"):
+            service.get_shortterm_candidate_research_snapshot()
+        web_shell.get_snapshot_meta.assert_not_called()
+        service._load_candidate_snapshot.assert_not_called()
+        service._save_state_patch.assert_not_called()
+
     def test_research_candidate_api_wraps_exact_total_and_unready_503(self) -> None:
         module = _load_module(
             "kiwom_operator_api_research_candidate_contract",

@@ -57,6 +57,7 @@ from domains.position.position_service_application import PositionService
 from domains.recommendation.query_service_application import (
     get_snapshot_meta,
     get_top_recommendations,
+    snapshot_metadata,
 )
 from domains.recommendation.recommendation_service_application import RecommendationService
 from domains.recommendation.scoring_logic_domain import (
@@ -97,6 +98,7 @@ from shared.models import RecommendationWeights, RSComputedData, RSItem
 from storage.snapshot_store import DEFAULT_SNAPSHOT_PATH, SCORING_VERSION, load_snapshot_json, merge_snapshots
 
 _KST = timezone(timedelta(hours=9))
+_RUNTIME_PARTIAL_SNAPSHOT_PATH = DEFAULT_SNAPSHOT_PATH.with_name("latest_scan_partial.json")
 _DEFAULT_PAPER_CASH = 50_000_000.0
 _SNAPSHOT_REFRESH_MINUTES = 15
 _LIVE_SYNC_MIN_INTERVAL_SEC = 120.0
@@ -2393,7 +2395,10 @@ def _resolve_runtime_scan_snapshot_path(
     default_path: Path = DEFAULT_SNAPSHOT_PATH,
     universe_size: int,
     full_universe_size: int,
+    preclose_mode: bool = False,
 ) -> Path:
+    if not preclose_mode and 0 < universe_size < full_universe_size:
+        return Path(default_path).with_name(_RUNTIME_PARTIAL_SNAPSHOT_PATH.name)
     return Path(default_path)
 
 
@@ -2439,11 +2444,31 @@ def _save_runtime_scan_snapshot(
         full_universe_size=full_universe_size,
         preclose_mode=preclose_mode,
     )
-    if publish_mode == "append" and hasattr(snapshot, "weights") and hasattr(snapshot, "items"):
-        base_snapshot = load_snapshot_json(path)
-        snapshot = merge_snapshots(base_snapshot, snapshot) if base_snapshot is not None else snapshot
+    if publish_mode == "append" and Path(path).resolve() == DEFAULT_SNAPSHOT_PATH.resolve():
+        raise ValueError("Partial scans cannot replace the canonical full snapshot.")
+    # Persist only this scan's rows. The runtime overlays them on the current
+    # full scan when reading, so a concurrent full publication cannot regress.
     saved_path = recommendation_service.save_snapshot_json(snapshot, path)
     return saved_path, publish_mode
+
+
+def _load_runtime_partial_snapshot(path: Path):
+    base = load_snapshot_json(DEFAULT_SNAPSHOT_PATH)
+    partial = load_snapshot_json(path)
+    if partial is None:
+        return base
+    if base is None:
+        return partial
+    base_times = {row.code: _parse_iso_datetime(row.scanned_at) for row in base.items}
+    partial.items = [
+        row for row in partial.items
+        if _parse_iso_datetime(row.scanned_at) is not None
+        and (base_times.get(row.code) is None
+             or _parse_iso_datetime(row.scanned_at) > base_times[row.code])
+    ]
+    if not partial.items:
+        return base
+    return merge_snapshots(base, partial)
 
 
 def _trigger_public_web_refresh(*, project_root: Path, snapshot_path: Path, force: bool = False) -> dict[str, Any]:
@@ -3306,7 +3331,7 @@ def _autotrade_candidate_to_dict(
     payload["entry_window_pct"] = entry_window_pct
     payload["stop_width_pct"] = stop_width_pct
     payload["suggested_position_pct"] = suggested_position_pct
-    payload["snapshot_scanned_at"] = snapshot_scanned_at
+    payload["snapshot_scanned_at"] = getattr(row, "scanned_at", None)
     payload["snapshot_built_at"] = snapshot_built_at
     payload["preclose_rank"] = getattr(row, "preclose_rank", None)
     payload["preclose_price"] = _safe_number(getattr(row, "preclose_price", None), 4)
@@ -4772,6 +4797,8 @@ class WebShellService:
 
     def _snapshot_source_kind(self, path: str | Path | None) -> str:
         candidate_path = Path(path or DEFAULT_SNAPSHOT_PATH)
+        if candidate_path.resolve() == _RUNTIME_PARTIAL_SNAPSHOT_PATH.resolve():
+            return "runtime_partial"
         return "preclose_intraday" if candidate_path.stem.startswith(_PRECLOSE_SNAPSHOT_PATH.stem) else "default"
 
     def _active_runtime_snapshot_path(self, *, now: datetime | None = None) -> Path:
@@ -4779,6 +4806,13 @@ class WebShellService:
         default_meta = get_snapshot_meta(path=DEFAULT_SNAPSHOT_PATH)
         default_scanned_at = default_meta.get("scanned_at")
         default_scanned_dt = _parse_iso_datetime(default_scanned_at)
+        default_path = DEFAULT_SNAPSHOT_PATH
+        partial_dt = _parse_iso_datetime(get_snapshot_meta(path=_RUNTIME_PARTIAL_SNAPSHOT_PATH).get("scanned_at"))
+        if (partial_dt is not None and partial_dt <= current
+                and _same_kst_trading_date(partial_dt, now=current)
+                and (default_scanned_dt is None or partial_dt > default_scanned_dt)):
+            default_path = _RUNTIME_PARTIAL_SNAPSHOT_PATH
+            default_scanned_dt = partial_dt
         preclose_meta = get_snapshot_meta(path=_PRECLOSE_SNAPSHOT_PATH)
         preclose_scanned_at = preclose_meta.get("scanned_at")
         preclose_scanned_dt = _parse_iso_datetime(preclose_scanned_at)
@@ -4787,16 +4821,16 @@ class WebShellService:
             _PRECLOSE_SCAN_REFRESH_MAX_AGE_MINUTES,
         )
         if preclose_scanned_dt is None or not _same_kst_trading_date(preclose_scanned_dt, now=current):
-            return DEFAULT_SNAPSHOT_PATH
+            return default_path
         if self._is_preclose_window_active(now=current):
             age = _age_minutes(preclose_scanned_dt, now=current)
             if age is None or age > float(max_age_minutes):
-                return DEFAULT_SNAPSHOT_PATH
+                return default_path
             return _PRECLOSE_SNAPSHOT_PATH
         if default_scanned_dt is None or not _same_kst_trading_date(default_scanned_dt, now=current):
             return _PRECLOSE_SNAPSHOT_PATH
         if preclose_scanned_dt < default_scanned_dt:
-            return DEFAULT_SNAPSHOT_PATH
+            return default_path
         return _PRECLOSE_SNAPSHOT_PATH
 
     def _scan_snapshot_base_path(self, *, preclose_mode: bool = False) -> Path:
@@ -4836,7 +4870,9 @@ class WebShellService:
         ]
         cached = state.get("candidate_snapshot")
         snapshot_path = self._active_runtime_snapshot_path()
-        meta = get_snapshot_meta(path=snapshot_path)
+        runtime_partial = self._snapshot_source_kind(snapshot_path) == "runtime_partial"
+        runtime_snapshot = _load_runtime_partial_snapshot(snapshot_path) if runtime_partial else None
+        meta = snapshot_metadata(runtime_snapshot) if runtime_partial else get_snapshot_meta(path=snapshot_path)
         scanned_at = meta.get("scanned_at")
         signal_counts = meta.get("signal_counts") if isinstance(meta.get("signal_counts"), dict) else {}
         bullish_available = max(0, int(signal_counts.get("BULLISH_CANDIDATE", 0) or 0))
@@ -4886,7 +4922,8 @@ class WebShellService:
             )
         )
         source_scan_complete = bool(
-            source_codes_valid
+            not runtime_partial
+            and source_codes_valid
             and active_universe_codes
             and sorted_source_universe_codes == active_universe_codes
             and int(meta.get("total_items") or 0) == len(sorted_source_universe_codes)
@@ -4949,7 +4986,13 @@ class WebShellService:
             return cached
 
         candidate_limit = max(int(limit or 0), bullish_available, 100)
-        rows = get_top_recommendations(n=candidate_limit, signal_filter="bullish", path=snapshot_path)
+        if runtime_partial:
+            rows = [row for row in getattr(runtime_snapshot, "items", [])
+                    if row.signal_state == "BULLISH_CANDIDATE"
+                    and row.total_score is not None and has_chart_factors(row)]
+            rows = sorted(rows, key=lambda row: row.total_score, reverse=True)[:candidate_limit]
+        else:
+            rows = get_top_recommendations(n=candidate_limit, signal_filter="bullish", path=snapshot_path)
         # Stale daily factors must not become fresh BUY evidence when a scan or
         # intraday rerank timestamp advances. Held-position monitoring is separate.
         rows = [row for row in rows if has_chart_factors(row, as_of=chart_session)]
@@ -5683,6 +5726,7 @@ class WebShellService:
             default_path=self._scan_snapshot_base_path(preclose_mode=preclose_mode),
             universe_size=len(universe),
             full_universe_size=full_universe_size,
+            preclose_mode=preclose_mode,
         )
         if scan_deadline is not None and _now_kst() >= scan_deadline:
             raise RuntimeError("preclose_prepare_scan_deadline_reached")
@@ -7853,7 +7897,8 @@ class WebShellService:
         item["context_watch_category"] = ((context_watch_set or {}).get("categories") or {}).get(code)
         item["context_feed_status"] = (context_feed or {}).get("status", "OFF")
         item["context_feed_reason"] = (context_feed or {}).get("reason", "")
-        snapshot_age_minutes = _age_minutes(snapshot_scanned_at or item.get("snapshot_scanned_at"))
+        row_scanned_at = item.get("snapshot_scanned_at")
+        snapshot_age_minutes = _age_minutes(row_scanned_at if mode == "real" else (row_scanned_at or snapshot_scanned_at))
         built_age_minutes = _age_minutes(snapshot_built_at or item.get("snapshot_built_at"))
         item["snapshot_age_minutes"] = _safe_number(snapshot_age_minutes, 3)
         item["snapshot_built_age_minutes"] = _safe_number(built_age_minutes, 3)
@@ -8021,7 +8066,7 @@ class WebShellService:
                 )
             )
         if mode == "real":
-            scan_fresh, scan_reason, scan_age = _scan_freshness_reason(snapshot_scanned_at or item.get("snapshot_scanned_at"))
+            scan_fresh, scan_reason, scan_age = _scan_freshness_reason(row_scanned_at)
             item["real_scan_fresh"] = scan_fresh
             item["real_scan_age_minutes"] = _safe_number(scan_age, 3)
             if not scan_fresh and scan_reason:

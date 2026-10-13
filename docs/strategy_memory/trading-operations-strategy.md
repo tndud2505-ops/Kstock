@@ -1,6 +1,6 @@
 # Trading Operations Strategy
 
-Last updated: 2026-09-10
+Last updated: 2026-10-13
 
 ## Meaning
 
@@ -70,6 +70,27 @@ The runtime audit separates current obligation from the next scheduled event.
 - Long-term scheduling and long-term live-order authority are separate fields.
   A complete 18:05/09:01 schedule does not imply that double opt-in live
   execution has been approved.
+
+## Runtime partial scans and full-source authority
+
+The bounded live refresh writes only its refreshed rows to
+`cache/latest_scan_partial.json`. It never merges into or republishes
+`cache/latest_scan.json`. At read time, the private runtime overlays newer rows
+on the currently loaded full generation; a delayed partial write cannot replace
+a newer full row. The dedicated preclose path retains its existing ownership.
+Each candidate's actual row timestamp governs the live BUY freshness check;
+the partial file's timestamp governs refresh cadence only. Missing, future or
+stale row times cannot inherit freshness from another symbol's update.
+
+The runtime overlay is explicitly incomplete research evidence. Read-only
+short-term research continues to require a coherent full/preclose source and
+its existing freshness bound; a503 from an incomplete or stale source is not
+permission to relabel the overlay, refresh on GET, or relax trading risk gates.
+The full publication owner remains the morning/post-close pipeline. No scoring,
+position sizing, loss limits or order authority changes with this separation.
+Rollback uses the guarded private source handoff and its account reconciliation;
+if reverting this repair, retain BUY protection until a fresh coherent full
+source is verified, because the previous writer can mix row generations again.
 
 ## 1. Premarket Parameters
 
