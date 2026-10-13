@@ -49,7 +49,20 @@ Analytics Dashboard 원본을 복제해 3개 시트·4개 차트·선택기를 �
 
 호스트에서 입력/출력 경로 겹침을 검사하고 실행마다 별도 프로젝트·이미지·출력 폴더를 만든다. 입력 manifest의 검토된 해시를 명시해야 하고, 실제 Docker inspect의 네트워크·마운트·권한·자원 한도를 확인한 뒤 시작한다. 결과 디렉터리를 독점 점유해 동시 실행 덮어쓰기를 막는다. 전용 Dockerfile ignore는 빌드 맥락도 두 실행 스크립트로 제한한다.
 
-현재 확인 상태: 로컬 Docker CLI는 있으나 desktop-linux 엔진 파이프가 없어 **컨테이너 실행/서버 배포는 아직 미검증**. Compose 정적 해석과 봉인 입력을 쓰는 로컬 Python 전체 재생은 통과했고 결과가 직접 실행과 동일했다.
+**2026-10-13 12:54:42 KST, AWS 독립 컨테이너 배포·재생 완료.** 로컬 Docker 엔진은 없어서 서버에서 실제 실행했다. 선행 작업의 최종 배포 receipt와 source-handoff 성공 기록, 서버 HEAD와 운영 4개 컨테이너의 내장 source/OCI revision `2ee507f9b73529db71d1e411ae967164faa32137` 일치를 직접 확인한 뒤 진행했다. 연구 소스는 별도 브랜치의 `b09b69c566eace94a16147be5413238c534c8477`이다.
+
+- 전용 루트: `/home/ubuntu/kstock-chart-validation-b09b69c56`, 프로젝트: `kstock-chart-4cceeced2a96`. 기존 운영 Compose를 재생성하지 않았다.
+- 실제 컨테이너: `bdaa5e5f2421735fc980855921d23dbc943c8f21f4374b824f83e1f94ca9f6f6`.
+- 실제 이미지: `sha256:a85d808b1e930dbd4bb4200f7a50a0eb8e2dbaf46b4679c323796b5750854895`.
+- 실행 12:53:57~12:54:42 KST, exit 0, OOM 없음. 일회성 과거 재생을 마쳐 현재 Exited 상태다. 별도 실시간 매매 엔진이 아니다.
+- 실제 inspect에서 network none, 포트 없음, UID/GID 65532, read-only rootfs, cap drop ALL, no-new-privileges, CPU 0.25, 메모리/swap 768MiB, PID 32를 확인했다. 전용 evidence만 RO, 전용 results만 RW이며 운영 주문·인증·Docker socket 마운트는 없다.
+- 전체 패턴·제외 패턴 양쪽의 24개 포트폴리오 및 4개 동일 진입 청산 시나리오가 `local-replay/`와 일치했다. 식별자·수량은 정확 비교, 부동소수점은 절대 1e-6/상대 1e-12 허용으로 오류 0건이었다.
+
+운영 전후 관측은 12:52:53~12:55:17 KST다. 4개 서비스 모두 컨테이너 ID·이미지·시작 시각이 같고 healthy/running, 재시작 0, OOM 없음이었다. 운영 메모리 풀의 oom/oom_kill도 0 유지, 가용 메모리는 약 5.66→5.60GiB였다. 엔진의 정상 주기는 92957→92959로 진행됐으며 LIVE 시세 48, 보유 12, 미체결/작업 주문 각각 1, 당일 SELL 체결 2건이 유지됐다. 관측 구간에서 운영 중단이나 추가 체결은 발견하지 못했다.
+
+주문 파일 해시는 운영 중 달라졌다. 12:59:25 후속 읽기에서 기존 10:29:42 제출 주문(032620 SELL 182)의 `updated_at`/`last_sync_at`이 12:59:24로 갱신됐고, 마지막 신규 주문 시각은 연구 실행 전인 10:32:49였다. 이는 운영 동기화가 지속된 증거다. 전후 원장 전문을 저장하지 않았으므로 해시 차이의 모든 필드를 확정하거나 미체결 내용의 완전 동일성을 주장하지 않는다. 이 연구 컨테이너는 네트워크·주문 경로가 없어 직접 주문/원장 쓰기가 불가능하며, 위 운영 상태의 관측 범위에서 간섭을 발견하지 못했다.
+
+실제 receipt·inspect·전후 상태·대조 결과를 `deployment/`에 보관했다. 종료 컨테이너와 이미지·결과도 재현용으로 유지한다. 검증 성공 후 후속 자동화 `kstock`을 PAUSED로 전환했다.
 
 사용자 지정 순서는 다른 작업 `장기·단기 매매와 사이트 검토`(thread `01a12dbe-c46d-7502-bcbd-7399f4e64ca6`)의 최종 배포/복구 성공 확인 → 이번 독립 연구 컨테이너 추가 배포 → 기존 운영 상태와 연구 결과의 전후 대조다. 그 작업의 active 상태만 사라진 것으로 배포 성공을 추정하지 않는다. 실제 source/runtime/배포 receipt를 읽고 대조한다. 구체적인 절차와 복구는 [분리 실행 안내](../../deploy/chart-validation/README.md)에 있다.
 
@@ -59,6 +72,7 @@ Analytics Dashboard 원본을 복제해 3개 시트·4개 차트·선택기를 �
 
 원자료 루트: `C:/DeVelop/KIWOM_Data/strategy-reviews/2026-10-13-no-symmetric/`.
 `simulation-all.json`, `simulation.json`, `tape-all.json`, `tape.json`, `sealed/manifest.json`, `local-replay/receipt.json`.
+실제 서버 증거: `deployment/before.json`, `after.json`, `container.json`, `docker-receipt.json`, `parity.json`, `package.json`, `order-followup.json`. `docker-all.json`과 `docker-no-symmetric.json`은 서버 결과 원본이며, `launch.txt`는 실제 실행 완료 기록이다.
 
 봉인 manifest SHA256: `17499d488395bcdea221bf470665bb02579bd3863d3228313e4f932ed4a1e7da`.
 분석기 원본은 `4a4603949554ad51dddd962e7f2c51f0b7099a9a`의 별도 보관본이다. 현재 worktree의 다른 버전 분석기로 바꿔 돌리지 않는다. 세부 실행 명령은 이전 [3개월 보고서](2026-10-12-chart-regime-three-month-simulation.md)의 빌더에 `--exclude-kinds symmetrical_triangle`을 추가하고 양쪽 tape를 재생한다.

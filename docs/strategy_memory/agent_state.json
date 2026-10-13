@@ -5,7 +5,7 @@
     "basic_family_return_pct": 2.3946894427759657,
     "largest_winner_excluded_pnl": -69874.53,
     "live_orders_authorized": false,
-    "deployment": "independent networkless Docker replay prepared; wait for thread 01a12dbe-c46d-7502-bcbd-7399f4e64ca6 final deployment/recovery receipt, then verify runtime isolation"
+    "deployment": "completed 2026-10-13 12:54:42 KST after verified production 2ee507f9b73529db71d1e411ae967164faa32137; research b09b69c566eace94a16147be5413238c534c8477; one-shot networkless container bdaa5e5f2421735fc980855921d23dbc943c8f21f4374b824f83e1f94ca9f6f6 exited 0; 24 portfolio and 4 paired-exit scenarios match local replay; observed production identities/health/restarts/OOM unchanged, engine progressed; whole-ledger equality not captured; evidence C:/DeVelop/KIWOM_Data/strategy-reviews/2026-10-13-no-symmetric/deployment/; heartbeat kstock PAUSED"
   },
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-10-01",

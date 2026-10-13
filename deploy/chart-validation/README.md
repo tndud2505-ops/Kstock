@@ -28,6 +28,14 @@ The launcher creates a unique `kstock-chart-...` Compose project and uniquely ta
 
 After completion, compare both `runs` arrays to the saved local simulations (financial tolerance 0.01 won, exact identifiers and quantities). Record production container identities/restarts/OOM/health and engine/account/pending state again. Do not require a live account's balances to remain frozen while normal trading is running; account changes must reconcile to its own normal order records and must not originate from this networkless job. Check disk and memory. Stop on unexplained production changes. Only this evidence permits a claim of observed noninterference during the run.
 
+## Completed run — 2026-10-13
+
+At 12:54:42 KST the research source `b09b69c566eace94a16147be5413238c534c8477` completed on AWS after independently verifying production source `2ee507f9b73529db71d1e411ae967164faa32137` and its successful final handoff. Dedicated root: `/home/ubuntu/kstock-chart-validation-b09b69c56`; project: `kstock-chart-4cceeced2a96`; output: `results/run-1`. Do not relaunch this completed run or reuse its output directory.
+
+Container `bdaa5e5f2421735fc980855921d23dbc943c8f21f4374b824f83e1f94ca9f6f6` exited 0 without OOM. Image ID: `sha256:a85d808b1e930dbd4bb4200f7a50a0eb8e2dbaf46b4679c323796b5750854895`. Actual inspect confirmed the isolation described above. Both replays matched local results across 24 portfolio and 4 paired-exit scenarios. This completed one-shot container remains exited; it is not an active trading service.
+
+Evidence is saved under `C:/DeVelop/KIWOM_Data/strategy-reviews/2026-10-13-no-symmetric/deployment/`: `container.json`, `docker-receipt.json`, `parity.json`, `before.json`, `after.json`, `order-followup.json`, `package.json`, and original Docker results. Production service identities, health, restart/OOM counts and engine progress showed no interruption in the observed 12:52:53–12:55:17 KST window. The live ledger hash changed and the later read shows continuing synchronization of an existing pending order; exact whole-ledger parity was not captured. See the [evidence and limits](../../docs/strategy_reviews/2026-10-13-no-symmetric-validation.md). Follow-up automation `kstock` is paused after success.
+
 ## Rollback
 
 Stop/remove **only** the research container/project ID in its receipt. Do not run `down` against the production Compose project, change BUY fences, change the engine schedule, or remove its data. Keep research receipts and output for audit. The experimental image can be retained for reproduction. Completion is not a reason to activate live trading.

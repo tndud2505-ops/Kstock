@@ -2,7 +2,7 @@
 
 ## October 12 chart structure redesign — proposed, offline only
 
-October 13 [no-symmetrical-triangle sensitivity replay](../strategy_reviews/2026-10-13-no-symmetric-validation.md): same prices/config, structural exits +2.39% versus all-pattern -3.96%; the largest winner exceeds total profit and the remaining trades lose KRW69,875. Post-hoc in-sample research, no live promotion. Independent networkless Docker replay is prepared; actual deployment waits for the other task's verified final deployment/recovery. Separate real account remains review-only.
+October 13 [no-symmetrical-triangle sensitivity replay](../strategy_reviews/2026-10-13-no-symmetric-validation.md): same prices/config, structural exits +2.39% versus all-pattern -3.96%; the largest winner exceeds total profit and the remaining trades lose KRW69,875. Post-hoc in-sample research, no live promotion. AWS networkless one-shot replay completed at 12:54:42 KST after verified production source 2ee507f9b; research source b09b69c56, project kstock-chart-4cceeced2a96, exit 0. All 24 portfolio/4 paired-exit scenarios matched local replay. Production identities/health/restarts/OOM stayed unchanged and engine cycles progressed during observation; full ledger equality was not captured. Receipts are in the report's deployment evidence directory; heartbeat kstock is paused. Separate real account remains review-only.
 
 October 12 [three-month chart-entry simulation](../strategy_reviews/2026-10-12-chart-regime-three-month-simulation.md) is complete: 1,983 current-universe codes, 60 sessions. Basic-cost uniform reference -5.55% vs structural exits -3.96%, with worse drawdown for the candidate. All accepted entries were breakouts; pullback/reversal profitability remains untested. Research only, no live promotion.
 
@@ -25,7 +25,7 @@ families; frozen initial risk, pre-partial protection, and a separate long-term
 structural-risk exit remain research candidates. An independent offline evaluator
 and [operator explanation](../../project-communication/kstock-chart-structure-strategy-proposal.html)
 are implemented. Nineteen prior-close entry reconstructions are descriptive coverage,
-not profit validation. No live imports, profile changes, orders or deployment.
+not profit validation. No live imports, profile changes or orders. Only the independent offline research container was deployed on October 13.
 
 Last updated: 2026-09-16 KST
 
