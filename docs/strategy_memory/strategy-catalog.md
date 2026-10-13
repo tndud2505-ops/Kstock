@@ -2,6 +2,8 @@
 
 ## October 12 chart structure redesign — proposed, offline only
 
+October 13 [no-symmetrical-triangle sensitivity replay](../strategy_reviews/2026-10-13-no-symmetric-validation.md): same prices/config, structural exits +2.39% versus all-pattern -3.96%; the largest winner exceeds total profit and the remaining trades lose KRW69,875. Post-hoc in-sample research, no live promotion. Independent networkless Docker replay is prepared; actual deployment waits for the other task's verified final deployment/recovery. Separate real account remains review-only.
+
 October 12 [three-month chart-entry simulation](../strategy_reviews/2026-10-12-chart-regime-three-month-simulation.md) is complete: 1,983 current-universe codes, 60 sessions. Basic-cost uniform reference -5.55% vs structural exits -3.96%, with worse drawdown for the candidate. All accepted entries were breakouts; pullback/reversal profitability remains untested. Research only, no live promotion.
 
 Follow-up [matched-entry exit experiment](../strategy_reviews/2026-10-12-matched-exit-validation.md)

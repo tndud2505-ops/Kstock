@@ -380,6 +380,7 @@ def main():
     result = {"config": CONFIG, "sources": {str(p): digest(p) for p in (args.history, args.tape, Path(__file__))},
               "start": tape["start"], "cutoff": tape["cutoff"], "codes": len(tape["frames"]),
               "sessions": len(prepared[2]), "candidate_events": sum(map(len, prepared[3].values())),
+              "signal_policy": tape.get("policy", {}),
               "excluded": tape["excluded"], "export_warnings": history["warnings"],
               "price_discontinuities_over_35pct": discontinuities,
               "eligibility_basic_cost_before_capacity": dict(eligibility),

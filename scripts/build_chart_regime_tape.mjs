@@ -5,15 +5,18 @@ import {pathToFileURL} from 'node:url';
 import {dirname,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
+import {applyExclusions} from './chart_regime_policy.mjs';
 
 const positive=x=>Number.isFinite(x)&&x>0;
 const median=xs=>{const a=[...xs].sort((a,b)=>a-b);return a[Math.floor(a.length/2)];};
 const known=(e,date)=>['knownAt','signalDate','breakoutDate'].every(k=>!e[k]||e[k]<=date)
   && ['touchDate','reactionDate','terminalAt','roleAt'].every(k=>!e.raw?.[k]||e.raw[k]<=date);
 
-async function build(entries,detector,start,cutoff){
-  const {computeChartFactors,wilderATR}=await import(pathToFileURL(detector).href);
+async function build(entries,detector,start,cutoff,excludedKinds=[]){
+  const {computeChartFactors,wilderATR,aggregateEvidence}=await import(pathToFileURL(detector).href);
   const {pivots}=await import(pathToFileURL(join(dirname(detector),'classicPatterns.ts')).href);
+  const {EVIDENCE_REGISTRY}=await import(pathToFileURL(join(dirname(detector),'evidenceRegistry.ts')).href);
+  for(const kind of excludedKinds)if(!EVIDENCE_REGISTRY[kind])throw Error('Unknown excluded kind: '+kind);
   const frames={},excluded=[];
   for(const [code,bars] of entries){
     if(bars.length<120||bars.some((b,i)=>
@@ -34,7 +37,9 @@ async function build(entries,detector,start,cutoff){
       const frame={date,atr,confirmedLow:trailingLow,turnover,signals:[]};
       if(current.close>=1000&&current.volume>0&&turnover>=100_000_000&&positive(atr)){
         const f=computeChartFactors(prefix,date);
-        const evidence=(f.evidence??[]).filter(e=>known(e,date));
+        const filtered=applyExclusions(f,excludedKinds,EVIDENCE_REGISTRY,aggregateEvidence);
+        const evidence=filtered.evidence.filter(e=>known(e,date));
+        const chartRank=filtered.chartScore??0;
         const trend=evidence.some(e=>e.kind==='uptrend'&&e.phase==='maintained'&&e.freshness>0);
         const resistance=evidence.filter(e=>e.kind==='resistance'&&['near','reacted'].includes(e.phase)&&e.freshness>0)
           .map(e=>e.raw?.level).filter(positive);
@@ -64,7 +69,7 @@ async function build(entries,detector,start,cutoff){
           // Single geometry selected by known evidence quality, not future returns.
           frame.signals.push({event_id:e.id,family,kind:e.kind,stop,boundary,
             targets,projected_target:target,quality:e.quality??0,
-            rank:(f.chartScore??0)+(f.trendScore??0),reference_close:current.close,
+            rank:chartRank+(f.trendScore??0),reference_close:current.close,
             signal_date:date,known_at:e.knownAt,turnover});
         }
         frame.overlap_count=Math.max(0,frame.signals.length-1);
@@ -80,19 +85,20 @@ async function build(entries,detector,start,cutoff){
 }
 
 if(!isMainThread){
-  const {entries,detector,start,cutoff}=workerData;
-  parentPort.postMessage({result:await build(entries,detector,start,cutoff)});
+  const {entries,detector,start,cutoff,excludedKinds}=workerData;
+  parentPort.postMessage({result:await build(entries,detector,start,cutoff,excludedKinds)});
 }else{
   const args=Object.fromEntries(process.argv.slice(2).reduce((a,v,i,all)=>i%2?a:[...a,[v.replace(/^--/,''),all[i+1]]],[]));
   if(!args.input||!args.output||!args.detector)throw Error('--input --output --detector required');
   const inputBytes=readFileSync(args.input),input=JSON.parse(gunzipSync(inputBytes));
   const start=args.start??'20260713',cutoff=args.cutoff??input.cutoff;
+  const excludedKinds=(args['exclude-kinds']??'').split(',').filter(Boolean);
   const selected=args['only-codes']?new Set(args['only-codes'].split(',')):null;
   const entries=Object.entries(input.histories).filter(([code])=>!selected||selected.has(code)),workers=Number(args.workers??3);
   const chunks=Array.from({length:workers},()=>[]);entries.forEach((e,i)=>chunks[i%workers].push(e));
   let done=0;const status=()=>writeFileSync(args.output+'.progress.json',JSON.stringify({status:'running',done,total:entries.length}));status();
   const results=await Promise.all(chunks.map(entries=>new Promise((resolve,reject)=>{
-    const w=new Worker(new URL(import.meta.url),{workerData:{entries,detector:args.detector,start,cutoff}});
+    const w=new Worker(new URL(import.meta.url),{workerData:{entries,detector:args.detector,start,cutoff,excludedKinds}});
     w.on('message',msg=>{if(msg.progress){done++;if(done%30===0)status();}if(msg.result)resolve(msg.result);});
     w.on('error',reject);w.on('exit',code=>{if(code!==0)reject(Error('worker exit '+code));});
   })));
@@ -102,10 +108,11 @@ if(!isMainThread){
     stale_history:entries.filter(([,bars])=>bars.at(-1).date<cutoff).map(([code,bars])=>({code,last_date:bars.at(-1).date})),
     input_sha256:createHash('sha256').update(inputBytes).digest('hex'),
     builder_sha256:createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex'),
+    policy_module_sha256:createHash('sha256').update(readFileSync(new URL('./chart_regime_policy.mjs',import.meta.url))).digest('hex'),
     detector_sha256:createHash('sha256').update(readFileSync(args.detector)).digest('hex'),
     detector_dependencies:Object.fromEntries(['classicPatterns.ts','evidenceRegistry.ts'].map(name=>
       [name,createHash('sha256').update(readFileSync(join(dirname(args.detector),name))).digest('hex')])),
-    policy:{warmup:120,min_price:1000,min_median20_turnover:100_000_000,
+    policy:{excluded_kinds:excludedKinds,exclusion_stage:'before geometry selection and chart-score aggregation',warmup:120,min_price:1000,min_median20_turnover:100_000_000,
       pivot_right_confirmation:3,event_requirement:'fresh prior-close event only',ranking:'chartScore+trendScore then turnover then code'},
     frames,excluded:results.flatMap(r=>r.excluded)};
   writeFileSync(args.output+'.tmp',JSON.stringify(payload));renameSync(args.output+'.tmp',args.output);

@@ -1,0 +1,37 @@
+# Isolated chart validation run
+
+This is an offline, one-shot A/B replay, not a second live account engine. It never imports the broker, scheduler or account state. Production Compose must not include this service.
+
+## Deployment prerequisite and completion
+
+The user requested this sequence: finish the other task and confirm its final deployment, then add this independent research container. The other task is `01a12dbe-c46d-7502-bcbd-7399f4e64ca6` (장기·단기 매매와 사이트 검토). Read its actual deployment/recovery receipt and verify target, source/runtime identity and account/pending reconciliation before invoking the launcher. A completed chat or existing receipt filename alone is insufficient. The launcher's `--production-receipt` records that independently verified receipt hash; it does not interpret or certify production state.
+
+Before launch, record production container IDs, image IDs, start/restart/OOM/health state, engine status and existing account/pending receipt. Inspect host headroom. The launcher requires at least 1536MiB MemAvailable on Linux and 2GiB disk space. Build/pull resources are outside replay CPU/memory limits; prefer an off-host build and exact image transfer if production is tight. Do not lower existing trading capacity or recreate production for this experiment. If headroom is inadequate, use a separate host or defer.
+
+## Evidence and launch
+
+Copy the three non-private files and manifest from `C:/DeVelop/KIWOM_Data/strategy-reviews/2026-10-13-no-symmetric/sealed/` to a dedicated server research directory outside production's cache/tmp. Give UID 65532 read access. Never mount the broader project or parent raw-data directory. The host output must be new, outside the evidence tree and production state; the launcher creates it and assigns UID 65532 on Linux. Run the launcher as a user with Docker access and permission to create/chown the dedicated output directory.
+
+Reviewed manifest SHA256:
+
+`17499d488395bcdea221bf470665bb02579bd3863d3228313e4f932ed4a1e7da`
+
+Use the checked-in launcher with actual dedicated host paths:
+
+```text
+python scripts/run_chart_validation_docker.py --input EVIDENCE_DIRECTORY --output NEW_RESULTS_DIRECTORY --manifest-sha256 17499d488395bcdea221bf470665bb02579bd3863d3228313e4f932ed4a1e7da --production-receipt VERIFIED_PRODUCTION_RECEIPT
+```
+
+The launcher creates a unique `kstock-chart-...` Compose project and uniquely tagged image, checks effective Docker configuration before starting, then runs all-pattern and excluded-pattern replays sequentially. Both require the same inputs/source identities, research-only authority and exact exclusion policy. The container has no network or ports, read-only rootfs, no credentials or Docker socket, dropped capabilities, no-new-privileges, PID 32, CPU 0.25, memory/swap 768MiB and a 16MiB temporary filesystem. Only evidence is read-only and the dedicated output bind is writable.
+
+`receipt.json` means both replays completed. The adjacent `.container.json` records image ID, project/container ID, configuration hashes, mounted paths, input seal and prerequisite receipt. No receipt means incomplete, even if a partial result exists. Never retry into a used directory or delete it to hide failure. Use a new output path after addressing the cause.
+
+After completion, compare both `runs` arrays to the saved local simulations (financial tolerance 0.01 won, exact identifiers and quantities). Record production container identities/restarts/OOM/health and engine/account/pending state again. Do not require a live account's balances to remain frozen while normal trading is running; account changes must reconcile to its own normal order records and must not originate from this networkless job. Check disk and memory. Stop on unexplained production changes. Only this evidence permits a claim of observed noninterference during the run.
+
+## Rollback
+
+Stop/remove **only** the research container/project ID in its receipt. Do not run `down` against the production Compose project, change BUY fences, change the engine schedule, or remove its data. Keep research receipts and output for audit. The experimental image can be retained for reproduction. Completion is not a reason to activate live trading.
+
+## Separate real-account review
+
+Existing production services share cache/tmp, broker configuration, state and callback routes. A new live account requires a distinct project root, exact account-ID validation (no prefix/single-account fallback), credential/session, state/orders/intent journals, arm/lock files, callback queue, API, scheduler, risk/cash ownership and independent reconciliation/rollback. These live connections are not implemented or authorized by this research lane.
