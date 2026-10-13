@@ -1,5 +1,14 @@
 # KIWOM AI Context
 
+## October 13 single-main consolidation
+
+Local and remote now retain only `main`. Reviewed changes and the disabled
+prototype were pushed as `ca6da3055`; Linux Docker smoke run `38403987592`
+passed 135 rehearsal and 14 scan-release tests, with no broker credentials or
+live orders. Production was not redeployed. Historical branches are recovery
+refs/tags and worktrees retain their files in detached state. See
+[today’s completion receipts and recovery](docs/daily_history/2026-10-13.md).
+
 ## October 13 later request — same-account strategy preparation
 
 The user superseded separate-account review and 50:50 allocation: both strategies
