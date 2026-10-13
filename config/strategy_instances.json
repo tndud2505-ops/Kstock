@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "enabled": false,
+  "account_authority": "existing_single_trading_api",
+  "planning_capital_source": "KIWOM_STRATEGY_PLANNING_CAPITAL_KRW",
+  "planning_capital_default_krw": 50000000,
+  "allocation_split": null,
+  "additional_deposits": "available_only_after_broker_sync",
+  "implementation_status": "unconnected_prototype",
+  "budget_policy": "same_existing_limits_shared_account_ceiling",
+  "symbol_policy": "exclusive_owner_until_flat_and_reconciled",
+  "instances": [
+    {"id": "legacy", "kind": "existing_short_and_long", "new_buys": true},
+    {"id": "chart-no-symmetric-v1", "kind": "chart_structure", "new_buys": false}
+  ]
+}

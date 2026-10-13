@@ -1,5 +1,19 @@
 # KIWOM AI Context
 
+## October 13 later request — same-account strategy preparation
+
+The user superseded separate-account review and 50:50 allocation: both strategies
+should use the existing KRW50m planning base without halving limits. Promised
+deposits count only after broker synchronization. Preserve the existing shared
+account ceiling and actual cash/risk checks; this is not KRW100m cash. Existing
+positions stay legacy-owned. Separate decision workers still need a single
+account execution authority and exclusive symbol ownership through reconciliation.
+
+The separate branch contains a **disabled, unconnected prototype**, not a second
+live strategy. No production factory hooks or Compose changes were retained and
+no live activation/deployment is claimed. See
+[preparation and gaps](docs/strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
+
 ## October 13 chart research integration
 
 The user requested merging the separate chart-structure strategy work through

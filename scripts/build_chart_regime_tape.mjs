@@ -12,7 +12,7 @@ const median=xs=>{const a=[...xs].sort((a,b)=>a-b);return a[Math.floor(a.length/
 const known=(e,date)=>['knownAt','signalDate','breakoutDate'].every(k=>!e[k]||e[k]<=date)
   && ['touchDate','reactionDate','terminalAt','roleAt'].every(k=>!e.raw?.[k]||e.raw[k]<=date);
 
-async function build(entries,detector,start,cutoff,excludedKinds=[]){
+export async function build(entries,detector,start,cutoff,excludedKinds=[]){
   const {computeChartFactors,wilderATR,aggregateEvidence}=await import(pathToFileURL(detector).href);
   const {pivots}=await import(pathToFileURL(join(dirname(detector),'classicPatterns.ts')).href);
   const {EVIDENCE_REGISTRY}=await import(pathToFileURL(join(dirname(detector),'evidenceRegistry.ts')).href);
@@ -87,7 +87,7 @@ async function build(entries,detector,start,cutoff,excludedKinds=[]){
 if(!isMainThread){
   const {entries,detector,start,cutoff,excludedKinds}=workerData;
   parentPort.postMessage({result:await build(entries,detector,start,cutoff,excludedKinds)});
-}else{
+}else if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const args=Object.fromEntries(process.argv.slice(2).reduce((a,v,i,all)=>i%2?a:[...a,[v.replace(/^--/,''),all[i+1]]],[]));
   if(!args.input||!args.output||!args.detector)throw Error('--input --output --detector required');
   const inputBytes=readFileSync(args.input),input=JSON.parse(gunzipSync(inputBytes));
