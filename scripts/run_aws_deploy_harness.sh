@@ -869,6 +869,25 @@ clear_prebuild_mutation_marker_after_coherent_activation() {
   [[ "$activate_staged" -eq 1 ]] || rm -f -- "$prebuild_tag_restore_marker_path"
 }
 
+commit_completed_deployment() {
+  local marker_tmp
+  if [[ "$source_handoff_marker_owned" -eq 1 ]]; then
+    # Reuse the existing transaction marker so the parent can distinguish a
+    # completed runtime from a child that actually restored its old images.
+    marker_tmp="$PROJECT_ROOT/tmp/.source-transition.${STAMP}.$$.tmp"
+    printf '%s\n' \
+      'status=source_runtime_committed' \
+      "token=$KSTOCK_SOURCE_HANDOFF_TOKEN" \
+      "previous_commit=$source_handoff_previous_commit" \
+      "target_commit=$deployed_commit" >"$marker_tmp"
+    chmod 600 "$marker_tmp"
+    mv -f -- "$marker_tmp" "$prebuild_tag_restore_marker_path"
+  else
+    clear_prebuild_mutation_marker_after_coherent_activation
+  fi
+  deploy_succeeded=1
+}
+
 retain_source_handoff_marker_for_parent() {
   local marker_tmp
   [[ "$source_handoff_marker_owned" -eq 1 ]] || return 1
@@ -3351,6 +3370,13 @@ rollback_private_runtime() {
 cleanup() {
   exit_code=$?
   echo "deploy_exit=$exit_code source=$deployed_commit succeeded=$deploy_succeeded" >>"$LOG_PATH" || true
+  if [[ "$deploy_succeeded" -eq 1 ]]; then
+    # Log/prune failures after the audited commit cannot undo the live runtime.
+    cleanup_sealed_build_context >>"$LOG_PATH" 2>&1 || true
+    cleanup_prebuild_image_pins >>"$LOG_PATH" 2>&1 || true
+    trap - EXIT
+    exit "$exit_code"
+  fi
   prebuild_refs_restored=0
   prebuild_runtime_restored=0
   cleanup_sealed_build_context || true
@@ -3791,17 +3817,16 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
       exit 1
     fi
     rm -f -- "$rollback_retry_marker_path"
-    cleanup_legacy_runtime_debug
-    clear_prebuild_mutation_marker_after_coherent_activation
-    cleanup_longterm_review_log
-    cleanup_order_attempt_log
     if [[ -z "${KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR:-}" ]]; then
       python3 scripts/retire_public_research_service.py finalize \
         --project-root "$PROJECT_ROOT" --backup "$backup_path" >>"$LOG_PATH" 2>&1
     fi
     python3 scripts/kstock_memory_pool.py --runtime --persist-selection --before "$LOG_PATH.memory.before.json" \
       --output "$LOG_PATH.memory.after.json" >>"$LOG_PATH" 2>&1
-    deploy_succeeded=1
+    commit_completed_deployment
+    cleanup_legacy_runtime_debug >>"$LOG_PATH" 2>&1 || true
+    cleanup_longterm_review_log >>"$LOG_PATH" 2>&1 || true
+    cleanup_order_attempt_log >>"$LOG_PATH" 2>&1 || true
     if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
       echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2
     fi
@@ -4195,16 +4220,15 @@ python3 scripts/kstock_memory_pool.py --runtime --before "$LOG_PATH.memory.befor
   --output "$LOG_PATH.memory.after.json" >>"$LOG_PATH" 2>&1
 
 rm -f -- "$rollback_retry_marker_path"
-cleanup_legacy_runtime_debug
-clear_prebuild_mutation_marker_after_coherent_activation
-cleanup_longterm_review_log
-cleanup_order_attempt_log
 if [[ -z "${KSTOCK_SOURCE_HANDOFF_EVIDENCE_DIR:-}" \
   && -f "$backup_path/retired-public-research.json" ]]; then
   python3 scripts/retire_public_research_service.py finalize \
     --project-root "$PROJECT_ROOT" --backup "$backup_path" >>"$LOG_PATH" 2>&1
 fi
-deploy_succeeded=1
+commit_completed_deployment
+cleanup_legacy_runtime_debug >>"$LOG_PATH" 2>&1 || true
+cleanup_longterm_review_log >>"$LOG_PATH" 2>&1 || true
+cleanup_order_attempt_log >>"$LOG_PATH" 2>&1 || true
 if ! cleanup_docker_artifacts_after_success >>"$LOG_PATH" 2>&1; then
   echo "docker_artifact_cleanup=warning log=$LOG_PATH" >&2
 fi

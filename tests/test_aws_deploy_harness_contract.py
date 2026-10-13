@@ -226,7 +226,7 @@ prepare_log="$STALE_ACCOUNT_REPORT"
                 self.assertEqual(guard.read_text() if guard.exists() else None, "previous-guard\n" if previous_guard else None)
         final_audit = deploy.index('if ! run_final_live_audit; then')
         final_readback = deploy.index('python3 scripts/kstock_memory_pool.py --runtime --before', final_audit)
-        self.assertLess(final_readback, deploy.index('deploy_succeeded=1', final_audit))
+        self.assertLess(final_readback, deploy.index('commit_completed_deployment', final_audit))
         guard = (ROOT / "deployment/systemd/kstock-public-pipeline.memory-pool.conf").read_text()
         self.assertIn("scripts/kstock_memory_pool.py --require-pool", guard)
 
@@ -625,7 +625,7 @@ prepare_log="$STALE_ACCOUNT_REPORT"
         )
         self.assertLess(
             cleanup.index("restore_prebuild_service_image_refs"),
-            cleanup.index("cleanup_prebuild_image_pins"),
+            cleanup.index("cleanup_prebuild_image_pins", cleanup.index("prebuild_refs_restored=0")),
         )
         self.assertLess(
             early_cleanup.index("restore_prebuild_service_image_refs"),

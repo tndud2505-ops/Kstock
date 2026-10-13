@@ -12,6 +12,63 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsSourceHandoffContractTests(unittest.TestCase):
+    def test_closed_caller_pipe_cannot_interrupt_transaction_logging(self) -> None:
+        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")
+        if not bash or not Path(bash).is_file():
+            self.skipTest("Bash is unavailable")
+        content = (ROOT / "scripts/run_aws_source_handoff.sh").read_text(encoding="utf-8")
+        start = content.index('(umask 077; set -o noclobber; : >"$handoff_dir/source-handoff.log")')
+        redirect = content[start:content.index('\ninstall -m 600', start)]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = 'set -euo pipefail\nhandoff_dir=.\n' + redirect + '\necho optional-warning >&2\necho completed > result.log\n'
+            process = subprocess.Popen([bash, '--noprofile', '--norc', '-c', script], cwd=root,
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            process.stdout.close()
+            self.assertEqual(process.wait(timeout=15), 0)
+            self.assertEqual((root / 'result.log').read_text().strip(), 'completed')
+            self.assertIn('optional-warning', (root / 'source-handoff.log').read_text())
+
+    def test_committed_runtime_survives_postcommit_failure_with_exact_marker(self) -> None:
+        bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")
+        if not bash or not Path(bash).is_file():
+            self.skipTest("Bash is unavailable")
+        deploy = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        source = (ROOT / "scripts/run_aws_source_handoff.sh").read_text(encoding="utf-8")
+        commit = deploy.split('commit_completed_deployment() {', 1)[1].split('\nretain_source_handoff_marker_for_parent()', 1)[0]
+        predicate = source.split('source_runtime_commit_is_recorded() {', 1)[1].split('\nrestore_handoff()', 1)[0]
+        cleanup = deploy.split('cleanup() {', 1)[1].split('  prebuild_refs_restored=0', 1)[0]
+        with TemporaryDirectory() as directory:
+            root = Path(directory); (root / 'tmp').mkdir()
+            script = '''set -euo pipefail
+PROJECT_ROOT=.
+STAMP=fixture
+source_handoff_marker_owned=1
+source_handoff_previous_commit=previous
+deployed_commit=target
+KSTOCK_SOURCE_HANDOFF_TOKEN=owned-token
+prebuild_tag_restore_marker_path=tmp/marker
+LOG_PATH=tmp/deploy.log
+deploy_succeeded=0
+cleanup_sealed_build_context() { :; }
+cleanup_prebuild_image_pins() { :; }
+'''+ 'commit_completed_deployment() {' + commit + '\n' + 'source_runtime_commit_is_recorded() {' + predicate + '\n' + 'cleanup() {' + cleanup + '\nexit 99\n}\n' + '''
+trap cleanup EXIT
+commit_completed_deployment
+prebuild_tag_restore_marker=tmp/marker
+token=owned-token
+current_commit=previous
+target_commit=target
+source_runtime_commit_is_recorded
+token=foreign-token
+if source_runtime_commit_is_recorded; then exit 98; fi
+exit 7
+'''
+            result = subprocess.run([bash, '--noprofile', '--norc', '-c', script], cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
+            self.assertIn('status=source_runtime_committed', (root / 'tmp/marker').read_text())
+            self.assertIn('deploy_exit=7 source=target succeeded=1', (root / 'tmp/deploy.log').read_text())
+
     def test_source_transition_and_rollback_preserve_runtime_data(self) -> None:
         bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")
         if not bash or not Path(bash).is_file():

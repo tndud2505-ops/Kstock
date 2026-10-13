@@ -960,6 +960,10 @@ fi
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 handoff_dir="$PROJECT_ROOT/tmp/source-handoff.$stamp"
 install -d -m 700 "$handoff_dir"
+# A caller/SSH pipe may disappear during a long publication. Operational
+# diagnostics must not deliver SIGPIPE between runtime and source commit.
+(umask 077; set -o noclobber; : >"$handoff_dir/source-handoff.log")
+exec >>"$handoff_dir/source-handoff.log" 2>&1
 install -m 600 "$PROJECT_ROOT/kiwoom.rest.execution.env" "$handoff_dir/kiwoom.rest.execution.env"
 install -m 600 "$authority_env_path" "$handoff_dir/kiwoom.rest.execution.allowlist.env"
 if [[ "$ADOPT_DURABLE_BUY_BRAKE" -eq 1 ]]; then
@@ -1027,8 +1031,22 @@ source_marker_runtime_is_safe_to_clear() {
     && grep -Fxq "target_commit=$target_commit" "$prebuild_tag_restore_marker"
 }
 
+source_runtime_commit_is_recorded() {
+  [[ -f "$prebuild_tag_restore_marker" && ! -L "$prebuild_tag_restore_marker" \
+    && "$(stat -c '%U' "$prebuild_tag_restore_marker")" == "$(id -un)" ]] \
+    && grep -Fxq 'status=source_runtime_committed' "$prebuild_tag_restore_marker" \
+    && grep -Fxq "token=$token" "$prebuild_tag_restore_marker" \
+    && grep -Fxq "previous_commit=$current_commit" "$prebuild_tag_restore_marker" \
+    && grep -Fxq "target_commit=$target_commit" "$prebuild_tag_restore_marker"
+}
+
 restore_handoff() {
   exit_code=$?
+  # The existing transition marker is the durable commit boundary. A child
+  # interrupted after committing must never restore old source over new images.
+  if source_runtime_commit_is_recorded; then
+    child_deploy_completed=1
+  fi
   printf 'source_handoff_exit=%s child_completed=%s succeeded=%s\n' \
     "$exit_code" "$child_deploy_completed" "$handoff_succeeded" \
     >>"$handoff_dir/result.log" || true
@@ -1112,7 +1130,7 @@ fi
 child_deploy_completed=1
 
 [[ "$(git rev-parse HEAD)" == "$target_commit" ]]
-[[ ! -e "$prebuild_tag_restore_marker" ]]
+source_runtime_commit_is_recorded
 for service in public-api trading-api morning-pipeline trading-scheduler; do
   container="$(docker compose ps -q "$service")"
   revision="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")"
@@ -1175,6 +1193,8 @@ fi
 deployment_backup="$(cat -- "$handoff_dir/deploy-backup.path")"
 python3 scripts/retire_public_research_service.py finalize \
   --project-root "$PROJECT_ROOT" --backup "$deployment_backup"
+source_runtime_commit_is_recorded
+rm -- "$prebuild_tag_restore_marker"
 # Each immutable source bundle arrives as a separate pack. Compact duplicate
 # reachable objects while the source/deploy/runtime locks are still held so
 # repeated handoffs cannot recreate multi-gigabyte Git pack accumulation.

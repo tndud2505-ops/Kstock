@@ -1,5 +1,25 @@
 # KIWOM AI Context
 
+## October 13 continuation — source completion and caller-pipe recovery
+
+The user cancelled shutdown. Overnight A026 publication actually succeeded at
+23:58:01 and all four healthy A026 containers share the persistent3397MiB parent,
+with no new OOM/kill or automatic restart. Source handoff nevertheless exited141
+before its in-memory child-complete flag, restoring host d8 while retaining A026
+runtime and deployment fences. Today's SELL stops were rejected by that global
+pause; the long-term09:01–09:10 owner also missed its window.
+Bounded recovery verified fresh equal account/holdings/pending/journal receipts,
+restored host source and two env pins to A026 without recreating containers or
+republishing, and archived the exact source marker. Guarded release is separately
+audited. Actual SELL054050 filled49 at10:30:15;10:31 other orders were still
+reconciling. BUY risk-off cap0 is a strategy gate and is not overridden.
+Production industry menu/search both189 and ESTEC's saved-link mismatch display
+were verified in the browser. New deployment code protects operational logs from
+caller-pipe loss and reuses the existing marker for an audited runtime commit;
+later cleanup cannot restore old source over that committed runtime. See today's
+daily history and source-completion receipts; do not confuse A026 recovery with
+deployment of this subsequent code. No USED PICK changes or forced orders.
+
 ## October 12 full AWS rollout and pool — approved, receipt pending
 
 The user superseded the morning-pipeline exclusion and explicitly approved all
