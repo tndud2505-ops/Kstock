@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-10-11 KST
+Last updated: 2026-10-13 KST
 
 ## Short-sale absence policy (October10)
 
@@ -1363,13 +1363,45 @@ Activated with explicit operator approval on 2026-07-23.
   were outside their required windows and must be verified at the next
   08:20/08:40/09:01 sequence.
 
-## Shared-host memory pool preparation — October 12, NOT applied
+## Shared-host memory pool — applied October 13
 
-The user's current authorization covers read-only host inspection, local prepared
-configuration and preflight. It does not authorize slice installation, container
-recreation, trading restart, BUY fence mutation or any USED PICK service/DB change.
-The reviewed candidate is isolated on `codex/memory-pool-preparation-20261012`.
-Do not treat these local source changes as a deployed memory policy.
+At the October 13 12:44 KST readback, all four services ran deployed revision
+`2ee507f9b73529db71d1e411ae967164faa32137` under `/kstock.slice`, whose actual
+`memory.max` was 3562012672 bytes (3397 MiB). The guarded full handoff completed
+at 12:42:53 with exit 0 and `source_handoff=ok`. All four were healthy with
+restart count 0; parent OOM/kill counters were 0. This is timestamped deployment
+evidence, not an assertion of ongoing zero failures. USED PICK was unchanged.
+
+Each child ceiling equals the project budget, so unused capacity is shared
+under the aggregate parent. Public/trading APIs have OOM score -500, scheduler
+-250 and morning analysis +500; preference does not guarantee uninterrupted
+trading. Both the checkout `.env` and external `runtime.env` select this order:
+
+1. `/home/ubuntu/Kstock/compose.yaml`
+2. `/home/ubuntu/.config/kstock/public-source.compose.json`
+3. `/home/ubuntu/.config/kstock/recovery-memory-preserve.compose.json`
+4. `/home/ubuntu/.config/kstock/memory-pool.compose.json`
+
+The installed `kstock-public-pipeline.service.d/memory-pool.conf` boot drop-in
+requires `kstock.slice` and runs `scripts/kstock_memory_pool.py --require-pool`.
+Keep the existing guarded source handoff for future transitions; standalone
+Compose or a manual checkout bypasses source/account/rollback safeguards.
+The deployed handoff retains its protected logs and the runtime-commit marker
+so caller-pipe loss or optional late cleanup cannot restore old source over a
+committed runtime. Completion still requires actual handoff/runtime receipts.
+
+Final evidence is recorded in [October 13 history](../daily_history/2026-10-13.md)
+and its retained raw receipts. The rollback backup is
+`/home/ubuntu/kstock-deploy-backups/deploy-20261013T033437Z`. Documentation-only
+follow-ups may be newer than this verified runtime revision; do not manufacture
+a new deployment receipt or restart trading merely to record an existing result.
+
+### Historical baseline — October 12 preparation
+
+The initial scope allowed only inspection and preparation. It was later
+superseded by explicit approval for all four services and pool activation, then
+the actual rollout recorded above. The following measurements describe the
+pre-activation host, not its current caps or permission state.
 
 At16:53:39 KST the measured host MemTotal is8005632KiB, swap0. The rule is
 `floor((MemTotal_KiB / 1024 - 1024) / 2)` MiB per project; currently3397MiB.
@@ -1378,8 +1410,8 @@ statistics2501 and tunnel128MiB are active child ceilings; backup512MiB is
 configured in the inactive `used-market-backup-storage.service`. Their ceilings
 overlap; the parent controls their sum. USED PICK was not changed.
 
-Kstock's implicit `kstock.slice` has no unit file/control group, is inactive and
-reports MemoryMax=infinity. All four containers remain under `/system.slice`:
+At that baseline, Kstock's implicit `kstock.slice` had no unit/control group
+and reported MemoryMax=infinity. All four containers were under `/system.slice`:
 public640, trading849, publisher1483MiB; scheduler's actual cap is8GiB. The
 small old scheduler425MiB ceiling caused the10:44 OOM and must not be restored.
 Additional kernel-confirmed cgroup OOMs affected tradingAPI14:37 and Chrome
@@ -1426,7 +1458,11 @@ installation for a requested pool is refused without the inherited deploy lock.
 Public-only source promotion preserves actual installed parent/OOM settings along
 with limits, and rejects resource overlays that change unrelated authority fields.
 
-Future approved activation uses the existing full private source-handoff lane:
+### Guarded rollout and recovery procedure
+
+Subsequent resource transitions use the existing full private source-handoff lane.
+Measure and capture their real before-state; the initial 8 GiB scheduler cap
+below is historical, not a default rollback target. For initial pool activation:
 
 1. Re-measure host budget and inspect current Compose labels/config hashes.
    Preserve `/home/ubuntu/Kstock/compose.yaml`, the external public-source override
@@ -1456,6 +1492,8 @@ Future approved activation uses the existing full private source-handoff lane:
    files, so an incoming process override cannot switch the inspection target.
    Do not improvise defaults.
 
+### Historical preparation checks — October 12
+
 Preflight passed: actual AWS Compose merge with proposed override on stdin;
 existing config hashes unchanged; planned four3397MiB/zero-swap fields and
 priorities match. The Linux read-only probe reports requested=false and does not
@@ -1467,7 +1505,7 @@ activation was attempted. Raw evidence is under
 `C:\DeVelop\KIWOM_Data\operational-recovery\2026-10-12\memory-*.json`;
 use explicit before/after receipts during future execution.
 
-### Subsequent full rollout authorization
+### Full rollout authorization recorded October 12
 
 The user explicitly authorized morning-pipeline plus the other three services
 on final main and aggregate3397MiB activation. The earlier recreation deferral
