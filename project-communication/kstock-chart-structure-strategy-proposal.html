@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KSTOCK · 차트 구조 전략 검토안</title>
+<style>
+:root{color-scheme:light;--ink:#182b30;--muted:#586b70;--line:#ced7d4;--accent:#13685c;--paper:#f7f8f4}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.75 system-ui,"Malgun Gothic",sans-serif}main{max-width:1080px;margin:auto;padding:48px 32px 72px}header{padding:30px 0 42px;border-bottom:2px solid var(--ink)}.eyebrow{font-size:13px;letter-spacing:.08em;color:var(--accent);font-weight:750}h1{font-size:clamp(30px,5vw,52px);line-height:1.25;letter-spacing:-.045em;max-width:850px;margin:22px 0}h2{font-size:27px;line-height:1.35;letter-spacing:-.025em;margin:0 0 18px}h3{font-size:19px;margin:0 0 8px}p{margin:0 0 16px}.lead{font-size:20px;max-width:850px}.muted,small{color:var(--muted)}nav{display:flex;gap:24px;flex-wrap:wrap;margin-top:24px}a{color:var(--accent);text-underline-offset:4px}section{padding:40px 0;border-bottom:1px solid var(--line);scroll-margin-top:20px}.kicker{color:var(--accent);font-size:13px;display:block;margin-bottom:9px;font-weight:700}.two{display:grid;grid-template-columns:1fr 1fr;gap:36px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:660px;text-align:left}th,td{padding:15px 16px 15px 0;vertical-align:top;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--muted)}td:first-child{width:24%;font-weight:700}tr:last-child td{border-bottom:0}.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:28px 0 0;padding:0;list-style:none;counter-reset:step}.flow li{border-top:3px solid var(--accent);padding-top:14px}.flow b{display:block;font-size:17px}.flow span{color:var(--muted);font-size:14px}.demo{background:#edf1eb;padding:24px;margin:24px 0 16px}label{display:block;font-weight:650}input{width:100%;accent-color:var(--accent);margin:16px 0}output{font-variant-numeric:tabular-nums}.price{font-size:32px;font-weight:700;line-height:1.3}.state{border-top:1px solid #b9c8bc;padding-top:14px}.state p{margin:4px 0 0}.callout{border-left:3px solid var(--accent);padding-left:18px;margin:22px 0}ul{padding-left:21px}li{margin-bottom:8px}footer{padding-top:24px;font-size:13px;color:var(--muted)}:focus-visible{outline:3px solid #93662a;outline-offset:4px}@media(max-width:640px){main{padding:24px 20px 48px}header{padding:18px 0 30px}.lead{font-size:18px}section{padding:30px 0}.two{grid-template-columns:1fr;gap:20px}.flow{grid-template-columns:1fr 1fr}.demo{padding:18px}nav{gap:12px 20px}h2{font-size:24px}}
+</style>
+</head>
+<body><main>
+<header>
+<div class="eyebrow">KSTOCK / 전략 재구성 v0 / 2026.10.12</div>
+<h1>차트의 진입 근거를<br>손절과 이익 보호까지 연결합니다.</h1>
+<p class="lead">점수가 높은 종목 중에서, 지금 진입할 이유와 틀렸다고 인정할 가격이 함께 설명되는 거래를 고릅니다.</p>
+<p><strong>검토안 · 실거래 미적용.</strong> 독립 검증 프로그램과 과거 진입 19건의 구조 분석을 만들었습니다. 수익성은 아직 검증되지 않았습니다.</p>
+<nav aria-label="문서 목차"><a href="#families">진입 유형</a><a href="#protection">이익 보호 예시</a><a href="#evidence">확인한 근거</a><a href="#longterm">장기 위험 관리</a></nav>
+</header>
+<section id="why"><span class="kicker">01 / 바꾸려는 연결</span><h2>차트 점수는 쓰고 있지만, 매매 가격은 별도로 정해집니다.</h2>
+<div class="two"><div><h3>확인된 현재 동작</h3><p>차트 모양과 추세 분석은 추천 순위에 반영됩니다. 다만 매수 조건과 손절·목표는 별도 규칙이어서, 추천에 기여한 모양의 실패선이 그대로 전달되지 않습니다.</p><p class="muted">실제 반등형 15건 중 청산된 10건은 모두 손실이었습니다. 먼 1차 목표에 닿기 전에는 부분 익절 이후의 추적 보호가 켜지지 않는 구조도 확인했습니다.</p></div><div><h3>새 설계의 기준</h3><p>같은 차트 사건으로 매수 근거, 구조 실패선, 가까운 저항을 함께 정합니다. 점수는 이 조건을 만족한 후보 사이의 우선순위에 사용합니다.</p><p class="muted">기존 가중치 45 / 10 / 30 / 15는 비교 기준으로 유지합니다. 차트 이름만으로 매수하거나 반등형을 일괄 금지하지 않습니다.</p></div></div>
+<ol class="flow"><li><b>구조 확인</b><span>완료된 봉에서 확인한 사건</span></li><li><b>새 진입 계기</b><span>돌파·회복·새로운 재확인</span></li><li><b>위험과 공간</b><span>실패선부터 첫 저항까지</span></li><li><b>수량과 보호</b><span>위험 한도 안에서 계획</span></li></ol>
+</section>
+<section id="families"><span class="kicker">02 / 세 가지 진입 유형</span><h2>모양 이름보다 가격이 무엇을 확인했는지 봅니다.</h2>
+<div class="table-wrap" tabindex="0" aria-label="진입 유형 비교표, 좁은 화면에서는 가로 스크롤"><table><thead><tr><th>유형</th><th>진입 이유</th><th>틀렸다고 인정할 기준</th></tr></thead><tbody>
+<tr><td>추세 속 눌림·지지 회복</td><td>고점·저점이 올라가는 흐름에서 지지대를 확인하고 회복</td><td>확인된 반응 저점 또는 유지되어야 할 추세 저점 이탈</td></tr>
+<tr><td>저항 돌파·재확인</td><td>박스·삼각형 등의 위 경계 돌파, 또는 저항이 지지로 바뀐 뒤 새 반응</td><td>선택한 돌파 구조의 실패선 이탈</td></tr>
+<tr><td>바닥 구조 확인 후 전환</td><td>W·역머리어깨의 목선 확인, 또는 접촉·회복이 식별되는 지지 구조</td><td>두 번째 바닥·오른쪽 어깨·반응 저점 이탈</td></tr>
+</tbody></table></div>
+<p class="callout">낮은 가격에서 올랐다는 사실만으로 바닥 완성을 인정하지 않습니다. 상승 추세가 없는 지지 회복은 별도로 기록하고, 허용 여부와 비중을 비교 검증합니다.</p>
+<p>손절선이 멀면 수량을 줄이거나 진입을 보류합니다. 손익비를 좋게 보이려고 손절선을 임의로 당기거나 가까운 저항을 건너뛰지 않습니다.</p>
+</section>
+<section id="protection"><span class="kicker">03 / 목표와 보호를 분리</span><h2>먼 목표를 기다리는 중에도 이익을 보호하는 안입니다.</h2>
+<p>최초 체결가와 구조 손절선의 차이를 <strong>1R</strong>로 고정합니다. 1R 도달 후 비용을 고려한 본전 보호, 1.5R 부근 첫 부분 익절을 비교 후보로 둡니다. 이 수치는 아직 최적값이 아닙니다.</p>
+<div class="demo">
+<p class="muted">가상 예시 · 매수가 100 / 최초 손절 95 / 1R = 5 / 기존 1차 목표 120 / 왕복 비용 가정 0.2</p>
+<label for="peak">관측한 최고 가격을 바꿔 보세요: <output id="peak-value" for="peak">100.0</output></label>
+<input type="range" id="peak" min="100" max="119" step="0.5" value="100" aria-describedby="demo-note">
+<div class="two" aria-live="polite"><div class="state"><h3>현재 방식의 보호선</h3><div class="price">95.0</div><p class="muted">목표 120 도달 전, 부분 익절 전 보호 조건</p></div><div class="state"><h3>제안 보호선</h3><div class="price"><output id="stop-value">95.0</output></div><p id="protection-state">아직 1R에 도달하지 않았습니다.</p></div></div>
+</div>
+<p id="demo-note" class="muted">서로 다른 최고가 시나리오를 비교하는 설명용 계산입니다. 실제 운용에서는 이미 올린 보호선을 낮추지 않습니다. 일봉 안의 고가·저가 순서는 알 수 없으므로, 예시의 승격은 다음 관측부터 적용하며 해당 가격 체결을 보장하지 않습니다.</p>
+<p>남은 물량은 다음 저항·구조 목표와 위로만 움직이는 보호선으로 관리합니다. 추가매수나 계좌 동기화가 최초 위험 기준을 다시 쓰면 안 됩니다.</p>
+</section>
+<section id="evidence"><span class="kicker">04 / 실제 확인한 범위</span><h2>19건은 구조를 점검한 표본입니다.</h2>
+<div class="table-wrap" tabindex="0" aria-label="검증 결과 비교표"><table><thead><tr><th>확인 항목</th><th>관측 결과</th><th>해석의 한계</th></tr></thead><tbody>
+<tr><td>매수 전일까지의 차트</td><td>19건 각각 완료된 120봉 사용<br>매수일 이후 입력 없음</td><td>현재 저장된 과거 가격이며 당시 수정주가 버전 보관본은 아님</td></tr>
+<tr><td>상승 확인 모양</td><td>19건 중 6건<br>수익 거래인 신일제약·케이티알파는 해당 없음</td><td>W·삼각형 같은 모양을 필수조건으로 삼을 근거 부족</td></tr>
+<tr><td>새 가격 계획</td><td>3건 생성 / 16건 관찰<br>동일금속·신일제약·케이티알파</td><td>중복 구조는 대안일 뿐 별도 거래가 아님. 비용·새 촉발·수량·유동성 검사는 미연결</td></tr>
+<tr><td>독립 프로그램 검증</td><td>미래 정보 차단, 끝난 사건 제외, 가까운 저항 우선, 익절 전 보호 등</td><td>전체 계좌 수익률·미체결·놓친 거래를 재현한 결과가 아님</td></tr>
+</tbody></table></div>
+<p class="callout">다음 비교에서는 기존 진입을 유지하고 청산만 바꾸는 실험과, 진입부터 바꾸는 실험을 분리합니다. 비용·갭·미청산 평가를 포함해 별도 기간에서도 확인해야 합니다.</p>
+</section>
+<section id="longterm"><span class="kicker">05 / 장기 보유는 별도 위험 규칙</span><h2>정상 리밸런싱과 구조 위험 청산을 구분합니다.</h2>
+<ul><li><strong>자료 부족:</strong> 추가매수 보류와 재검토 사유입니다. 하락 증거로 바꾸지 않습니다.</li><li><strong>위험 경고:</strong> 새 배분을 제한하고 근거를 확인합니다. 경고나 점수 하락만으로 보유를 자동 매도하지 않습니다.</li><li><strong>가격 구조 훼손:</strong> 별도 위험 출구를 설계합니다. 승인 시 정상 리밸런싱의 최소 20세션 대기와 분리하되, 가격 확인과 주문 대사를 거칩니다.</li><li><strong>현재 보유:</strong> 원래 근거가 없는 종목에 손절선을 새로 지어내지 않습니다. 보유별 계획 확인이 먼저입니다.</li></ul>
+</section>
+<section id="delivery"><span class="kicker">06 / 구현 상태와 전환 조건</span><h2>현재 결과물은 설계와 독립 검증 도구입니다.</h2>
+<p>진입 구조 평가, 보호선 후보 계산, 19건 분석 산출물을 만들었습니다. 실제 주문·프로필·서버 배포는 변경하지 않았습니다.</p><p>실전 연결 전에는 최초 위험 보존, 재시작·부분체결·갭, 기존 보유 이관을 검증하고 실제 동작 변경을 확정해야 합니다. 복귀할 때도 이미 높아진 보호선을 낮추거나 모호한 주문을 재실행해서는 안 됩니다.</p>
+<p><a href="../docs/strategy_reviews/2026-10-12-chart-structure-redesign.md">전체 설계와 재현 명령</a> · <a href="../docs/strategy_reviews/2026-10-12-loss-autopsy.md">손실 분석 근거</a></p>
+</section>
+<footer>기준: 운영 소스 4a4603949554 · 저장 일봉 마지막 세션 2026-10-08 · 내부 규칙 계산 결과이며 AI가 이미지 인상만으로 붙인 분류가 아닙니다.</footer>
+</main><script>
+const peak=document.getElementById('peak');
+function update(){const value=Number(peak.value),protectedNow=value>=105;document.getElementById('peak-value').textContent=value.toFixed(1);document.getElementById('stop-value').textContent=protectedNow?'100.2':'95.0';document.getElementById('protection-state').textContent=protectedNow?(value>=107.5?'본전 보호 후보 + 첫 부분 익절 비교 구간입니다.':'1R 도달: 다음 관측부터 비용 포함 본전 보호 후보입니다.'):'아직 1R에 도달하지 않았습니다.';}
+peak.addEventListener('input',update);update();
+</script></body></html>
