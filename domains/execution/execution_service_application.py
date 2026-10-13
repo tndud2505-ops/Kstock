@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
 from domains.execution.broker_client_infra import (
@@ -100,7 +100,13 @@ class ExecutionService:
         order_store: OrderStore | None = None,
         state_store: AutoTradeStateStore | None = None,
         config: EngineConfig | None = None,
+        strategy_instance_id: str | None = None,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
+        if strategy_instance_id not in {None, "legacy", "chart-no-symmetric-v1"}:
+            raise ValueError("unknown strategy instance")
+        self._clock = clock or (lambda: datetime.now(_KST))
+        self.strategy_instance_id = strategy_instance_id
         self.position_service = position_service
         self.risk_service = risk_service
         self.broker = broker_client or BrokerClient()
@@ -218,7 +224,7 @@ class ExecutionService:
         return len(pending_new_codes)
 
     def _buy_count_today(self, *, code: str) -> int:
-        today = datetime.now(_KST).date().isoformat()
+        today = self._clock().date().isoformat()
         target = str(code or "").upper()
         count = 0
         for row in self._shortterm_orders(500):
@@ -234,7 +240,7 @@ class ExecutionService:
         return count
 
     def _buy_count_today_total(self) -> int:
-        today = datetime.now(_KST).date().isoformat()
+        today = self._clock().date().isoformat()
         count = 0
         for row in self._shortterm_orders(1000):
             if not str(row.get("ts", "")).startswith(today):
@@ -247,7 +253,7 @@ class ExecutionService:
         return count
 
     def _trade_count_today_total(self) -> int:
-        today = datetime.now(_KST).date().isoformat()
+        today = self._clock().date().isoformat()
         count = 0
         for row in self._shortterm_orders(1000):
             if not str(row.get("ts", "")).startswith(today):
@@ -261,7 +267,7 @@ class ExecutionService:
         return count
 
     def _consecutive_stop_loss_count(self) -> int:
-        today = datetime.now(_KST).date().isoformat()
+        today = self._clock().date().isoformat()
         count = 0
         seen_stop_events: set[str] = set()
         for row in reversed(self._shortterm_orders(1000)):
@@ -280,7 +286,7 @@ class ExecutionService:
         return count
 
     def _stop_loss_summary_today(self, *, now: datetime | None = None, recent_minutes: int = 45) -> dict[str, Any]:
-        current = (now or datetime.now(_KST)).astimezone(_KST)
+        current = (now or self._clock()).astimezone(_KST)
         today = current.date().isoformat()
         recent_cutoff = current - timedelta(minutes=max(1, int(recent_minutes)))
         seen_stop_events: set[str] = set()
@@ -650,7 +656,7 @@ class ExecutionService:
         }
 
     def _recent_sell_intent_block(self, *, code: str) -> dict[str, Any] | None:
-        cutoff = datetime.now(_KST) - timedelta(seconds=_SELL_INTENT_RETRY_SUPPRESSION_SEC)
+        cutoff = self._clock() - timedelta(seconds=_SELL_INTENT_RETRY_SUPPRESSION_SEC)
         target_code = str(code or "").upper()
         for row in reversed(self.order_store.list_recent(400)):
             if str(row.get("code") or "").upper() != target_code:
@@ -763,6 +769,8 @@ class ExecutionService:
             payload["metadata"] = identity_metadata
         if strategy_context:
             for key in (
+                "engine_id",
+                "scenario_id",
                 "strategy_scope",
                 "group_key",
                 "stop_loss",
@@ -798,7 +806,7 @@ class ExecutionService:
         self.order_store.add(payload)
 
     def _is_preclose_window(self, now: datetime | None) -> bool:
-        current = now or datetime.now(_KST)
+        current = now or self._clock()
         start = current.replace(
             hour=int(self.config.preclose_entry_start_hour),
             minute=int(self.config.preclose_entry_start_minute),
@@ -831,7 +839,7 @@ class ExecutionService:
         return True
 
     def _intraday_trailing_phase(self, now: datetime | None) -> str:
-        current = now or datetime.now(_KST)
+        current = now or self._clock()
         opening_end = current.replace(
             hour=int(self.config.opening_trailing_phase_end_hour),
             minute=int(self.config.opening_trailing_phase_end_minute),
@@ -1127,6 +1135,9 @@ class ExecutionService:
             available_cash = min(float(available_cash), remaining_capital)
             account_equity = planning_capital
         existing_position = self.position_service.get_position(candidate.code)
+        if (self.strategy_instance_id and existing_position is not None
+            and (existing_position.get("engine_id") or "legacy") != self.strategy_instance_id):
+            return {"ok": False, "reason": "strategy_owner_conflict"}
         top_up_context = self._existing_position_top_up_context(
             position=existing_position,
             current_price=float(current_price),
@@ -1515,10 +1526,17 @@ class ExecutionService:
                     if is_preclose_entry and preclose_decision_id
                     else (
                         f"rest-general-buy-{candidate.code}-"
-                        f"{int((now or datetime.now(_KST)).timestamp() * 1000000)}"
+                        f"{int((now or self._clock()).timestamp() * 1000000)}"
                     )
                 ),
             }
+        if self.strategy_instance_id:
+            if self.strategy_instance_id == "chart-no-symmetric-v1":
+                from domains.recommendation.chart_live_strategy import event_order_key
+                key = event_order_key(candidate)
+            else:
+                key = f"strategy/legacy/buy-{candidate.code}-{int((now or self._clock()).timestamp()*1000000)}"
+            broker_submit_kwargs["idempotency_key"] = key
         order = self.broker.place_buy(
             code=candidate.code,
             qty=qty,
@@ -1537,6 +1555,8 @@ class ExecutionService:
             "highest_price": float(current_price),
             "preclose_entry": is_preclose_entry,
         }
+        if self.strategy_instance_id:
+            strategy_context.update(engine_id=self.strategy_instance_id, scenario_id=getattr(candidate, "scenario_id", ""))
         if is_preclose_entry:
             strategy_context.update(
                 {
@@ -1654,6 +1674,8 @@ class ExecutionService:
             target_2=candidate.target_2,
             atr=getattr(candidate, "atr", None),
             trade_setup=getattr(candidate, "trade_setup", None),
+            **({"engine_id": self.strategy_instance_id, "scenario_id": getattr(candidate, "scenario_id", ""),
+                "strategy_scope": "shortterm"} if self.strategy_instance_id else {}),
         )
         self._record_order(
             action="BUY",
@@ -1696,7 +1718,7 @@ class ExecutionService:
         now: datetime | None = None,
     ) -> list[dict[str, Any]]:
         actions: list[dict[str, Any]] = []
-        current_time = (now or datetime.now(_KST)).astimezone(_KST)
+        current_time = (now or self._clock()).astimezone(_KST)
         if enforce_live_sell_window and self.broker.mode == "real":
             current_minute = current_time.hour * 60 + current_time.minute
             start_minute = (
@@ -1711,6 +1733,8 @@ class ExecutionService:
                 return actions
         positions = self._shortterm_positions()
         for pos in positions:
+            if self.strategy_instance_id and (pos.get("engine_id") or "legacy") != self.strategy_instance_id:
+                continue
             code = str(pos.get("code", "")).upper()
             if code not in current_price_by_code:
                 actions.append(
@@ -1895,6 +1919,9 @@ class ExecutionService:
         hoga: str | None = None,
         reprice_mode: str | None = None,
     ) -> None:
+        if self.strategy_instance_id and (pos.get("engine_id") or "legacy") != self.strategy_instance_id:
+            actions.append({"code": code, "ok": False, "reason": "strategy_owner_conflict"})
+            return
         avg_price = float(pos.get("avg_price") or 0.0)
         recent_intent_block = self._recent_sell_intent_block(code=code)
         if recent_intent_block is not None:
@@ -1927,6 +1954,8 @@ class ExecutionService:
             "max_adverse_excursion_pct": float(pos.get("max_adverse_excursion_pct") or 0.0),
             "target_1_status": str(pos.get("target_1_status") or ""),
         }
+        if self.strategy_instance_id:
+            sell_context["engine_id"] = self.strategy_instance_id
         explicit_scope = str(pos.get("strategy_scope") or "").strip().lower()
         if explicit_scope:
             sell_context["strategy_scope"] = explicit_scope
@@ -2090,4 +2119,4 @@ class ExecutionService:
         return self.order_store.list_recent(limit)
 
     def now_kst(self) -> str:
-        return datetime.now(_KST).isoformat(timespec="seconds")
+        return self._clock().isoformat(timespec="seconds")

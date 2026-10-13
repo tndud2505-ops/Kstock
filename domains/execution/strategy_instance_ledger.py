@@ -1,4 +1,4 @@
-"""Unconnected prototype for strategy ownership and order reservations.
+"""Strategy ownership and reservations used by the isolated paper coordinator.
 
 The caller owns BEGIN IMMEDIATE on the existing REST journal connection. A
 decision worker never opens this database and cannot select an account.
@@ -49,8 +49,12 @@ def initialize(connection: sqlite3.Connection) -> None:
 
 
 def _identity(row: Mapping[str, Any]) -> str:
-    metadata = row.get("metadata") or {}
-    return str(row.get("idempotency_key") or metadata.get("idempotency_key") or "")
+    identities = {str(source["idempotency_key"]) for source in
+                  (row, row.get("metadata") or {}, row.get("sync_metadata") or {})
+                  if source.get("idempotency_key")}
+    if len(identities) > 1:
+        raise ValueError("conflicting canonical order identities")
+    return next(iter(identities), "")
 
 
 def reconcile(
@@ -104,6 +108,7 @@ def reconcile(
             or not broker_no.isdigit() or int(broker_no) <= 0
             or not str(journal["broker_order_no"]).isdigit()
             or int(broker_no) != int(journal["broker_order_no"])
+            or row.get("broker_mode") != "real"
             or row.get("sync_source") not in {"ka10075", "ka10076"}):
             continue
         filled = number(row.get("filled_qty", 0))
@@ -116,8 +121,11 @@ def reconcile(
         expected_qty = reservation["baseline_qty"] + (filled if reservation["side"] == "buy" else -filled)
         if filled and number(live.get(reservation["code"], {}).get("qty", 0)) != expected_qty:
             continue
-        terminal = str(row.get("status") or "").upper() in TERMINAL
-        if row.get("status") == "FILLED" and (filled != reservation["qty"] or remaining != 0):
+        status = str(row.get("status") or "").upper()
+        terminal = status in TERMINAL
+        if not terminal and filled + remaining != reservation["qty"]:
+            raise ValueError("nonterminal broker quantities do not reconcile")
+        if status == "FILLED" and (filled != reservation["qty"] or remaining != 0):
             raise ValueError("inconsistent terminal fill quantities")
         if terminal and not row.get("terminal_reconciled_at"):
             continue
@@ -150,6 +158,8 @@ def admit(
     if intent.account_no != account:
         raise ValueError("intent account mismatch")
     owner = strategy_from_key(intent.idempotency_key)
+    if owner != LEGACY and registry is None:
+        raise ValueError("strategy registry required")
     if registry is not None:
         instances = [r for r in registry.get("instances", []) if r.get("id") == owner]
         if registry.get("enabled") is not True or len(instances) != 1:
@@ -181,16 +191,19 @@ def admit(
             raise ValueError("broker open order identity mismatch")
     if code in claims and claims[code] != owner:
         raise ValueError("strategy_owner_conflict")
-    if side.startswith("cancel_"):
+    if side in {"cancel_buy", "cancel_sell"}:
         # Cancellation ownership is bound to the original canonical intent.
         if not str(intent.order_no).isdigit() or int(intent.order_no) <= 0:
             raise ValueError("invalid cancellation identity")
-        rows = connection.execute("""SELECT j.idempotency_key FROM rest_pilot_order_intents j
+        rows = connection.execute("""SELECT j.idempotency_key, r.side FROM rest_pilot_order_intents j
             JOIN strategy_cash_reservations r ON r.intent_key=j.idempotency_key
             WHERE CAST(j.broker_order_no AS INTEGER)=? AND r.code=? AND r.closed=0""",
             (int(intent.order_no), code)).fetchall()
-        if len(rows) != 1 or strategy_from_key(rows[0][0]) != owner:
+        if len(rows) != 1 or strategy_from_key(rows[0][0]) != owner or rows[0][1] != side.removeprefix("cancel_"):
             raise ValueError("cancellation owner mismatch")
+        working = [r for r in state["open_orders"] if int(r["order_no"]) == int(intent.order_no)]
+        if len(working) != 1 or number(working[0].get("remaining_qty")) < intent.qty:
+            raise ValueError("cancellation requires current working quantity")
         return {"owner": owner}
     if side not in {"buy", "sell"}:
         raise ValueError("invalid strategy side")
@@ -206,7 +219,7 @@ def admit(
         if own is None or (own["owner"], own["code"], own["side"], own["qty"], own["price"]) != (owner, code, side, intent.qty, intent.price):
             raise ValueError("own strategy reservation missing or mismatched")
     if side == "sell":
-        if claims.get(code) != owner or number(live.get(code, {}).get("sellable_qty", 0)) < intent.qty:
+        if claims.get(code) != owner or min(number(live.get(code, {}).get("sellable_qty", 0)), number(live.get(code, {}).get("qty", 0))) < intent.qty:
             raise ValueError("strategy_sell_quantity_or_owner")
         if not existing_reservation:
             connection.execute("INSERT INTO strategy_cash_reservations VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'sell', ?)",

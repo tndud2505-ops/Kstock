@@ -120,7 +120,7 @@ def watch_candidates(payload):
                                        -float(r["chart_signal"].get("turnover",0)),r["code"]))
 
 
-def entry_candidate(row, price, now: datetime):
+def entry_candidate(row, price, now: datetime, *, entry_start_minute=9*60+1):
     """First opening minutes use a real quote and a limit order, not a fake open fill.
 
     This is a separately versioned live adaptation. Existing account risk and
@@ -128,7 +128,7 @@ def entry_candidate(row, price, now: datetime):
     """
     current = now.astimezone(KST)
     minute = current.hour*60+current.minute
-    if not 9*60+1 <= minute < 9*60+5:
+    if not entry_start_minute <= minute < entry_start_minute+4:
         return None, "chart_opening_window_closed"
     if current.strftime("%Y%m%d") != latest_completed_session_date(current.replace(hour=15,minute=30)):
         return None, "not_trading_session"

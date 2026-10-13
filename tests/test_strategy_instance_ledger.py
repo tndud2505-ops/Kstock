@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from domains.execution.strategy_instance_ledger import CHART, admit, initialize, reconcile
 
 ACCOUNT = "1234567890"
+REGISTRY = {"enabled": True, "instances": [{"id": s, "new_buys": True} for s in ("legacy", CHART)]}
 
 
 class StrategyLedgerTests(unittest.TestCase):
@@ -32,7 +33,7 @@ class StrategyLedgerTests(unittest.TestCase):
         return SimpleNamespace(account_no=ACCOUNT, code=code, side=side, qty=qty,
                                price=price, order_no="", idempotency_key=key)
 
-    def reserve(self, intent, cash=1000, holdings=None, orders=None, cap=50000000, open_orders=None, registry=None):
+    def reserve(self, intent, cash=1000, holdings=None, orders=None, cap=50000000, open_orders=None, registry=REGISTRY):
         c = self.connect()
         try:
             c.execute("BEGIN IMMEDIATE")
@@ -103,7 +104,7 @@ class StrategyLedgerTests(unittest.TestCase):
         self.reserve(intent)
         order = {"idempotency_key": intent.idempotency_key, "account_no": ACCOUNT,
                  "code": "005930", "action": "BUY", "order_qty": 1, "order_no": "42",
-                 "sync_source": "ka10076", "filled_qty": 0, "remaining_qty": 0, "status": "REJECTED"}
+                 "broker_mode": "real", "sync_source": "ka10076", "filled_qty": 0, "remaining_qty": 0, "status": "REJECTED"}
         with closing(self.connect()) as c:
             c.execute("UPDATE rest_pilot_order_intents SET status='SUBMITTED', broker_order_no='42'")
             reconcile(c, account=ACCOUNT, holdings=[], orders=[order])
@@ -127,7 +128,7 @@ class StrategyLedgerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "mismatched"):
                 admit(c, intent=intent, account=ACCOUNT,
                       state={"holdings": [], "overview": {"orderable_cash": 1000}, "open_orders": []},
-                      orders=[], planning_capital=50000000, existing_reservation=True)
+                      orders=[], planning_capital=50000000, existing_reservation=True, registry=REGISTRY)
             c.rollback()
 
     def test_restart_and_unknown_submit_keep_cash_reserved(self):
@@ -142,7 +143,7 @@ class StrategyLedgerTests(unittest.TestCase):
             c.execute("BEGIN IMMEDIATE")
             result = admit(c, intent=intent, account=ACCOUNT,
                            state={"holdings": [], "overview": {"orderable_cash": 100}, "open_orders": []},
-                           orders=[], planning_capital=50000000, existing_reservation=True)
+                           orders=[], planning_capital=50000000, existing_reservation=True, registry=REGISTRY)
             self.assertEqual(result["reserved_cash"], 100)
             c.commit()
 
@@ -151,7 +152,7 @@ class StrategyLedgerTests(unittest.TestCase):
         self.reserve(intent)
         order = {"idempotency_key": intent.idempotency_key, "account_no": ACCOUNT,
                  "code": "005930", "action": "BUY", "order_qty": 4, "order_no": "42",
-                 "sync_source": "ka10075", "filled_qty": 1, "remaining_qty": 3, "status": "PARTIAL"}
+                 "broker_mode": "real", "sync_source": "ka10075", "filled_qty": 1, "remaining_qty": 3, "status": "PARTIAL"}
         with closing(self.connect()) as c:
             c.execute("UPDATE rest_pilot_order_intents SET status='SUBMITTED', broker_order_no='42'")
             reconcile(c, account=ACCOUNT, holdings=[], orders=[order])
@@ -160,6 +161,12 @@ class StrategyLedgerTests(unittest.TestCase):
             reconcile(c, account=ACCOUNT, holdings=holdings, orders=[order])
             self.assertEqual(c.execute("SELECT remaining_qty FROM strategy_cash_reservations").fetchone()[0], 3)
             self.assertEqual(c.execute("SELECT owner FROM strategy_symbol_owners").fetchone()[0], CHART)
+            order["remaining_qty"] = 0
+            with self.assertRaisesRegex(ValueError, "nonterminal"):
+                reconcile(c, account=ACCOUNT, holdings=holdings, orders=[order])
+            order["status"] = "filled"
+            with self.assertRaisesRegex(ValueError, "terminal fill"):
+                reconcile(c, account=ACCOUNT, holdings=holdings, orders=[order])
 
     def test_account_mismatch_and_unknown_strategy_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "unknown strategy"):
@@ -178,7 +185,7 @@ class StrategyLedgerTests(unittest.TestCase):
                 self.reserve(intent, holdings=holdings)
                 order = {"idempotency_key": intent.idempotency_key, "account_no": ACCOUNT,
                          "code": code, "action": side.upper(), "order_qty": 2, "order_no": "42",
-                         "sync_source": "ka10076", "filled_qty": 2, "remaining_qty": 0,
+                         "broker_mode": "real", "sync_source": "ka10076", "filled_qty": 2, "remaining_qty": 0,
                          "status": "FILLED", "terminal_reconciled_at": "2026-10-13T15:31:00+09:00"}
                 with closing(self.connect()) as c:
                     c.execute("UPDATE rest_pilot_order_intents SET status='SUBMITTED', broker_order_no='42' WHERE idempotency_key=?", (intent.idempotency_key,))
@@ -195,6 +202,28 @@ class StrategyLedgerTests(unittest.TestCase):
                 admit(c, intent=self.intent(), account=ACCOUNT, orders=[], planning_capital=50000000,
                       state={"holdings": [], "overview": {"orderable_cash": 1000}})
             c.rollback()
+
+    def test_chart_requires_explicit_registry(self):
+        with self.assertRaisesRegex(ValueError, "registry required"):
+            self.reserve(self.intent(CHART), registry=None)
+
+    def test_cancel_binds_owner_side_and_current_remaining_quantity(self):
+        self.reserve(self.intent(CHART, qty=4))
+        with closing(self.connect()) as c:
+            c.execute("UPDATE rest_pilot_order_intents SET status='SUBMITTED',broker_order_no='42'")
+        working = [{"order_no": "42", "account_no": ACCOUNT, "code": "005930", "action": "BUY", "order_qty": 4, "remaining_qty": 4}]
+        cancel = self.intent(CHART, side="cancel_sell", qty=1, suffix="cancel")
+        cancel.order_no = "42"
+        with self.assertRaisesRegex(ValueError, "owner mismatch"):
+            self.reserve(cancel, open_orders=working)
+        cancel.side = "cancel_buy"
+        with self.assertRaisesRegex(ValueError, "current working quantity"):
+            self.reserve(cancel)
+        cancel.qty = 5
+        with self.assertRaisesRegex(ValueError, "current working quantity"):
+            self.reserve(cancel, open_orders=working)
+        cancel.qty = 4
+        self.assertEqual(self.reserve(cancel, open_orders=working)["owner"], CHART)
 
     def test_canonical_insert_failure_rolls_back_reservation(self):
         intent = self.intent(CHART)

@@ -18,9 +18,10 @@ account ceiling and actual cash/risk checks; this is not KRW100m cash. Existing
 positions stay legacy-owned. Separate decision workers still need a single
 account execution authority and exclusive symbol ownership through reconciliation.
 
-Main contains a **disabled, unconnected prototype**, not a second
-live strategy. No production factory hooks or Compose changes were retained and
-no live activation/deployment is claimed. See
+Main connects both strategies to the existing execution engine in an isolated
+**synthetic paper account**. The live registry remains disabled and production
+factories do not use these hooks. A separate three-container Docker rehearsal
+has no credentials or network; it is not a second live strategy. See
 [preparation and gaps](docs/strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
 
 ## October 13 chart research integration

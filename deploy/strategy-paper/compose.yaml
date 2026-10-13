@@ -1,0 +1,39 @@
+# Explicit synthetic-only lane. No broker env files, ports, or host runtime paths.
+x-paper: &paper
+  image: ${STRATEGY_PAPER_IMAGE:?An existing locally built image is required}
+  pull_policy: never
+  network_mode: none
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 512m
+  cpus: 0.5
+  pids_limit: 64
+  tmpfs: [/tmp:rw,noexec,nosuid,size=64m]
+  restart: "no"
+  environment:
+    KIWOOM_REST_TRADING_LIVE_ORDERS: "0"
+    KIWOM_LINUX_AUTOTRADE_ENABLED: "0"
+    KIWOM_LINUX_AUTOTRADE_CONFIRM_LIVE: "0"
+services:
+  legacy-decision:
+    <<: *paper
+    command: [python, scripts/run_strategy_engine_rehearsal.py, legacy, --input, /input/fixture.json, --output, /output]
+    volumes:
+      - ${STRATEGY_PAPER_ROOT:?}/input:/input:ro
+      - ${STRATEGY_PAPER_ROOT:?}/legacy:/output:rw
+  chart-decision:
+    <<: *paper
+    command: [python, scripts/run_strategy_engine_rehearsal.py, chart, --input, /input/fixture.json, --output, /output]
+    volumes:
+      - ${STRATEGY_PAPER_ROOT:?}/input:/input:ro
+      - ${STRATEGY_PAPER_ROOT:?}/chart:/output:rw
+  paper-executor:
+    <<: *paper
+    command: [python, scripts/run_strategy_engine_rehearsal.py, executor, --input, /input/fixture.json, --output, /output, --legacy, /legacy, --chart, /chart]
+    volumes:
+      - ${STRATEGY_PAPER_ROOT:?}/input:/input:ro
+      - ${STRATEGY_PAPER_ROOT:?}/legacy:/legacy:ro
+      - ${STRATEGY_PAPER_ROOT:?}/chart:/chart:ro
+      - ${STRATEGY_PAPER_ROOT:?}/executor:/output:rw

@@ -29,4 +29,5 @@ docker compose run --rm --no-deps \
   tests.test_linux_autotrade_scheduler \
   tests.test_linux_pipeline_health \
   tests.test_strategy_instance_ledger \
+  tests.test_strategy_paper_engine \
   tests.test_chart_live_strategy

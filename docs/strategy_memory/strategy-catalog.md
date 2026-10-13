@@ -6,8 +6,12 @@ The user requested real trading on the same account and then replaced 50:50
 allocation with identical KRW50m planning bases. Additional funding becomes
 available only after broker synchronization; preserve the shared account ceiling
 and loss/data-readiness brakes. Existing holdings remain legacy-owned. Current
-code is a disabled, unconnected decision/reservation prototype, not an activated
-second strategy. See [preparation and remaining integration](../strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
+code connects both strategies through the existing engine only in an isolated
+synthetic paper account. Separate worker containers and one paper executor are
+defined in `deploy/strategy-paper`; the production registry/factory remain
+unconnected. This is not an activated second strategy. The paper adapter enters
+in the first four minutes of the shared risk window, so it is not the earlier
+next-open backtest. See [integration and remaining limits](../strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
 This supersedes the earlier separate-account review request below, not the
 historical research results or deployment receipts.
 

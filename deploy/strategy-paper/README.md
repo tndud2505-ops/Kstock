@@ -1,0 +1,55 @@
+# Synthetic strategy engine deployment
+
+This is an isolated, one-shot **paper integration rehearsal**, not an operating
+live strategy. Two separate decision containers publish synthetic candidate
+envelopes; one paper account executor runs both through the existing
+`ExecutionService`, shared risk gates, and atomic owner/cash ledger. It has no
+broker transport, credentials, network, scheduler, or real-market input.
+
+Both strategies retain a KRW50m planning basis. The account ceiling remains
+KRW50m; actual available cash, existing shared daily/rolling buy budgets and risk
+limits still bind. They are not two independent pools of money. Existing holdings
+belong to legacy; another strategy cannot buy or sell that symbol. The SQLite
+transaction atomically commits the event identity, owner, cash, and immediate
+paper fill. The JSON position/order stores are recoverable projections. The reused
+journal's `SUBMITTED` is an admission state; `paper_fills` records the actual fake
+fill. It must never be interpreted as a real broker receipt.
+
+The chart adapter uses the shared risk window's first four minutes (currently
+09:15–09:18 KST), not the research backtest's next open. Families without shared
+engine targets remain rejected. Chart stops, partial exits and the 20 completed
+exchange-session exit run in the paper adapter. The proof does not establish a
+profitable strategy or model real pending orders, partial broker fills, fees,
+slippage, market impact, or broker reconciliation.
+
+## Run and evidence
+
+The existing manual **Linux Docker smoke** workflow builds the image and runs
+`scripts/run_strategy_paper_docker.py`. Its `strategy-paper-evidence` artifact
+contains the source commit/image ID, complete pre/post inspect, container logs,
+worker outputs, private synthetic account state and final report. Local Linux
+Docker usage with an already built, revision-labelled image:
+
+```sh
+python3 scripts/run_strategy_paper_docker.py --image IMAGE_ID --source-commit COMMIT --output /tmp/NEW-PAPER-RUN
+```
+
+The runner refuses an existing output root, freezes the image ID, creates a unique
+Compose project and inspects isolation before starting any container. Each worker
+can write only its own output; the executor reads those outputs and writes only
+its private account directory. All containers use non-root, read-only rootfs,
+no network, dropped capabilities, 512MiB/0.5CPU limits and no injected secrets.
+Completed containers remain exited for inspection. This Compose file never
+recreates the operating stack. Recovery is to stop/remove only the exact private
+project from `receipt.json`; retain its evidence until review is complete.
+
+The synthetic fixture adds a KRW100k per-order test cap so both engines can
+exercise their buy/exit paths within the unchanged shared daily budget. This
+fixture cap is not an operating strategy allocation. Legacy worker input is a
+representative frozen candidate, chart worker input is a frozen non-symmetric
+signal; these workers do not run the complete production selection pipeline.
+
+Live same-account arbitration remains unconnected. The production factory and
+checked-in strategy registry stay disabled for the new strategy. Broker pending
+order/cancel reconciliation, unknown-submit recovery, real quote ingestion and
+operational activation have not been established by this rehearsal.

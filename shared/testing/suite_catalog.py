@@ -65,6 +65,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_runtime_risk_execution_application",
         "test_run_chart_validation",
         "test_strategy_instance_ledger",
+        "test_strategy_paper_engine",
         "test_chart_live_strategy",
         "test_symbol_exclusion_policy",
         "test_today_real_trade_check",

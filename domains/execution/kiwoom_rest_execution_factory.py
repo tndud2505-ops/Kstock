@@ -527,6 +527,7 @@ class RestLivePilotOrderJournal:
         payload: Mapping[str, Any],
         authorization: _PendingAuthorization,
         now: datetime,
+        on_reserved: Callable[[sqlite3.Connection], None] | None = None,
     ) -> bool:
         normalized_key = _text(key)
         if not normalized_key or _text(payload.get("authorization_id")) != authorization.authorization_id:
@@ -555,6 +556,8 @@ class RestLivePilotOrderJournal:
                     timestamp,
                 ),
             )
+            if on_reserved is not None:
+                on_reserved(connection)
             connection.commit()
             return True
         except sqlite3.IntegrityError:
