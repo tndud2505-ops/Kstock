@@ -19,7 +19,10 @@ def _static_tree(root: Path) -> None:
     import hashlib
 
     fingerprint = hashlib.sha256("\n".join(codes).encode("ascii")).hexdigest()
-    _write_json(root / "scan-snapshot.json", {"rows": [{"code": code} for code in codes]})
+    _write_json(root / "scan-snapshot.json", {
+        "snapshot": {"scanned_at": "2026-07-31T16:00:00+09:00"},
+        "rows": [{"code": code} for code in codes],
+    })
     _write_json(
         root / "anomaly-summary.json",
         {
@@ -370,3 +373,30 @@ def test_static_release_receipt_rejects_artifact_over_public_limit(
 
     with pytest.raises(RuntimeError, match="per-file limit"):
         write_receipt(source, receipt)
+
+
+@pytest.mark.parametrize("size", [24 * 1024 * 1024 + 1, 25 * 1024 * 1024, 25 * 1024 * 1024 + 1])
+def test_public_download_and_receipt_share_pages_actual_file_boundary(tmp_path: Path, size: int) -> None:
+    import hashlib
+    from scripts.verify_public_data_quality import QualityError, _validate_artifact_descriptor
+
+    source = tmp_path / "source"
+    _static_tree(source)
+    path = source / "longterm-evidence.json"
+    prefix, suffix = b'{"note":"', b'"}\n'
+    content = prefix + b"x" * (size - len(prefix) - len(suffix)) + suffix
+    path.write_bytes(content)
+    descriptor = {"path": "data/longterm-evidence.json", "bytes": size,
+                  "sha256": hashlib.sha256(content).hexdigest()}
+    if size <= 25 * 1024 * 1024:
+        assert _validate_artifact_descriptor(source, descriptor) == path
+        write_receipt(source, tmp_path / "receipt.json")
+        # A legal size still requires the exact sealed content.
+        descriptor["sha256"] = "0" * 64
+        with pytest.raises(QualityError, match="SHA-256 mismatch"):
+            _validate_artifact_descriptor(source, descriptor)
+    else:
+        with pytest.raises(QualityError, match="per-file limit"):
+            _validate_artifact_descriptor(source, descriptor)
+        with pytest.raises(RuntimeError, match="per-file limit"):
+            write_receipt(source, tmp_path / "receipt.json")

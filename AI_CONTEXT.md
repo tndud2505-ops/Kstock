@@ -1,6 +1,30 @@
 # KIWOM AI Context
 
-## October 13 current recovery — deployed52db; partial-scan repair under review
+## October 13 current recovery — deployed e884; current-day site published
+
+Full e884224b9de0954fd27b5c3f3daf4327d1ab6e67 handoff actually finished12:15:15
+KST, exit0 and source_handoff=ok. Primary readback confirms all four exact healthy
+revisions, restart0, persistent shared3397MiB, OOM/kill0 and no deployment brakes.
+The partial writer now uses a separate file and BUY freshness uses row time.
+At12:20:43 the protected, complete11:10:47 morning snapshot was restored byte for
+byte after verifying idle writers; displaced mixed bytes are retained for recovery.
+
+The single morning publication finished12:01:57: 8e8a4906.kiwom-public-web.pages.dev,
+both domains and28 assets verified. Its sealed data hash is c9947c85704d74713594dbc0377e4184e1f7dc21824d1c0f4816b8e0b5bbae77.
+Production renders October13 refresh,1976 accepted stocks and other menu/search189.
+Seven stocks were quarantined for old candles; the broker returned zero daily
+rows and their raw caches contain no newer candles. Suspension is unconfirmed.
+Do not invent dates/prices or weaken that freshness check.
+
+Local bundle sync exposed a separate incorrect24MiB file limit: today's valid
+25,251,202-byte chart analysis fits the official Cloudflare25MiB allowance.
+Both receipt and data validation now use25MiB, retaining hashes and oversize
+rejection. Focused tests23 passed/1 existing skip; deployment of this small
+follow-up still requires its own actual receipt. Local sync remains in progress.
+PC shutdown is cancelled; USED PICK is unchanged. No forced orders or strategy
+relaxation. Long-term resumes at its existing next owner window, not a late BUY.
+
+## October 13 earlier recovery — deployed52db; partial-scan repair under review
 
 Computer shutdown is cancelled. Actual full52db handoff finished10:45:05 with
 exit0/source_handoff=ok/all-scope live audit OK. All four exact revisions are

@@ -18,7 +18,8 @@ from scripts.public_partial_release_policy import PartialReleaseBlocked, assess_
 
 ROOT = Path(__file__).resolve().parents[1]
 RECEIPT_VERSION = "public-static-release-v2"
-PUBLIC_ARTIFACT_MAX_BYTES = 24 * 1024 * 1024
+# https://developers.cloudflare.com/pages/platform/limits/#file-size
+PUBLIC_ARTIFACT_MAX_BYTES = 25 * 1024 * 1024
 ROOT_DATA_FILES = {
     "anomaly-summary.json",
     "longterm-evidence.json",

@@ -49,7 +49,8 @@ SUPPORTED_ANOMALY_HISTORY_MODES = {
     "unavailable_not_scored",
     "derived_unverified_scored",
 }
-PUBLIC_ARTIFACT_MAX_BYTES = 24 * 1024 * 1024
+# https://developers.cloudflare.com/pages/platform/limits/#file-size
+PUBLIC_ARTIFACT_MAX_BYTES = 25 * 1024 * 1024
 ANOMALY_V3_PROJECTED_FIELDS = (
     "anomaly_risk_score",
     "anomaly_risk_coverage_ratio",
