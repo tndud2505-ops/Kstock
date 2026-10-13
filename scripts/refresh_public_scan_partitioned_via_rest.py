@@ -32,17 +32,13 @@ from scripts.build_partitioned_shortterm_feature_tape import (  # noqa: E402
 )
 from scripts.refresh_public_scan_via_rest import validate_snapshot  # noqa: E402
 from scripts.public_scan_snapshot_release import (  # noqa: E402
+    activate_public_scan_snapshot_release,
     public_scan_snapshot_paths,
     seal_public_scan_snapshot_release,
 )
 
 
 DEFAULT_PARTITION_LIMIT = 1_000
-
-
-def _project_root_for_scan_output(output_path: Path) -> Path:
-    output_parent = Path(output_path).resolve().parent
-    return output_parent.parent if output_parent.name == "cache" else output_parent
 
 
 def partition_live_universe_rows(
@@ -132,6 +128,12 @@ def merge_partition_snapshots(
     for row in merged.items:
         row.scanned_at = merged.scanned_at
     output = Path(output_path)
+    canonical_output = ROOT / "cache" / "latest_scan.json"
+    publishes_public_release = (
+        os.path.normcase(os.path.abspath(os.fspath(output)))
+        == os.path.normcase(os.path.abspath(os.fspath(canonical_output)))
+        and not output.is_symlink()
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.parent / f".{output.name}.partitioned.tmp"
     backup = temporary.with_name(f"{temporary.stem}.bak{temporary.suffix}")
@@ -148,16 +150,23 @@ def merge_partition_snapshots(
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        release_root, pointer_path = public_scan_snapshot_paths(
-            _project_root_for_scan_output(output)
-        )
-        scan_release = seal_public_scan_snapshot_release(
-            source_path=temporary,
-            release_root=release_root,
-            pointer_path=pointer_path,
-            expected_codes=expected,
-        )
+        if publishes_public_release:
+            release_root, pointer_path = public_scan_snapshot_paths(ROOT)
+            scan_release = seal_public_scan_snapshot_release(
+                source_path=temporary,
+                release_root=release_root,
+                pointer_path=pointer_path,
+                expected_codes=expected,
+                activate_pointer=False,
+            )
         os.replace(temporary, output)
+        if scan_release is not None:
+            scan_release = activate_public_scan_snapshot_release(
+                release_root=release_root,
+                pointer_path=pointer_path,
+                release_id=str(scan_release["release_id"]),
+                expected_codes=expected,
+            )
     finally:
         temporary.unlink(missing_ok=True)
         backup.unlink(missing_ok=True)

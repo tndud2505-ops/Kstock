@@ -9,7 +9,7 @@ account ceiling and actual cash/risk checks; this is not KRW100m cash. Existing
 positions stay legacy-owned. Separate decision workers still need a single
 account execution authority and exclusive symbol ownership through reconciliation.
 
-The separate branch contains a **disabled, unconnected prototype**, not a second
+Main contains a **disabled, unconnected prototype**, not a second
 live strategy. No production factory hooks or Compose changes were retained and
 no live activation/deployment is claimed. See
 [preparation and gaps](docs/strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
