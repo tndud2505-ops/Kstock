@@ -10,7 +10,7 @@ x-paper: &paper
   mem_limit: 512m
   cpus: 0.5
   pids_limit: 64
-  tmpfs: [/tmp:rw,noexec,nosuid,size=64m]
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
   restart: "no"
   environment:
     KIWOOM_REST_TRADING_LIVE_ORDERS: "0"
