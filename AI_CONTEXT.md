@@ -11,11 +11,15 @@ completed at 12:54 KST; its follow-up automation is paused. No-symmetric structu
 exits returned +2.39% in sample, but removing the largest winning trade from the
 reported P&L leaves -69,875 KRW; this does not authorize live promotion.
 
-Integration hardening binds future research runs to the existing 3397 MiB
+Integration hardening binds research runs to the existing 3397 MiB
 `kstock.slice`, at lower OOM preference than trading, while retaining isolated
-network/files/credentials. The prior 12:54 run was outside that pool; its receipt
-must not be described as proof of the updated binding. Current deployment and
-verification status belongs in [today's history](docs/daily_history/2026-10-13.md).
+network/files/credentials. The prior 12:54 run was outside that pool. The revised
+launcher from merge `f069c102a` completed an actual AWS replay at 13:32:46 KST:
+process cgroup inside `/kstock.slice`, exit 0, all 24 portfolio/4 paired-exit
+cases matched, and raw result hashes matched the remote receipt. Before/after
+production identities/health/restarts and OOM were unchanged; engine cycles
+92985→92986 progressed. Production source remains `2ee507f9b`; this research
+addition did not recreate its services. See [today's history](docs/daily_history/2026-10-13.md).
 
 ## October 13 recovery — deployment and site verification recorded
 

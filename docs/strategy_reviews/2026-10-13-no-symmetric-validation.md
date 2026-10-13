@@ -76,7 +76,7 @@ Analytics Dashboard 원본을 복제해 3개 시트·4개 차트·선택기를 �
 `simulation-all.json`, `simulation.json`, `tape-all.json`, `tape.json`, `sealed/manifest.json`, `local-replay/receipt.json`.
 실제 서버 증거: `deployment/before.json`, `after.json`, `container.json`, `docker-receipt.json`, `parity.json`, `package.json`, `order-followup.json`. `docker-all.json`과 `docker-no-symmetric.json`은 서버 결과를 읽어 JSON으로 재직렬화한 수집본이다. 의미상 대조에는 사용했으나 remote receipt 해시와 바이트가 같다는 증거는 아니다. `launch.txt`는 실제 실행 완료 기록이다.
 
-main 통합 때 연구 Docker의 부모를 `kstock.slice`로 연결하고 추가 capability 및 보안 프로필 완화 거부를 보완했다. 원래 12:54 실행은 부모가 비어 있어 프로젝트 합산 한도 밖에 있었으므로, 이 기록과 수정 후 검증을 구분한다. 수정 후 실제 상태는 [10월 13일 통합 기록](../daily_history/2026-10-13.md)을 따른다.
+main 통합 때 연구 Docker의 부모를 `kstock.slice`로 연결하고 추가 capability 및 보안 프로필 완화 거부를 보완했다. 원래 12:54 실행은 부모가 비어 있어 프로젝트 합산 한도 밖에 있었다. **13:32:46 KST 수정 후 검증은 실제 합산 3397MiB 내부 cgroup에서 exit 0으로 완료**됐고, 같은 24개 포트폴리오·4개 청산 비교가 일치했다. 새로 수집한 원본 바이트는 remote receipt 해시와 일치한다. 코드 `f069c102a`, 프로젝트 `kstock-chart-b5b002eef45b`, 증거 `deployment-main-f069c102a/`. 기존 네 서비스의 ID·상태·재시작·OOM은 전후 같았고 정상 엔진 주기가 진행됐다. 자세한 범위와 주문 원장 대조 한계는 [10월 13일 통합 기록](../daily_history/2026-10-13.md)을 따른다.
 
 봉인 manifest SHA256: `17499d488395bcdea221bf470665bb02579bd3863d3228313e4f932ed4a1e7da`.
 분석기 원본은 `4a4603949554ad51dddd962e7f2c51f0b7099a9a`의 별도 보관본이다. 현재 worktree의 다른 버전 분석기로 바꿔 돌리지 않는다. 세부 실행 명령은 이전 [3개월 보고서](2026-10-12-chart-regime-three-month-simulation.md)의 빌더에 `--exclude-kinds symmetrical_triangle`을 추가하고 양쪽 tape를 재생한다.

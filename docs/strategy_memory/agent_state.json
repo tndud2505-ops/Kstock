@@ -112,6 +112,11 @@
   "recent_preset_adjustments": [],
   "recent_run_ledger": [
     {
+      "date": "2026-10-13",
+      "summary": "Merged chart research through 6417249bf with recovered main in f069c102a. Research launcher hardened to approved 3397MiB pool, verified actual cgroup/capabilities/security. AWS one-shot completed13:32:46 exit0; raw hashes and24portfolio/4paired-exit parity passed. Production four service IDs/health/restarts and OOM unchanged; cycle92985→92986. No account/live promotion; entire-ledger parity not claimed. Focused21Python+3Node tests passed; documentation/browser copy updated.",
+      "review_path": "docs/daily_history/2026-10-13.md"
+    },
+    {
       "date": "2026-10-12",
       "summary": "Three-month offline chart-entry replay Jul13-Oct12, 1983 current-universe codes/60 observed sessions; all seven stale histories retained. 838 candidate events; only breakout83 pass default cost/price gates, reversal94 and pullback3 yield no valid entries. At fee10+slip10bps each side low-first, uniform reference56 trades -5.545%, family53 -3.955%; MDD -6.85 vs -7.19%. Same83 independent two-share pairs improve mean netR +0.4447 but median delta is zero and one event supplies roughly55% of improvement; this is not a cash-constrained portfolio. Both lose in every tested cost/path scenario. No full historical-engine benchmark, PIT membership or OOS claim; no live change. Nine financial/causality tests and independent source/ledger review.",
       "review_path": "docs/strategy_reviews/2026-10-12-chart-regime-three-month-simulation.md"
@@ -285,6 +290,20 @@
     "largest_winner_excluded_pnl": -69874.53,
     "live_orders_authorized": false,
     "deployment": "completed 2026-10-13 12:54:42 KST after verified production 2ee507f9b73529db71d1e411ae967164faa32137; research b09b69c566eace94a16147be5413238c534c8477; one-shot networkless container bdaa5e5f2421735fc980855921d23dbc943c8f21f4374b824f83e1f94ca9f6f6 exited 0; 24 portfolio and 4 paired-exit scenarios match local replay; observed production identities/health/restarts/OOM unchanged, engine progressed; whole-ledger equality not captured; evidence C:/DeVelop/KIWOM_Data/strategy-reviews/2026-10-13-no-symmetric/deployment/; heartbeat kstock PAUSED",
-    "integration": "Merge through 6417249bf into recovered main; original 12:54 replay outside parent pool; revised launcher binds kstock.slice and checks actual membership, capabilities and security profiles. Current verification: docs/daily_history/2026-10-13.md."
+    "integration": "Merge through 6417249bf into recovered main; original 12:54 replay outside parent pool; revised launcher binds kstock.slice and checks actual membership, capabilities and security profiles. Current verification: docs/daily_history/2026-10-13.md.",
+    "latest_verified_deployment": {
+      "source_commit": "f069c102a61522b8e1fc71987c6f0f7afe06f320",
+      "completed_at": "2026-10-13T13:32:46+09:00",
+      "status": "exited_0",
+      "project": "kstock-chart-b5b002eef45b",
+      "parent": "kstock.slice",
+      "parent_mib": 3397,
+      "raw_result_hashes_verified": true,
+      "portfolio_scenarios": 24,
+      "paired_exit_scenarios": 4,
+      "production_recreated": false,
+      "live_orders_authorized": false,
+      "evidence": "C:/DeVelop/KIWOM_Data/strategy-reviews/2026-10-13-no-symmetric/deployment-main-f069c102a/verification.json"
+    }
   }
 }
