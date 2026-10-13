@@ -12,6 +12,7 @@ import math
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from shared.analysis.chart_setups import evaluate_chart_setups
 from scripts.public_search_history import build_search_history
+from scripts.market_data_lifecycle import latest_completed_session_date, KST
 
 FACT_NUMBERS = (
     "current_price", "ma5", "ma20", "ma60", "ma120", "slope20", "slope60",
@@ -69,6 +71,18 @@ def project_chart_facts(row: dict[str, Any], candles: list[dict[str, Any]] | Non
     }
 
 
+def comparison_session_date(scanned_at: str | None) -> str | None:
+    if not scanned_at:
+        return None
+    try:
+        instant = datetime.fromisoformat(scanned_at.replace("Z", "+00:00"))
+        if instant.tzinfo is None:
+            instant = instant.replace(tzinfo=KST)
+        return latest_completed_session_date(instant)
+    except (ValueError, TypeError):
+        return None
+
+
 def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = None,
                               accepted_codes: list[str] | None = None, daily_cache_root: Path | None = None) -> dict[str, Any]:
     data_root = data_root.resolve()
@@ -85,6 +99,11 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
             accepted_codes = [row["code"] for row in rows if (data_root / "stocks" / f"{row['code']}-chart.json").is_file()]
     sources = [ROOT / "public-web/src/features/chartPatterns/classicPatterns.ts",
                ROOT / "scripts/precompute_public_chart_analysis.mjs",
+               ROOT / "public-web/src/features/chartPatterns/comparisonScoring.ts",
+               ROOT / "public-web/src/features/chartPatterns/comparisonPresentation.ts",
+               ROOT / "public-web/src/features/chartPatterns/evidenceRegistry.ts",
+               ROOT / "ui-shared/types/chartComparison.ts",
+               ROOT / "scripts/market_data_lifecycle.py",
                ROOT / "shared/analysis/chart_setups.py", ROOT / "shared/analysis/price_features.py", ROOT / "scripts/public_search_history.py", Path(__file__)]
     identity = hashlib.sha256()
     for path in sources:
@@ -113,7 +132,8 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
                 histories[row["code"]] = {"dates": [], "columns": {}}
     payload = {"data_root": str(data_root), "previous_root": str(previous_root.resolve()) if previous_root else None,
                "accepted_codes": accepted_codes, "logic_sha256": identity.hexdigest(),
-               "facts": facts, "histories": histories}
+               "facts": facts, "histories": histories,
+               "comparison_as_of": comparison_session_date(scan.get("snapshot", {}).get("scanned_at"))}
     result = subprocess.run(
         [node, "--experimental-strip-types", str(ROOT / "scripts/precompute_public_chart_analysis.mjs")],
         input=json.dumps(payload, allow_nan=False), text=True, encoding="utf-8",

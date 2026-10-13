@@ -5,6 +5,9 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { analyzeClassicPatterns, CLASSIC_PATTERN_VERSION } from "../public-web/src/features/chartPatterns/classicPatterns.ts";
 
+import { computeChartComparison } from "../public-web/src/features/chartPatterns/comparisonScoring.ts";
+import { withoutComparisonGeometry } from "../public-web/src/features/chartPatterns/comparisonPresentation.ts";
+
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (path) => JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
 const write = (path, value) => {
@@ -30,7 +33,7 @@ const lookbacks = [60, 120, 240];
 const index = {
   schema_version: 1, algorithm_version: CLASSIC_PATTERN_VERSION, logic_sha256: input.logic_sha256,
   scanner_as_of: scan.snapshot?.scanned_at ?? null, scanner_sha256: hash(scanBytes),
-  default_window: 120, windows: lookbacks, score_effect: "none", rows: {},
+  comparison_as_of: input.comparison_as_of ?? null, default_window: 120, windows: lookbacks, score_effect: "public_comparison_only", rows: {},
   receipt: { computed: 0, reused: 0, unavailable: 0, warnings: [] },
 };
 const observation = ({ id, eventId, kind, stage, direction, asOf, startDate, knownAt, eventDate, barsAgo, breakoutDate, volumeRatio }) =>
@@ -47,7 +50,7 @@ for (const code of codes) {
     const chart = JSON.parse(chartBytes.toString("utf8").replace(/^\uFEFF/, ""));
     if (chart.code !== code || !Array.isArray(chart.candles)) throw new Error("공개 차트 형식 오류");
     const chartHash = hash(chartBytes);
-    const inputId = hash(`${input.logic_sha256}:${chartHash}`);
+    const inputId = hash(`${input.logic_sha256}:${chartHash}:${index.scanner_as_of}:${index.comparison_as_of}`);
     let detail = null;
     const prior = previous?.rows?.[code];
     // An unchanged chart and calculation identity may reuse geometry, never stale facts.
@@ -82,7 +85,7 @@ for (const code of codes) {
       }
       detail = { schema_version: 1, algorithm_version: CLASSIC_PATTERN_VERSION,
         logic_sha256: input.logic_sha256, code, input_id: inputId, chart_sha256: chartHash,
-        windows, events: [...events.values()], score_effect: "none" };
+        windows, comparison: input.comparison_as_of ? computeChartComparison(chart.candles, input.comparison_as_of) : { ...computeChartComparison(undefined), status: "invalid", reason: "완료 거래일 기준 없음" }, events: [...events.values()], score_effect: "public_comparison_only" };
       index.receipt.computed += 1;
     }
     detail = { ...detail, facts, search_history: input.histories?.[code], scanner_as_of: index.scanner_as_of };
@@ -90,7 +93,7 @@ for (const code of codes) {
     const detailHash = hash(JSON.stringify(detail));
     const publicPath = `data/chart-analysis/${code}-${detailHash}.json`;
     const descriptor = { path: publicPath, ...write(resolve(root, publicPath.slice(5)), detail) };
-    index.rows[code] = { code, facts, search_history: detail.search_history, input_id: inputId, chart_sha256: chartHash, detail: descriptor,
+    index.rows[code] = { code, facts, comparison: withoutComparisonGeometry(detail.comparison), search_history: detail.search_history, input_id: inputId, chart_sha256: chartHash, detail: descriptor,
       windows: Object.fromEntries(lookbacks.map((period) => {
         const { status, reason, bars, asOf, matches } = detail.windows[period];
         return [period, { status, reason, bars, asOf, matches: matches.filter((m) => m.barsAgo < 20).map(observation) }];

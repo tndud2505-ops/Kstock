@@ -10,6 +10,8 @@ import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParamet
 import { PageMeta } from "../../app/PageMeta";
 import { fetchAnomalySummary } from "../../api/anomalyApi";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
+import { projectPublicLongTermIndustries } from "../../features/publicLongTermIndustries";
 import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../api/stocksApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
@@ -66,6 +68,7 @@ export function StockDetailPage() {
     staleTime: 5 * 60 * 1000,
   });
 
+  const scannerQuery = useQuery({queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot, enabled: Boolean(code), staleTime: 5 * 60 * 1000});
   const detail = normalizePublicStockDetail(detailQuery.data);
   const parameterDefaults = parameterDefaultsQuery.data;
   const defaultParameterSettings = useMemo(
@@ -75,12 +78,10 @@ export function StockDetailPage() {
     parameterDefaults?.config_fingerprint,
   );
   const industryPerformance = useMemo(() => {
-    return buildPublicStockIndustryPerformance({
-      code,
-      board: normalizePublicLongTermBoard(longTermBoardQuery.data),
-      taxonomy: normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data),
-    });
-  }, [code, longTermBoardQuery.data, longTermTaxonomyQuery.data]);
+    const comparison = projectPublicLongTermIndustries(normalizePublicLongTermBoard(longTermBoardQuery.data),
+      normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data), scannerQuery.data?.rows);
+    return buildPublicStockIndustryPerformance({code, board: comparison.board, taxonomy: comparison.taxonomy});
+  }, [code, longTermBoardQuery.data, longTermTaxonomyQuery.data, scannerQuery.data?.rows]);
   const routeState = location.state as { from?: unknown; scannerMatch?: unknown } | null;
   const storedMatch = useMemo(() => restoreScannerMatchContext(code, location.search), [code, location.key, location.search]);
   const routedMatch = readScannerMatchContext(routeState?.scannerMatch, code);

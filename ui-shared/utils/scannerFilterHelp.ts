@@ -29,7 +29,7 @@ export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, Scanne
     ],
     watchouts: [
       "차트 유형은 매수 신호가 아니라 분류 기준입니다.",
-      "차트 유형 점수가 낮으면 분류 근거가 약할 수 있으니 상세 차트를 같이 봅니다.",
+      "차트 점수는 50점이 중립이며, 낮은 점수는 하락 방향 근거일 수 있습니다. 모양의 적합도와 진행 상태는 상세 근거에서 확인합니다.",
     ],
   },
   condition: {
@@ -66,7 +66,7 @@ export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, Scanne
     summary: "결과를 어떤 기준으로 다시 정렬할지 고르는 자리입니다.",
     quickTips: [
       "기본 점수는 저장된 기본 가중치 순서를 그대로 씁니다.",
-      "선행·후행, 차트, 품질 비중을 바꾸면 같은 후보도 순서가 달라질 수 있습니다.",
+      "차트, 추세·가격 위치, 선행·후행, 품질의 반영 비중을 바꾸면 같은 후보도 순서가 달라질 수 있습니다. 공매도·대차는 별도 감점입니다.",
       "점수 기준을 바꾼 뒤에는 상위 10개 정도만 먼저 비교해도 차이가 잘 보입니다.",
     ],
     watchouts: [

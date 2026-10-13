@@ -18,7 +18,7 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
     control_shell = _read("ui-shared/components/PublicControlShell.tsx")
 
     for label in (
-        "차트 유형 점수표",
+        "차트 점수 계산 원리",
         "추세·가격 위치 계산 원리",
         "ATR 점수 구간",
         "1. 거래량 기간",
@@ -27,6 +27,8 @@ def test_common_settings_are_the_only_public_parameter_editor() -> None:
         "공개 비교 최대 감점",
     ):
         assert label in common_settings
+    assert "차트 유형 점수표" not in common_settings
+    assert 'value="current"' not in common_settings
     assert "riskRangeScale" not in common_settings
     assert "anomalySettingsPanel" not in anomaly_workspace
     assert "settings={" not in anomaly_workspace
@@ -174,10 +176,12 @@ const {{
   commitPublicParameterSettings: commit,
   restorePublicParameterSettings: restore,
 }} = settingsModule;
-const legacyDefaults = fromDefaults(JSON.parse(fs.readFileSync(
+const legacyPayload = JSON.parse(fs.readFileSync(
   {json.dumps(str(ROOT / 'public-web/public/data/parameter-defaults.json'))},
   "utf8",
-)));
+));
+legacyPayload.shortterm.score.outer = {{ rs: 50, pattern: 35, quality: 15 }};
+const legacyDefaults = fromDefaults(legacyPayload);
 if (JSON.stringify(legacyDefaults.mainWeights) !== JSON.stringify({{ lead_lag: 50, chart_type: 0, trend_structure: 35, quality: 15 }})) {{
   throw new Error(`legacy deployed weights were not migrated: ${{JSON.stringify(legacyDefaults.mainWeights)}}`);
 }}
@@ -194,6 +198,10 @@ values.set("kiwom.rsScoreSettings.v1", JSON.stringify({{
 }}));
 const initial = read(defaults, "profile-new");
 if (writes !== 0) throw new Error(`mount read wrote ${{writes}} values`);
+values.set("kstock.public.chartScoreBasis.v1", "current");
+if (initial.scoreBasis !== "comparison" || read(defaults).scoreBasis !== "comparison") {{
+  throw new Error("new visitors or old stored choices returned to the retired basis");
+}}
 if (JSON.stringify(initial.mainWeights) !== JSON.stringify(defaults.mainWeights)) {{
   throw new Error("implicit legacy RS values replaced deployed defaults");
 }}
@@ -226,6 +234,10 @@ if (JSON.stringify(restored.mainWeights) !== JSON.stringify(defaults.mainWeights
 if (restored.customActive.score || restored.customActive.anomaly) {{
   throw new Error("cancel restore retained explicit override flags");
 }}
+const resetBasis = settingsModule.resetPublicParameterSettings(defaults, "profile-new");
+if (resetBasis.scoreBasis !== "comparison" || resetBasis.customActive.score) {{
+  throw new Error("reset restored the retired basis or lost default weights");
+}}
 const row = {{
   code: "013580", name: "fixture", rs_score: 80, lead_lag_score: 80,
   pattern_name: "BREAKOUT_READY",
@@ -235,6 +247,7 @@ const row = {{
   atr: 1.5, atr_definition: "wilder_true_range_14_v1", vol_ratio: 1.209,
 }};
 const scoreSettings = {{ ...base,
+  scoreBasis: "current", // Keep testing the archived calculator independently of the public UI.
   mainWeights: {{ lead_lag: 50, chart_type: 10, trend_structure: 25, quality: 15 }},
   anomaly: {{ ...base.anomaly, maxPenalty: 0 }},
 }};

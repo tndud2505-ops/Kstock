@@ -2,16 +2,46 @@ export type PublicDataManifest = {
   data_as_of?: Record<string, string | null>;
 };
 
-export async function fetchPublicDataManifest(): Promise<PublicDataManifest | null> {
+export function publicDataIsStale(value: string | null | undefined, maxAgeHours: number, now = Date.now()) {
+  const at = value ? Date.parse(value) : NaN;
+  return !Number.isFinite(at) || at > now || now - at > maxAgeHours * 60 * 60 * 1000;
+}
+
+let pendingManifest: Promise<PublicDataManifest | null> | null = null;
+
+// Share only concurrent reads; the next request still checks the current release.
+export function fetchPublicDataManifest(signal?: AbortSignal): Promise<PublicDataManifest | null> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (!pendingManifest) {
+    pendingManifest = readPublicDataManifest().finally(() => { pendingManifest = null; });
+  }
+  const shared = pendingManifest;
+  if (!signal) return shared;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    shared.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+async function readPublicDataManifest(): Promise<PublicDataManifest | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
   try {
     const response = await fetch("/data/manifest.json", {
       cache: "no-store",
+      signal: controller.signal,
       headers: { Accept: "application/json" },
     });
     if (!response.ok) return null;
-    return await response.json() as PublicDataManifest;
+    if (Number(response.headers.get("content-length") || 0) > 64 * 1024 * 1024) return null;
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > 64 * 1024 * 1024) return null;
+    return JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, "")) as PublicDataManifest;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -37,23 +67,32 @@ export function formatPublicDataDate(value?: string | null) {
   }).format(new Date(value!));
 }
 
+export function formatPublicDataDateTime(value?: string | null) {
+  if (!publicDataDay(value)) return "";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(new Date(value!));
+}
+
 export function publicDataDateMismatch(
   manifest: PublicDataManifest | null | undefined,
   pathname: string,
   pageDates: { scanner?: string | null; longterm?: string | null; anomaly?: string | null } = {},
 ) {
   const recentDay = publicDataDay(latestPublicDataTimestamp(manifest));
-  if (!recentDay) return null;
 
   const source = pathname === "/anomaly"
     ? pageDates.anomaly
-      ? { label: "공매도 기준", at: pageDates.anomaly }
-      : { label: "공매도 갱신", at: manifest?.data_as_of?.anomaly }
+      ? { label: "공매도 기준", at: pageDates.anomaly, maxAgeHours: 10 * 24 }
+      : { label: "공매도 갱신", at: manifest?.data_as_of?.anomaly, maxAgeHours: 96 }
     : pathname === "/longterm" || pathname.startsWith("/longterm/")
-      ? { label: "산업군 갱신", at: pageDates.longterm ?? manifest?.data_as_of?.longterm }
+      ? { label: "산업군 갱신", at: pageDates.longterm ?? manifest?.data_as_of?.longterm, maxAgeHours: 7 * 24 }
       : pathname === "/" || pathname === "/rs"
-        ? { label: pathname === "/rs" ? "선행·후행 갱신" : "종목검색 갱신", at: pageDates.scanner ?? manifest?.data_as_of?.scanner }
+        ? { label: pathname === "/rs" ? "선행·후행 갱신" : "종목검색 갱신", at: pageDates.scanner ?? manifest?.data_as_of?.scanner, maxAgeHours: 72 }
         : null;
   const sourceDay = publicDataDay(source?.at);
-  return source && sourceDay && sourceDay !== recentDay ? source : null;
+  if (!source) return null;
+  const stale = publicDataIsStale(source.at, source.maxAgeHours);
+  return stale || sourceDay !== recentDay ? { ...source, stale } : null;
 }

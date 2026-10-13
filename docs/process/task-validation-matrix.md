@@ -139,20 +139,41 @@ and data-freshness validation remain deploy/ops gates rather than quick tests.
 
 2026-10-06 approved scope: public comparison artifacts and canonical local preview.
 Contract: [classic chart patterns](../research/classic-chart-patterns.md#approved-public-comparison-contract).
-Implementation/verification is in progress. This is a data/formula change, so do not
+The implementation uses a registered pure TypeScript comparison engine and saved
+120-bar artifacts. This is a data/formula change, so do not
 use `-PublishCompletedUi` or automatically publish it.
 
 - Extend the existing chart detector/precompute tests for registered families,
   distinct return/failure/target states, fit-gated contributions, missing volume,
   prefix-safe known-at dates, level reaction/role change and max-only aggregation.
+- Replay the same expired event through a late breakout, target and failure using
+  full re-detection. It must remain ended. Validate each registered pattern's
+  saved anchors and family-specific target; neutral/no-evidence is distinct from missing.
+- The existing `verify_chart_analysis.py` also checks comparison coordinates
+  against source candles, contribution/aggregation arithmetic and emits dynamic
+  kind/phase counts with representative event IDs. Missing real-world phases are
+  coverage gaps, not a fixed-count publication gate or proof of profitability.
+- In comparison mode, inspect the same event across scanner phase/volume filters,
+  chart overlay and score disclosure. Dates, direction and volume must agree.
+  October7 makes this the only public UI basis, including reset and a browser's
+  retired saved selection. An old detail without comparison
+  coordinates must explicitly report missing geometry instead of joining by kind.
 - Check saved comparison scores and generation/as-of/hash coherence. Admit only
   `none` (legacy) or `public_comparison_only`; never private/live authority.
   Keep item quarantine and explicit unavailable results; no fixed universe count.
 - Compare old/new ranks and neutral/unavailable coverage on real public data;
   this is descriptive evidence, not a profitability gate.
-- Use `scripts/run_kstock_site_harness.ps1 -SkipDeployedBundleSync` for the local
+- Use `scripts/run_kstock_site_harness.ps1 -SkipDeployedBundleSync` for fresh local
   staged data, with desktop/mobile browser checks for choice, sorting, numeric
   filtering, detail explanations and missing values. Never replace new local
   comparison artifacts with the deployed older bundle during this check.
-- Preserve default current basis, server score fields and private/live paths.
+- For an explicitly historical comparison, build with
+  `scripts/build_public_pages_bundle.ps1 -DeploymentMode preview -StaticOnly -ValidationProfile full -AllowStaleScanSnapshot`,
+  then run the same harness with `-UseSealedDist -BrowserProfile full -NoOpenBrowser`.
+  This permits the recorded historical date; integrity and public-authority checks
+  remain active. If the default port serves another build, use the harness's
+  `-Port` option and verify its sealed asset identity rather than stopping that server.
+- Preserve server score fields and private/live paths. Verify settings/table/filter/
+  detail share the new public basis and component labels, with old fixed-type sliders
+  absent. Check source-candle score help and explicitly separate saved auxiliary signals.
   Record actual test/artifact/preview results separately from design approval.

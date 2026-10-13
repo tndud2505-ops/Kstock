@@ -1,6 +1,8 @@
+import type { ChartComparison } from "@shared/types/chartComparison";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockCandle } from "@shared/types/publicStocks";
 import { validSearchHistory, type SearchHistory } from "./searchRuleHistory";
+import { comparisonAnalysis, withoutComparisonGeometry } from "./comparisonPresentation";
 import {
   PATTERN_LABELS, candleDateKey, matchingPattern,
   type PatternAnalysis, type PatternMatch, type PatternObservation, type PatternOptions,
@@ -14,6 +16,7 @@ export type ChartFacts = {
 export type AnalysisDescriptor = { path: string; bytes: number; sha256: string };
 export type PublishedAnalysisRelease = { descriptor: AnalysisDescriptor; scannerSha256: string };
 export type PublishedChartRow = {
+  comparison?: ChartComparison;
   search_history?: SearchHistory;
   code: string; facts: ChartFacts; input_id?: string; chart_sha256?: string;
   detail: AnalysisDescriptor | null; windows: Record<string, PatternAnalysis<PatternObservation>>;
@@ -23,6 +26,7 @@ export type PublishedChartIndex = {
   algorithm_version: string; logic_sha256: string; rows: Record<string, PublishedChartRow>;
 };
 export type PublishedChartDetail = {
+  comparison?: ChartComparison;
   search_history?: SearchHistory;
   schema_version: number; code: string; input_id: string; chart_sha256: string; facts: ChartFacts;
   windows: Record<string, PatternAnalysis & { source_bars: number; ohlcv_sha256: string }>;
@@ -52,7 +56,10 @@ function validAnalysis(value: unknown): value is PatternAnalysis<PatternObservat
 export function parsePublishedIndex(value: unknown): PublishedChartIndex {
   if (!object(value) || !object(value.rows) || typeof value.scanner_sha256 !== "string" || !digestPattern.test(value.scanner_sha256))
     throw new Error("사전 분석 자료 형식 오류");
+  if (value.score_effect !== undefined && value.score_effect !== "none" && value.score_effect !== "public_comparison_only") throw new Error("공개 분석 권한 오류");
   for (const [code, row] of Object.entries(value.rows)) {
+    if (object(row) && row.comparison !== undefined && (!validComparison(row.comparison)
+      || row.comparison.status === "ok" && candleDateKey(row.comparison.asOf ?? "") !== candleDateKey(String(value.comparison_as_of ?? "")))) delete row.comparison;
     if (object(row) && row.search_history !== undefined && !validSearchHistory(row.search_history)) throw new Error("검색 이력 자료 형식 오류");
     if (!/^\d{6}$/.test(code) || !object(row) || row.code !== code || !object(row.facts)
         || !object(row.facts.source) || !Array.isArray(row.facts.setups) || !Array.isArray(row.facts.cautions)
@@ -153,6 +160,8 @@ export async function fetchPublishedDetail(row: PublishedChartRow, signal?: Abor
         && (match.breakout === null || point(match.breakout));
     })) throw new Error("분석 좌표 형식 오류");
   }
+  if (value.comparison !== undefined && (!row.comparison || !validComparison(value.comparison) || JSON.stringify(withoutComparisonGeometry(value.comparison)) !== JSON.stringify(withoutComparisonGeometry(row.comparison))))
+    delete value.comparison;
   return value as unknown as PublishedChartDetail;
 }
 
@@ -165,9 +174,9 @@ export function factsMatchRow(facts: ChartFacts, row: PublicSignalRow): boolean 
     return actual === expected;
   });
 }
-export function matchesChartSelection(row: PublishedChartRow | undefined, options: PatternOptions): boolean {
+export function matchesChartSelection(row: PublishedChartRow | undefined, options: PatternOptions, comparison = false): boolean {
   if (!row) return false;
-  const analysis = row.windows[options.lookback];
+  const analysis = comparison ? comparisonAnalysis(row.comparison) : row.windows[options.lookback];
   if (options.setups.length && (row.facts.status !== "ok" || !options.setups.every((setup) => row.facts.setups.includes(setup)))) return false;
   if (!options.facts.every((kind) => Boolean(matchingPattern(analysis, { ...options, kind })))) return false;
   return !options.kind || Boolean(matchingPattern(analysis, options));
@@ -179,4 +188,21 @@ export async function verifyChartWindow(analysis: PublishedChartDetail["windows"
   const digest = await sha256(new TextEncoder().encode(content).buffer);
   if (selected.length !== analysis.source_bars || digest !== analysis.ohlcv_sha256)
     throw new Error("차트와 사전 분석의 일봉이 다릅니다. 자료 갱신 후 다시 확인하세요");
+}
+
+function validComparison(v: unknown): v is ChartComparison {
+  if (!object(v) || v.score_effect !== "public_comparison_only" || v.window !== 120 || typeof v.policy !== "string"
+    || !["ok", "insufficient", "invalid"].includes(String(v.status)) || typeof v.reason !== "string" || !Array.isArray(v.evidence)) return false;
+  const score = (x: unknown) => x === null || typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 100;
+  const point = (p: unknown) => object(p) && typeof p.date === "string" && Boolean(candleDateKey(p.date))
+    && typeof p.price === "number" && Number.isFinite(p.price) && p.price > 0 && typeof p.label === "string";
+  const geometry = (g: unknown) => g === undefined || object(g) && Array.isArray(g.points) && g.points.every(point)
+    && Array.isArray(g.trace) && g.trace.every(point) && Array.isArray(g.guides) && g.guides.every(v => object(v) && point(v.from) && point(v.to))
+    && (g.breakout === null || point(g.breakout));
+  if (!score(v.chartScore) || !score(v.trendScore) || v.status !== "ok" && (v.chartScore !== null || v.trendScore !== null)) return false;
+  return v.evidence.every(e => object(e) && typeof e.id === "string" && typeof e.kind === "string" && typeof e.label === "string"
+    && typeof e.source === "string" && object(e.raw) && object(e.components) && typeof e.selected === "boolean" && geometry(e.geometry)
+    && typeof e.phase === "string" && typeof e.knownAt === "string" && typeof e.signalDate === "string"
+    && candleDateKey(e.signalDate) >= candleDateKey(e.knownAt)
+    && (e.contribution === null || typeof e.contribution === "number" && Number.isFinite(e.contribution) && Math.abs(e.contribution) <= 50));
 }

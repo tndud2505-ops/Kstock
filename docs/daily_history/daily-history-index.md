@@ -1,10 +1,22 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-01
+Last updated: 2026-10-12
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-10-12 — actual loss autopsy](2026-10-12.md): Separated realized and unrealized PnL from current AWS evidence. Rebound entries, distant first targets with partial-dependent trailing, and four risk-review long holdings are the main review priorities. No live behavior or deployment changed.
+
+- [2026-10-12 — trading and pre-deploy site review](2026-10-12.md#장기단기-실행-및-배포-전-사이트-상태-검토): Short monitoring/pending state verified; long plan needs current-profile reseal; public publication failed source admission. Stale preview warnings, initial mobile trend selection and quarantined detail links need follow-up. No live change or publication.
+
+- [2026-10-11 — shared-host memory ceilings](2026-10-11.md): User approved 1 GiB OS headroom, then equal project shares. Kstock cap is 3,397 MiB across four containers, persisted and applied without restart. Trading behavior unchanged; future peak capacity remains unverified.
+
+- [2026-10-07 — chart comparison unified and verified in preview](2026-10-07.md): New chart/trend scoring is the single public basis across settings, search, detail and help, including old browser choices and reset. Retired fixed-type controls removed. Follow-up exposes five factor settings groups and a sortable numeric chart score column. Terminal expiry, shared geometry and desktop/mobile parity verified. Production and short-sale formula unchanged.
+
+- [2026-10-06 — short-sale direction and chart-score discussion](2026-10-06.md): Agreed on short-sale participation as the central measure, activity spikes as supporting evidence and lending as separate context. Exact formula remains open. Approved extensible public-only chart/trend comparison; recorded superseding guidance before implementation. Server/live scores stay unchanged. See the dated record for implementation and preview evidence.
+
+- [2026-10-03 — mobile information layout and interactive concept](2026-10-03.md#mobile-information-contract-and-interactive-proposal): Prepared minimum list fields and a self-contained seven-screen proposal before implementation. Preserves score names, missing-value status, independent analysis evidence and the distinction between industry returns (%) and relative returns (%p). Product code and publication remain unchanged for this concept task.
 
 - [2026-10-01 — trading review and authorized tomorrow-readiness repair](2026-10-01.md): Official unfilled SELL cancellation confirmed; stale-source collection preflight, scoped long-term freshness and dated order reconciliation repaired and locally tested. Guarded latest AWS release and data/plan receipts pending.
 

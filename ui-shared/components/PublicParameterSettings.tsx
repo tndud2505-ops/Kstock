@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PublicInfoHint } from "./PublicInfoHint";
+import { CHART_SCORE_HELP, TREND_SCORE_HELP, CHART_STAGE_HELP, CHART_DATA_HELP } from "../utils/publicChartScoreHelp";
 import {
   DEFAULT_PUBLIC_PARAMETER_SETTINGS,
   PUBLIC_PARAMETER_SETTINGS_EVENT,
@@ -11,22 +12,19 @@ import {
   type PublicParameterSettingsPatch,
 } from "../utils/publicParameterSettings";
 import type {
-  PublicChartTypeScores,
   PublicQualityDetailWeights,
   PublicUserScoreWeights,
 } from "../types/publicSignals";
-import { normalizeChartTypeScores, rebalanceWeightMap } from "../utils/userScore";
+import { rebalanceWeightMap } from "../utils/userScore";
 
 type MainWeightKey = keyof PublicUserScoreWeights;
 type QualityWeightKey = keyof PublicQualityDetailWeights;
-type ChartTypeKey = keyof PublicChartTypeScores;
 const PARAMETER_APPLY_DEBOUNCE_MS = 500;
 
 const MAIN_WEIGHT_CONTROLS: Array<[MainWeightKey, string, string]> = [
+  ["chart_type", "차트", CHART_SCORE_HELP],
+  ["trend_structure", "추세·가격 위치", TREND_SCORE_HELP],
   ["lead_lag", "선행·후행", "업종 안에서 선행주와 후행주의 시차 관계점수 비중입니다."],
-  ["chart_type", "차트 유형", "분류된 차트 유형 자체의 점수 비중입니다."],
-  ["trend_structure", "추세·가격 위치", "20·60일선 전일 대비 변화율과 이격, 눌림·반등 위치의 점수 비중입니다."],
-  ["quality", "거래 품질", "ATR과 거래량 안정성 점수의 비중입니다."],
 ];
 
 const QUALITY_WEIGHT_CONTROLS: Array<[QualityWeightKey, string, string]> = [
@@ -34,20 +32,6 @@ const QUALITY_WEIGHT_CONTROLS: Array<[QualityWeightKey, string, string]> = [
   ["vol_ratio", "거래량 비율", "최근 거래량이 평소와 얼마나 다른지 품질 점수에 반영합니다."],
 ];
 
-const CHART_TYPE_CONTROLS: Array<[
-  Exclude<ChartTypeKey, "NONE">,
-  string,
-  string,
-  number,
-  number,
-]> = [
-  ["TIGHT_BASE", "박스권 수렴", "가격 범위가 좁아지며 에너지가 모이는 유형입니다.", 60, 100],
-  ["BREAKOUT_READY", "돌파 준비", "주요 저항선 가까이에서 돌파를 준비하는 유형입니다.", 60, 100],
-  ["EARLY_TURN", "초기 반전", "약세 이후 이동평균과 가격이 회복되기 시작한 유형입니다.", 60, 100],
-  ["UP_CHANNEL", "상승 채널", "상승 추세 안에서 고점과 저점이 함께 높아지는 유형입니다.", 60, 100],
-  ["WEAK_MIXED", "혼조·약세", "방향성이 약하거나 약세 신호가 섞인 유형입니다. 기본값은 가점 없음입니다.", 0, 40],
-  ["EXTENDED", "과열·이격", "가격이 이동평균에서 지나치게 멀어진 유형입니다. 기본값은 가점 없음입니다.", 0, 20],
-];
 
 function ParameterSlider({
   label,
@@ -137,13 +121,13 @@ function MainFactorFormula({
   if (factor === "chart_type") {
     return (
       <ScoreFormula
-        label="차트 유형 계산 원리"
-        formula="분류된 유형 1개 × 아래 유형별 설정 점수"
-        status="점수표 조절"
+        label="차트 점수 계산 원리"
+        formula="50 + 가장 강한 상승 기여 − 가장 강한 하락 기여"
+        status="모양별 자동 계산"
         detail={<div className="public-parameter-info-body">
-          <p>차트 분류가 완료된 뒤 해당 유형에 매긴 점수를 그대로 사용합니다.</p>
-          <p>예: 박스권 수렴 90점이면 차트 유형점수는 90점입니다. 여러 유형을 더하지 않습니다.</p>
-          <p>혼조·약세, 과열·이격, 해당 없음은 기본 가점 0점입니다.</p>
+          <p>{CHART_STAGE_HELP}</p>
+          <p>예: W 형성 후보의 적합도 80%·최근성 100%이면 50 + 0.8 × 20 = 66점입니다. 같은 모양도 확인 단계에 따라 달라집니다.</p>
+          <p>{CHART_DATA_HELP}</p>
         </div>}
       />
     );
@@ -152,12 +136,12 @@ function MainFactorFormula({
     return (
       <ScoreFormula
         label="추세·가격 위치 계산 원리"
-        formula="추세 방향 47% + 가격 위치 27% + 눌림·반등 26%"
+        formula="50 + 추세 기여(±30) + 지지·저항 반응(±20)"
         status="내부 고정"
         detail={<div className="public-parameter-info-body">
-          <p>추세 방향은 20일선 기울기 22와 60일선 기울기 13으로 계산합니다. 일간 기울기 +0.20%, +0.12%에서 각각 최고점입니다.</p>
-          <p>가격 위치는 20일선 이격 12와 60일선 이격 8입니다. 20일선은 +1.5% 부근이 가장 유리합니다.</p>
-          <p>눌림은 20일 고점 대비 3~15%, 반등은 20일 저점 대비 5~15% 구간을 사용합니다. 전체는 관측된 요소 가중합을 100점으로 환산합니다.</p>
+          <p>확정 고점 3개·저점 3개가 함께 높아지거나 낮아지는지 검사합니다. 변동폭(14일 Wilder ATR) 대비 강도와 최근성을 반영합니다.</p>
+          <p>지지·저항 접촉 후 다른 봉의 반등·반락을 확인해야 기여합니다. 역할 전환은 종가 돌파, 이후 재접촉, 반응 확인 순서입니다.</p>
+          <p>같은 방향의 추세·반응은 각각 가장 강한 근거만 사용합니다. 기준 가격대에서 3ATR 이상 멀어진 반응의 기여는 0입니다.</p>
         </div>}
       />
     );
@@ -170,7 +154,7 @@ function MainFactorFormula({
       detail={<div className="public-parameter-info-body">
         <p>14일 ATR은 0%에 가까울수록 높고 3%에서 0점이 됩니다.</p>
         <p>거래량 비율은 평소의 1.2배에서 가장 높고, 0.5~3배 밖은 0점입니다.</p>
-        <p>이동평균 기울기와 이격은 거래 품질이 아니라 추세·가격 위치에서만 반영합니다.</p>
+        <p>이동평균 기울기와 이격은 이 점수에 포함하지 않습니다. 차트·추세 점수는 별도의 모양과 가격대 반응으로 계산합니다.</p>
       </div>}
     />
   );
@@ -180,13 +164,15 @@ function ParameterGroup({
   title,
   description,
   children,
+  open = false,
 }: {
   title: string;
   description: string;
   children: ReactNode;
+  open?: boolean;
 }) {
   return (
-    <details className="public-parameter-group">
+    <details className="public-parameter-group" open={open || undefined}>
       <summary>
         <span>
           <strong>{title}</strong>
@@ -279,17 +265,6 @@ export function PublicParameterSettings({
     }));
   };
 
-  const updateDraftChartTypeScore = (key: ChartTypeKey, value: number) => {
-    markSessionChanged();
-    setSettings((current) => ({
-      ...current,
-      chartTypeScores: normalizeChartTypeScores({
-        ...current.chartTypeScores,
-        [key]: value,
-      }),
-    }));
-  };
-
   const updateDraftAnomalyValue = (
     patch: Partial<PublicParameterSettings["anomaly"]>,
   ) => {
@@ -301,6 +276,7 @@ export function PublicParameterSettings({
   };
 
   const hasDraftChanges = (
+    savedSettings.scoreBasis !== settings.scoreBasis ||
     weightMapsDiffer(savedSettings.mainWeights, settings.mainWeights)
     || weightMapsDiffer(savedSettings.qualityWeights, settings.qualityWeights)
     || weightMapsDiffer(savedSettings.chartTypeScores, settings.chartTypeScores)
@@ -308,6 +284,7 @@ export function PublicParameterSettings({
   );
   const commitDraft = useCallback(() => {
     const patch: PublicParameterSettingsPatch = {};
+    if (savedSettings.scoreBasis !== settings.scoreBasis) patch.scoreBasis = settings.scoreBasis;
     if (weightMapsDiffer(savedSettings.mainWeights, settings.mainWeights)) {
       patch.mainWeights = settings.mainWeights;
     }
@@ -393,7 +370,7 @@ export function PublicParameterSettings({
           <div className="public-parameter-settings-heading">
             <div>
               <strong>공통 기준</strong>
-              <p>실제 추천과 같은 계산 원리를 보여줍니다. 이 브라우저에서 바꾼 값은 공개 비교점수에만 적용됩니다.</p>
+              <p>이 브라우저에서 선택한 기준과 가중치로 공개 점수를 비교합니다. 서버 추천·실매매에는 적용되지 않습니다.</p>
             </div>
             <button type="button" className="public-parameter-settings-close" onClick={acceptAndClose}>
               닫기
@@ -401,9 +378,10 @@ export function PublicParameterSettings({
           </div>
 
           <div className="public-parameter-groups">
-            <ParameterGroup title="후보 종합점수" description="네 항목 합계는 100%로 자동 조정">
-              {MAIN_WEIGHT_CONTROLS.map(([key, label, detail]) => (
-                <section key={key} className="public-parameter-score-section">
+            <p className="public-parameter-note">차트, 추세·가격 위치, 선행·후행, 품질의 네 점수 비중은 합계 100%로 자동 조정됩니다. 공매도·대차는 별도 감점입니다.</p>
+            {MAIN_WEIGHT_CONTROLS.map(([key, label, detail]) => (
+              <ParameterGroup key={key} title={label} description={`종합점수 반영 비중 ${Math.round(settings.mainWeights[key])}% · 계산 기준`}>
+                <section className="public-parameter-score-section">
                   <ParameterSlider
                     label={label}
                     detail={detail}
@@ -412,58 +390,10 @@ export function PublicParameterSettings({
                   />
                   <MainFactorFormula factor={key} settings={settings} />
                 </section>
-              ))}
-            </ParameterGroup>
+              </ParameterGroup>
+            ))}
 
-            <ParameterGroup title="차트 유형 점수표" description="분류된 유형별 독립 점수">
-              <p className="public-parameter-score-status">각 점수는 서로 더해 100이 되는 가중치가 아닙니다. 종목에 붙은 유형 하나의 점수입니다.</p>
-              <div className="public-parameter-slider-grid is-two-column">
-                {CHART_TYPE_CONTROLS.map(([key, label, detail, min, max]) => (
-                  <ParameterSlider
-                    key={key}
-                    label={`${label} (${key})`}
-                    detail={detail}
-                    value={settings.chartTypeScores[key]}
-                    min={min}
-                    max={max}
-                    suffix="점"
-                    onChange={(value) => updateDraftChartTypeScore(key, value)}
-                  />
-                ))}
-              </div>
-              <ScoreFormula
-                label="해당 없음 (NONE)"
-                formula="분류할 수 없는 차트는 0점"
-                status="0점 고정"
-                detail="분류 근거가 없는 종목에 임의의 차트 가점을 주지 않습니다."
-              />
-            </ParameterGroup>
-
-            <ParameterGroup title="품질 세부 기준" description="ATR·거래량 합계는 100%로 자동 조정">
-              {QUALITY_WEIGHT_CONTROLS.map(([key, label, detail]) => (
-                <ParameterSlider
-                  key={key}
-                  label={label}
-                  detail={detail}
-                  value={settings.qualityWeights[key]}
-                  onChange={(value) => updateDraftQualityWeight(key, value)}
-                />
-              ))}
-              <ScoreFormula
-                label="ATR 점수 구간"
-                formula="0%에 가까울수록 100점 → 3%에서 0점"
-                status="구간 고정"
-                detail="0보다 크고 3%보다 작은 ATR만 사용합니다. 점수는 (1 - ATR ÷ 3) × 100입니다."
-              />
-              <ScoreFormula
-                label="거래량 점수 구간"
-                formula="평소의 1.2배가 100점 · 0.5~3배 밖은 0점"
-                status="구간 고정"
-                detail="1.2배에서 멀어질수록 점수가 선형으로 낮아집니다. 이동평균 값은 여기에 포함하지 않습니다."
-              />
-            </ParameterGroup>
-
-            <ParameterGroup title="공매도·대차 감점" description="고정 위험산식과 공개 비교 최대 감점">
+            <ParameterGroup title="공매도·대차" description={`종합점수에서 최대 ${settings.anomaly.maxPenalty}점 감점 · 계산 기준`}>
               <ScoreFormula
                 label="1. 거래량 기간"
                 formula={`당일 ${Math.round(settings.anomaly.shortTodayWeight)}% + 5일 ${Math.round(settings.anomaly.shortFiveDayWeight)}% + 20일 ${Math.round(settings.anomaly.shortTwentyDayWeight)}%`}
@@ -498,6 +428,37 @@ export function PublicParameterSettings({
                 onChange={(value) => updateDraftAnomalyValue({ maxPenalty: value })}
               />
               <p className="public-parameter-note">실매매 공매도·대차 감점은 현재 0점으로 봉인되어 있습니다. 이 값은 브라우저 공개 비교에만 적용됩니다.</p>
+            </ParameterGroup>
+            <ParameterGroup title="품질" description={`종합점수 반영 비중 ${Math.round(settings.mainWeights.quality)}% · ATR·거래량 구성`}>
+              <ParameterSlider
+                label="거래 품질"
+                detail="ATR과 거래량 안정성 점수의 종합점수 반영 비중입니다."
+                value={settings.mainWeights.quality}
+                onChange={(value) => updateDraftMainWeight("quality", value)}
+              />
+              <MainFactorFormula factor="quality" settings={settings} />
+              <p className="public-parameter-note">품질 내부의 ATR·거래량 비중은 별도로 합계 100%입니다.</p>
+              {QUALITY_WEIGHT_CONTROLS.map(([key, label, detail]) => (
+                <ParameterSlider
+                  key={key}
+                  label={label}
+                  detail={detail}
+                  value={settings.qualityWeights[key]}
+                  onChange={(value) => updateDraftQualityWeight(key, value)}
+                />
+              ))}
+              <ScoreFormula
+                label="ATR 점수 구간"
+                formula="0%에 가까울수록 100점 → 3%에서 0점"
+                status="구간 고정"
+                detail="0보다 크고 3%보다 작은 ATR만 사용합니다. 점수는 (1 - ATR ÷ 3) × 100입니다."
+              />
+              <ScoreFormula
+                label="거래량 점수 구간"
+                formula="평소의 1.2배가 100점 · 0.5~3배 밖은 0점"
+                status="구간 고정"
+                detail="1.2배에서 멀어질수록 점수가 선형으로 낮아집니다. 이동평균 값은 여기에 포함하지 않습니다."
+              />
             </ParameterGroup>
           </div>
 

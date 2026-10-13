@@ -44,6 +44,12 @@ Split only when one of these becomes true:
 
 ## Canonical And Current Guides
 
+### Strategy proposal — not active runtime policy
+
+- [kstock-chart-structure-strategy-proposal.html](kstock-chart-structure-strategy-proposal.html)
+  - 2026-10-12 chart structure entry/stop/protection redesign, independent offline
+    evaluator and 19-entry evidence; live activation and profitability unverified.
+
 These are the current operator-facing communication entrypoints:
 
 - `kstock-operations-data-trading-handbook.html`
@@ -120,6 +126,12 @@ These are still useful, but they are not the main current truth:
 ## UX Concept Boards
 
 These are proposal or comparison artifacts, not evergreen operator guides:
+
+- `kstock-mobile-ui-proposal.html`
+  - status: 2026-10-03 interactive proposal; not implemented in the site
+  - role: page-by-page minimum list fields, common mobile row layout, and
+    Toss-inspired chart/analysis interaction; embedded illustrative data only
+  - sequence: information selection -> concept review -> product implementation
 
 - `kiwom-public-web-ux-comparison-board.html`
   - status: concept board

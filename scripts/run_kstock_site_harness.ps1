@@ -19,6 +19,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
 
 function Test-KStockPreview([string]$Url) {
     try {
@@ -102,7 +104,9 @@ if ($UseSealedDist.IsPresent) {
         throw "KSTOCK sealed dist verification failed. exit_code=$sealExitCode"
     }
     $releaseReceipt = Get-Content -LiteralPath $releaseReceiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
-} elseif ($BrowserProfile -eq "full" -and -not $RefreshStaticSnapshots.IsPresent -and -not $SkipDeployedBundleSync.IsPresent) {
+} elseif (-not $RefreshStaticSnapshots.IsPresent -and -not $SkipDeployedBundleSync.IsPresent) {
+    # Browser scope must not decide whether the data is current. Quick reviews
+    # also consume the manifest-verified, freshness-checked public bundle.
     $bundleSyncOutput = & $pythonPath $bundleSyncScript `
         --source-base $DeployedBundleBase `
         --data-root $publicDataRoot
@@ -154,7 +158,7 @@ if (-not $UseSealedDist.IsPresent) {
         StockDetailLimit = $activeStockCount
         MinScanRows = [Math]::Max(1, [Math]::Ceiling($activeStockCount * $MinimumCoverageRatio))
         MinimumCoverageRatio = $MinimumCoverageRatio
-        ValidationProfile = if ($BrowserProfile -eq "full") { "full" } else { "ui-fast" }
+        ValidationProfile = if ($BrowserProfile -eq "full" -or $bundleSyncWarning) { "full" } else { "ui-fast" }
     }
     & $buildScript @buildArgs
     $buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }

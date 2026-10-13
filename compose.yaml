@@ -1,5 +1,7 @@
 services:
   public-api:
+    # AWS: reserve 1 GiB for OS, then share equally; Kstock totals 3397 MiB.
+    mem_limit: 640m
     build:
       context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"
       dockerfile: Dockerfile
@@ -39,6 +41,7 @@ services:
   # to live-orders off; general mode keeps all account, commit, journal, and
   # final-order gates.
   trading-api:
+    mem_limit: 849m
     depends_on:
       public-api:
         condition: service_healthy
@@ -121,6 +124,7 @@ services:
       - "8200"
 
   morning-pipeline:
+    mem_limit: 1483m
     build:
       context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"
       dockerfile: Dockerfile
@@ -200,6 +204,7 @@ services:
       - /app/tmp/linux_orchestrator.last.json
 
   trading-scheduler:
+    mem_limit: 425m
     build:
       context: "${KSTOCK_DOCKER_BUILD_CONTEXT:-.}"
       dockerfile: Dockerfile

@@ -1,3 +1,4 @@
+import type { ChartComparison } from "../types/chartComparison";
 import {
   DEFAULT_ANOMALY_SIMULATION_SETTINGS,
   anomalySettingsFromScoreParameters,
@@ -38,12 +39,22 @@ export type PublicParameterOverrideState = {
   anomaly: boolean;
 };
 
+const SCORE_BASIS_KEY = "kstock.public.chartScoreBasis.v1";
+function readScoreBasis(): "current" | "comparison" {
+  // Public UI now has one basis. Ignore the retired browser-only legacy choice.
+  return "comparison";
+}
+function writeScoreBasis(value: "current" | "comparison" | undefined) {
+  if (value === undefined || typeof window === "undefined") return;
+  try { window.localStorage.setItem(SCORE_BASIS_KEY, "comparison"); } catch { /* Browser storage unavailable. */ }
+}
 const DEFAULT_OVERRIDE_STATE: PublicParameterOverrideState = {
   score: false,
   anomaly: false,
 };
 
 export type PublicParameterSettings = {
+  scoreBasis?: "current" | "comparison";
   mainWeights: PublicUserScoreWeights;
   qualityWeights: PublicQualityDetailWeights;
   chartTypeScores: PublicChartTypeScores;
@@ -52,6 +63,7 @@ export type PublicParameterSettings = {
 };
 
 export const DEFAULT_PUBLIC_PARAMETER_SETTINGS: PublicParameterSettings = {
+  scoreBasis: "comparison",
   mainWeights: DEFAULT_MAIN_WEIGHTS,
   qualityWeights: DEFAULT_QUALITY_WEIGHTS,
   chartTypeScores: DEFAULT_CHART_TYPE_SCORES,
@@ -66,10 +78,14 @@ export function effectivePublicScore(
     & { pattern_name?: string | null }
     & PublicAnomalyScoreObservation,
   settings: PublicParameterSettings,
+  comparison?: ChartComparison | null,
 ) {
   const fractions = normalizedWeightFractions(settings.mainWeights);
   const leadLagScore = effectiveLeadLagScore(row);
-  const chartTypeScore = computeUserChartTypeScore(row.pattern_name, settings.chartTypeScores);
+  const compare = settings.scoreBasis !== "current";
+  const available = comparison?.status === "ok" && comparison.score_effect === "public_comparison_only";
+  const chartTypeScore = compare ? available ? comparison.chartScore : null : computeUserChartTypeScore(row.pattern_name, settings.chartTypeScores);
+  const trendStructureScore = compare ? available ? comparison.trendScore : null : row.trend_structure_score ?? 0;
   const qualityScore = settings.customActive.score
     ? computeUserQualityScore({
         atr: row.atr,
@@ -77,22 +93,23 @@ export function effectivePublicScore(
       }, settings.qualityWeights)
     : row.quality_score ?? 0;
   const baseScore = leadLagScore * fractions.lead_lag
-    + chartTypeScore * fractions.chart_type
-    + (row.trend_structure_score ?? 0) * fractions.trend_structure
+    + (chartTypeScore ?? 0) * fractions.chart_type
+    + (trendStructureScore ?? 0) * fractions.trend_structure
     + qualityScore * fractions.quality;
   const anomalyPenalty = settings.anomaly.maxPenalty === 0
     ? 0 : computePublicAnomalyPenalty(row, settings.anomaly);
   return {
     leadLagScore,
     chartTypeScore,
-    trendStructureScore: row.trend_structure_score ?? 0,
+    trendStructureScore,
     qualityScore,
     anomalyPenalty,
-    totalScore: Math.round(Math.max(0, baseScore - (anomalyPenalty ?? 0)) * 100) / 100,
+    totalScore: chartTypeScore === null || trendStructureScore === null ? null : Math.round(Math.max(0, baseScore - (anomalyPenalty ?? 0)) * 100) / 100,
   };
 }
 
 export type PublicParameterSettingsPatch = {
+  scoreBasis?: "current" | "comparison";
   mainWeights?: Partial<PublicUserScoreWeights>;
   qualityWeights?: Partial<PublicQualityDetailWeights>;
   chartTypeScores?: Partial<PublicChartTypeScores>;
@@ -157,6 +174,7 @@ export function publicParameterSettingsFromDefaults(
     pattern?: number;
   };
   return {
+    scoreBasis: "comparison",
     mainWeights: {
       lead_lag: outer.lead_lag ?? outer.rs ?? DEFAULT_MAIN_WEIGHTS.lead_lag,
       chart_type: outer.chart_type ?? 0,
@@ -191,6 +209,7 @@ export function readPublicParameterSettings(
   const customActive = readStoredOverrideState(userScore.customActive);
   customActive.score = customActive.score && userScore.customActive;
   return {
+    scoreBasis: readScoreBasis(),
     mainWeights: customActive.score ? userScore.mainWeights : defaults.mainWeights,
     qualityWeights: customActive.score ? userScore.qualityWeights : defaults.qualityWeights,
     chartTypeScores: customActive.score ? userScore.chartTypeScores : defaults.chartTypeScores,
@@ -223,6 +242,7 @@ export function updatePublicParameterSettings(
   profileFingerprint?: string,
 ): PublicParameterSettings {
   const currentSettings = readPublicParameterSettings(defaults, profileFingerprint);
+  writeScoreBasis(patch.scoreBasis);
   const currentUserScore = readSharedUserScoreState(
     defaults.mainWeights,
     defaults.qualityWeights,
@@ -269,6 +289,7 @@ export function commitPublicParameterSettings(
   profileFingerprint?: string,
 ): PublicParameterSettings {
   const currentSettings = readPublicParameterSettings(defaults, profileFingerprint);
+  writeScoreBasis(patch.scoreBasis);
   const currentUserScore = readSharedUserScoreState(
     defaults.mainWeights,
     defaults.qualityWeights,
@@ -316,6 +337,7 @@ export function restorePublicParameterSettings(
   settings: PublicParameterSettings,
   profileFingerprint?: string,
 ): PublicParameterSettings {
+  writeScoreBasis("comparison");
   const normalizedAnomaly = normalizeAnomalySimulationSettings(settings.anomaly);
   const customActive = {
     score: Boolean(settings.customActive.score),
@@ -346,6 +368,7 @@ export function restorePublicParameterSettings(
   }
   return {
     ...settings,
+    scoreBasis: "comparison",
     mainWeights: normalizeWeightMap(settings.mainWeights),
     qualityWeights: normalizeWeightMap(settings.qualityWeights),
     chartTypeScores: normalizeChartTypeScores(settings.chartTypeScores),
@@ -376,6 +399,7 @@ export function resetPublicParameterSettings(
       ...normalizeAnomalySimulationSettings(defaults.anomaly),
       panelOpen: currentUserScore.panelOpen,
     }, profileFingerprint, false);
+    writeScoreBasis("comparison");
     writeStoredOverrideState(DEFAULT_OVERRIDE_STATE, profileFingerprint);
   } finally {
     announcePublicParameterSettingsChange();

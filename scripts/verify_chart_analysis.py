@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from scripts.precompute_public_chart_analysis import project_chart_facts
+from scripts.precompute_public_chart_analysis import project_chart_facts, comparison_session_date
 
 
 def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
@@ -23,7 +23,9 @@ def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
     scan = read(data_root / "scan-snapshot.json")
     require(index.get("scanner_sha256") == digest(data_root / "scan-snapshot.json"), "scanner input hash mismatch")
     require(index.get("scanner_as_of") == scan.get("snapshot", {}).get("scanned_at"), "scanner as-of mismatch")
-    require(index.get("score_effect") == "none", "public analysis cannot gain score authority")
+    require(index.get("score_effect") in {"none", "public_comparison_only"}, "public analysis cannot gain score authority")
+    if index.get("score_effect") == "public_comparison_only":
+        require(index.get("comparison_as_of") == comparison_session_date(index["scanner_as_of"]), "completed session mismatch")
     codes = {row["code"] for row in scan["rows"]}
     histories = None
     if index.get("search_history_payload"):
@@ -39,6 +41,8 @@ def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
             expected_details = [item["detail"] for item in index["rows"].values() if item.get("detail")]
             require(manifest["chart_analysis"].get("details") == expected_details, "immutable detail inventory mismatch")
     checked = unavailable = observations = 0
+    comparison_cases: dict[str, dict[str, Any]] = {}
+    comparison_geometry = 0
     for row in scan["rows"]:
         code = row["code"]
         saved = index["rows"][code]
@@ -68,16 +72,57 @@ def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
             dates = history.get("dates", [])
             require(len(dates) <= 22 and dates == sorted(set(dates)), f"{code}: invalid history dates")
             require(all(len(values) == len(dates) and all(v is None or isinstance(v, (int, float)) and math.isfinite(v) for v in values) for values in history.get("columns", {}).values()), f"{code}: invalid history values")
-        require(detail["score_effect"] == "none", f"{code}: detail score authority")
+        require(detail["score_effect"] == index["score_effect"], f"{code}: detail score authority")
         chart_path = data_root / "stocks" / f"{code}-chart.json"
         chart_hash = digest(chart_path)
         require(chart_hash == saved["chart_sha256"] == detail["chart_sha256"], f"{code}: chart input hash mismatch")
-        input_id = hashlib.sha256(f"{index['logic_sha256']}:{chart_hash}".encode()).hexdigest()
+        identity_source = f"{index['logic_sha256']}:{chart_hash}"
+        if index["score_effect"] == "public_comparison_only":
+            identity_source += f":{index['scanner_as_of']}:{index['comparison_as_of']}"
+            comparison = detail.get("comparison")
+            summary = {**comparison, "evidence": [{k: v for k, v in e.items() if k != "geometry"} for e in comparison.get("evidence", [])]} if isinstance(comparison, dict) else None
+            require(isinstance(comparison, dict) and summary == saved.get("comparison"), f"{code}: comparison/detail drift")
+            require(comparison.get("score_effect") == "public_comparison_only" and comparison.get("window") == 120, f"{code}: comparison authority/window")
+            require(comparison.get("status") in {"ok", "insufficient", "invalid"}, f"{code}: comparison availability")
+            require(all(comparison.get(k) is None or isinstance(comparison[k], (int, float)) and math.isfinite(comparison[k]) and 0 <= comparison[k] <= 100 for k in ("chartScore", "trendScore")), f"{code}: comparison score range")
+            if comparison["status"] != "ok":
+                require(comparison.get("chartScore") is None and comparison.get("trendScore") is None, f"{code}: unavailable comparison has scores")
+            else:
+                require(str(comparison.get("asOf", "")).replace("-", "")[:8] == comparison_session_date(index["scanner_as_of"]), f"{code}: comparison as-of drift")
+            for evidence in comparison.get("evidence", []):
+                require(evidence["knownAt"] <= evidence["signalDate"] <= comparison["asOf"], f"{code}: comparison lookahead")
+                require(evidence["phase"] not in {"failed", "reached", "expired"} or evidence["contribution"] == 0, f"{code}: terminal contribution")
+        input_id = hashlib.sha256(identity_source.encode()).hexdigest()
         require(input_id == detail["input_id"] == saved["input_id"], f"{code}: calculation identity mismatch")
         chart = read(chart_path)
         candles = chart["candles"]
         by_date = {bar["date"]: bar for bar in candles}
         dates = list(by_date)
+        comparison = detail.get("comparison", {})
+        for evidence in comparison.get("evidence", []):
+            shape = evidence.get("geometry")
+            if shape is not None:
+                for point in shape["points"] + shape["trace"] + ([shape["breakout"]] if shape.get("breakout") else []):
+                    bar = by_date.get(point["date"])
+                    require(bar is not None and any(isinstance(bar.get(key), (int, float)) and math.isclose(point["price"], bar[key], rel_tol=1e-10, abs_tol=1e-8) for key in ("high", "low", "close")), f"{code}: invented comparison coordinate")
+                for guide in shape["guides"]:
+                    require(all(point["date"] in by_date and math.isfinite(point["price"]) and point["price"] > 0 for point in (guide["from"], guide["to"])), f"{code}: invalid comparison boundary")
+                comparison_geometry += 1
+            if evidence["bucket"] == "pattern":
+                key = f"{evidence['kind']}:{evidence['phase']}"
+                case = comparison_cases.setdefault(key, {"count": 0, "code": code, "id": evidence["id"], "score": evidence["score"]})
+                case["count"] += 1
+                if evidence["contribution"] is not None:
+                    expected = evidence["direction"] * evidence["freshness"] * evidence["quality"] * (evidence["stagePoints"] + evidence["volumeBonus"])
+                    require(math.isclose(expected, evidence["contribution"], abs_tol=1e-8), f"{code}: pattern contribution arithmetic")
+        for key, buckets in (("chartScore", ("pattern",)), ("trendScore", ("direction", "reaction"))):
+            if comparison.get(key) is None:
+                continue
+            total = 50.0
+            for bucket in buckets:
+                values = [e["contribution"] for e in comparison.get("evidence", []) if e["bucket"] == bucket and e["contribution"] is not None]
+                total += max([0, *values]) + min([0, *values])
+            require(math.isclose(comparison[key], min(100, max(0, total)), abs_tol=1e-8), f"{code}: comparison max-only aggregation")
         for window, summary in saved["windows"].items():
             full = detail["windows"][window]
             require(all(summary[key] == full[key] for key in ("status", "reason", "bars", "asOf")), f"{code}/{window}: summary metadata drift")
@@ -101,4 +146,5 @@ def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
                     require(all(point["date"] in by_date and math.isfinite(point["price"]) and point["price"] > 0 for point in (guide["from"], guide["to"])), f"{code}: invalid boundary coordinate")
             observations += len(summary["matches"])
         checked += 1
-    return {"ok": True, "rows": len(codes), "details": checked, "unavailable": unavailable, "observations": observations}
+    return {"ok": True, "rows": len(codes), "details": checked, "unavailable": unavailable, "observations": observations,
+            "comparison_geometry": comparison_geometry, "comparison_cases": comparison_cases}

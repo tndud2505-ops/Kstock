@@ -1,14 +1,14 @@
 {
   "schema_version": 2,
   "profile_id": "deployment-gpt-daily-applied-parameters-v4",
-  "config_fingerprint": "fc4d56749b891dd751a7fb38bb62c38ef9b1d9bb6d6fddce1b29359da5f9479f",
+  "config_fingerprint": "d3f40120c5ced8366187a2d346020ecb392bdf51d7f458cd8c0b1f9108843ea5",
   "mode": "research_default",
   "selection": {
-    "requested_profile_id": "deployment-gpt:7603d333804a74ed:short",
-    "effective_profile_id": "3f6f65cab0be799ca027defe04186b897d8aa403f6286efdac0b7e7fa325b0e0",
-    "shortterm_profile_fingerprint": "a9c83f9e2d3be3154c5c8b40f9a15797643da48a97cdfe3a83d9aef92e85e637",
-    "evidence_fingerprint": "7603d333804a74ed340d4fe553661ff4e57914cf449fbe34dd6605b2af5e43f1",
-    "deployment_reference_date": "2026-09-16",
+    "requested_profile_id": "deployment-gpt:4ecc7ac355950f40:short",
+    "effective_profile_id": "a8b6daaf1fe7305904fd829ff58f0c5581b32b98a3efb4f7f1fec88e6e395f74",
+    "shortterm_profile_fingerprint": "53132db8747dbc3ba5cc5daa8ebd3fa73b3d9edc14f866fb845927b6ae3ea3c1",
+    "evidence_fingerprint": "4ecc7ac355950f404e9c7d25a43343f75ccc213825a8fefa7de721963cec01b1",
+    "deployment_reference_date": "2026-10-08",
     "status": "deployment_gpt_profile_applied",
     "fallback_profile_id": "deployment-gpt-daily-applied-parameters-v4",
     "source": "sealed_deployment_gpt_profile"
@@ -116,8 +116,8 @@
       },
       "outer": {
         "lead_lag": 45.0,
-        "chart_type": 5.0,
-        "trend_structure": 35.0,
+        "chart_type": 10.0,
+        "trend_structure": 30.0,
         "quality": 15.0
       },
       "anomaly_max_penalty": 0.0

@@ -190,7 +190,7 @@ function renderMobileIndustryReturn(row: IndustryHelperRow) {
   if (value === null) return null;
   return (
     <span className={`longterm-mobile-industry-return is-${signedTone(value)}`} aria-label={`${row.industry} 3개월 산업 평균수익률 ${formatSignedIndustryReturn(value)}`}>
-      <small>3개월 평균</small>
+      <small>업종 3개월 수익률</small>
       <strong>{formatSignedIndustryReturn(value)}</strong>
     </span>
   );
@@ -753,8 +753,7 @@ export function LongTermIndustryExplorer({
   publicMobileView?: boolean;
 }) {
   const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel | null>(null);
-  const [mobileTrendFilter, setMobileTrendFilter] = useState<MobileIndustryFilterLabel>("상승 추세");
-  const [mobileTrendFilterTouched, setMobileTrendFilterTouched] = useState(false);
+  const [mobileTrendFilter, setMobileTrendFilter] = useState<MobileIndustryFilterLabel | null>(null);
   const resizable = useResizableTableColumns(INDUSTRY_TABLE_COLUMNS);
   const normalizedBoard = normalizePublicLongTermBoard(board);
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
@@ -783,13 +782,13 @@ export function LongTermIndustryExplorer({
   const rows = allRows.filter((row) => row.trendLabel === activeTrendFilter && row.samples.length > 0);
   const activeMobileTrendFilter = MOBILE_INDUSTRY_FILTERS.some((filter) => filter.label === mobileTrendFilter)
     ? mobileTrendFilter
-    : "상승 추세";
+    : null;
   const mobileRows = allRows.filter((row) => (
     row.samples.length > 0
     && MOBILE_INDUSTRY_FILTERS.find((filter) => filter.label === activeMobileTrendFilter)?.states.includes(row.trendLabel as never)
   ));
   const mobileOverviewRows = allRows.filter((row) => row.samples.length > 0);
-  const mobileResultRows = mobileTrendFilterTouched ? mobileRows : mobileOverviewRows;
+  const mobileResultRows = activeMobileTrendFilter ? mobileRows : mobileOverviewRows;
   const [mobilePageIndex, setMobilePageIndex] = useState(0);
   const mobilePageCount = Math.ceil(mobileResultRows.length / INDUSTRY_ROW_PAGE_SIZE);
   const safeMobilePage = Math.max(0, Math.min(mobilePageIndex, mobilePageCount - 1));
@@ -915,6 +914,9 @@ export function LongTermIndustryExplorer({
         {publicMobileView ? <div className="longterm-mobile-industry-view">
           <h3>흐름</h3>
           <div className="longterm-mobile-industry-tabs" role="tablist" aria-label="산업군 흐름 필터">
+            <button type="button" role="tab" aria-selected={activeMobileTrendFilter === null}
+              className={activeMobileTrendFilter === null ? "is-active" : ""}
+              onClick={() => { setMobileTrendFilter(null); setMobilePageIndex(0); setIndustryPageIndex(0); }}>전체</button>
             {MOBILE_INDUSTRY_FILTERS.map((filter) => (
               <button
                 key={filter.label}
@@ -924,7 +926,6 @@ export function LongTermIndustryExplorer({
                 className={activeMobileTrendFilter === filter.label ? "is-active" : ""}
                 onClick={() => {
                   setMobileTrendFilter(filter.label);
-                  setMobileTrendFilterTouched(true);
                   setMobilePageIndex(0);
                   setIndustryPageIndex(0);
                   const nextMobileRow = allRows.find((row) => (

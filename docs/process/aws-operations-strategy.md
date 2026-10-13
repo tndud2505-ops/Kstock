@@ -1,6 +1,6 @@
 # AWS Operations Strategy
 
-Last updated: 2026-10-01 KST
+Last updated: 2026-10-13 KST
 
 ## Collection and dated-order repair
 
@@ -23,6 +23,20 @@ deleted, replayed or reclassified. The enriched report remains private in the
 existing backup directory. Normal coherent-image rollback remains available;
 uncertain old-runtime reconciliation retains brakes rather than fabricating a
 terminal outcome.
+
+## Bounded public source admission
+
+The existing `run_aws_public_source_handoff.py` accepts an optional
+`--wait-for-idle-seconds` admission budget. Default zero preserves fail-fast
+behavior. A finite positive budget waits for the same deployment/runtime/pipeline/
+heavy-work locks in the same order, with one shared monotonic deadline. It never
+interrupts an owner, removes a lock, starts another collection, or schedules a
+new service. Timeout releases acquired locks without source/service mutation.
+This repairs repeated ordinary publication retries starving an approved public
+source promotion. Exact canonical-main/bundle checks, healthy-service admission,
+private checkout/profile/service preservation and existing publisher rollback
+remain unchanged. Source promotion is not a publication receipt; verify the
+ordinary owner's actual public_deploy completion afterwards.
 
 ## Four-factor release — operational
 
@@ -415,22 +429,20 @@ to choose or promote candidate weights in this release.
   `shadow` mode. A fresh v3 pair makes the evidence observable; it does not by
   itself authorize non-zero live ranking changes. Rollback is `shadow` plus
   `live_max_penalty=0`.
-- Kiwoom `ka90012` lending data can publish one completed KRX session behind
-  the daily/scan close. The `post_close` public pipeline may publish that exact
-  paired snapshot only when the lag is at most one KRX session and the receipt
-  records `trading_session_ready=false`. This bounded publication exception
-  prevents deterministic after-close retry loops; it grants no trading
-  authority.
-- Startup, morning, cache-only, and trading-scheduler readiness remain strict:
-  anomaly `as_of_date` must equal the latest completed KRX session, the paired
-  hashes and membership must match, and `trading_session_ready` must be true.
-  A lagged post-close receipt must therefore be refreshed before the next
-  session can authorize a BUY.
+- Kiwoom short-sale/lending data can publish one completed KRX session behind
+  the daily/scan close. Pipeline reuse and private trading-data readiness use
+  the existing `ANOMALY_MAX_PROVIDER_SESSION_LAG` bound of one session. Exact
+  paired hashes, receipt identity, schema, membership and wall-age still apply;
+  daily/scan and required collection-stage freshness remain separate checks.
+  The receipt's `trading_session_ready=false` means the anomaly pair has a
+  provider-date lag, not that the canonical trading-data validator failed.
+  A validated pair does not itself authorize orders: account, source/profile
+  consumer, prices, budgets, risk and execution authority remain mandatory.
 - A successful lagged 16:20 publication is complete for the public lane and
   must not trigger a full retry every 15 minutes. At 19:00 KST the scheduler
   makes one bounded same-evening reconciliation attempt. Exact data is
-  republished when available; otherwise the next 06:20 run remains the strict
-  premarket recovery point.
+  republished when available; otherwise the next 06:20 run remains the ordinary
+  premarket recovery point and revalidates the bounded provider lag.
 - After a successful AWS deploy, the harness keeps the newest three timestamped
   rollback image tags per service, removes older rollback tags and dangling
   images, and bounds unused Docker build cache to 4 GB. The cleanup receipt in
@@ -1146,3 +1158,157 @@ Activated with explicit operator approval on 2026-07-23.
 - The remaining after-hours warnings are stale same-day weights and CTX. They
   were outside their required windows and must be verified at the next
   08:20/08:40/09:01 sequence.
+
+
+## Shared-host memory pool — applied October 13
+
+At the October 13 12:44 KST readback, all four services ran deployed revision
+`2ee507f9b73529db71d1e411ae967164faa32137` under `/kstock.slice`, whose actual
+`memory.max` was 3562012672 bytes (3397 MiB). The guarded full handoff completed
+at 12:42:53 with exit 0 and `source_handoff=ok`. All four were healthy with
+restart count 0; parent OOM/kill counters were 0. This is timestamped deployment
+evidence, not an assertion of ongoing zero failures. USED PICK was unchanged.
+
+Each child ceiling equals the project budget, so unused capacity is shared
+under the aggregate parent. Public/trading APIs have OOM score -500, scheduler
+-250 and morning analysis +500; preference does not guarantee uninterrupted
+trading. Both the checkout `.env` and external `runtime.env` select this order:
+
+1. `/home/ubuntu/Kstock/compose.yaml`
+2. `/home/ubuntu/.config/kstock/public-source.compose.json`
+3. `/home/ubuntu/.config/kstock/recovery-memory-preserve.compose.json`
+4. `/home/ubuntu/.config/kstock/memory-pool.compose.json`
+
+The installed `kstock-public-pipeline.service.d/memory-pool.conf` boot drop-in
+requires `kstock.slice` and runs `scripts/kstock_memory_pool.py --require-pool`.
+Keep the existing guarded source handoff for future transitions; standalone
+Compose or a manual checkout bypasses source/account/rollback safeguards.
+The deployed handoff retains its protected logs and the runtime-commit marker
+so caller-pipe loss or optional late cleanup cannot restore old source over a
+committed runtime. Completion still requires actual handoff/runtime receipts.
+
+Final evidence is recorded in [October 13 history](../daily_history/2026-10-13.md)
+and its retained raw receipts. The rollback backup is
+`/home/ubuntu/kstock-deploy-backups/deploy-20261013T033437Z`. Documentation-only
+follow-ups may be newer than this verified runtime revision; do not manufacture
+a new deployment receipt or restart trading merely to record an existing result.
+
+### Historical baseline — October 12 preparation
+
+The initial scope allowed only inspection and preparation. It was later
+superseded by explicit approval for all four services and pool activation, then
+the actual rollout recorded above. The following measurements describe the
+pre-activation host, not its current caps or permission state.
+
+At16:53:39 KST the measured host MemTotal is8005632KiB, swap0. The rule is
+`floor((MemTotal_KiB / 1024 - 1024) / 2)` MiB per project; currently3397MiB.
+USED PICK's real `/usedpick.slice/memory.max` is3562012672bytes. Query1536,
+statistics2501 and tunnel128MiB are active child ceilings; backup512MiB is
+configured in the inactive `used-market-backup-storage.service`. Their ceilings
+overlap; the parent controls their sum. USED PICK was not changed.
+
+At that baseline, Kstock's implicit `kstock.slice` had no unit/control group
+and reported MemoryMax=infinity. All four containers were under `/system.slice`:
+public640, trading849, publisher1483MiB; scheduler's actual cap is8GiB. The
+small old scheduler425MiB ceiling caused the10:44 OOM and must not be restored.
+Additional kernel-confirmed cgroup OOMs affected tradingAPI14:37 and Chrome
+publisher15:37. TradingAPI has restart_count1 and is now healthy; the publisher's
+running container retains an OOMKilled flag without a container restart. The
+last kernel OOM remains15:37 at the final baseline; no new host OOM was induced
+by this preparation. Recreated-container counters alone do not erase history.
+
+Prepared files are `deployment/systemd/kstock.slice`,
+`deployment/compose.memory-pool.yaml`, and
+`deployment/systemd/kstock-public-pipeline.memory-pool.conf`. All four child
+ceilings equal the parent budget so idle capacity can be borrowed inside the
+project. API OOM scores -500, scheduler -250, analysis +500 express survival
+preference; they do not guarantee continuity. No new RSS-based ceiling was added.
+The parent has no swap and MemoryHigh=infinity. Parent exhaustion can still
+invoke OOM; prefer failing analysis over weakening trading/source integrity.
+See [Docker OOM preference](https://docs.docker.com/reference/compose-file/services/#oom_score_adj)
+and [kernel memory.max semantics](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html).
+
+The prior rollback used explicit `-f compose.yaml -f rollback.compose.yaml`,
+which discarded external overlays. The prepared harness now seals the resolved
+Compose base in the existing owner-only backup, then inserts captured actual
+HostConfig memory/swap/parent/OOM values. Rollback uses that sealed base plus the
+existing pinned-image/env override. It restores the previous persistent selector
+and its effective runtime.env selector without overwriting unrelated env fields.
+The snapshot contains private environment data: keep it mode600 inside the
+existing mode700 backup; never publish or print it. Missing historical selector
+or base snapshots require explicit recovery, not a guessed425MiB/default fallback.
+
+`scripts/kstock_memory_pool.py` defaults to read-only config/parent checks. It
+rejects missing/lost pool selection, validates real host budget and systemd/v2,
+and verifies all four actual labels, cgroup paths, limits and OOM preference on
+post-activation readback. Parent OOM counters are compared with the before receipt,
+so past counts do not masquerade as a new failure. The existing private harness
+calls it before activation and before BUY-brake release. Selector persistence is
+only after runtime readback; the helper itself never installs a slice, recreates
+a container or changes broker/BUY state. The conditional boot drop-in uses the
+same check. Keep its parent unit installed for the drop-in's lifetime; any future
+deactivation/removal needs a separately guarded transition. Standalone service
+installation for a requested pool is refused without the inherited deploy lock.
+Public-only source promotion preserves actual installed parent/OOM settings along
+with limits, and rejects resource overlays that change unrelated authority fields.
+
+### Guarded rollout and recovery procedure
+
+Subsequent resource transitions use the existing full private source-handoff lane.
+Measure and capture their real before-state; the initial 8 GiB scheduler cap
+below is historical, not a default rollback target. For initial pool activation:
+
+1. Re-measure host budget and inspect current Compose labels/config hashes.
+   Preserve `/home/ubuntu/Kstock/compose.yaml`, the external public-source override
+   and current external recovery overlay; do not overwrite unrelated dirty work.
+2. Seal/commit the reviewed source, validate exact target/authentication and
+   establish the existing rollback evidence. Confirm no owner job is duplicated.
+3. Install the reviewed parent unit, reload/start only the empty parent slice and
+   verify its actual memory.max and swap.max before moving any container. Update
+   both prepared capacities if the host was resized. This is not deployment proof.
+4. Materialize the reviewed memory-only overlay as owner-only external
+   `~/.config/kstock/memory-pool.compose.json`, matching the prepared YAML fields.
+   Pass it LAST through process-only `COMPOSE_FILE` for the guarded rollout,
+   after the current base/public-source/recovery files. Do not change persistent
+   selectors before the old configuration has been captured. No standalone up.
+5. Use the existing full private harness's BUY fences, exact broker/local pending
+   reconciliation, engine quiescence and sealed-source gates. It owns recreation;
+   the prepared checks do not replace these money/authority safeguards.
+6. Verify actual `/kstock.slice/docker-*.scope` membership and parent3397MiB,
+   all four child ceilings/swap/OOM settings, services, restart counts and OOM
+   deltas. Preserve private account/positions/orders/cooldowns through receipts.
+   The harness persists the successful selector and installs the conditional
+   boot guard inside its inherited lock before completing the deployment.
+7. On failure, use the existing captured rollback path. Recover the captured
+   actual limits, including scheduler8GiB if that was the before state; retain
+   BUY brakes until exact recovery/audit passes. Restore saved persistent
+   selectors while in-process recovery checks use the captured rollback Compose
+   files, so an incoming process override cannot switch the inspection target.
+   Do not improvise defaults.
+
+### Historical preparation checks — October 12
+
+Preflight passed: actual AWS Compose merge with proposed override on stdin;
+existing config hashes unchanged; planned four3397MiB/zero-swap fields and
+priorities match. The Linux read-only probe reports requested=false and does not
+claim an applied pool. Linux fixture admission accepts preserved pool fields
+and rejects a changed OOM score. Local shell syntax passed, deployment contract
+tests94 passed/5 environment skips/56 subtests; counter-reset/pool-loss and
+incoming Compose selector fault checks also passed. No live workload stress or
+activation was attempted. Raw evidence is under
+`C:\DeVelop\KIWOM_Data\operational-recovery\2026-10-12\memory-*.json`;
+use explicit before/after receipts during future execution.
+
+### Full rollout authorization recorded October 12
+
+The user superseded publisher exclusion/recreation deferral and explicitly
+approved all four services on final main plus aggregate3397MiB activation.
+Reviewed main d739a7d6f retains current numeric weights45/10/30/15 after source-bound
+GPT review. USED PICK is unchanged. The remote invocation passes the reviewed
+final Compose chain and KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL=1 to the sealed target
+parent; local CLI environment alone is not forwarded through SSH. The boot
+drop-in requires the pool; existing runtime selector is saved before .env.
+Rollback restores prior boot-guard presence/content along with resource limits,
+selectors and source. Actual cgroup, OOM, source, namespace and publication
+receipts decide completion, not the empty installed slice or transferred bundle.
+

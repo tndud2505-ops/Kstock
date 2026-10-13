@@ -1,3 +1,5 @@
+import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP } from "@shared/utils/publicChartScoreHelp";
+import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
 import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays } from "../../features/chartPatterns/recommendationDefinitions";
 import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
 import { mergeRecommendationRules, recommendationKeys, removeRuleSource, ruleSources, withSources, MANUAL_SOURCE, type ConditionSources } from "../../features/chartPatterns/recommendationSelection";
@@ -8,6 +10,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
+import { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText, matchesPublicIndustry } from "../../features/publicIndustry";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, SETUP_LABELS, hasChartSelection, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
@@ -31,7 +34,7 @@ import type {
   PublicUserScoreWeights,
 } from "@shared/types/publicSignals";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
-import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "@shared/utils/publicLabels";
+import { formatPublicChartCondition, formatPublicSignalReason } from "@shared/utils/publicLabels";
 import {
   DEFAULT_CHART_TYPE_SCORES,
   DEFAULT_MAIN_WEIGHTS,
@@ -308,7 +311,7 @@ const SORT_LABELS: Record<string, string> = {
   breakdown_score: "하단 이탈 점수",
   rs_score: "선행·후행 점수",
   quality_score: "거래 품질 점수",
-  chart_type_score: "차트 유형 점수",
+  chart_type_score: "차트 점수",
   trend_structure_score: "추세·가격 위치 점수",
   anomaly_penalty: "공매도·대차 감점",
   similarity: "리더 일간수익률 상관",
@@ -488,11 +491,12 @@ function mobileSignalLabel(value: string | null | undefined) {
 }
 
 function formatCategoryLabel(value: string | null | undefined) {
-  return formatPublicIndustryLabel(value);
+  return publicIndustryLabel(value);
 }
 
 function formatRowCategoryLabel(row: PublicSignalRow) {
-  return PUBLIC_INDUSTRY_OVERRIDES_BY_CODE[row.code] || formatCategoryLabel(row.group_key);
+  const key = publicIndustryKey(row);
+  return key.startsWith("industry:") ? publicIndustryLabel(key) : PUBLIC_INDUSTRY_OVERRIDES_BY_CODE[row.code] || publicIndustryLabel(key);
 }
 
 function formatSortLabel(value: string, fallback?: string | null) {
@@ -508,8 +512,9 @@ function defaultNumericRule(field: NumericField): NumericRule {
 
 type DisplayScoreContext = {
   rsScoreByCode?: Map<string, number>;
-  chartTypeScoreByCode?: Map<string, number>;
-  totalScoreByCode?: Map<string, number>;
+  chartTypeScoreByCode?: Map<string, number | null>;
+  trendScoreByCode?: Map<string, number | null>;
+  totalScoreByCode?: Map<string, number | null>;
   qualityScoreByCode?: Map<string, number>;
 };
 
@@ -530,17 +535,18 @@ function numericValue(row: PublicSignalRow, field: NumericField, displayScores?:
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   if (field === "chart_type_score") {
-    const value = displayScores?.chartTypeScoreByCode?.get(row.code) ?? row.chart_type_score;
+    const value = displayScores?.chartTypeScoreByCode ? displayScores.chartTypeScoreByCode.get(row.code) : row.chart_type_score;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   if (field === "total_score") {
-    const value = displayScores?.totalScoreByCode?.get(row.code) ?? row.total_score;
+    const value = displayScores?.totalScoreByCode ? displayScores.totalScoreByCode.get(row.code) : row.total_score;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   if (field === "quality_score") {
     const value = displayScores?.qualityScoreByCode?.get(row.code) ?? row.quality_score;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
+  if (field === "trend_structure_score" && displayScores?.trendScoreByCode) return displayScores.trendScoreByCode.get(row.code) ?? null;
   return recommendationNumericValue(row, field);
 }
 
@@ -625,8 +631,7 @@ function buildRowSearchText(row: PublicSignalRow) {
   return [
     row.code,
     row.name,
-    row.group_key,
-    formatCategoryLabel(row.group_key),
+    publicIndustrySearchText(row),
     formatRowCategoryLabel(row),
     primaryChartState(row),
     formatPatternLabel(primaryChartState(row)),
@@ -650,7 +655,7 @@ function rankSearchMatch(row: PublicSignalRow, queryText: string, compactQuery: 
   const code = normalizeSearchToken(row.code);
   const name = normalizeSearchToken(row.name);
   const normalizedQueries = queryVariants.map(normalizeSearchToken).filter(Boolean);
-  const rawGroup = normalizeSearchToken(row.group_key);
+  const rawGroup = normalizeSearchToken(publicIndustryKey(row));
   const group = normalizeSearchToken(formatRowCategoryLabel(row));
   const pattern = normalizeSearchToken(`${primaryChartState(row)} ${formatPatternLabel(primaryChartState(row))} ${chartConditionsForRow(row).map(formatPublicChartCondition).join(" ")}`);
   if (normalizedQueries.some((query) => code === query || name === query)) return 0;
@@ -793,6 +798,7 @@ export function ScannerPage() {
     customActive: { score: false, anomaly: false },
   }), [baselineAnomalySettings, baselineChartTypeScores, baselineQualityWeights, baselineWeights]);
 
+  const [scoreBasis, setScoreBasis] = useState(() => readPublicParameterSettings().scoreBasis);
   useEffect(() => {
     const syncSharedParameterSettings = () => {
       const sharedSettings = readPublicParameterSettings(
@@ -801,6 +807,7 @@ export function ScannerPage() {
       );
       setUserScore((previous) => userScoreStateFromPublicSettings(sharedSettings, previous));
       setAnomalySettings(sharedSettings.anomaly);
+      setScoreBasis(sharedSettings.scoreBasis);
     };
     syncSharedParameterSettings();
     window.addEventListener(PUBLIC_PARAMETER_SETTINGS_EVENT, syncSharedParameterSettings);
@@ -815,15 +822,17 @@ export function ScannerPage() {
     () => new Map(rows.map((row) => [row.code, effectiveLeadLagScore(row)])),
     [rows],
   );
+  const patternScan = usePatternScan(rows, classicPattern, snapshotMeta?.scanned_at || "", () => { void snapshotQuery.refetch(); }, scoreBasis === "comparison");
   const effectiveScores = useMemo(() => new Map(rows.map((row) => [row.code,
     effectivePublicScore(row, {
+      scoreBasis,
       mainWeights: userScore.customActive ? userScore.mainWeights : baselineWeights,
       qualityWeights: userScore.customActive ? userScore.qualityWeights : baselineQualityWeights,
       chartTypeScores: userScore.customActive ? userScore.chartTypeScores : baselineChartTypeScores,
       anomaly: anomalySettings,
       customActive: { score: userScore.customActive, anomaly: false },
-    }),
-  ])), [anomalySettings, baselineChartTypeScores, baselineQualityWeights, baselineWeights, rows, userScore]);
+    }, patternScan.publishedRows.get(row.code)?.comparison),
+  ])), [scoreBasis, patternScan.publishedRows, anomalySettings, baselineChartTypeScores, baselineQualityWeights, baselineWeights, rows, userScore]);
   const anomalyPenaltyByCode = useMemo(
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.anomalyPenalty])), [effectiveScores]);
   const displayTotalScoreByCode = useMemo(
@@ -832,6 +841,7 @@ export function ScannerPage() {
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.qualityScore])), [effectiveScores]);
   const chartTypeScoreByCode = useMemo(
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.chartTypeScore])), [effectiveScores]);
+  const trendScoreByCode = useMemo(() => new Map([...effectiveScores].map(([code, score]) => [code, score.trendStructureScore])), [effectiveScores]);
   const derivedScoreByCode = displayTotalScoreByCode;
   const currentPrimaryScoreLabel = userScore.customActive ? "사용자 점수" : "비교점수";
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
@@ -923,7 +933,6 @@ export function ScannerPage() {
     }
   }, [sortBy, sortKeyOptions]);
 
-  const patternScan = usePatternScan(rows, classicPattern, snapshotMeta?.scanned_at || "", () => { void snapshotQuery.refetch(); });
   const eventEvaluations = useMemo(() => new Map(rows.map((row) => [row.code,
     eventRules.map((rule) => evaluateEventHistory(patternScan.publishedRows.get(row.code)?.search_history, rule)),
   ])), [rows, eventRules, patternScan.publishedRows]);
@@ -936,7 +945,7 @@ export function ScannerPage() {
   const baseFilteredRows = useMemo(() => {
     return [...rows]
       .filter((row) => {
-        if (groupKey && (row.group_key || "") !== groupKey) return false;
+        if (groupKey && !matchesPublicIndustry(row, groupKey)) return false;
         if (patternName && primaryChartState(row) !== patternName) return false;
         if (!quickPatternRules.every((rule) => primaryChartState(row) === rule.patternName)) return false;
         if (selectedChartConditions.length) {
@@ -948,7 +957,7 @@ export function ScannerPage() {
           ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).included
           : evaluateNumericRule(row, rule, {
           rsScoreByCode: rsDisplayScoreByCode,
-          chartTypeScoreByCode,
+          chartTypeScoreByCode, trendScoreByCode,
           totalScoreByCode: displayTotalScoreByCode,
           qualityScoreByCode,
         }))) return false;
@@ -961,11 +970,13 @@ export function ScannerPage() {
           const rankDelta = rankSearchMatch(left, deferredQuery, compactQuery, queryVariants) - rankSearchMatch(right, deferredQuery, compactQuery, queryVariants);
           if (rankDelta !== 0) return rankDelta;
         }
-        if (sortBy === "user_score") {
-          const delta = (derivedScoreByCode.get(right.code) ?? Number.NEGATIVE_INFINITY) - (derivedScoreByCode.get(left.code) ?? Number.NEGATIVE_INFINITY);
-          const directedDelta = sortDirection === "asc" ? -delta : delta;
-          if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
-          return left.code.localeCompare(right.code);
+        if (["user_score", "total_score", "chart_type_score", "trend_structure_score"].includes(sortBy)) {
+          const map = sortBy === "chart_type_score" ? chartTypeScoreByCode : sortBy === "trend_structure_score" ? trendScoreByCode : displayTotalScoreByCode;
+          const l = map.get(left.code), r = map.get(right.code);
+          if (l == null && r == null) return left.code.localeCompare(right.code);
+          if (l == null) return 1;
+          if (r == null) return -1;
+          return (sortDirection === "asc" ? l - r : r - l) || left.code.localeCompare(right.code);
         }
         if (sortBy === "anomaly_penalty") {
           const leftPenalty = anomalyPenaltyByCode.get(left.code);
@@ -980,17 +991,13 @@ export function ScannerPage() {
         const rightValue =
           sortBy === "rs_score"
             ? rsDisplayScoreByCode.get(right.code) ?? SORT_ACCESSORS.rs_score(right)
-            : sortBy === "total_score"
-              ? displayTotalScoreByCode.get(right.code) ?? SORT_ACCESSORS.total_score(right)
-              : sortBy === "chart_type_score" ? chartTypeScoreByCode.get(right.code) ?? SORT_ACCESSORS.chart_type_score(right)
+
               : sortBy === "quality_score" ? qualityScoreByCode.get(right.code) ?? SORT_ACCESSORS.quality_score(right)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(right);
         const leftValue =
           sortBy === "rs_score"
             ? rsDisplayScoreByCode.get(left.code) ?? SORT_ACCESSORS.rs_score(left)
-            : sortBy === "total_score"
-              ? displayTotalScoreByCode.get(left.code) ?? SORT_ACCESSORS.total_score(left)
-              : sortBy === "chart_type_score" ? chartTypeScoreByCode.get(left.code) ?? SORT_ACCESSORS.chart_type_score(left)
+
               : sortBy === "quality_score" ? qualityScoreByCode.get(left.code) ?? SORT_ACCESSORS.quality_score(left)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(left);
         const delta = rightValue - leftValue;
@@ -998,7 +1005,7 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return left.code.localeCompare(right.code);
       });
-  }, [patternScan.publishedRows, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const filteredRows = useMemo(() => chartSelectionActive
     ? baseFilteredRows.filter((row) => patternScan.matches(row.code))
@@ -1007,6 +1014,7 @@ export function ScannerPage() {
   const paginationResetKey = useMemo(
     () =>
       JSON.stringify({
+        scoreBasis,
         deferredQuery,
         groupKey,
         patternName,
@@ -1026,7 +1034,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [classicPattern, comparisonRules, eventRules, deferredQuery, groupKey, metricRules, patternName, quickPatternRules, selectedChartConditions, conditionSources, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [scoreBasis, classicPattern, comparisonRules, eventRules, deferredQuery, groupKey, metricRules, patternName, quickPatternRules, selectedChartConditions, conditionSources, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
   const previousPaginationResetKeyRef = useRef<string | null>(null);
 
@@ -1043,7 +1051,7 @@ export function ScannerPage() {
   const groupCounts = useMemo(() => {
     const counts = new Map<string, number>();
     rows.forEach((row) => {
-      const key = String(row.group_key || "").trim();
+      const key = publicIndustryKey(row);
       if (!key) return;
       counts.set(key, (counts.get(key) || 0) + 1);
     });
@@ -1055,7 +1063,7 @@ export function ScannerPage() {
       });
   }, [rows]);
   const populatedGroups = groupCounts.map((group) => group.value);
-  const industryOptions = uniqueValues([...(filters?.industry_options ?? []), ...(filters?.group_keys ?? []), ...populatedGroups]);
+  const industryOptions = populatedGroups;
   const selectedTheme = TOPIC_QUICK_SEARCHES.find((topic) => normalizeSearchToken(query) === normalizeSearchToken(topic.query));
   const matchedIndustry = deferredQuery
     ? industryOptions.find((industry) => normalizeSearchToken(industry) === compactQuery || normalizeSearchToken(industry).includes(compactQuery))
@@ -1082,9 +1090,9 @@ export function ScannerPage() {
   const activeChips = [
     ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "추천 조합", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, setups: prev.setups.filter((value) => value !== setup) })) })),
-    ...classicPattern.facts.map((fact) => ({ key: `fact-${fact}`, label: `${CLASSIC_PATTERN_LABELS[fact]} · ${classicPattern.lookback}봉`, sourceLabel: "추세·위치", tone: "chart" as const,
+    ...classicPattern.facts.map((fact) => ({ key: `fact-${fact}`, label: `${CLASSIC_PATTERN_LABELS[fact]} · ${scoreBasis === "comparison" ? 120 : classicPattern.lookback}봉`, sourceLabel: "추세·위치", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, facts: prev.facts.filter((value) => value !== fact) })) })),
-    classicPattern.kind ? { key: "classic-pattern", label: `모양: ${CLASSIC_PATTERN_LABELS[classicPattern.kind]} · ${classicPattern.lookback}봉 / 최근 ${classicPattern.recent}봉${classicPattern.volume ? " · 거래량 1.5배" : ""}`, sourceLabel: "패턴", tone: "chart" as const, clear: () => setClassicPattern((prev) => ({ ...prev, kind: "", volume: false })) } : null,
+    classicPattern.kind ? { key: "classic-pattern", label: `모양: ${CLASSIC_PATTERN_LABELS[classicPattern.kind]} · ${scoreBasis === "comparison" ? 120 : classicPattern.lookback}봉 / 최근 ${classicPattern.recent}봉${classicPattern.volume ? " · 거래량 1.5배" : ""}`, sourceLabel: "패턴", tone: "chart" as const, clear: () => setClassicPattern((prev) => ({ ...prev, kind: "", volume: false })) } : null,
     groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKey("") } : null,
     deferredQuery ? { key: "query", label: selectedTheme ? `테마: ${selectedTheme.label}` : `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
     patternName ? { key: "pattern", label: `이전 검색 조건: ${formatPatternLabel(patternName)}`, sourceLabel: "호환", tone: "chart" as const, clear: () => setPatternName("") } : null,
@@ -1177,7 +1185,7 @@ export function ScannerPage() {
     return params;
   };
   const stockDetailState = (row: PublicSignalRow) => {
-    const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
+    const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
     const values = metricRules.map((rule) => {
       const dated = (rule.version === 2 || rule.recentDays) && !SCORE_FIELD_OPTIONS.some((f) => f.value === rule.field);
       const match = dated ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).matches[0] : undefined;
@@ -1201,7 +1209,7 @@ export function ScannerPage() {
         ? `${displayPatternDate(match.date)} · 당시 ${eventValueLabel(rule, match.value)} · ${eventCurrentLabel(rule, result)}` : "확인된 이벤트 없음" });
     });
     if (patternName || quickPatternRules.length || selectedChartConditions.length) {
-      values.push({ label: "차트 유형", value: formatPatternLabel(primaryChartState(row)) });
+      values.push({ label: "검색 조합 · 점수 가점 없음", value: formatPatternLabel(primaryChartState(row)) });
       (["gap20", "pullback20", "rebound20", "slope20", "slope60", "breakout_proximity_pct", "box_width_pct", "atr", "vol_ratio"] as NumericField[]).forEach((field) => {
         if (metricRules.some((rule) => rule.field === field)) return;
         const actual = numericValue(row, field, scoreContext);
@@ -1287,12 +1295,12 @@ export function ScannerPage() {
   };
 
   const mobileSortLabels: Partial<Record<SortKey, string>> = {
-    total_score: "비교점수",
-    user_score: "사용자 점수",
+    total_score: currentPrimaryScoreLabel,
+    user_score: currentPrimaryScoreLabel,
     rs_score: "선행·후행",
     quality_score: "거래 품질",
-    chart_type_score: "차트 유형",
-    trend_structure_score: "추세·위치",
+    chart_type_score: "차트 점수",
+    trend_structure_score: "추세·가격 위치",
     anomaly_penalty: "공매도 감점",
   };
   const mobileSortKeyOptions = sortKeyOptions.filter((key) => (
@@ -1333,7 +1341,7 @@ export function ScannerPage() {
     <div className="page-grid">
       <PageMeta
         title="한국 주식 종목검색 | K Stock"
-        description="한국 주식 종목을 코드, 이름, 산업군, 차트 유형, 변동성 필터로 검색하고 공개 스냅샷 기준으로 비교합니다."
+        description="한국 주식 종목을 코드, 이름, 산업군, 차트 모양, 변동성 필터로 검색하고 공개 스냅샷 기준으로 비교합니다."
       />
       <Panel title="" hideHeader className="scanner-page-panel">
         <PublicControlShell
@@ -1418,6 +1426,7 @@ export function ScannerPage() {
         >
 
         {conditionDialogOpen && <ConditionSearchDialog
+          comparison={scoreBasis === "comparison"}
           initial={{ query, groupKey, patternName, classicPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
           themes={TOPIC_QUICK_SEARCHES}
           industries={groupCounts.map(item => ({ ...item, label: formatCategoryLabel(item.value) }))}
@@ -1446,7 +1455,7 @@ export function ScannerPage() {
           headerHelp={{
             code: "거래소 종목코드입니다. 종목명과 같은 상세 화면으로 연결됩니다.",
             name: "종목명과 공식 산업 분류를 함께 표시합니다.",
-            total: "선행·후행, 차트 유형, 가격·거래 안정성을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.",
+            total: TOTAL_SCORE_HELP,
             pattern: "패턴 구조 → 추세·위치 → 검색 조합 순으로 하나를 표시합니다. 항목을 누르면 모든 특징을 볼 수 있습니다. 이벤트 검색 중에는 선택한 이벤트 개수와 가장 최근 발생일을 함께 표시하며, 누르면 각 조건의 전체 날짜·당시 수치·현재 상태를 확인할 수 있습니다.",
           }}
           columnWidths={{ code: 80, name: 128, total: 140, pattern: 124 }}
@@ -1477,25 +1486,23 @@ export function ScannerPage() {
                 label={`${currentPrimaryScoreLabel} 상세`}
                 detail={(
                   <ScannerScoreDetail
-                    title={`${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
+                    title={`${currentPrimaryScoreLabel} ${(formatNumber(finalScore, 1) || "미산출")}`}
                     rows={[
                       { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.lead_lag) },
-                      { label: "차트 유형", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
-                      { label: "추세·가격 위치", value: weightedScoreDetail(row.trend_structure_score, normalizedMainWeights.trend_structure) },
+                      { label: "차트 점수", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
+                      { label: "추세·가격 위치", value: weightedScoreDetail(trendScoreByCode.get(row.code), normalizedMainWeights.trend_structure) },
                       { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                       { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
                     ]}
                     footer={baseRecommendationScore != null
-                      ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${formatNumber(finalScore, 1)}`
+                      ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${(formatNumber(finalScore, 1) || "미산출")}`
                       : undefined}
                   />
                 )}
               >
                 <div className="cell-stack">
                   <strong className="table-emphasis">
-                    {userScore.customActive
-                      ? `사용자 점수 ${formatNumber(finalScore, 1)}`
-                      : `${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
+                    {`${currentPrimaryScoreLabel} ${(formatNumber(finalScore, 1) || "미산출")}`}
                   </strong>
                 </div>
               </ScannerHoverHint>
@@ -1512,7 +1519,7 @@ export function ScannerPage() {
             const penaltySource = anomalyPenaltyByCode.get(row.code);
             return (
               <>
-                <StatusBadge tone="info">{mobileSignalLabel(row.signal_state)}</StatusBadge>
+                <StatusBadge tone="info">{comparisonStateLabel(patternScan.publishedRows.get(row.code)?.comparison)}</StatusBadge>
                 {penaltySource == null ? <StatusBadge tone="muted">공매도 미관측</StatusBadge> : null}
                 {penaltySource != null && appliedDeduction > 0 ? (
                   <StatusBadge tone={anomalyPenaltyTone(penaltySource, anomalySettings.maxPenalty)}>
@@ -1524,14 +1531,14 @@ export function ScannerPage() {
           }}
           renderMobilePrimaryMetric={(row) =>
             userScore.customActive
-              ? formatNumber(derivedScoreByCode.get(row.code), 1)
-              : formatNumber(displayTotalScoreByCode.get(row.code), 1)
+              ? (formatNumber(derivedScoreByCode.get(row.code), 1) || "미산출")
+              : (formatNumber(displayTotalScoreByCode.get(row.code), 1) || "미산출")
           }
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
               { label: "선행·후행", value: rsDisplayScoreByCode.get(row.code) },
-              { label: "차트 유형", value: chartTypeScoreByCode.get(row.code) },
-              { label: "추세·가격 위치", value: row.trend_structure_score },
+              { label: "차트 점수", value: chartTypeScoreByCode.get(row.code) },
+              { label: "추세·가격 위치", value: trendScoreByCode.get(row.code) },
               { label: "거래 품질", value: qualityScoreByCode.get(row.code) },
             ])
           }
@@ -1553,26 +1560,20 @@ export function ScannerPage() {
                   현재 스냅샷의 비교·정렬값입니다. 매수 신호·상승확률·수익 예측이 아닙니다.
                 </p>
                 <ScannerScoreDetail
-                  title={`비교점수 ${formatNumber(finalScore, 1)}`}
+                  title={`${currentPrimaryScoreLabel} ${(formatNumber(finalScore, 1) || "미산출")}`}
                   rows={[
                     { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.lead_lag) },
-                    { label: "차트 유형", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
-                    { label: "추세·가격 위치", value: weightedScoreDetail(row.trend_structure_score, normalizedMainWeights.trend_structure) },
+                    { label: "차트 점수", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
+                    { label: "추세·가격 위치", value: weightedScoreDetail(trendScoreByCode.get(row.code), normalizedMainWeights.trend_structure) },
                     { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                     { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
                   ]}
                   footer={baseRecommendationScore != null
-                    ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${formatNumber(finalScore, 1)}`
+                    ? `기본 ${formatNumber(baseRecommendationScore, 1)} - 감점 ${formatNumber(appliedDeduction, 1)} = 최종 ${(formatNumber(finalScore, 1) || "미산출")}`
                     : undefined}
                 />
-                <ScannerScoreDetail
-                  title={formatPatternLabel(primaryChartState(row))}
-                  rows={[
-                    { label: "차트 유형 점수", value: `${formatNumber(chartTypeScoreByCode.get(row.code), 1)}점` },
-                    { label: NUMERIC_FIELD_CONFIG.gap20.label, value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${row.gap20 > 0 ? "+" : ""}${formatNumber(row.gap20, 2)}%` : "미관측" },
-                    { label: "조건", value: chartConditions || "해당 없음" },
-                  ]}
-                />
+                <ScannerScoreDetail title="차트 점수" rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "pattern")} />
+                <ScannerScoreDetail title="추세·가격 위치" rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "trend")} />
                 <ScannerScoreDetail
                   title={`거래 품질 ${formatNumber(qualityScore, 1)}`}
                   rows={qualityDetailRows(row, activeQualityWeights)}
@@ -1581,7 +1582,7 @@ export function ScannerPage() {
               </>
             );
           }}
-          mobilePrimaryLabel={userScore.customActive ? "사용자 점수" : "비교점수"}
+          mobilePrimaryLabel={currentPrimaryScoreLabel}
           mobileSecondaryLabel="구성 점수"
           renderMobileDetailHref={(row) => stockFullChartPath(row.code)}
           renderMobileTitleLink={(href, row, _normalized, children) => (
@@ -1601,14 +1602,28 @@ export function ScannerPage() {
           )}
           trailingColumns={[
             {
+              header: renderSortHeader("chart_type_score", "차트 점수"),
+              dataLabel: "차트 점수",
+              help: CHART_SCORE_HELP,
+              initialWidth: 100,
+              renderCell: (row) => (
+                <ScannerHoverHint
+                  label="차트 점수 근거"
+                  detail={<ScannerScoreDetail title="차트 점수" rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "pattern")} />}
+                >
+                  <strong>{formatNumber(chartTypeScoreByCode.get(row.code), 1) || "—"}</strong>
+                </ScannerHoverHint>
+              ),
+            },
+            {
               header: renderSortHeader("trend_structure_score", "추세·가격 위치"),
               dataLabel: "추세·가격 위치",
-              help: "20·60일선 전일 대비 변화율과 이격, 최근 20거래일 최고 종가 대비 조정폭과 최저 종가 대비 반등폭을 합친 0~100점입니다. 상승확률은 아닙니다.",
+              help: TREND_SCORE_HELP,
               initialWidth: 124,
               renderCell: (row) => (
                 <div className="cell-stack">
-                  <strong>{formatNumber(row.trend_structure_score, 1)}</strong>
-                  <span className="cell-subtle">20·60일선 · 눌림·반등</span>
+                  <strong>{(formatNumber(trendScoreByCode.get(row.code), 1) || "—")}</strong>
+                  <span className="cell-subtle scanner-single-line">{scoreBasis === "comparison" ? "고점·저점 · 지지·저항" : "20·60일선 · 눌림·반등"}</span>
                 </div>
               ),
             },

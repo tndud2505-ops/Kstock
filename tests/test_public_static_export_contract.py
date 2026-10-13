@@ -1820,6 +1820,25 @@ def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp
     source = tmp_path / "source"
     target = tmp_path / "target"
     _write_static_fixture(source)
+    # Optional published history belongs to the sealed inventory too. Missing
+    # it must fail validation instead of silently retaining an older bundle.
+    from domains.market_data.public_chart_history import normalize
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    code = manifest["stock_exports"][0]["code"]
+    chart = json.loads((source / "stocks" / f"{code}-chart.json").read_text(encoding="utf-8"))
+    candles = normalize(chart["candles"])
+    history_raw = json.dumps({"code": code, "candles": candles}).encode()
+    digest = hashlib.sha256(history_raw).hexdigest()
+    history_path = source / "chart-history" / f"{code}-{digest}.json"
+    history_path.parent.mkdir()
+    history_path.write_bytes(history_raw)
+    history_public_path = f"data/chart-history/{history_path.name}"
+    manifest["chart_history"] = {"schema_version": 1, "years": 5, "stocks": {
+        code: {**_file_descriptor(history_path, history_public_path),
+               "start": candles[0]["date"], "end": candles[-1]["date"], "bars": len(candles)},
+    }, "warnings": []}
+    _write_json(manifest_path, manifest)
     target.mkdir(parents=True)
     _write_json(target / "sentinel.json", {"state": "old"})
 
@@ -1843,8 +1862,31 @@ def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp
         )
         assert result["ok"] is True
         assert result["universe_count"] == 2
+        assert (target / "chart-history" / history_path.name).read_bytes() == history_raw
         assert not (target / "sentinel.json").exists()
         installed_manifest = (target / "manifest.json").read_bytes()
+
+        downloads = []
+        def tracked_download(base_url: str, public_path: str, timeout: int) -> bytes:
+            downloads.append(public_path)
+            return source_download(base_url, public_path, timeout)
+        module._download = tracked_download
+        module.sync_bundle(base_url="https://bundle.test", data_root=target, timeout=10, max_workers=2)
+        assert downloads == ["data/manifest.json"]
+
+        # A broken cached history is repaired independently with hash checks.
+        installed_history = target / "chart-history" / history_path.name
+        installed_history.write_bytes(b"corrupt")
+        downloads.clear()
+        module.sync_bundle(base_url="https://bundle.test", data_root=target, timeout=10, max_workers=2)
+        assert sorted(downloads) == sorted(["data/manifest.json", history_public_path])
+        assert installed_history.read_bytes() == history_raw
+
+        # A changed sealed artifact must be downloaded, and corrupt replacement
+        # bytes must leave the previous valid installation intact.
+        scan_path = source / "scan-snapshot.json"
+        scan_path.write_text(json.dumps(json.loads(scan_path.read_text(encoding="utf-8")), indent=3), encoding="utf-8")
+        _refresh_manifest_hashes(source)
 
         def corrupt_download(base_url: str, public_path: str, timeout: int) -> bytes:
             raw = source_download(base_url, public_path, timeout)

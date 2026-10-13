@@ -17,8 +17,11 @@ if (hash(bytes) !== descriptor.sha256 || bytes.length !== descriptor.bytes)
   throw new Error("Published chart index hash/size mismatch");
 const index = JSON.parse(bytes.toString("utf8"));
 const scannerBytes = await readFile(resolve(dist, "data/scan-snapshot.json"));
-if (index.scanner_sha256 !== hash(scannerBytes) || index.score_effect !== "none")
+if (index.scanner_sha256 !== hash(scannerBytes) || !["none", "public_comparison_only"].includes(index.score_effect))
   throw new Error("Chart analysis and scanner inputs disagree");
+if (index.score_effect === "public_comparison_only" && Object.values(index.rows).some(row =>
+  row.comparison && (row.comparison.score_effect !== "public_comparison_only" || row.comparison.window !== 120)))
+  throw new Error("Chart comparison exceeds public-only authority or fixed window");
 const routes = await read(resolve(dist, "_routes.json"));
 if (!routes.exclude?.includes("/data/*") || !routes.exclude?.includes("/assets/*"))
   throw new Error("Chart/static files must not invoke Pages Functions");

@@ -20,6 +20,7 @@ export const PATTERN_EXPLANATIONS: Record<PatternKind, string> = {
 };
 
 export function patternStateExplanation(match: PatternMatch): string {
+  if (match.comparisonState) return match.explanation;
   if (match.stage === "confirmed") return match.direction === "up"
     ? "상방 돌파는 종가가 위쪽 경계선을 넘어선 상태입니다."
     : "하방 이탈은 종가가 아래쪽 경계선 밑으로 내려온 상태입니다.";

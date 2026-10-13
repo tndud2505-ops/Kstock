@@ -1,3 +1,7 @@
+import { ComparisonEvidenceDetails } from "../../features/chartPatterns/ComparisonEvidenceDetails";
+import { comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
+import { CHART_SCORE_HELP, TREND_SCORE_HELP, CHART_STAGE_HELP, CHART_DATA_HELP } from "@shared/utils/publicChartScoreHelp";
+import { comparisonSummary } from "../../features/chartPatterns/comparisonPresentation";
 import { useQuery } from "@tanstack/react-query";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { factsMatchRow } from "../../features/chartPatterns/publishedAnalysis";
@@ -26,6 +30,7 @@ import { observedPatternOverlay } from "../../features/chartPatterns/patternOver
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 import { buildSearchChartEvidence, hasPriceGeometry, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
 import { SearchResultsPanel } from "../../features/chartPatterns/SearchResultsPanel";
+import { remainingSearchConditions } from "../../features/chartPatterns/searchConditionSummary";
 import { NUMERIC_FIELD_CONFIG } from "../../features/chartPatterns/searchConditionDefinitions";
 
 const MIN_RENDERABLE_CANDLES = 20;
@@ -179,8 +184,6 @@ const RAIL_HELP = {
       <p><strong>해석 제한</strong> 두 점수를 더하지 않으며 실시간 신호나 상승 확률이 아닙니다.</p>
     </>
   ),
-  chartType: "분류된 차트 유형에 부여한 점수입니다. 이동평균·ATR·거래량을 다시 합산하지 않습니다.",
-  trendStructure: "20·60일선 전일 대비 변화율과 이격, 눌림·반등 위치의 점수입니다. ATR과 거래량은 제외합니다.",
   stability: "14일 ATR과 5일/20일 평균 거래량 비율을 반영한 점수입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
   shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
   gap20: NUMERIC_FIELD_CONFIG.gap20.detail,
@@ -298,7 +301,10 @@ export function PublicStockFullChartView({
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
   const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
-  const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
+  const [parameterSettings, setParameterSettings] = useState(
+    () => readPublicParameterSettings(defaultParameterSettings, profileFingerprint),
+  );
+  const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart, parameterSettings.scoreBasis === "comparison");
   const patternAnalysis = publishedPattern.analysis;
   const recommendationSnapshot = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot, enabled: Boolean(chart?.candles?.length), retry: false });
   const recommendationRow = useMemo(() => {
@@ -309,7 +315,7 @@ export function PublicStockFullChartView({
   }, [recommendationSnapshot.data, code, publishedPattern.facts, publishedPattern.scannerAsOf]);
   const recommendationStatus = publishedPattern.loading || patternAnalysis.status === "invalid" || recommendationRow ? undefined
     : recommendationSnapshot.isPending ? "추천 조합 자료 불러오는 중…" : "추천 조합을 확인할 수 없습니다. 검색 자료를 다시 불러오세요.";
-  const availableMatches = useMemo(() => availablePatternMatches(patternAnalysis, { ...DEFAULT_PATTERN_OPTIONS, lookback: patternOptions.lookback }), [patternAnalysis, patternOptions.lookback]);
+  const availableMatches = useMemo(() => availablePatternMatches(patternAnalysis, { ...DEFAULT_PATTERN_OPTIONS, lookback: patternOptions.lookback, recent: parameterSettings.scoreBasis === "comparison" ? 20 : 10 }), [patternAnalysis, patternOptions.lookback, parameterSettings.scoreBasis]);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
   const latestClose = numberValue(latest?.close);
@@ -327,16 +333,14 @@ export function PublicStockFullChartView({
   const railRef = useRef<HTMLElement>(null);
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
-  const [parameterSettings, setParameterSettings] = useState(
-    () => readPublicParameterSettings(defaultParameterSettings, profileFingerprint),
-  );
   const anomalySettings = parameterSettings.anomaly;
-  const scores = detail && hasCurrentCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings) : null;
+  const scores = detail && hasCurrentCandidateScoreModel(detail) ? effectivePublicScore(detail, parameterSettings, recommendationRow ? publishedPattern.comparison : undefined) : null;
   const [searchMatchDates, setSearchMatchDates] = useState<Record<string, string>>({});
   const searchHistory = scannerMatch?.history || publishedPattern.searchHistory;
-  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores?.totalScore ?? detail?.total_score, chart_type_score: scores?.chartTypeScore ?? detail?.chart_type_score, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
-    [chart, publishedPattern.facts, searchHistory, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.leadLagScore, scannerMatch?.metricValues]);
-  const otherConditions = scannerMatch?.conditions.filter((condition) => !searchEvidence.items.some((item) => item.label === condition)) || [];
+  const searchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores ? scores.totalScore : null, chart_type_score: scores ? scores.chartTypeScore : null, trend_structure_score: scores ? scores.trendStructureScore : null, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
+    [chart, publishedPattern.facts, searchHistory, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.trendStructureScore, scores?.leadLagScore, scannerMatch?.metricValues]);
+  const otherConditions = remainingSearchConditions(originalOptions, originalSearch, searchEvidence.items, scannerMatch?.conditions,
+    recommendationSnapshot.data?.rows.find(row => row.code === code));
   const analysisItems = useMemo<SearchChartEvidence[]>(() => [...availableMatches.map((match) => {
     const id = `analysis:pattern:${match.kind}`;
     return { id, label: PATTERN_LABELS[match.kind], help: PATTERN_EXPLANATIONS[match.kind], details: match.explanation, explanation: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`,
@@ -572,12 +576,13 @@ export function PublicStockFullChartView({
             <RailRows
               rows={[
                 { key: "leader", label: helpLabel(`선행·후행 ${formatNumber(weights.lead_lag, 0)}%`, RAIL_HELP.leader), value: displayNumber(scores?.leadLagScore, 1) },
-                { key: "chart-type-score", label: helpLabel(`차트 유형 ${formatNumber(weights.chart_type, 0)}%`, RAIL_HELP.chartType), value: displayNumber(scores?.chartTypeScore, 1) },
-                { key: "trend-structure-score", label: helpLabel(`추세·가격 위치 ${formatNumber(weights.trend_structure, 0)}%`, RAIL_HELP.trendStructure), value: displayNumber(scores?.trendStructureScore, 1) },
+                { key: "chart-type-score", label: helpLabel(`차트 점수 ${formatNumber(weights.chart_type, 0)}%`, <><p>{CHART_SCORE_HELP}</p><p>{CHART_STAGE_HELP}</p><p>{CHART_DATA_HELP}</p><p>{publishedPattern.comparison ? comparisonSummary(publishedPattern.comparison, "pattern") : "점수 자료 없음"}</p><p>아래 ‘모양별 점수 근거’에서 이 종목의 계산을 확인할 수 있습니다.</p></>), value: displayNumber(scores?.chartTypeScore, 1) },
+                { key: "trend-structure-score", label: helpLabel(`추세·가격 위치 ${formatNumber(weights.trend_structure, 0)}%`, <><p>{TREND_SCORE_HELP}</p><p>{publishedPattern.comparison ? comparisonSummary(publishedPattern.comparison, "trend") : "점수 자료 없음"}</p><p>이동평균선 거리와 기존 보조 신호는 이 점수의 구성 요소가 아닙니다.</p></>), value: displayNumber(scores?.trendStructureScore, 1) },
                 { key: "stability", label: helpLabel(`거래 품질 ${formatNumber(weights.quality, 0)}%`, RAIL_HELP.stability), value: displayNumber(scores?.qualityScore, 1) },
                 { key: "short-loan-penalty", label: helpLabel("공매도·대차 감점", RAIL_HELP.shortLoanPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
               ]}
             />
+            {parameterSettings.scoreBasis === "comparison" && <ComparisonEvidenceDetails comparison={recommendationRow ? publishedPattern.comparison : undefined} />}
           </section>
 
           <section className="stock-full-chart-section stock-full-chart-section-chart">
@@ -586,11 +591,12 @@ export function PublicStockFullChartView({
                 <span>CHART</span>
                 <h2>차트 상태</h2>
               </div>
-              <span className="stock-full-chart-state">{labelForSignalState(detail?.signal_state)}</span>
+              <span className="stock-full-chart-state">{comparisonStateLabel(publishedPattern.comparison)}</span>
             </div>
             <RailRows
               rows={[
                 { key: "pattern", label: "차트 특징", value: <ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={originalOptions} loading={publishedPattern.loading} /> },
+                { key: "snapshot-state", label: helpLabel("기존 보조 신호", "공개 스냅샷에 저장된 기존 신호입니다. 모양·진행 상태에 따른 차트 점수 및 위 차트 상태와 별개이며, 점수 근거로 다시 더하지 않습니다."), value: labelForSignalState(detail?.signal_state) },
                 { key: "gap20", label: helpLabel(NUMERIC_FIELD_CONFIG.gap20.label, RAIL_HELP.gap20), value: `${(detail?.gap20 ?? 0) > 0 ? "+" : ""}${displayNumber(detail?.gap20, 2, "%")}` },
                 { key: "gap60", label: helpLabel(NUMERIC_FIELD_CONFIG.gap60.label, RAIL_HELP.gap60), value: `${(detail?.gap60 ?? 0) > 0 ? "+" : ""}${displayNumber(detail?.gap60, 2, "%")}` },
                 ...(atr === null ? [] : [{ key: "atr14", label: helpLabel(NUMERIC_FIELD_CONFIG.atr.label, RAIL_HELP.atr14), value: `${formatNumber(atr, 2)}%` }]),
@@ -653,7 +659,7 @@ export function PublicStockFullChartView({
                 <h2>최근 공시</h2>
               </div>
               <div className="stock-full-chart-disclosure-meta">
-                <span>{disclosureRows.length ? `${disclosureRows.length}건` : "0건"}</span>
+                <span>{disclosures === undefined ? "불러오는 중" : disclosures === null ? "자료 미제공" : `${disclosureRows.length}건`}</span>
                 <a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 검색</a>
               </div>
             </div>
@@ -679,7 +685,7 @@ export function PublicStockFullChartView({
                 })}
               </ul>
             ) : (
-              <p className="stock-full-chart-footnote">최근 공시 없음</p>
+              <p className="stock-full-chart-footnote">{disclosures === undefined ? "공시 자료 불러오는 중…" : disclosures === null ? "공시 자료를 제공하지 않습니다. DART에서 확인하세요." : "최근 공시 없음"}</p>
             )}
           </section>
                 </div>
