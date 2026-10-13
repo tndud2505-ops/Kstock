@@ -1,0 +1,8 @@
+**
+!scripts/
+!scripts/simulate_chart_regime.py
+!scripts/run_chart_validation.py
+!deploy/
+!deploy/chart-validation/
+!deploy/chart-validation/Dockerfile
+!deploy/chart-validation/Dockerfile.dockerignore

@@ -1,0 +1,30 @@
+name: kstock-chart-validation
+services:
+  replay:
+    build:
+      context: ../..
+      dockerfile: deploy/chart-validation/Dockerfile
+    image: kstock-chart-validation:${CHART_RUN_ID:?Use the dedicated launcher}
+    command: ["--input", "/evidence", "--output", "/results", "--manifest-sha256", "${CHART_MANIFEST_SHA256:?Set the reviewed evidence seal}"]
+    network_mode: none
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 32
+    cpus: 0.25
+    cgroup_parent: kstock.slice
+    oom_score_adj: 500
+    mem_limit: 768m
+    memswap_limit: 768m
+    restart: "no"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    volumes:
+      - type: bind
+        source: ${CHART_EVIDENCE_DIR:?Set a dedicated sealed evidence directory}
+        target: /evidence
+        read_only: true
+      - type: bind
+        source: ${CHART_RESULTS_DIR:?Set a new dedicated results directory}
+        target: /results

@@ -1,5 +1,32 @@
 # KIWOM Strategy Catalog
 
+## October 12 chart structure redesign — proposed, offline only
+
+October 13 [no-symmetrical-triangle sensitivity replay](../strategy_reviews/2026-10-13-no-symmetric-validation.md): same prices/config, structural exits +2.39% versus all-pattern -3.96%; the largest winner exceeds total profit and the remaining trades lose KRW69,875. Post-hoc in-sample research, no live promotion. AWS networkless one-shot replay completed at 12:54:42 KST after verified production source 2ee507f9b; research source b09b69c56, project kstock-chart-4cceeced2a96, exit 0. All 24 portfolio/4 paired-exit scenarios matched local replay. Production identities/health/restarts/OOM stayed unchanged and engine cycles progressed during observation; full ledger equality was not captured. Receipts are in the report's deployment evidence directory; heartbeat kstock is paused. Separate real account remains review-only.
+
+October 12 [three-month chart-entry simulation](../strategy_reviews/2026-10-12-chart-regime-three-month-simulation.md) is complete: 1,983 current-universe codes, 60 sessions. Basic-cost uniform reference -5.55% vs structural exits -3.96%, with worse drawdown for the candidate. All accepted entries were breakouts; pullback/reversal profitability remains untested. Research only, no live promotion.
+
+Follow-up [matched-entry exit experiment](../strategy_reviews/2026-10-12-matched-exit-validation.md)
+is complete: fixed 19 actual fills through October8 close, with 16 excluding
+unresolvable same-entry-day exits. Uniform 1R protection/1.5R partial was worse
+than the legacy daily model in every tested path/cost scenario; do not promote
+these numeric candidates. This does not validate or reject new chart-based entry
+selection in that earlier experiment. The subsequent three-month pilot above tests new entries. No live behavior changed.
+
+Production source `4a4603949554` was inspected directly: completed-session geometric
+chartScore/trendScore feed scan rows and recommendation ranking. The October 6 public-only design described the original delivery scope, not
+the production ranking boundary observed on October 12. Detailed pattern evidence is stripped from
+normal row metadata; its entry/failure/target geometry does not drive trade plans.
+
+The user requested connecting that structure to entry, invalidation and profit
+protection. [The v0 proposal](../strategy_reviews/2026-10-12-chart-structure-redesign.md)
+defines trend pullback/support reclaim, breakout/retest, and confirmed bottom
+families; frozen initial risk, pre-partial protection, and a separate long-term
+structural-risk exit remain research candidates. An independent offline evaluator
+and [operator explanation](../../project-communication/kstock-chart-structure-strategy-proposal.html)
+are implemented. Nineteen prior-close entry reconstructions are descriptive coverage,
+not profit validation. No live imports, profile changes or orders. Only the independent offline research container was deployed on October 13.
+
 ## October 7 superseding chart-factor integration
 
 The user subsequently authorized the shared chart/trend formula for server

@@ -35,6 +35,10 @@ Current operator guides:
 - [project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html](../project-communication/kiwom-shortterm-autotrade-strategy-operator-guide.html)
 - [project-communication/kiwom-trading-review-agent-guide.html](../project-communication/kiwom-trading-review-agent-guide.html)
 
+Strategy proposal (offline only):
+
+- [차트 구조 전략 검토안](../project-communication/kstock-chart-structure-strategy-proposal.html) — 2026-10-12 재구성 v0, 독립 검증 구현; 실전 미적용·수익성 미검증
+
 Rollback and diagnostic guides:
 
 - [project-communication/kiwom-rest-live-pilot-operator-guide.html](../project-communication/kiwom-rest-live-pilot-operator-guide.html) — 단일 종목 1주 파일럿 rollback·연결 진단 전용이며 현재 기본 실행 경로가 아님

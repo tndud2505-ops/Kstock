@@ -1,5 +1,22 @@
 # KIWOM AI Context
 
+## October 13 chart research integration
+
+The user requested merging the separate chart-structure strategy work through
+`6417249bf` into current main, retaining the completed recovery below. The lane is
+offline research only: no broker, account activation, live strategy imports or
+production Compose service. See the [research evidence](docs/strategy_reviews/2026-10-13-no-symmetric-validation.md)
+and [dedicated launcher](deploy/chart-validation/README.md). The prior AWS replay
+completed at 12:54 KST; its follow-up automation is paused. No-symmetric structural
+exits returned +2.39% in sample, but removing the largest winning trade from the
+reported P&L leaves -69,875 KRW; this does not authorize live promotion.
+
+Integration hardening binds future research runs to the existing 3397 MiB
+`kstock.slice`, at lower OOM preference than trading, while retaining isolated
+network/files/credentials. The prior 12:54 run was outside that pool; its receipt
+must not be described as proof of the updated binding. Current deployment and
+verification status belongs in [today's history](docs/daily_history/2026-10-13.md).
+
 ## October 13 recovery — deployment and site verification recorded
 
 These are timestamped observations, not a continuously refreshed health report.
