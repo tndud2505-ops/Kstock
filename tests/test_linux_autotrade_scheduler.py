@@ -1175,11 +1175,11 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             completed = subprocess.CompletedProcess(args=["npm"], returncode=0, stdout='upload receipt')
             with mock.patch.object(scheduler_module, "_production_preflight_error", return_value=None) as preflight, mock.patch(
                 "scripts.public_static_release_receipt.verify_receipt",
-                return_value={"universe_count": 1, "tree_sha256": "tree"},
+                side_effect=RuntimeError("source includes quarantined files; use the final dist seal"),
             ), mock.patch(
                 "scripts.run_linux_morning_pipeline._directory_tree_sha256",
                 return_value="bundle-tree",
-            ), mock.patch.object(
+            ) as dist_digest, mock.patch.object(
                 scheduler_module.subprocess, "run", return_value=completed
             ) as run_mock, mock.patch('scripts.seal_public_pages_dist.verify_receipt',
                 return_value={'git_commit':'a'*40, 'dist_sha256':'dist', 'data_sha256':'data'}), mock.patch(
@@ -1190,6 +1190,11 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 failed = json.loads(status_path.read_text(encoding='utf-8'))
                 failed.update(status='failed', failed_stage='public_deploy', ok=False, finished_at=retry.isoformat())
                 failed.pop('deploy_retry_attempted_at', None)
+                status_path.write_text(json.dumps(failed), encoding='utf-8')
+                dist_digest.side_effect = ['bundle-tree', 'changed-after-seal-check']
+                self.assertFalse(scheduler._run_scheduled_pipeline('post_close', retry, force=True))
+                self.assertEqual(run_mock.call_count, 1)  # A changed accepted subset never uploads.
+                dist_digest.side_effect = None
                 status_path.write_text(json.dumps(failed), encoding='utf-8')
                 completed.returncode = 1  # The server may have accepted before losing its response.
                 self.assertFalse(scheduler._run_scheduled_pipeline('post_close', retry, force=True))

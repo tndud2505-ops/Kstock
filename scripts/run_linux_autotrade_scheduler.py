@@ -1432,7 +1432,6 @@ class LinuxAutotradeScheduler:
                 _public_upload_environment,
                 _verify_public_deployment,
             )
-            from scripts.public_static_release_receipt import verify_receipt
             from scripts.seal_public_pages_dist import verify_receipt as verify_dist
 
             environment = dict(os.environ)
@@ -1446,20 +1445,9 @@ class LinuxAutotradeScheduler:
                 return None
             if _directory_tree_sha256(dist_path) != sealed_bundle_tree:
                 raise RuntimeError("public deploy retry bundle differs from the validated failed release")
-            receipt = verify_receipt(
-                dist_path / "data",
-                self.root / "cache" / "public_static_release_receipt.json",
-            )
-            # Do not rerun the full data suite for an upload retry. The source
-            # receipt plus the sealed full-dist hash close the mutation window.
-            upload_receipt = verify_receipt(
-                dist_path / "data",
-                self.root / "cache" / "public_static_release_receipt.json",
-            )
-            if upload_receipt["tree_sha256"] != receipt["tree_sha256"]:
-                raise RuntimeError("public deploy retry bundle changed after receipt validation")
-            if _directory_tree_sha256(dist_path) != sealed_bundle_tree:
-                raise RuntimeError("public deploy retry full bundle changed after receipt validation")
+            # The final seal owns the accepted subset after quarantine. The
+            # pre-quarantine source receipt intentionally describes more files
+            # and must not be compared to this already browser-tested dist.
             release = verify_dist(argparse.Namespace(dist_root=dist_path, data_root=dist_path / 'data',
                 receipt=dist_path / '.kstock-release-receipt.json', git_commit=''))
             _assert_release_source_unchanged(self.root, environment,
@@ -1471,6 +1459,8 @@ class LinuxAutotradeScheduler:
                 or smoke.get('release_dist_sha256') != release['dist_sha256']
                 or smoke.get('release_data_sha256') != release['data_sha256']):
                 raise RuntimeError('Upload retry has no matching successful sealed browser receipt')
+            if _directory_tree_sha256(dist_path) != sealed_bundle_tree:
+                raise RuntimeError("public deploy retry full bundle changed after receipt validation")
             command = _public_deploy_command(project_name, branch, release['git_commit'])
             status["deploy_retry_attempted_at"] = now.isoformat(timespec="seconds")
             status["current_stage"] = "public_deploy_retry"
