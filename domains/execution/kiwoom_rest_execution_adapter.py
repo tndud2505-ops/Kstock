@@ -859,6 +859,33 @@ class KiwoomRestExecutionAdapter:
                 request_name=idempotency_key,
             )
 
+        def record_not_sent(status: str, reason: str) -> dict[str, Any]:
+            # Only this pre-transport path may finish a reservation as NOT_SENT.
+            # Never infer it from an exception/response after the order POST.
+            result = {
+                **self._blocked_order(status, reason, request_name=idempotency_key),
+                "idempotency_key": idempotency_key,
+                "authorization_id": authorized_intent.authorization_id,
+                "api_id": api_id,
+                "order_transport_started": False,
+            }
+            try:
+                self._order_result_recorder(authorized_intent, {
+                    **result, "status": "NOT_SENT", "blocked_status": status,
+                })
+            except Exception as exc:
+                return {
+                    **self._blocked_order(
+                        "RECONCILIATION_REQUIRED",
+                        f"Order was not sent but its reservation could not be closed: {_safe_error_text(exc)}",
+                        request_name=idempotency_key,
+                    ),
+                    "idempotency_key": idempotency_key,
+                    "authorization_id": authorized_intent.authorization_id,
+                    "order_transport_started": False,
+                }
+            return result
+
         try:
             verified_token = self._ensure_token()
             account_payload, _ = self._post_api(
@@ -870,31 +897,27 @@ class KiwoomRestExecutionAdapter:
             verified_token = self._ensure_token()
             token_accounts = self._account_numbers_from_payload(account_payload)
         except Exception as exc:
-            return self._blocked_order(
+            return record_not_sent(
                 "ACCOUNT_SCOPE_CHECK_FAILED",
                 f"Unable to verify the active trading token account scope: {_safe_error_text(exc)}",
-                request_name=idempotency_key,
             )
         if token_accounts != [account]:
-            return self._blocked_order(
+            return record_not_sent(
                 "ACCOUNT_SCOPE_MISMATCH",
                 "The active trading token must contain exactly the requested account.",
-                request_name=idempotency_key,
             )
 
         try:
             final_guard_passed = self._pre_submit_guard(authorized_intent)
         except Exception as exc:
-            return self._blocked_order(
+            return record_not_sent(
                 "PRE_SUBMIT_GUARD_FAILED",
                 f"Final live-order guard failed: {_safe_error_text(exc)}",
-                request_name=idempotency_key,
             )
         if final_guard_passed is not True:
-            return self._blocked_order(
+            return record_not_sent(
                 "PRE_SUBMIT_REVALIDATION_REQUIRED",
                 "Live account state or approval expired before network submit; no order was sent.",
-                request_name=idempotency_key,
             )
 
         try:

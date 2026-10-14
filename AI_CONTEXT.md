@@ -1,5 +1,17 @@
 # KIWOM AI Context
 
+## October 14 evening — two-strategy implementation in progress
+
+Local code now records definitely pre-transport failures as `NOT_SENT` in the
+existing journal while retaining replay keys. Post-transport ambiguity remains
+unresolved; pilot single-use arms remain consumed. An explicitly composed general
+adapter can reserve shared cash/symbol ownership atomically with the canonical
+journal and recheck it before transport. The production factory does not yet
+compose that option and the registry remains disabled. Worker/exit wiring,
+holdings-owner recovery and full live reconciliation remain unfinished. These
+changes have not been deployed. See today's history for validation and runtime
+read-back; do not mistake adapter tests for an operating second strategy.
+
 ## October 14 public automation repair
 
 Today's morning collection completed (1983 source rows, scan07:58 KST), and the

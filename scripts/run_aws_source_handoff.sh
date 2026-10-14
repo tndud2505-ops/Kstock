@@ -15,7 +15,7 @@ NO_AUTO_ACTIVATE=0
 REFRESH_PUBLIC_DATA=0
 
 if [[ -z "$BUNDLE_PATH" || -z "$TARGET_REF" ]]; then
-  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--restage-owned-stage-brakes] [--resume-owned-full-brakes] [--allow-degraded-public-scheduler] [--recover-stopped-private]" >&2
+  echo "Usage: $0 BUNDLE_PATH TARGET_REF {full|stage-only} [--require-live-orders] [--expected-target-commit=SHA] [--adopt-durable-buy-brake] [--restage-owned-stage-brakes] [--resume-owned-full-brakes] [--allow-degraded-public-scheduler] [--recover-stopped-private] [--no-auto-activate (stage-only)] [--refresh-public-data (full)]" >&2
   exit 2
 fi
 if [[ "$MODE" != "full" && "$MODE" != "stage-only" ]]; then

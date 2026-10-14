@@ -1231,6 +1231,24 @@ timer and service are disabled. They are installed and enabled again only after
 the new four-service stage passes all source, health, engine, order, and brake
 checks. Any failed restage leaves automatic activation disabled.
 
+The existing source-handoff option `stage-only --no-auto-activate` forwards the
+same option to the child harness and leaves that timer/service disabled after a
+successful stage. It replaces the services but keeps the engine stopped and BUY
+brakes engaged; it is not restored trading operation. It does not bypass pause
+ownership or reconciliation. Do not silently substitute it for an authorized
+request to restore normal engine operation, or report a staged receipt as live
+activation. Full and activate-staged completion can release order authority.
+
+October14 evening code preparation (not deployed) distinguishes a definitely
+unsent order from an ambiguous submitted request in the same order journal.
+`NOT_SENT` is recorded only after reservation and before the order HTTP call,
+with matching key/authorization and failure evidence. The no-replay key remains.
+Failures after entering order transport stay unresolved unless the existing
+definitive broker-rejection rule applies. A failed NOT_SENT write also keeps the
+reservation unresolved. Old RESERVED rows are never retrospectively relabelled.
+The pilot arm remains consumed and may still require its existing reconciliation;
+closing an unsent journal intent is not rearming the pilot or enabling BUYs.
+
 The first production `quick private --require-live-orders` run completed on
 2026-07-24:
 

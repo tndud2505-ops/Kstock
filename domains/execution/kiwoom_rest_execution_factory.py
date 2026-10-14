@@ -23,6 +23,7 @@ from domains.execution.kiwoom_rest_execution_adapter import (
     KiwoomRestOrderIntent,
 )
 from domains.execution.order_store_infra import OrderStore
+from domains.execution import strategy_instance_ledger
 from domains.execution.longterm_plan_identity import longterm_plan_identity
 from scripts.market_data_lifecycle import latest_completed_session_date
 from domains.execution.preclose_rerank_contract import (
@@ -309,6 +310,7 @@ class _PendingAuthorization:
     observed_at: datetime
     arm_date: date | None = None
     arm_expires_at: datetime | None = None
+    intent: KiwoomRestOrderIntent | None = None
 
 
 class RestLivePilotOrderJournal:
@@ -394,12 +396,14 @@ class RestLivePilotOrderJournal:
             sql = connection.execute("SELECT sql FROM sqlite_master WHERE name='rest_pilot_order_intents'").fetchone()[0]
             if "'REJECTED'" not in sql:
                 raise RuntimeError("incomplete terminal rejection journal extension")
-            return
-        if columns != {
+            if "'NOT_SENT'" in sql:
+                return
+        expected_columns = {
             "idempotency_key", "payload_hash", "authorization_id", "authority_nonce",
             "side", "code", "original_order_no", "status", "broker_order_no",
             "created_at", "updated_at",
-        }:
+        }
+        if columns not in (expected_columns, expected_columns | {"rejection_json"}):
             raise RuntimeError("refusing to discard unknown order journal columns")
         connection.execute("""
             CREATE TABLE rest_pilot_order_intents_terminal (
@@ -410,18 +414,19 @@ class RestLivePilotOrderJournal:
                 side TEXT NOT NULL,
                 code TEXT NOT NULL,
                 original_order_no TEXT NOT NULL,
-                status TEXT NOT NULL CHECK (status IN ('RESERVED', 'SUBMITTED', 'REJECTED')),
+                status TEXT NOT NULL CHECK (status IN ('RESERVED', 'SUBMITTED', 'REJECTED', 'NOT_SENT')),
                 broker_order_no TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 rejection_json TEXT NOT NULL DEFAULT ''
             )
         """)
-        connection.execute("""
+        rejection_column = "rejection_json" if "rejection_json" in columns else "''"
+        connection.execute(f"""
             INSERT INTO rest_pilot_order_intents_terminal
             SELECT idempotency_key, payload_hash, authorization_id, authority_nonce,
                    side, code, original_order_no, status, broker_order_no,
-                   created_at, updated_at, '' FROM rest_pilot_order_intents
+                   created_at, updated_at, {rejection_column} FROM rest_pilot_order_intents
         """)
         connection.execute("DROP TABLE rest_pilot_order_intents")
         connection.execute("ALTER TABLE rest_pilot_order_intents_terminal RENAME TO rest_pilot_order_intents")
@@ -434,6 +439,45 @@ class RestLivePilotOrderJournal:
             ON rest_pilot_order_intents(authority_nonce, original_order_no)
             WHERE side IN ('cancel_buy', 'cancel_sell')
         """)
+
+    def mark_not_sent(
+        self, *, key: str, authorization_id: str, result: Mapping[str, Any], now: datetime
+    ) -> None:
+        """Retain the replay key when this invocation never entered order transport."""
+        if (
+            result.get("status") != "NOT_SENT"
+            or result.get("accepted") is not False
+            or result.get("submitted") is not False
+            or result.get("order_transport_started") is not False
+            or result.get("blocked_status") not in {
+                "ACCOUNT_SCOPE_CHECK_FAILED", "ACCOUNT_SCOPE_MISMATCH",
+                "PRE_SUBMIT_GUARD_FAILED", "PRE_SUBMIT_REVALIDATION_REQUIRED",
+            }
+            or _text(result.get("ord_no")) or _text(result.get("order_no"))
+            or result.get("http_status") is not None
+            or _text(result.get("idempotency_key")) != _text(key)
+            or _text(result.get("authorization_id")) != _text(authorization_id)
+        ):
+            raise RuntimeError("matching pre-transport failure evidence is required")
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            updated = connection.execute("""
+                UPDATE rest_pilot_order_intents
+                SET status = 'NOT_SENT', rejection_json = ?, updated_at = ?
+                WHERE idempotency_key = ? AND authorization_id = ?
+                  AND status = 'RESERVED' AND broker_order_no = ''
+            """, (json.dumps(dict(result), ensure_ascii=True, sort_keys=True),
+                  now.astimezone(KST).isoformat(timespec="microseconds"),
+                  _text(key), _text(authorization_id)))
+            if updated.rowcount != 1:
+                raise RuntimeError("reserved pre-transport failure could not be bound")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def mark_rejected(
         self, *, key: str, authorization_id: str, result: Mapping[str, Any], now: datetime
@@ -1175,6 +1219,14 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
             pending = self._pending_authorizations.get(authorization_id)
         if pending is None:
             raise RuntimeError("pilot authorization metadata is unavailable")
+        if result.get("status") == "NOT_SENT":
+            self.pilot_journal.mark_not_sent(
+                key=authorized.intent.idempotency_key, authorization_id=authorization_id,
+                result=result, now=self._pilot_now(),
+            )
+            with self._pilot_lock:
+                self._pending_authorizations.pop(authorization_id, None)
+            return
         if result.get("status") == "REJECTED":
             self.pilot_journal.mark_rejected(
                 key=authorized.intent.idempotency_key, authorization_id=authorization_id,
@@ -1229,6 +1281,8 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         symbol_allowlist_source_commit: str,
         durable_buy_brake_path: Path,
         project_root: Path,
+        strategy_registry: Mapping[str, Any] | None = None,
+        strategy_planning_capital: float = 50_000_000,
         market_data_client: Any | None = None,
         now: Callable[[], datetime] | None = None,
         runtime_lock: _ProcessFileLock | None = None,
@@ -1245,6 +1299,12 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         self.symbol_allowlist_source_commit = _text(symbol_allowlist_source_commit)
         self.durable_buy_brake_path = Path(durable_buy_brake_path)
         self.project_root = Path(project_root).resolve()
+        # Explicit composition only; production does not load/enable the prototype
+        # registry until decision, exit and holdings ownership paths are wired.
+        self._strategy_registry = (
+            json.loads(json.dumps(strategy_registry)) if strategy_registry is not None else None
+        )
+        self._strategy_planning_capital = strategy_instance_ledger.number(strategy_planning_capital)
         self._broker_order_store = OrderStore(self.project_root / "cache" / "orders.json")
         self._general_now = now or (lambda: datetime.now(KST))
         self._general_lock = threading.Lock()
@@ -1951,6 +2011,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 code=intent.code,
                 original_order_no=intent.order_no or intent.idempotency_key,
                 observed_at=self._general_now(),
+                intent=intent,
             )
             with self._general_lock:
                 self._pending_authorizations[authorization_id] = pending
@@ -1965,11 +2026,29 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             pending = self._pending_authorizations.get(authorization_id)
         if pending is None:
             return False
+        on_reserved = None
+        if self._strategy_registry is not None:
+            intent = pending.intent
+            if intent is None or key != intent.idempotency_key or any(
+                payload.get(field) != getattr(intent, field)
+                for field in ("account_no", "code", "side", "qty", "price", "idempotency_key")
+            ):
+                return False
+            state = self._capture_account_state(include_history=False)
+            orders = self._broker_order_store.list_all()
+            def on_reserved(connection):
+                strategy_instance_ledger.admit(
+                    connection, intent=intent, account=self.intended_account_no,
+                    state=state, orders=orders,
+                    planning_capital=self._strategy_planning_capital,
+                    registry=self._strategy_registry,
+                )
         return self.order_journal.reserve(
             key=key,
             payload=payload,
             authorization=pending,
             now=self._general_now(),
+            on_reserved=on_reserved,
         )
 
     def _pre_submit_order(self, authorized: KiwoomRestAuthorizedOrderIntent) -> bool:
@@ -1986,6 +2065,22 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         try:
             state = self._capture_account_state(include_history=False)
             allowed = self._validate_intent_against_state(authorized.intent, state)
+            if allowed and self._strategy_registry is not None:
+                connection = self.order_journal._connect()
+                try:
+                    connection.execute("BEGIN IMMEDIATE")
+                    strategy_instance_ledger.admit(
+                        connection, intent=authorized.intent, account=self.intended_account_no,
+                        state=state, orders=self._broker_order_store.list_all(),
+                        planning_capital=self._strategy_planning_capital,
+                        registry=self._strategy_registry, existing_reservation=True,
+                    )
+                    connection.commit()
+                except Exception:
+                    connection.rollback()
+                    raise
+                finally:
+                    connection.close()
             if authorized.intent.side.lower() == "buy":
                 return bool(allowed and not _durable_buy_brake_engaged(self.durable_buy_brake_path))
             return allowed
@@ -2003,6 +2098,14 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             pending = self._pending_authorizations.get(authorization_id)
         if pending is None:
             raise RuntimeError("general REST authorization metadata is unavailable")
+        if result.get("status") == "NOT_SENT":
+            self.order_journal.mark_not_sent(
+                key=authorized.intent.idempotency_key, authorization_id=authorization_id,
+                result=result, now=self._general_now(),
+            )
+            with self._general_lock:
+                self._pending_authorizations.pop(authorization_id, None)
+            return
         if result.get("status") == "REJECTED":
             self.order_journal.mark_rejected(
                 key=authorized.intent.idempotency_key, authorization_id=authorization_id,

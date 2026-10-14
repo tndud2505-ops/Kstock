@@ -15,6 +15,14 @@ next-open backtest. See [integration and remaining limits](../strategy_reviews/2
 This supersedes the earlier separate-account review request below, not the
 historical research results or deployment receipts.
 
+October14 evening software preparation adds optional general-adapter composition
+for atomic strategy reservations in the existing canonical journal and a final
+shared-cap/ownership recheck. Credential-free adapter tests cover reservation
+rollback and a changed holding/capital snapshot before transport. Production
+factory composition is still absent; the registry remains disabled. Definitive
+pre-transport failures now have a no-replay `NOT_SENT` journal outcome, while
+ambiguous transport stays unresolved. This is not live two-strategy deployment.
+
 ## October 12 chart structure redesign — proposed, offline only
 
 October 13 [no-symmetrical-triangle sensitivity replay](../strategy_reviews/2026-10-13-no-symmetric-validation.md): same prices/config, structural exits +2.39% versus all-pattern -3.96%; the largest winner exceeds total profit and the remaining trades lose KRW69,875. Post-hoc in-sample research, no live promotion. AWS networkless one-shot replay completed at 12:54:42 KST after verified production source 2ee507f9b; research source b09b69c56, project kstock-chart-4cceeced2a96, exit 0. All 24 portfolio/4 paired-exit scenarios matched local replay. Production identities/health/restarts/OOM stayed unchanged and engine cycles progressed during observation; full ledger equality was not captured. Receipts are in the report's deployment evidence directory; heartbeat kstock is paused. Separate real account remains review-only.
