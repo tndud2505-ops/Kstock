@@ -1160,6 +1160,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "status": "failed",
                         "finished_at": first.isoformat(),
                         "failed_stage": "public_deploy",
+                        "started_at": first.isoformat(),
                         "error": "stage failed: public_deploy exit_code=1",
                         "deploy_bundle_tree_sha256": "bundle-tree",
                         "sealed_dist_smoke_receipt": str(smoke_path),
@@ -1208,6 +1209,27 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             verify.assert_called_once()
             self.assertEqual(run_mock.call_count, 2)  # No third upload, even with force.
             self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "failed")
+
+    def test_previous_session_upload_retry_cannot_starve_current_collection(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            now = datetime(2026, 10, 14, 20, 40, tzinfo=KST)
+            status_path = root / "tmp" / "linux_pipeline_post_close.last.json"
+            status_path.parent.mkdir(parents=True, exist_ok=True)
+            stale = {"ok": False, "status": "failed", "failed_stage": "public_deploy",
+                     "started_at": (now - timedelta(days=1)).isoformat(),
+                     "finished_at": now.isoformat(), "error": "retry bundle differs"}
+            status_path.write_text(json.dumps(stale), encoding="utf-8")
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            with mock.patch.object(scheduler_module, "_run_pipeline", return_value=(True,
+                {"ok": True, "status": "success", "finished_at": now.isoformat()})) as pipeline:
+                # The upload-only lane must not turn this into intraday collection.
+                self.assertIsNone(scheduler._run_scheduled_pipeline("post_close", now, publish_only=True))
+                pipeline.assert_not_called()
+                self.assertEqual(json.loads(status_path.read_text()), stale)
+                self.assertTrue(scheduler._run_scheduled_pipeline("post_close", now))
+                pipeline.assert_called_once()
 
     def test_cache_only_production_preflight_does_not_load_rest_credentials(self) -> None:
         from scripts import run_linux_morning_pipeline as morning_pipeline

@@ -127,6 +127,10 @@ market hours, under the existing pipeline lock; it never starts collection there
 Successful retries require deployment URL, production markers and asset hashes.
 An upload timeout or uncertain read-back stays unresolved and cannot be retried
 as another publication automatically.
+Upload-only retry is bound to the original pipeline start session. Retry finish
+timestamps do not extend an old release into a new trading day; the existing
+scheduled collector handles the new session. During publish-only intraday checks,
+an older receipt still cannot start collection. Dist mismatches are never uploaded.
 
 When main also contains undeployed private changes, the explicit
 `--public-projection` option builds a derived Git tree: allowlisted public paths

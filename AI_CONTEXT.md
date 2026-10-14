@@ -18,6 +18,15 @@ read-back; do not mistake adapter tests for an operating second strategy.
 
 ## October 14 public automation repair
 
+Evening read-back found the old post-close upload retry still failed: its
+October13 start remained unchanged while each retry refreshed finished_at on
+October14. The shared dist had been rebuilt by the morning run, so the sealed
+identity check correctly refused upload. Main now binds upload-only retry to
+the original start session, allowing the existing next-session collector to run
+instead of treating the old release as today's work. Same-session integrity and
+uncertain-upload reconciliation guards remain unchanged. Installation of this
+follow-up correction still requires the publisher handoff receipt.
+
 Today's morning collection completed (1983 source rows, scan07:58 KST), and the
 public site was refreshed at12:58:43 KST after the repair. Publication had been coupled to current
 remote main rather than its installed source; browser checks also stopped on

@@ -1378,7 +1378,10 @@ class LinuxAutotradeScheduler:
         status = _json_load(status_path) or {}
         if str(status.get("status") or "") != "failed" or str(status.get("failed_stage") or "") != "public_deploy":
             return None
-        if not _same_kst_date(status.get("finished_at"), now):
+        # A retry updates finished_at, but it cannot make yesterday's release
+        # today's collection. Let the existing scheduled pipeline handle a new
+        # session instead of retrying an overwritten dist forever.
+        if not _same_kst_date(status.get("started_at"), now):
             return None
         stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
         cache_only_release = isinstance(status.get("cache_only_contract"), dict)
