@@ -24,6 +24,10 @@ and worker composition and asynchronous broker-fill reconstruction remain
 unfinished. These
 changes have not been deployed. See today's history for validation and runtime
 read-back; do not mistake adapter tests for an operating second strategy.
+Linux Docker smoke38569644819 passed on sourcec051ba797:159 rehearsal tests,
+14 scan-release checks and three isolated paper containers. Downloaded receipts
+independently match the image/source, report hash, cash/holdings, same-day stop
+and restart state. This is CI evidence, not an AWS engine replacement.
 
 ## October 14 public automation repair
 
