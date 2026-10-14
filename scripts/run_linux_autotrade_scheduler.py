@@ -1366,7 +1366,9 @@ class LinuxAutotradeScheduler:
             import fcntl
         except ImportError:
             return self._run_public_deploy_retry_locked(event, now)
-        with (self.root / 'tmp' / 'linux_morning_pipeline.lock').open('a+') as handle:
+        lock_path = self.root / 'tmp' / 'linux_morning_pipeline.lock'
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with lock_path.open('a+') as handle:
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
