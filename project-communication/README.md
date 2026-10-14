@@ -44,6 +44,12 @@ Split only when one of these becomes true:
 
 ## Canonical And Current Guides
 
+### Strategy proposal — not active runtime policy
+
+- [kstock-chart-structure-strategy-proposal.html](kstock-chart-structure-strategy-proposal.html)
+  - 2026-10-12 chart structure entry/stop/protection redesign, independent offline
+    evaluator and 19-entry evidence; live activation and profitability unverified.
+
 These are the current operator-facing communication entrypoints:
 
 - `kstock-operations-data-trading-handbook.html`

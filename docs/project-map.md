@@ -247,7 +247,7 @@ Likely code:
 - `tests/test_trade_plan_logic.py`
 - `tests/test_intraday_execution_strategy.py`
 
-### Short-Term Simulation / Replay / Public Summary
+### Internal Short-Term Simulation / Replay
 
 Read first:
 
@@ -267,9 +267,6 @@ Likely code:
 - `scripts/run_partitioned_internal_parameter_shadow.py`
 - `scripts/run_test_suite.py` (`leadlag` bundle)
 - `platform/api/public_api.py`
-- `public-web/src/pages/public/SimulationPage.tsx`
-- `ui-shared/api/publicSimulationApi.ts`
-- `ui-shared/types/publicSimulation.ts`
 - `tests/test_shortterm_simulation_service.py`
 - `tests/test_public_api_contract.py`
 
@@ -280,7 +277,7 @@ Useful review tools:
 
 Rules:
 
-- Keep the public simulation surface explicitly replay-only and read-only.
+- Public `/simulation` and its public summary API are retired. Use internal replay tools for research; do not restore removed routes from historical branches.
 - Do not let simulation UI work imply live-trading readiness or predictive claims.
 
 ### Read-Only Market Data / Public Morning Pipeline
@@ -415,15 +412,14 @@ Likely code:
 
 - `KIWOMWEB/src/pages/operator/` for the local-only short-term and long-term
   trading-engine console
-- `ui-shared/components/` for shared scanner, simulation, long-term, and
+- `ui-shared/components/` for shared scanner, long-term, and
   stock-detail read-only UI truth
 - `public-web/src/pages/public/`
 - `ui-shared/`
 - `KIWOMWEB/src/types/autotrade.ts`
 - `platform/api/`
 - `platform/api/public_api.py` `/api/scan/snapshot` for the snapshot-first
-  public scanner path, `/api/simulation/shortterm/summary` for the shared
-  replay surface, `/api/anomaly/summary` for the validated REST-only anomaly
+  public scanner path, `/api/anomaly/summary` for the validated REST-only anomaly
   snapshot, the public-safe long-term projection routes, and the
   `KIWOM_PUBLIC_API_ALLOWED_ORIGINS` CORS allowlist path
 - `public-web/wrangler.toml` and `scripts/build_public_pages_bundle.ps1` for
@@ -460,11 +456,11 @@ Likely code:
 
 Current frontend boundary:
 
-- public `200` routes: `/`, `/rs`, `/simulation`, `/longterm`, `/anomaly`,
+- public `200` routes: `/`, `/rs`, `/longterm`, `/anomaly`,
   `/longterm/:industry`, `/about`, `/contact`, `/privacy`,
   `/terms`, `/disclaimer`, and the generated `/stocks/:code` set
 - public alias: `/scanner -> /` with `301`
-- public `404` routes: `/methodology`, `/manual`, `/news`, unknown paths, and unknown
+- public `404` routes: `/simulation`, `/methodology`, `/manual`, `/news`, unknown paths, and unknown
   stock codes
 - local route: `/autotrade`; every unknown local path redirects to it
 - current long-term route truth:

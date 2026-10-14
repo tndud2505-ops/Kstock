@@ -142,13 +142,17 @@ def runtime_snapshot(root: Path) -> dict:
         containers[service]={'id':item['Id'],'image':item['Image'],'image_ref':item['Config']['Image'],
             'started_at':item['State']['StartedAt'],'revision':labels.get('org.opencontainers.image.revision'),
             'health':item['State'].get('Health',{}).get('Status'),'running':item['State']['Running'],
+            'restart_count':item['RestartCount'],'oom_killed':item['State'].get('OOMKilled',False),
+            'host_config_sha256':hashlib.sha256(json.dumps(item['HostConfig'],sort_keys=True).encode()).hexdigest(),
             'memory':item['HostConfig']['Memory'],'memory_swap':item['HostConfig']['MemorySwap'],
             'cgroup_parent':item['HostConfig'].get('CgroupParent',''),
             'oom_score_adj':item['HostConfig']['OomScoreAdj']}
     if set(containers)!={'public-api','trading-api','trading-scheduler','morning-pipeline'}:
         raise RuntimeError('Expected exactly the four existing primary services')
-    if any(not c['running'] or c['health']!='healthy' for c in containers.values()):
-        raise RuntimeError('Public source promotion requires healthy existing services')
+    if any(not c['running'] or c['oom_killed'] for c in containers.values()):
+        raise RuntimeError('Public source promotion requires running services without OOM failure')
+    if any(containers[name]['health']!='healthy' for name in ('public-api','morning-pipeline')):
+        raise RuntimeError('Public source promotion requires healthy public services')
     return {'commit':run(['git','-C',str(root),'rev-parse','HEAD']), 'services':containers,
             'private_files':{p:hashlib.sha256((root/p).read_bytes()).hexdigest() for p in PRIVATE_FILES}}
 
@@ -157,7 +161,12 @@ def assert_preserved(before: dict, after: dict) -> None:
     if before['commit']!=after['commit'] or before['private_files']!=after['private_files']:
         raise RuntimeError('Shared source or protected private configuration changed')
     for name in ('public-api','trading-api','trading-scheduler'):
-        if before['services'][name]!=after['services'][name]:
+        # Private health can recover or retain a prior task failure independently
+        # of this public-only recreation. Keep it in the receipt, but compare the
+        # actual process/image/configuration and restart/OOM evidence exactly.
+        prior={k:v for k,v in before['services'][name].items() if k!='health'}
+        current={k:v for k,v in after['services'][name].items() if k!='health'}
+        if prior!=current:
             raise RuntimeError(f'Unrelated runtime changed during public promotion: {name}')
     for field in ('memory','memory_swap','cgroup_parent','oom_score_adj'):
         if before['services']['morning-pipeline'].get(field)!=after['services']['morning-pipeline'].get(field):
@@ -188,8 +197,9 @@ def reviewed_compose_files(root: Path, override: Path, existing: str, services: 
     entries=[line.split('=',1)[1].strip().strip('"\'') for line in existing.splitlines() if line.startswith('COMPOSE_FILE=')]
     if len(entries)>1: raise RuntimeError('Ambiguous Compose configuration')
     expected=[root/'compose.yaml',override]
-    files=[Path(value) for value in entries[0].split(':')] if entries else expected
+    files=[Path(value) for value in entries[0].split(os.pathsep)] if entries else expected
     if files[:2]!=expected: raise RuntimeError('An existing Compose override must be reviewed before public promotion')
+    effective_settings={}
     for path in files[2:]:
         if not path.is_absolute() or path.is_symlink() or path.resolve().is_relative_to(root.resolve()):
             raise RuntimeError('Memory preservation overlay must remain an external regular file')
@@ -202,11 +212,15 @@ def reviewed_compose_files(root: Path, override: Path, existing: str, services: 
             if name not in services or not {'mem_limit','memswap_limit'}.issubset(settings) \
                 or set(settings)-{'mem_limit','memswap_limit','cgroup_parent','oom_score_adj'}:
                 raise RuntimeError('Overlay changes more than installed memory limits')
-            installed={'mem_limit':services[name]['memory'],'memswap_limit':services[name]['memory_swap'],
-                       'cgroup_parent':services[name].get('cgroup_parent',''),
-                       'oom_score_adj':services[name].get('oom_score_adj',0)}
-            if any(value!=installed[key] for key,value in settings.items()):
-                raise RuntimeError('Overlay differs from actual installed memory limits')
+            effective_settings.setdefault(name,{}).update(settings)
+    # Compose applies scalar settings in file order. Older recovery overlays
+    # may be superseded by the installed shared memory pool configuration.
+    for name,settings in effective_settings.items():
+        installed={'mem_limit':services[name]['memory'],'memswap_limit':services[name]['memory_swap'],
+                   'cgroup_parent':services[name].get('cgroup_parent',''),
+                   'oom_score_adj':services[name].get('oom_score_adj',0)}
+        if any(value!=installed[key] for key,value in settings.items()):
+            raise RuntimeError('Overlay differs from actual installed memory limits')
     return files
 
 
@@ -273,17 +287,23 @@ def execute(args: argparse.Namespace) -> int:
             if '@' in mutable: raise RuntimeError('Existing publisher does not use the expected Compose-managed image tag')
             if json.loads(run(['docker','image','inspect',mutable]))[0]['Id']!=publisher['image']:
                 raise RuntimeError('Publisher mutable image tag and running image disagree')
-            prepared=prepare_source(root,bundle,args.ref,args.target_commit,args.expected_runtime_commit,directory)
+            prepared=prepare_source(root,bundle,args.ref,args.target_commit,args.expected_runtime_commit,directory,
+                                    public_projection=getattr(args,'public_projection',False))
             report['source']=prepared
             origin=verify_canonical_target(args.target_commit,key=key,known_hosts=hosts)
-            identity=prepare_identity(Path(prepared['git_dir']),Path(prepared['source']),args.target_commit,
+            effective=prepared['effective_commit']
+            identity=prepare_identity(Path(prepared['git_dir']),Path(prepared['source']),effective,
                                       args.expected_runtime_commit,directory,origin,prepared['changed_paths'])
+            proof_path=identity/'public-source.json'
+            proof=json.loads(proof_path.read_text(encoding='utf-8'))
+            proof.update(approved_main_commit=args.target_commit, retained_runtime_paths=prepared['retained_runtime_paths'])
+            write_report(proof_path,proof)
             report['status']='verified_plan';write_report(receipt,report)
             if not args.apply: return 0
-            base_image=f'kstock-public-source:build-{args.target_commit}'
-            image=f'kstock-public-source:{args.target_commit}'
+            base_image=f'kstock-public-source:build-{effective}'
+            image=f'kstock-public-source:{effective}'
             with (directory/'build.log').open('w',encoding='utf-8') as log:
-                subprocess.run(['docker','build','--build-arg',f'KSTOCK_SOURCE_COMMIT={args.target_commit}',
+                subprocess.run(['docker','build','--build-arg',f'KSTOCK_SOURCE_COMMIT={effective}',
                                 '-t',base_image,str(prepared['source'])],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=1200)
                 ssh_install='RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*\n' if key else ''
                 dockerfile=f'FROM {base_image}\n{ssh_install}COPY git/ /opt/kstock/public-source.git/\nCOPY public-source.json /opt/kstock/public-source.json\nENV KSTOCK_PUBLIC_SOURCE_GIT_DIR=/opt/kstock/public-source.git\n'
@@ -292,7 +312,7 @@ def execute(args: argparse.Namespace) -> int:
             report['built_image']=json.loads(run(['docker','image','inspect',image]))[0]['Id']
             verification="import os,json; from pathlib import Path; from scripts.run_linux_morning_pipeline import _release_source_identity; print(json.dumps({'public_identity':_release_source_identity(Path('/app'),os.environ)}))"
             report['image_verification']=json.loads(run(['docker','run','--rm','--network','none',image,'python','-c',verification]))
-            if report['image_verification']['public_identity']!=[args.target_commit,'main']:
+            if report['image_verification']['public_identity']!=[effective,'main']:
                 raise RuntimeError('Built image source verification failed')
             assert_preserved(before,runtime_snapshot(root))
             rollback=f'kstock-public-source:rollback-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}'
@@ -319,13 +339,14 @@ def execute(args: argparse.Namespace) -> int:
             run(compose+['up','-d','--no-build','--no-deps','--force-recreate','--wait','morning-pipeline'],cwd=root)
             after=runtime_snapshot(root);assert_preserved(before,after)
             actual=after['services']['morning-pipeline']
-            if actual['image']!=report['built_image'] or actual['revision']!=args.target_commit:
+            if actual['image']!=report['built_image'] or actual['revision']!=effective:
                 raise RuntimeError('Existing publisher did not activate the target image')
             validate_public_switches(actual['id'])
             report['runtime_verification']=json.loads(run(['docker','exec',actual['id'],'python','-c',verification]))
-            if report['runtime_verification']['public_identity']!=[args.target_commit,'main']:
+            if report['runtime_verification']['public_identity']!=[effective,'main']:
                 raise RuntimeError('Running public source identity mismatch')
-            remote_check="import os; from pathlib import Path; from scripts.run_linux_morning_pipeline import _assert_production_source_ready; _assert_production_source_ready(Path('/app'),dict(os.environ)); print('canonical_main_verified')"
+            remote_check="import os; from pathlib import Path; from scripts.run_linux_morning_pipeline import _assert_scheduled_public_source_ready; _assert_scheduled_public_source_ready(Path('/app'),dict(os.environ)); print('installed_source_verified')"
+            verify_canonical_target(args.target_commit,key=key,known_hosts=hosts)
             report['runtime_remote_main']=run(['docker','exec',actual['id'],'python','-c',remote_check])
             report.update(status='source_promoted',after=after,finished_at=datetime.now(timezone.utc).isoformat(),
                           publication='not_executed_by_source_handoff',scheduler='existing morning-pipeline; schedule unchanged')
@@ -384,6 +405,8 @@ def main() -> int:
     parser.add_argument('--expected-runtime-commit',required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--apply',action='store_true')
+    parser.add_argument('--public-projection',action='store_true',
+                        help='Project only allowlisted public paths from main; retain every other runtime blob and record the derived identity')
     parser.add_argument('--wait-for-idle-seconds', type=float, default=0,
                         help='Bounded admission wait for existing locks; does not interrupt their owners')
     parser.add_argument('--github-key',type=Path,help='Existing repository read-only deploy key; never copied into the image')

@@ -1,7 +1,9 @@
 # October 1 server and trading runtime review
 
+> Historical evidence preserved during main consolidation on 2026-10-13. Findings below describe the dated observation, not current runtime status; consult the subsequent 2026-10-13 recovery and validation receipts.
+
 review_date: 2026-10-01 KST, historical observations beginning13:24; later repair authorized and official cancellation confirmed17:09
-verdict: latest_aws_0a24a22fe_and_matching_v2_close_plan_verified; collection_running; Oct2_actual_premarket_and_execution_require_future_receipts
+verdict: latest_aws_5b30348ce_and_matching_v2_close_plan_verified; collection_running; Oct2_actual_premarket_and_execution_require_future_receipts
 
 ## Evidence and confirmed runtime facts
 
@@ -486,3 +488,51 @@ transport wait uses the fresh clock after health and the existing phase deadline
 Relevant174 tests and37 subtests pass. A bounded same-thread `kstock` follow-up
 owns future verification only; it cannot issue/replay orders or waive readiness.
 Latest deployment of this additional deadline repair remains pending.
+
+Actual final additional release completed19:14:12 on5b30348cecea3f361bc7bd02186fc631316ed40b,
+exit0/ok=true/source_handoff_invoked=true. Primary independently confirmed four
+healthy exact-source services, realready account, no reconciliation, pending/open0,
+no deployment brakes and5.78GiB free disk. The latestv2 long plan completed19:12:52;
+its hash and source/session/current907df7c631779dcd lane match. All numeric weights
+remain45/5/35/15. Canonical automatic-premarket check namesOct2 08:20. The existing
+public owner resumed19:14:21 and is actually collectingrest_anomaly_core, fresh
+heartbeat/no failedstage/noerror. Current-session readiness/publication remain
+pending; do not misread stale last_pipeline or morning failure as the new owner's
+result. Rollback backup is/home/ubuntu/kstock-deploy-backups/deploy-20261001T100713Z.
+Same-thread follow-up expiresOct2 23:45 after checking actual results; manual
+orders, replay and readiness bypass remain prohibited. This supersedes the
+preceding additional-deployment pending note.
+
+## 23:15 actual collection and account recovery
+
+Primary read the actual latest post-close receipt:21:37:18 start,22:22:08 finish,
+statusok and exit0 for all required collection/publication stages. The daily
+post-close and reconcile completion markers exist; no active collector remains.
+However the anomaly/premarket receipt isSep30, expectedOct1, lag1 and not
+trading_session_ready. Public success does not waive tomorrow's strict data date.
+
+Trading-scheduler Docker health was unhealthy at23:11 from a retained gateway
+connection-close error. Connected/auth/financial readiness and recent engine
+cycle were still present. One existing POST/account/refresh at23:13:33 completed
+actual read-only broker queries and cleared that error, with12 holdings and0
+open orders. Primary independently verified gateway errornull, accountready,
+reconciliationfalse, local/brokerpending0, and canonical health exit0. Docker's
+23:14:28 check is exit0; all four services and hostHEAD remain exact5b30348ce.
+No gates were weakened, order/cancel/replay sent, service restarted or collector
+duplicated. Free disk5.23GiB. Oct2 strict data and actual consumer/execution
+receipts remain pending under the same bounded heartbeat.
+
+Actual collector receipt independently confirms requested_end_date20261001 and
+returned as_of_dateSep30 for the19:15:08–20:47:43 fetch. The overnight attempt
+already requested Oct1; its provider did not return that date. The next normal
+morning command derives the latest completed date and must prove the returned
+date rather than reclassifying the current public-ready snapshot as tradable.
+
+Oct2 07:35 correction from actual deployed canonical validator: both collection
+reuse and private trading-data readiness already allow one provider session lag.
+The Sep30/lag1 diagnostic does not by itself block live data readiness. The
+morning's actual same-day checkpoint passed `_trading_data_success_from_events`
+with every existing integrity/freshness check unchanged; public export remains
+in progress. The preceding strict-zero-lag interpretation was incorrect. See
+docs/daily_history/2026-10-02.md; actual profile/account/execution results remain
+pending. No runtime gate was changed to obtain that result.

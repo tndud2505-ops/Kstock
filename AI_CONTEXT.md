@@ -1,106 +1,134 @@
 # KIWOM AI Context
 
-## October 13 current recovery — deployed e884; current-day site published
+## October 14 public automation repair
 
-Full e884224b9de0954fd27b5c3f3daf4327d1ab6e67 handoff actually finished12:15:15
-KST, exit0 and source_handoff=ok. Primary readback confirms all four exact healthy
-revisions, restart0, persistent shared3397MiB, OOM/kill0 and no deployment brakes.
-The partial writer now uses a separate file and BUY freshness uses row time.
-At12:20:43 the protected, complete11:10:47 morning snapshot was restored byte for
-byte after verifying idle writers; displaced mixed bytes are retained for recovery.
+Today's morning collection completed (1983 accepted, scan07:58 KST), but the
+public site still served October13. Publication had been coupled to current
+remote main rather than its installed source; browser checks also stopped on
+optional ad iframe/resize waits. Repair code separates scheduled data publication
+from source promotion and binds upload retries to installed source/dist/browser
+receipts with deployment read-back. Public projection can install approved main's
+allowlisted publisher changes while retaining all other active-runtime blobs;
+its derived commit is explicitly different from full main. Optional ad timeouts
+are explicit incomplete warnings; mandatory page usability and private boundaries
+remain blocking. Upload-only retry validates the final quarantined dist rather
+than comparing it to the larger source inventory. Actual deployment and trading
+observations are recorded in [today's log](docs/daily_history/2026-10-14.md).
 
-The single morning publication finished12:01:57: 8e8a4906.kiwom-public-web.pages.dev,
-both domains and28 assets verified. Its sealed data hash is c9947c85704d74713594dbc0377e4184e1f7dc21824d1c0f4816b8e0b5bbae77.
-Production renders October13 refresh,1976 accepted stocks and other menu/search189.
-Seven stocks were quarantined for old candles; the broker returned zero daily
-rows and their raw caches contain no newer candles. Suspension is unconfirmed.
-Do not invent dates/prices or weaken that freshness check.
+## October 13 single-main consolidation
 
-Local bundle sync exposed a separate incorrect24MiB file limit: today's valid
-25,251,202-byte chart analysis fits the official Cloudflare25MiB allowance.
-Both receipt and data validation now use25MiB, retaining hashes and oversize
-rejection. Focused tests23 passed/1 existing skip; deployment of this small
-follow-up still requires its own actual receipt. Local sync remains in progress.
-PC shutdown is cancelled; USED PICK is unchanged. No forced orders or strategy
-relaxation. Long-term resumes at its existing next owner window, not a late BUY.
+Latest paper-engine code is `7f5d073af`: Linux Docker run `38410732505`
+passed 149 rehearsal and 14 scan-release tests, plus a separate three-container
+paper deployment. Downloaded inspect/report receipts match that image/source and
+local cash, fill, owner and quantity results. This is synthetic CI deployment,
+not operating-server or real-account activation. The latest documentation-only
+commit can be newer than this tested image. See today's receipts below.
 
-## October 13 earlier recovery — deployed52db; partial-scan repair under review
+Local and remote now retain only `main`. Reviewed changes and the disabled
+prototype were pushed as `ca6da3055`; Linux Docker smoke run `38403987592`
+passed 135 rehearsal and 14 scan-release tests, with no broker credentials or
+live orders. Production was not redeployed. Historical branches are recovery
+refs/tags and worktrees retain their files in detached state. See
+[today’s completion receipts and recovery](docs/daily_history/2026-10-13.md).
 
-Computer shutdown is cancelled. Actual full52db handoff finished10:45:05 with
-exit0/source_handoff=ok/all-scope live audit OK. All four exact revisions are
-healthy/restart0, under persistent shared3397MiB, with OOM/kill0. USED PICK is
-unchanged. Normal SELL fills054050qty49 and040300qty69 are confirmed; BUY risk
-cap0 and public-data readiness remain independent gates. One accepted SELL was
-still awaiting fill in fresh broker sync; no forced test orders.
+## October 13 later request — same-account strategy preparation
 
-The canonical true morning collector started10:52:04, PID2275661, exact publisher
-and source52db. Its result belongs to tmp/approved-full-52dbd9e74682; do not start
-a duplicate or change remote main before its source-bound publication finishes.
-Local4275 was restored from an existing sealed October12 preview; synchronize
-it after today's actual production receipt. Current uncommitted repair isolates
-partial scans from full publication and gates live BUY freshness by row time.
-See today's history and trading-operations-strategy; preparation/tests are not
-proof this subsequent repair has been deployed.
+The user superseded separate-account review and 50:50 allocation: both strategies
+should use the existing KRW50m planning base without halving limits. Promised
+deposits count only after broker synchronization. Preserve the existing shared
+account ceiling and actual cash/risk checks; this is not KRW100m cash. Existing
+positions stay legacy-owned. Separate decision workers still need a single
+account execution authority and exclusive symbol ownership through reconciliation.
 
-## October 13 continuation — source completion and caller-pipe recovery
+Main connects both strategies to the existing execution engine in an isolated
+**synthetic paper account**. The live registry remains disabled and production
+factories do not use these hooks. A separate three-container Docker rehearsal
+has no credentials or network; it is not a second live strategy. See
+[preparation and gaps](docs/strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
 
-The user cancelled shutdown. Overnight A026 publication actually succeeded at
-23:58:01 and all four healthy A026 containers share the persistent3397MiB parent,
-with no new OOM/kill or automatic restart. Source handoff nevertheless exited141
-before its in-memory child-complete flag, restoring host d8 while retaining A026
-runtime and deployment fences. Today's SELL stops were rejected by that global
-pause; the long-term09:01–09:10 owner also missed its window.
-Bounded recovery verified fresh equal account/holdings/pending/journal receipts,
-restored host source and two env pins to A026 without recreating containers or
-republishing, and archived the exact source marker. Guarded release is separately
-audited. Actual SELL054050 filled49 at10:30:15;10:31 other orders were still
-reconciling. BUY risk-off cap0 is a strategy gate and is not overridden.
-Production industry menu/search both189 and ESTEC's saved-link mismatch display
-were verified in the browser. New deployment code protects operational logs from
-caller-pipe loss and reuses the existing marker for an audited runtime commit;
-later cleanup cannot restore old source over that committed runtime. See today's
-daily history and source-completion receipts; do not confuse A026 recovery with
-deployment of this subsequent code. No USED PICK changes or forced orders.
+## October 13 chart research integration
 
-## October 12 full AWS rollout and pool — approved, receipt pending
+The user requested merging the separate chart-structure strategy work through
+`6417249bf` into current main, retaining the completed recovery below. The lane is
+offline research only: no broker, account activation, live strategy imports or
+production Compose service. See the [research evidence](docs/strategy_reviews/2026-10-13-no-symmetric-validation.md)
+and [dedicated launcher](deploy/chart-validation/README.md). The prior AWS replay
+completed at 12:54 KST; its follow-up automation is paused. No-symmetric structural
+exits returned +2.39% in sample, but removing the largest winning trade from the
+reported P&L leaves -69,875 KRW; this does not authorize live promotion.
 
-The user superseded the morning-pipeline exclusion and explicitly approved all
-four services on final main plus aggregate3397MiB activation. USED PICK remains
-untouched. Latest19:39 kernel evidence confirms further tradingAPI OOMs under
-the old849MiB cap; shared capacity is not yet active at this authorization point.
-Preserve existing auth-only public-source and recovery overlays; pool goes LAST.
+Integration hardening binds research runs to the existing 3397 MiB
+`kstock.slice`, at lower OOM preference than trading, while retaining isolated
+network/files/credentials. The prior 12:54 run was outside that pool. The revised
+launcher from merge `f069c102a` completed an actual AWS replay at 13:32:46 KST:
+process cgroup inside `/kstock.slice`, exit 0, all 24 portfolio/4 paired-exit
+cases matched, and raw result hashes matched the remote receipt. Before/after
+production identities/health/restarts and OOM were unchanged; engine cycles
+92985→92986 progressed. Production source remains `2ee507f9b`; this research
+addition did not recreate its services. See [today's history](docs/daily_history/2026-10-13.md).
 
-The sealed source handoff preserves the invocation's Compose selector and
-required-pool expectation across runtime.env. The existing private harness
-captures/restores prior boot-drop-in presence, actual resource settings and
-persistent selectors, and checks pool identity/OOM deltas before BUY release and
-again after final audit. Tests96 passed/5 environment skips/58 subtests and shell
-syntax passed. Preparation, source deployment and actual pool/publication receipts
-remain distinct; report activation only from actual four-member runtime evidence.
+## October 13 recovery — deployment and site verification recorded
 
-## October 12 memory pool — prepared source, NOT applied
+These are timestamped observations, not a continuously refreshed health report.
+The actual all-service deployment of `2ee507f9b73529db71d1e411ae967164faa32137`
+finished at 12:42:53 KST. Its source handoff returned exit 0,
+`child_completed=1 succeeded=1` and `source_handoff=ok`. At 12:44, all four
+embedded/image revisions matched, all services were healthy with restart count
+0, and deployment/recovery markers were absent. The later documentation-only
+commit records that deployed revision; it does not claim another deployment.
 
-Read-only AWS baseline16:53 confirms MemTotal8005632KiB, the requested OS reserve
-1024MiB and project budget3397MiB. USED PICK's parent is active at that budget;
-Kstock has no installed/active capped parent. Its actual limits remain public640,
-trading849, publisher1483MiB and temporary scheduler8GiB. Today's scheduler10:44,
-tradingAPI14:37 and publisher15:37 OOMs are historical observations; all four are
-currently healthy. Do not restore scheduler425MiB or infer a new cap from RSS.
+The shared Kstock parent is applied at 3397 MiB (3562012672 bytes), with zero
+OOM/kill counters in the readback. Both persistent Compose selectors place the
+pool override last; the boot drop-in requires and checks the slice. APIs have
+OOM preference over bulk analysis, not a guarantee of uninterrupted service.
+USED PICK was not changed. The earlier recreation deferral was superseded by
+the user's explicit full rollout approval. Do not restore the old 425 MiB cap.
 
-The isolated `codex/memory-pool-preparation-20261012` candidate adds the prepared
-slice/override, boot check and resource/Compose-selection preservation to the
-existing guarded private deploy/rollback path. It is not merged to main, installed
-on AWS or activated. No BUY change, trading restart or USED PICK mutation occurred.
-Future rollout still requires separate recreation approval, verified parent first,
-exact source and order reconciliation, engine quiescence and actual cgroup/OOM
-readback before existing gates are released. Use the shared-memory preparation
-section in `docs/process/aws-operations-strategy.md`; do not run standalone Compose.
+The 12:43:17 real engine cycle was OK and not stalled, with LIVE 48/48 quotes,
+12 positions and one working/pending order. The external BUY pause was false;
+the existing risk-off rule set the new BUY cap to zero after consecutive stop
+losses. Today's two normal SELL fills were confirmed before the final rollout;
+they do not prove a new post-rollout fill or authorize forced orders. Long-term
+was active/READY_FOR_NEXT_SESSION with no cycle error; its existing October 12
+A026 plan had zero actionable rows and was not recreated by this check. Its
+missed entry window was not extended; the next owners were October 13 18:05 and October 14
+09:01. Short research returned 503 for incomplete/aged full-source evidence;
+long research was 200/complete/fresh. Do not claim every research path is ready.
 
-Industry04e46cb65 is committed and local browser QA passed. Actual production is
-still4c62; public-source479077c smoke failed before upload. Latest17:00 private
-cycle isOK,14positions/pending0, but new BUY is paused for public data readiness.
-No post-repair fill is observed. The public-publisher recreation exception is
-awaiting the user's response to the latest recreation-deferral instruction.
+Today's actual public publication completed at 12:01:57 on source `52dbd9e74`:
+https://8e8a4906.kiwom-public-web.pages.dev. Both public domains and 28 assets
+were verified. Browser checks confirmed October 13 refresh, 1976 accepted
+stocks, other menu/search 189/189 and ESTEC's explicit saved-filter mismatch.
+Seven stale charts remain quarantined because broker daily requests returned
+zero rows and no newer cached candles existed. Suspension is unconfirmed.
+
+The e884 partial-writer repair keeps bounded refreshes outside the full source.
+After exact restoration from the protected morning generation, the 12:44 proof
+still showed the complete 11:10:47 full snapshot and a separate 12:16:21 partial
+file. Live BUY freshness uses each row's own time; old rows are never relabeled.
+Source handoff also preserves committed runtime/source on caller-pipe loss.
+Related behavior tests passed 196 cases/36 subtests and 119 cases/6 existing
+skips respectively. The Pages file-boundary repair passed 23 tests/1 existing
+skip; its official 25 MiB limit retains hash and oversize rejection.
+
+The local site harness exited 0 at 12:41:49 with full validation,
+`verified_deployed_bundle` and no sync warning. It used today's sealed data;
+rendered anomaly and 005930 search checks passed with no console errors. The
+preview uses the dirty root frontend and was not a separate public deployment.
+Owned implementation was committed from the isolated memory-pool worktree;
+do not overwrite or broadly commit unrelated changes in the primary checkout.
+Computer shutdown is cancelled; no deferred automation was created.
+
+See [today's evidence and remaining limits](docs/daily_history/2026-10-13.md),
+[AWS operation and rollback](docs/process/aws-operations-strategy.md), and
+[trading source rules](docs/strategy_memory/trading-operations-strategy.md).
+Raw receipts remain in `C:\DeVelop\KIWOM_Data\operational-recovery\2026-10-13`.
+
+## Historical context through October 12
+
+The dated notes below describe their observations and authorization at that
+time. Their pending/deferred state is superseded by the October 13 record above;
+use today's daily history for the completed deployment, site and memory checks.
 
 ## October 12 trading/site repair — deployed recovery
 

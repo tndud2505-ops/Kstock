@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
+
+from scripts.verify_kstock_public_site_browser import _observe_ad_layout
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +12,21 @@ PUBLIC_WEB = ROOT / "public-web"
 
 
 class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
+    def test_optional_ad_geometry_warns_but_browser_errors_propagate(self) -> None:
+        page = Mock()
+        page.evaluate.return_value = {
+            "usable": 1440, "units": [], "detail": [], "frame": [],
+            "rail": [{"x": 1280, "width": 159.5, "height": 600.5}],
+        }
+        self.assertEqual(_observe_ad_layout(page, [], rail=True, detail=False)["warnings"], [])
+        page.evaluate.return_value["rail"] = []
+        result = _observe_ad_layout(page, [], rail=True, detail=False)
+        self.assertTrue(result["warnings"])
+        self.assertEqual(result["observed"]["rail"], [])
+        page.evaluate.side_effect = RuntimeError("browser disconnected")
+        with self.assertRaisesRegex(RuntimeError, "browser disconnected"):
+            _observe_ad_layout(page, [], rail=True, detail=False)
+
     def test_desktop_banner_uses_the_approved_right_rail_unit(self) -> None:
         banner = (PUBLIC_WEB / "src" / "app" / "AdsterraBanner.tsx").read_text(encoding="utf-8")
         layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")

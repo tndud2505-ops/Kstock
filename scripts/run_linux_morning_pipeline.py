@@ -61,7 +61,7 @@ from scripts.public_scan_snapshot_release import (
     verify_public_scan_snapshot_release,
 )
 from scripts.public_static_release_receipt import verify_receipt as verify_static_release_receipt
-from scripts.public_release_source import public_git_environment, public_calculation_environment, verify_remote_main
+from scripts.public_release_source import public_git_environment, public_calculation_environment, verify_remote_main, IMAGE_COMMIT_PATH
 from scripts.verify_sealed_public_preview import MARKER_FIELDS, _asset_path, _fetch
 KST = ZoneInfo("Asia/Seoul")
 REST_CREDENTIAL_ALIASES = (
@@ -502,7 +502,9 @@ def _validate_runtime_environment(
 
 
 def _resolve_smoke_timeout_seconds(environment: Mapping[str, str]) -> int:
-    raw = str(environment.get("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS") or "600").strip()
+    # Full UI verification can exceed ten minutes on the shared Linux host.
+    # Use the existing bounded budget; do not cut it off before its assertions.
+    raw = str(environment.get("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS") or "1200").strip()
     try:
         timeout_seconds = int(raw)
     except ValueError as exc:
@@ -621,6 +623,19 @@ def _assert_release_source_unchanged(
             f"sealed={sealed_commit}/{sealed_branch} "
             f"current={current_commit}/{current_branch}"
         )
+
+
+def _assert_scheduled_public_source_ready(project_root: Path, environment: dict[str, str]) -> None:
+    """Daily data publication belongs to the installed, immutable source release.
+
+    Promoting new source still verifies current canonical main in the handoff.
+    Advancing unrelated main files must not stop an approved collector's data.
+    """
+    embedded = IMAGE_COMMIT_PATH.read_text(encoding='utf-8').strip()
+    commit, branch = _release_source_identity(project_root, environment)
+    if not re.fullmatch(r'[0-9a-f]{40}', embedded) or embedded != commit or branch != 'main':
+        raise RuntimeError('Scheduled public release source does not match the installed image')
+    _assert_production_source_ready(project_root, environment, require_current_remote_main=False)
 
 
 def _assert_production_source_ready(
@@ -1834,7 +1849,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
         _write_status(status_path, status)
         if args.deployment_mode == "production":
-            _assert_production_source_ready(project_root, environment)
+            if pipeline_event in {'startup', 'morning', 'post_close'}:
+                _assert_scheduled_public_source_ready(project_root, environment)
+                status['source_authority'] = 'installed_image'
+            else:
+                _assert_production_source_ready(project_root, environment)
         _assert_release_source_unchanged(
             project_root,
             environment,
@@ -1959,7 +1978,12 @@ def main() -> int:
                 pass
             current_stage = str(status.get("current_stage") or "").strip()
             if current_stage:
-                status["failed_stage"] = current_stage
+                # Even a nonzero upload exit can follow remote acceptance. Do
+                # not recollect/re-upload blindly; pre-upload guards have no
+                # public_deploy stage receipt and remain safely retryable.
+                stages = status.get('stages') or {}
+                status["failed_stage"] = ('public_deploy_verification'
+                    if current_stage == 'public_deploy' and 'public_deploy' in stages else current_stage)
                 status.pop("current_stage", None)
                 status.pop("current_stage_started_at", None)
             status.update({"ok": False, "status": "failed", "finished_at": datetime.now(KST).isoformat(), "error": str(exc)})
