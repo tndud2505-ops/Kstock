@@ -54,3 +54,12 @@ Live same-account arbitration remains unconnected. The production factory and
 checked-in strategy registry stay disabled for the new strategy. Broker pending
 order/cancel reconciliation, unknown-submit recovery, real quote ingestion and
 operational activation have not been established by this rehearsal.
+
+The existing source-level suites also exercise optional general-adapter wiring
+with fake transport: atomic admission, NOT_SENT recovery, scoped sell/cancel
+identities and account-checked holding-owner reconstruction from the existing
+journal. Run `tests/test_strategy_paper_engine.py`,
+`tests/test_strategy_instance_ledger.py` and
+`tests/test_kiwoom_rest_execution_factory.py` through the existing pytest harness.
+These tests are part of the existing safety lane and do not replace a real
+deployment receipt or establish the unconnected production chart exit policy.

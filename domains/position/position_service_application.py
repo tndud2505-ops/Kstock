@@ -293,6 +293,12 @@ class PositionService:
                 continue
 
             prev = existing.get(code, {})
+            # An explicit account projection must not be hidden by stale cached
+            # ownership. Validate before saving the replacement snapshot.
+            prior_owner = str(prev.get("engine_id") or "")
+            incoming_owner = str(row.get("engine_id") or "")
+            if prior_owner and incoming_owner and prior_owner != incoming_owner:
+                raise ValueError(f"position strategy owner conflict: {code}")
             peak_qty = int(prev.get("peak_qty") or qty)
             avg_price = float(row.get("avg_price") or prev.get("avg_price") or 0.0)
             current_price = row.get("current_price")

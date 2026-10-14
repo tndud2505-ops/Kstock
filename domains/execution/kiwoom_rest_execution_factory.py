@@ -331,6 +331,14 @@ class RestLivePilotOrderJournal:
         connection.execute("PRAGMA synchronous = FULL")
         return connection
 
+    def strategy_holding_owners(self, *, account: str) -> dict[str, str]:
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            return strategy_instance_ledger.holding_owners(connection, account=account)
+        finally:
+            connection.close()
+
     def initialize(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = self._connect()
@@ -379,12 +387,32 @@ class RestLivePilotOrderJournal:
                 raise RuntimeError("unsupported or incomplete REST pilot order journal schema")
             self._validate_schema(connection)
             self._enable_terminal_rejections(connection)
+            self._enable_unsent_cancel_retries(connection)
             connection.commit()
         except Exception:
             connection.rollback()
             raise
         finally:
             connection.close()
+
+    @staticmethod
+    def _enable_unsent_cancel_retries(connection: sqlite3.Connection) -> None:
+        # Keep one active cancellation per original order. Only proof that no
+        # transport began permits a different attempt; replay keys stay unique.
+        indexes = dict(connection.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='index' AND name IN "
+            "('idx_rest_pilot_authority_side', 'idx_rest_pilot_cancel_original')"
+        ))
+        if len(indexes) == 2 and all("NOT_SENT" in sql for sql in indexes.values()):
+            return
+        connection.execute("DROP INDEX idx_rest_pilot_authority_side")
+        connection.execute("DROP INDEX idx_rest_pilot_cancel_original")
+        connection.execute("""CREATE UNIQUE INDEX idx_rest_pilot_authority_side
+            ON rest_pilot_order_intents(authority_nonce, side, original_order_no)
+            WHERE NOT (side IN ('cancel_buy', 'cancel_sell') AND status = 'NOT_SENT')""")
+        connection.execute("""CREATE UNIQUE INDEX idx_rest_pilot_cancel_original
+            ON rest_pilot_order_intents(authority_nonce, original_order_no)
+            WHERE side IN ('cancel_buy', 'cancel_sell') AND status <> 'NOT_SENT'""")
 
     @staticmethod
     def _enable_terminal_rejections(connection: sqlite3.Connection) -> None:
@@ -1404,6 +1432,15 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         self._require_intended_account(account_no)
         try:
             rows = super().get_account_holdings(account_no=account_no, password=password)
+            if self._strategy_registry is not None:
+                owners = self.order_journal.strategy_holding_owners(account=self.intended_account_no)
+                projected = []
+                for row in rows:
+                    if _normalize_account(row.get("account_no")) != self.intended_account_no:
+                        raise RuntimeError("REST holdings contain a different account number")
+                    code = _normalize_symbol(row.get("code"))
+                    projected.append({**row, "engine_id": owners.get(code, strategy_instance_ledger.LEGACY)})
+                rows = projected
             self._record_readiness("holdings")
             return rows
         except Exception as exc:

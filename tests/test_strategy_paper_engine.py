@@ -9,6 +9,7 @@ from unittest import mock
 
 from domains.execution.strategy_paper_engine import PaperStrategyAccount, PLANNING_CAPITAL
 from domains.execution.strategy_instance_ledger import LEGACY, CHART
+from domains.execution.broker_client_infra import OrderResult
 from domains.recommendation.chart_live_strategy import KST
 
 
@@ -85,6 +86,60 @@ class PaperEngineTests(unittest.TestCase):
         self.assertEqual(restarted.report(), prior)
         self.assertEqual(restarted.positions.get_position("000660")["engine_id"], CHART)
         self.assertEqual(len(restarted.orders.list_recent(100)), 1)
+
+    def test_sell_keys_preserve_owner_and_distinguish_decisions_and_repricing(self):
+        self.account.evaluate(CHART, self.candidate(), 1000, now=self.now, max_order_value=100_000)
+        service = self.account.services[CHART]
+        pos = service.position_service.get_position("000660")
+        rejected = OrderResult(False, "", 0, 0, reason="synthetic local rejection", status="BLOCKED")
+        with mock.patch.object(service.broker, "place_sell", return_value=rejected) as sell:
+            for stamp, reprice in [(self.now, None), (self.now, None),
+                                   (self.now + timedelta(seconds=1), None), (self.now, "123")]:
+                service._handle_sell_action(actions=[], pos={**pos, "exit_reprice_original_order_no": reprice},
+                    code="000660", qty=1, current_price=1000, reason="stop_loss", label="SELL_ALL",
+                    decision_at=stamp)
+            keys = [call.kwargs["idempotency_key"] for call in sell.call_args_list]
+            self.assertEqual(keys[0], keys[1])
+            self.assertEqual(len(set(keys)), 3)
+            self.assertTrue(all(key.startswith(f"strategy/{CHART}/sell-") for key in keys))
+            service._handle_sell_action(actions=[], pos={**pos, "engine_id": LEGACY},
+                code="000660", qty=1, current_price=1000, reason="stop_loss", label="SELL_ALL",
+                decision_at=self.now)
+            self.assertEqual(sell.call_count, 4)
+
+    def test_scoped_cancel_skips_foreign_or_conflicting_orders(self):
+        service = self.account.services[CHART]
+        base = {"action": "SELL", "code": "000660", "qty": 2, "remaining_qty": 2,
+                "status": "SUBMITTED", "fill_pending": True, "broker_mode": "real",
+                "account_no": "1234567890", "order_date": "20261014"}
+        rows = [
+            {**base, "order_no": "101", "engine_id": CHART,
+             "metadata": {"idempotency_key": f"strategy/{CHART}/original"}},
+            {**base, "order_no": "102", "engine_id": LEGACY,
+             "metadata": {"idempotency_key": "legacy-original"}},
+            {**base, "order_no": "103", "engine_id": CHART,
+             "metadata": {"idempotency_key": "legacy-conflict"}},
+        ]
+        for row in rows:
+            self.account.orders.add(row)
+        rejected = OrderResult(False, "", 0, 0, reason="synthetic local rejection", status="BLOCKED")
+        with mock.patch.object(service.broker, "cancel_order", return_value=rejected) as cancel:
+            service.cancel_working_live_orders()
+            cancel.assert_called_once()
+            self.assertEqual(cancel.call_args.kwargs["order_no"], "101")
+            self.assertTrue(cancel.call_args.kwargs["idempotency_key"].startswith(f"strategy/{CHART}/cancel_sell-"))
+            # Reprice cancellation must apply the same owner check before contacting the broker.
+            actions = []
+            self.assertFalse(service._request_stale_sell_reprice_cancel(actions=actions,
+                pos={"code": "000660", "engine_id": CHART}, row=rows[1],
+                current_price=1000, now=self.now))
+            self.assertEqual(actions[0]["reason"], "strategy_owner_conflict")
+            self.assertEqual(cancel.call_count, 1)
+        # A later decision can retry a definitely unsent cancellation; the journal
+        # still prevents transport when an earlier submission is unresolved.
+        first = service._strategy_cancel_kwargs(rows[0], decision_at=self.now)
+        retry = service._strategy_cancel_kwargs(rows[0], decision_at=self.now + timedelta(seconds=1))
+        self.assertNotEqual(first, retry)
 
     def test_cannot_enable_real_mode_or_share_production_directory(self):
         with self.assertRaisesRegex(ValueError, "no real-order"):

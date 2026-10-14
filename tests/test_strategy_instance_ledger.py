@@ -6,13 +6,27 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from domains.execution.strategy_instance_ledger import CHART, admit, initialize, reconcile
+from domains.execution.strategy_instance_ledger import CHART, admit, initialize, reconcile, order_key, order_owner
 
 ACCOUNT = "1234567890"
 REGISTRY = {"enabled": True, "instances": [{"id": s, "new_buys": True} for s in ("legacy", CHART)]}
 
 
 class StrategyLedgerTests(unittest.TestCase):
+    def test_order_identity_is_stable_scoped_and_not_a_display_label(self):
+        identity = {"code": "000660", "order_no": "123", "order_date": "20261014"}
+        key = order_key(CHART, "cancel_sell", identity)
+        self.assertEqual(key, order_key(CHART, "cancel_sell", dict(reversed(list(identity.items())))))
+        self.assertNotEqual(key, order_key("legacy", "cancel_sell", identity))
+        self.assertNotEqual(key, order_key(CHART, "sell", identity))
+        self.assertEqual(order_owner({"metadata": {"idempotency_key": key}}), CHART)
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            order_owner({"engine_id": "legacy", "metadata": {"idempotency_key": key}})
+        with self.assertRaises(ValueError):
+            order_owner({"idempotency_key": key, "sync_metadata": {"idempotency_key": "different"}})
+        with self.assertRaises(ValueError):
+            order_owner({"engine_id": CHART})
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "orders.sqlite3"

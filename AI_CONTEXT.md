@@ -7,8 +7,12 @@ existing journal while retaining replay keys. Post-transport ambiguity remains
 unresolved; pilot single-use arms remain consumed. An explicitly composed general
 adapter can reserve shared cash/symbol ownership atomically with the canonical
 journal and recheck it before transport. The production factory does not yet
-compose that option and the registry remains disabled. Worker/exit wiring,
-holdings-owner recovery and full live reconciliation remain unfinished. These
+compose that option and the registry remains disabled. Scoped SELL/cancel paths
+now preserve strategy identity; distinct later cancellation attempts can recover
+after a definite NOT_SENT result. The optional adapter projects account-checked
+ownership from the existing journal into holdings after restart, with conflicting
+cached ownership rejected before saving. Worker/chart-exit composition and full
+live reconciliation remain unfinished. These
 changes have not been deployed. See today's history for validation and runtime
 read-back; do not mistake adapter tests for an operating second strategy.
 

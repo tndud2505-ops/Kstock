@@ -22,6 +22,12 @@ rollback and a changed holding/capital snapshot before transport. Production
 factory composition is still absent; the registry remains disabled. Definitive
 pre-transport failures now have a no-replay `NOT_SENT` journal outcome, while
 ambiguous transport stays unresolved. This is not live two-strategy deployment.
+The next preparation slice adds strategy-scoped sell/cancel identities and
+account-bound ownership recovery from the same journal into holdings. A later
+cancel decision has a distinct key after a definitely unsent attempt; ambiguous
+submissions still require reconciliation. Existing position ownership cannot be
+silently overwritten. Chart structural/20-session exits still run only in the
+paper adapter; these identity fixes do not compose that policy into production.
 
 ## October 12 chart structure redesign — proposed, offline only
 

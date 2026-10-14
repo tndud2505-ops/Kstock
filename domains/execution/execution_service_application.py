@@ -15,6 +15,7 @@ from domains.execution.broker_client_infra import (
 from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestPilotOrderContext
 from domains.execution.order_logic_domain import build_order_plan, in_entry_range, existing_position_top_up_context
 from domains.execution.order_store_infra import OrderStore
+from domains.execution import strategy_instance_ledger
 from domains.longterm.execution_policy_domain import is_shortterm_owned
 from domains.position.position_service_application import PositionService
 from domains.risk.daily_buy_budget_policy import shared_buy_budget_limits
@@ -512,6 +513,15 @@ class ExecutionService:
         current_price: float,
         now: datetime,
     ) -> bool:
+        if self.strategy_instance_id:
+            try:
+                owner = strategy_instance_ledger.order_owner(row)
+            except ValueError:
+                owner = None
+            if owner != self.strategy_instance_id or (pos.get("engine_id") or "legacy") != owner:
+                actions.append({"code": pos.get("code"), "action": "CANCEL_SKIPPED",
+                                "reason": "strategy_owner_conflict", "ok": False})
+                return False
         cancel_cutoff = now.astimezone(_KST).replace(
             hour=int(self.config.stale_sell_reprice_cancel_end_hour),
             minute=int(self.config.stale_sell_reprice_cancel_end_minute),
@@ -530,6 +540,7 @@ class ExecutionService:
             qty=int(candidate["qty"]),
             side="SELL",
             order_no=str(candidate["order_no"]),
+            **self._strategy_cancel_kwargs(row, decision_at=now),
         )
         cancel_reason = f"stale_{candidate['reason']}_sell_reprice"
         if cancel.ok or cancel.fill_pending:
@@ -918,6 +929,21 @@ class ExecutionService:
     def is_active(self) -> bool:
         return self._engine_state in _ACTIVE_ENGINE_STATES
 
+    def _strategy_cancel_kwargs(self, row: dict[str, Any], *, decision_at: datetime) -> dict[str, str]:
+        if self.strategy_instance_id is None:
+            return {}
+        if strategy_instance_ledger.order_owner(row) != self.strategy_instance_id:
+            raise ValueError("strategy_owner_conflict")
+        if decision_at.tzinfo is None or decision_at.utcoffset() is None:
+            raise ValueError("strategy cancel decision requires timezone")
+        action = "cancel_" + str(row.get("action") or "").lower()
+        return {"idempotency_key": strategy_instance_ledger.order_key(
+            self.strategy_instance_id, action,
+            {"account": row.get("account_no"), "code": row.get("code"),
+             "order_date": row.get("order_date"), "order_no": str(row.get("order_no")),
+             "decision_at": decision_at.astimezone(_KST).isoformat(timespec="microseconds")},
+        )}
+
     def cancel_working_live_orders(
         self,
         *,
@@ -927,6 +953,7 @@ class ExecutionService:
     ) -> list[dict[str, Any]]:
         target_code = str(code or "").strip().upper()
         target_side = str(side or "").strip().upper()
+        decision_at = self._clock()
         actions: list[dict[str, Any]] = []
         for row in self.order_store.list_pending(500):
             broker_mode = str(row.get("broker_mode") or self.broker.mode or "").lower()
@@ -934,6 +961,13 @@ class ExecutionService:
                 continue
             row_code = str(row.get("code") or "").strip().upper()
             action = str(row.get("action") or "").strip().upper()
+            if self.strategy_instance_id:
+                try:
+                    owner = strategy_instance_ledger.order_owner(row)
+                except ValueError:
+                    owner = None
+                if owner != self.strategy_instance_id:
+                    continue
             if target_code and row_code != target_code:
                 continue
             if target_side and action != target_side:
@@ -983,7 +1017,8 @@ class ExecutionService:
                     }
                 )
                 continue
-            cancel = self.broker.cancel_order(code=row_code, qty=qty, side=action, order_no=order_no)
+            cancel = self.broker.cancel_order(code=row_code, qty=qty, side=action, order_no=order_no,
+                                              **self._strategy_cancel_kwargs(row, decision_at=decision_at))
             if not cancel.ok:
                 cancel_status = str(cancel.status or "").strip().upper()
                 if cancel_status in _TERMINAL_CANCEL_STATUSES:
@@ -1800,6 +1835,7 @@ class ExecutionService:
                     label="SELL_ALL",
                     hoga=_MARKET_SELL_HOGA,
                     reprice_mode="market_after_cancel",
+                    decision_at=current_time,
                 )
                 if actions and actions[-1].get("code") == code and actions[-1].get("action") in {"SELL_ALL", "SELL_PART"} and actions[-1].get("ok"):
                     self.position_service.clear_exit_reprice_pending(code)
@@ -1841,6 +1877,7 @@ class ExecutionService:
                     current_price=cur,
                     reason="under_minimum_partial_fill_cleanup",
                     label="SELL_ALL",
+                    decision_at=current_time,
                 )
                 continue
 
@@ -1876,6 +1913,7 @@ class ExecutionService:
                     current_price=cur,
                     reason=exit_reason,
                     label="SELL_ALL",
+                    decision_at=current_time,
                 )
                 continue
 
@@ -1888,6 +1926,7 @@ class ExecutionService:
                     current_price=cur,
                     reason="target_2",
                     label="SELL_ALL",
+                    decision_at=current_time,
                 )
                 continue
 
@@ -1901,6 +1940,7 @@ class ExecutionService:
                     current_price=cur,
                     reason="target_1",
                     label="SELL_PART",
+                    decision_at=current_time,
                 )
 
         self._release_stale_sell_reprice_pause_if_safe(now=current_time)
@@ -1918,6 +1958,7 @@ class ExecutionService:
         label: str,
         hoga: str | None = None,
         reprice_mode: str | None = None,
+        decision_at: datetime | None = None,
     ) -> None:
         if self.strategy_instance_id and (pos.get("engine_id") or "legacy") != self.strategy_instance_id:
             actions.append({"code": code, "ok": False, "reason": "strategy_owner_conflict"})
@@ -1970,10 +2011,23 @@ class ExecutionService:
             sell_context["exit_reprice_mode"] = reprice_mode
             sell_context["exit_reprice_hoga"] = hoga
             sell_context["exit_reprice_original_order_no"] = pos.get("exit_reprice_original_order_no")
-        if hoga is None:
-            order = self.broker.place_sell(code=code, qty=qty, price=current_price)
-        else:
-            order = self.broker.place_sell(code=code, qty=qty, price=current_price, hoga=hoga)
+        sell_kwargs = {}
+        if hoga is not None:
+            sell_kwargs["hoga"] = hoga
+        if self.strategy_instance_id:
+            stamp = decision_at or self._clock()
+            if stamp.tzinfo is None or stamp.utcoffset() is None:
+                raise ValueError("strategy sell decision requires timezone")
+            sell_kwargs["idempotency_key"] = strategy_instance_ledger.order_key(
+                self.strategy_instance_id, "sell",
+                {"code": code, "opened_at": pos.get("opened_at"),
+                 "scenario_id": pos.get("scenario_id"), "holding_qty": pos.get("qty"),
+                 "qty": qty, "reason": reason, "hoga": hoga or self.broker.default_hoga,
+                 "reprice_order": pos.get("exit_reprice_original_order_no"),
+                 "decision_at": stamp.astimezone(_KST).isoformat(timespec="microseconds")},
+            )
+            sell_context["decision_at"] = stamp.astimezone(_KST).isoformat(timespec="microseconds")
+        order = self.broker.place_sell(code=code, qty=qty, price=current_price, **sell_kwargs)
         if not order.ok and order.fill_pending:
             self._record_order(
                 action="SELL",

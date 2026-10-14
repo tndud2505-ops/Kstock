@@ -6,6 +6,8 @@ decision worker never opens this database and cannot select an account.
 from __future__ import annotations
 
 import math
+import hashlib
+import json
 import re
 import sqlite3
 from typing import Any, Mapping
@@ -55,6 +57,43 @@ def _identity(row: Mapping[str, Any]) -> str:
     if len(identities) > 1:
         raise ValueError("conflicting canonical order identities")
     return next(iter(identities), "")
+
+
+def order_owner(row: Mapping[str, Any]) -> str:
+    """Read the canonical order key; a display label cannot change ownership."""
+    owner = strategy_from_key(_identity(row))
+    if row.get("engine_id") and row["engine_id"] != owner:
+        raise ValueError("order strategy label conflicts with canonical identity")
+    return owner
+
+
+def order_key(owner: str, action: str, identity: Mapping[str, Any]) -> str:
+    if owner not in STRATEGIES or action not in {"sell", "cancel_buy", "cancel_sell"}:
+        raise ValueError("unknown strategy order identity")
+    encoded = json.dumps(dict(identity), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return f"strategy/{owner}/{action}-" + hashlib.sha256(encoded.encode()).hexdigest()[:32]
+
+
+def holding_owners(connection: sqlite3.Connection, *, account: str) -> dict[str, str]:
+    """Read durable claims without inferring ownership from recent orders."""
+    tables = {row[0] for row in connection.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+        "('strategy_account', 'strategy_symbol_owners', 'strategy_cash_reservations')"
+    )}
+    if not tables:
+        return {}  # Existing holdings precede the first strategy admission.
+    if len(tables) != 3:
+        raise ValueError("incomplete strategy ownership ledger")
+    bound = connection.execute("SELECT account FROM strategy_account WHERE singleton=1").fetchone()
+    owners = dict(connection.execute("SELECT code, owner FROM strategy_symbol_owners"))
+    if bound is None:
+        if owners or connection.execute("SELECT 1 FROM strategy_cash_reservations LIMIT 1").fetchone():
+            raise ValueError("strategy ownership has no account binding")
+    elif bound[0] != account:
+        raise ValueError("strategy ownership account mismatch")
+    if any(not re.fullmatch(r"\d{6}", code) or owner not in STRATEGIES for code, owner in owners.items()):
+        raise ValueError("invalid strategy ownership claim")
+    return owners
 
 
 def reconcile(
