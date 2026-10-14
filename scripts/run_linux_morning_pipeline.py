@@ -502,7 +502,9 @@ def _validate_runtime_environment(
 
 
 def _resolve_smoke_timeout_seconds(environment: Mapping[str, str]) -> int:
-    raw = str(environment.get("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS") or "600").strip()
+    # Full UI verification can exceed ten minutes on the shared Linux host.
+    # Use the existing bounded budget; do not cut it off before its assertions.
+    raw = str(environment.get("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS") or "1200").strip()
     try:
         timeout_seconds = int(raw)
     except ValueError as exc:
