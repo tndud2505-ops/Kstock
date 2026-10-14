@@ -136,12 +136,16 @@ not a full-main runtime deployment and never advances the shared checkout or
 private services. Rollback remains the saved prior publisher image and Compose
 configuration. Ordinary scheduling stays06:20/16:20 with19:00 reconciliation.
 
-The current UI-only release reader cannot use a projected Git commit as a
-canonical-main ancestry base. Its public marker does not yet include the
-approved-main provenance. After a projected release, use the guarded public
-source handoff for the next source update; do not bypass the UI ancestry check
-or relabel the derived commit as main. This does not block scheduled data-only
-publication from the installed image.
+Until a projected commit is integrated into canonical main history, ordinary
+UI/full-release ancestor checks cannot use it as their ancestry base. Scheduled
+data-only publication from the installed image remains independent. When
+rejoining main, import the exact image-owned projected commit and verify its
+parent, complete tree and existing proof against the baseline and approved main.
+If that approved main is already in current main history, record an integration
+merge that preserves current main's tree exactly. The standard bundle then
+contains the deployed commit and both existing ancestor checks pass naturally;
+do not relax the gates or relabel the derived commit. October14 merge `f2b6e0724`
+used this path and passed the actual parent/child gates on AWS without activation.
 
 An ad-hoc `--reuse-current-cache` republish must use its own `--status-path`
 under the operation's evidence directory. Do not use `linux_pipeline_morning.last.json`

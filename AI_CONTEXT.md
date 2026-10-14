@@ -28,10 +28,14 @@ per-row30-minute/live-quote checks; it adds no collector, timer or configuration
 Tests and read-only evaluation against unchanged server inputs passed, but this
 private correction has not been deployed or used to release the BUY pause.
 At16:08 its sealed implementation bundle (`f9ef79d61`) was uploaded and verified
-in AWS `/tmp`, without changing the running source or services. Full handoff also
-needs compatibility with the publisher's derived projection: the existing
-per-service ancestor check cannot resolve that revision in the live Git store.
-The read-only preflight pass does not establish full-handoff admission.
+in AWS `/tmp`, without changing the running source or services. The publisher's
+derived projection was subsequently verified and integrated into main history
+by merge `f2b6e0724`, preserving the previous main tree exactly. At16:43 both
+existing parent/child ancestor checks passed on AWS against the actual service
+revisions and uploaded bundle. The pre-merge target failed both, reproducing the
+conflict. No identity check was weakened and no new operational control added.
+This resolves the lineage conflict only; the private containers were not replaced
+and full deployment/account/activation checks have not been executed.
 The second live strategy also remains unfinished.
 Actual receipts and recovery are recorded in
 [today's log](docs/daily_history/2026-10-14.md).
