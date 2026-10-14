@@ -1219,6 +1219,12 @@ class LinuxAutotradeScheduler:
         transition = self.root / "tmp" / "prebuild_image_tag_restore.required"
         if transition.exists() or transition.is_symlink():
             return None
+        unresolved = _json_load(self._event_status_path(event)) or {}
+        if unresolved.get('failed_stage') == 'public_deploy_verification':
+            # A clean preflight cannot establish whether an earlier upload was
+            # accepted. Even forced collection must preserve this receipt.
+            self.runtime_status['ok'] = False
+            return False
         reused_startup = self._reuse_startup_as_post_close(event, now)
         if reused_startup is not None:
             return reused_startup
@@ -1500,8 +1506,8 @@ class LinuxAutotradeScheduler:
             else:
                 status["ok"] = False
                 status["status"] = "failed"
-                status["failed_stage"] = "public_deploy"
-                status["error"] = f"public deploy retry failed exit_code={result.returncode}"
+                status["failed_stage"] = "public_deploy_verification"
+                status["error"] = f"public upload outcome requires read-back reconciliation: exit_code={result.returncode}"
             _write_json_atomic(status_path, status)
             return result.returncode == 0
         except Exception as exc:

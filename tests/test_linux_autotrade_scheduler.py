@@ -853,6 +853,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             ):
                 result = scheduler._run_scheduled_pipeline("post_close", retry, allow_terminal_recovery=True)
 
+
             self.assertTrue(result)
             self.assertEqual(calls, ["pipeline"])
 
@@ -1185,14 +1186,23 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 'scripts.run_linux_morning_pipeline._assert_release_source_unchanged'), mock.patch(
                 'scripts.run_linux_morning_pipeline._verify_public_deployment', return_value={'status':'verified'}) as verify:
                 result = scheduler._run_scheduled_pipeline("post_close", retry, allow_terminal_recovery=True)
+                self.assertTrue(result)
+                failed = json.loads(status_path.read_text(encoding='utf-8'))
+                failed.update(status='failed', failed_stage='public_deploy', ok=False, finished_at=retry.isoformat())
+                failed.pop('deploy_retry_attempted_at', None)
+                status_path.write_text(json.dumps(failed), encoding='utf-8')
+                completed.returncode = 1  # The server may have accepted before losing its response.
+                self.assertFalse(scheduler._run_scheduled_pipeline('post_close', retry, force=True))
+                self.assertEqual(json.loads(status_path.read_text())['failed_stage'], 'public_deploy_verification')
+                self.assertFalse(scheduler._run_scheduled_pipeline('post_close', retry, force=True))
 
             self.assertTrue(result)
             self.assertTrue(preflight.call_args.kwargs["cache_only"])
             command = run_mock.call_args.args[0]
             self.assertIn('node', command)
             verify.assert_called_once()
-            self.assertEqual(run_mock.call_count, 1)
-            self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "ok")
+            self.assertEqual(run_mock.call_count, 2)  # No third upload, even with force.
+            self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "failed")
 
     def test_cache_only_production_preflight_does_not_load_rest_credentials(self) -> None:
         from scripts import run_linux_morning_pipeline as morning_pipeline

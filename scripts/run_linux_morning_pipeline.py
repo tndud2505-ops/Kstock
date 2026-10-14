@@ -1976,7 +1976,12 @@ def main() -> int:
                 pass
             current_stage = str(status.get("current_stage") or "").strip()
             if current_stage:
-                status["failed_stage"] = current_stage
+                # Even a nonzero upload exit can follow remote acceptance. Do
+                # not recollect/re-upload blindly; pre-upload guards have no
+                # public_deploy stage receipt and remain safely retryable.
+                stages = status.get('stages') or {}
+                status["failed_stage"] = ('public_deploy_verification'
+                    if current_stage == 'public_deploy' and 'public_deploy' in stages else current_stage)
                 status.pop("current_stage", None)
                 status.pop("current_stage_started_at", None)
             status.update({"ok": False, "status": "failed", "finished_at": datetime.now(KST).isoformat(), "error": str(exc)})
