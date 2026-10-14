@@ -853,6 +853,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             ):
                 result = scheduler._run_scheduled_pipeline("post_close", retry, allow_terminal_recovery=True)
 
+
             self.assertTrue(result)
             self.assertEqual(calls, ["pipeline"])
 
@@ -1149,6 +1150,9 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 "KIWOM_PUBLIC_PAGES_PROJECT_NAME=kiwom-public-web\nKIWOM_PUBLIC_PAGES_BRANCH=main\n",
                 encoding="utf-8",
             )
+            smoke_path = root / 'tmp/smoke.json'
+            smoke_path.write_text(json.dumps({'used_sealed_dist': True, 'release_git_commit': 'a'*40,
+                'release_dist_sha256': 'dist', 'release_data_sha256': 'data'}), encoding='utf-8')
             status_path.write_text(
                 json.dumps(
                     {
@@ -1156,8 +1160,10 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "status": "failed",
                         "finished_at": first.isoformat(),
                         "failed_stage": "public_deploy",
+                        "started_at": first.isoformat(),
                         "error": "stage failed: public_deploy exit_code=1",
                         "deploy_bundle_tree_sha256": "bundle-tree",
+                        "sealed_dist_smoke_receipt": str(smoke_path),
                         "stages": {
                             name: {"exit_code": 0}
                             for name in ("public_static_export", "public_release_receipt_write", "public_web_build", "public_release_receipt_dist_verify")
@@ -1167,24 +1173,63 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             scheduler = scheduler_module.LinuxAutotradeScheduler(args)
-            completed = subprocess.CompletedProcess(args=["npx"], returncode=0)
+            completed = subprocess.CompletedProcess(args=["npm"], returncode=0, stdout='upload receipt')
             with mock.patch.object(scheduler_module, "_production_preflight_error", return_value=None) as preflight, mock.patch(
                 "scripts.public_static_release_receipt.verify_receipt",
-                return_value={"universe_count": 1, "tree_sha256": "tree"},
+                side_effect=RuntimeError("source includes quarantined files; use the final dist seal"),
             ), mock.patch(
                 "scripts.run_linux_morning_pipeline._directory_tree_sha256",
                 return_value="bundle-tree",
-            ), mock.patch.object(
+            ) as dist_digest, mock.patch.object(
                 scheduler_module.subprocess, "run", return_value=completed
-            ) as run_mock:
+            ) as run_mock, mock.patch('scripts.seal_public_pages_dist.verify_receipt',
+                return_value={'git_commit':'a'*40, 'dist_sha256':'dist', 'data_sha256':'data'}), mock.patch(
+                'scripts.run_linux_morning_pipeline._assert_release_source_unchanged'), mock.patch(
+                'scripts.run_linux_morning_pipeline._verify_public_deployment', return_value={'status':'verified'}) as verify:
                 result = scheduler._run_scheduled_pipeline("post_close", retry, allow_terminal_recovery=True)
+                self.assertTrue(result)
+                failed = json.loads(status_path.read_text(encoding='utf-8'))
+                failed.update(status='failed', failed_stage='public_deploy', ok=False, finished_at=retry.isoformat())
+                failed.pop('deploy_retry_attempted_at', None)
+                status_path.write_text(json.dumps(failed), encoding='utf-8')
+                dist_digest.side_effect = ['bundle-tree', 'changed-after-seal-check']
+                self.assertFalse(scheduler._run_scheduled_pipeline('post_close', retry, force=True))
+                self.assertEqual(run_mock.call_count, 1)  # A changed accepted subset never uploads.
+                dist_digest.side_effect = None
+                status_path.write_text(json.dumps(failed), encoding='utf-8')
+                completed.returncode = 1  # The server may have accepted before losing its response.
+                self.assertFalse(scheduler._run_scheduled_pipeline('post_close', retry, force=True))
+                self.assertEqual(json.loads(status_path.read_text())['failed_stage'], 'public_deploy_verification')
+                self.assertFalse(scheduler._run_scheduled_pipeline('post_close', retry, force=True))
 
             self.assertTrue(result)
             self.assertTrue(preflight.call_args.kwargs["cache_only"])
             command = run_mock.call_args.args[0]
-            self.assertEqual(command[0:5], ["npx", "--yes", "wrangler@4.111.0", "pages", "deploy"])
-            self.assertEqual(run_mock.call_count, 1)
-            self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "ok")
+            self.assertIn('node', command)
+            verify.assert_called_once()
+            self.assertEqual(run_mock.call_count, 2)  # No third upload, even with force.
+            self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "failed")
+
+    def test_previous_session_upload_retry_cannot_starve_current_collection(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            args = _args(root)
+            now = datetime(2026, 10, 14, 20, 40, tzinfo=KST)
+            status_path = root / "tmp" / "linux_pipeline_post_close.last.json"
+            status_path.parent.mkdir(parents=True, exist_ok=True)
+            stale = {"ok": False, "status": "failed", "failed_stage": "public_deploy",
+                     "started_at": (now - timedelta(days=1)).isoformat(),
+                     "finished_at": now.isoformat(), "error": "retry bundle differs"}
+            status_path.write_text(json.dumps(stale), encoding="utf-8")
+            scheduler = scheduler_module.LinuxAutotradeScheduler(args)
+            with mock.patch.object(scheduler_module, "_run_pipeline", return_value=(True,
+                {"ok": True, "status": "success", "finished_at": now.isoformat()})) as pipeline:
+                # The upload-only lane must not turn this into intraday collection.
+                self.assertIsNone(scheduler._run_scheduled_pipeline("post_close", now, publish_only=True))
+                pipeline.assert_not_called()
+                self.assertEqual(json.loads(status_path.read_text()), stale)
+                self.assertTrue(scheduler._run_scheduled_pipeline("post_close", now))
+                pipeline.assert_called_once()
 
     def test_cache_only_production_preflight_does_not_load_rest_credentials(self) -> None:
         from scripts import run_linux_morning_pipeline as morning_pipeline
@@ -1806,6 +1851,69 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertFalse(ready)
             self.assertIn("did not reach the trading-data checkpoint", reason)
 
+    def test_trading_data_checkpoint_does_not_expire_while_runtime_owns_row_freshness(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            morning = datetime(2026, 7, 20, 7, 58, tzinfo=KST)
+            now = datetime(2026, 7, 20, 14, 0, tzinfo=KST)
+            _write_ready_pipeline(root, morning, active_codes=["000001", "000002"])
+            scan_path = root / "cache" / "latest_scan.json"
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            original = scan_path.read_bytes()
+            partial_path = scan_path.with_name("latest_scan_partial.json")
+            # The existing runtime owns this subset; it must not rewrite or
+            # replace the complete morning evidence to keep monitoring ready.
+            partial_path.write_text(json.dumps({
+                "scanned_at": (now - timedelta(minutes=2)).isoformat(),
+                "items": [{"code": "000001", "scanned_at": (now - timedelta(minutes=2)).isoformat()}],
+            }), encoding="utf-8")
+            ready, reason, _ = scheduler_module._trading_data_success(
+                status_path, scan_path, now=now, max_age_minutes=240,
+            )
+            self.assertTrue(ready, reason)
+            self.assertIn("same-session trading-data checkpoint", reason)
+            self.assertEqual(scan_path.read_bytes(), original)
+            self.assertFalse(scheduler_module._pipeline_success(
+                status_path, scan_path, now=now, max_age_minutes=240,
+            )[0])
+            # The checkpoint does not assert fresh candidates or consume their
+            # mutable file. Missing partial data still blocks at the engine's
+            # existing per-row freshness gate, not by erasing daily readiness.
+            partial_path.unlink()
+            self.assertTrue(scheduler_module._trading_data_success(
+                status_path, scan_path, now=now, max_age_minutes=240,
+            )[0])
+
+    def test_trading_checkpoint_rejects_wrong_session_future_and_incomplete_full_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            morning = datetime(2026, 7, 20, 7, 58, tzinfo=KST)
+            now = datetime(2026, 7, 20, 14, 0, tzinfo=KST)
+            for change in ("prior_scan", "future_scan", "future_receipt", "missing_member", "failed_stage", "bad_anomaly"):
+                with self.subTest(change=change):
+                    _write_ready_pipeline(root, morning, active_codes=["000001", "000002"])
+                    scan_path = root / "cache" / "latest_scan.json"
+                    status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+                    scan = json.loads(scan_path.read_text(encoding="utf-8"))
+                    status = json.loads(status_path.read_text(encoding="utf-8"))
+                    if change == "prior_scan":
+                        scan["scanned_at"] = (morning - timedelta(days=1)).isoformat()
+                    elif change == "future_scan":
+                        scan["scanned_at"] = (now + timedelta(minutes=1)).isoformat()
+                    elif change == "future_receipt":
+                        status["finished_at"] = (now + timedelta(minutes=1)).isoformat()
+                    elif change == "missing_member":
+                        scan["items"].pop()
+                    elif change == "failed_stage":
+                        status["stages"]["rest_scan_core"]["exit_code"] = 1
+                    else:
+                        (root / "cache" / "anomaly_scoring_latest.json").write_text("{}", encoding="utf-8")
+                    scan_path.write_text(json.dumps(scan), encoding="utf-8")
+                    status_path.write_text(json.dumps(status), encoding="utf-8")
+                    self.assertFalse(scheduler_module._trading_data_success(
+                        status_path, scan_path, now=now, max_age_minutes=240,
+                    )[0])
+
     def test_trading_data_gate_accepts_fresh_intraday_scan_after_pipeline_age(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -1826,7 +1934,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             )
 
             self.assertTrue(ready, reason)
-            self.assertIn("fresh intraday scan extends", reason)
+            self.assertIn("same-session trading-data checkpoint", reason)
             self.assertFalse(
                 scheduler_module._pipeline_success(
                     status_path,

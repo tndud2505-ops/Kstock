@@ -1,6 +1,13 @@
 # AWS Operations Strategy
 
-Last updated: 2026-10-11 KST
+Last updated: 2026-10-14 KST
+
+Public-only source promotion requires healthy public services and all four
+existing services running without OOM failure. Private health remains visible
+in before/after receipts; a prior account-refresh failure or normal recovery
+does not by itself block replacement of only the publisher. Private container
+identity, image, start time, restart/OOM evidence and host configuration remain
+exact preservation checks. Full private-runtime deployment keeps its own gates.
 
 ## Short-sale absence policy (October10)
 
@@ -82,9 +89,9 @@ not the UI-only completion lane, for this change.
 
 Collection validates the clean image-owned source, main branch, HEAD and input
 integrity without treating a cached origin/main ref as current GitHub truth.
-Production publication and cache-only upload retry still verify actual remote
-main. This prevents a stale local remote ref from blocking the data owner before
-collection, without admitting a stale source for production publication.
+Scheduled production publication and upload retry use the immutable installed
+source admission described below. Manual source promotion still verifies actual
+remote main. A stale local remote ref is never evidence of current GitHub identity.
 
 The standalone cache-only publisher projects only the installed repository
 read-only key/verified-host mounts and strict `GIT_SSH_COMMAND` from the managed
@@ -110,6 +117,45 @@ uncertain old-runtime reconciliation retains brakes rather than fabricating a
 terminal outcome.
 
 ## Bounded public source admission
+
+Scheduled startup/morning/post-close publication uses the immutable installed
+image commit plus the existing clean-source and sealed data/dist/browser guards.
+A newer remote main does not revoke an installed collector's daily publication
+authority. Manual/UI source publication and promotion still require current
+canonical main. The existing scheduler retries only a sealed failed upload during
+market hours, under the existing pipeline lock; it never starts collection there.
+Successful retries require deployment URL, production markers and asset hashes.
+An upload timeout or uncertain read-back stays unresolved and cannot be retried
+as another publication automatically.
+Upload-only retry is bound to the original pipeline start session. Retry finish
+timestamps do not extend an old release into a new trading day; the existing
+scheduled collector handles the new session. During publish-only intraday checks,
+an older receipt still cannot start collection. Dist mismatches are never uploaded.
+
+When main also contains undeployed private changes, the explicit
+`--public-projection` option builds a derived Git tree: allowlisted public paths
+from verified main, every other path from the active runtime baseline. The
+receipt lists retained paths, approved main and effective image commit. This is
+not a full-main runtime deployment and never advances the shared checkout or
+private services. Rollback remains the saved prior publisher image and Compose
+configuration. Ordinary scheduling stays06:20/16:20 with19:00 reconciliation.
+
+Until a projected commit is integrated into canonical main history, ordinary
+UI/full-release ancestor checks cannot use it as their ancestry base. Scheduled
+data-only publication from the installed image remains independent. When
+rejoining main, import the exact image-owned projected commit and verify its
+parent, complete tree and existing proof against the baseline and approved main.
+If that approved main is already in current main history, record an integration
+merge that preserves current main's tree exactly. The standard bundle then
+contains the deployed commit and both existing ancestor checks pass naturally;
+do not relax the gates or relabel the derived commit. October14 merge `f2b6e0724`
+used this path and passed the actual parent/child gates on AWS without activation.
+
+An ad-hoc `--reuse-current-cache` republish must use its own `--status-path`
+under the operation's evidence directory. Do not use `linux_pipeline_morning.last.json`
+or another canonical collection event receipt: private trading readiness consumes
+those files, and an in-progress cache-only receipt can trigger its data brake.
+Keep the genuine collection receipt in place while publication is verified.
 
 The existing `run_aws_public_source_handoff.py` accepts an optional
 `--wait-for-idle-seconds` admission budget. Default zero preserves fail-fast
@@ -393,14 +439,18 @@ refresh marker is revalidated against connected, resolved-account,
 financial-snapshot-ready gateway state; failed refreshes use their own cooldown
 and do not consume the engine-start retry.
 
-Receipt age alone does not convert a successful same-KST-session trading-data
-pipeline into a BUY pause when the canonical intraday scan has been refreshed
-and the existing required-stage, exact tradable-membership, anomaly
-receipt/schema/hash, and provider-session validations still pass. A prior-session
-pipeline, failed required stage, stale scan, membership mismatch, or invalid
-anomaly evidence remains fail-closed. This private trading-data continuity rule
-does not make the public pipeline or Cloudflare publication fresh, and the
-engine's independent 30-minute BUY scan rule remains authoritative.
+The October14 main correction separates daily prerequisites from individual BUY
+freshness. It is tested but not yet deployed to the private runtime. A complete,
+successful same-KST-session trading-data checkpoint remains usable after240
+minutes when required stages, exact tradable membership, anomaly receipt/schema/
+hash and provider-session checks pass. Future or prior-session timestamps,
+failed stages, incomplete membership and invalid anomaly evidence still fail
+closed. The full morning snapshot is not rewritten by intraday refresh: the
+existing API saves targeted rows to `latest_scan_partial.json` and overlays only
+newer row timestamps at read time. The engine still requires each ordinary BUY
+row to be within30 minutes and a live quote; this daily checkpoint alone cannot
+make stale candidates executable. Public publication retains its existing age
+limit. No new timer, collector, service or configurable freshness limit is added.
 
 The public partitioned feature tape is simulation/site output, not a trading
 data stage. Its failure cannot block live monitoring or contaminate trading
@@ -1185,6 +1235,24 @@ timer and service are disabled. They are installed and enabled again only after
 the new four-service stage passes all source, health, engine, order, and brake
 checks. Any failed restage leaves automatic activation disabled.
 
+The existing source-handoff option `stage-only --no-auto-activate` forwards the
+same option to the child harness and leaves that timer/service disabled after a
+successful stage. It replaces the services but keeps the engine stopped and BUY
+brakes engaged; it is not restored trading operation. It does not bypass pause
+ownership or reconciliation. Do not silently substitute it for an authorized
+request to restore normal engine operation, or report a staged receipt as live
+activation. Full and activate-staged completion can release order authority.
+
+October14 evening code preparation (not deployed) distinguishes a definitely
+unsent order from an ambiguous submitted request in the same order journal.
+`NOT_SENT` is recorded only after reservation and before the order HTTP call,
+with matching key/authorization and failure evidence. The no-replay key remains.
+Failures after entering order transport stay unresolved unless the existing
+definitive broker-rejection rule applies. A failed NOT_SENT write also keeps the
+reservation unresolved. Old RESERVED rows are never retrospectively relabelled.
+The pilot arm remains consumed and may still require its existing reconciliation;
+closing an unsent journal intent is not rearming the pilot or enabling BUYs.
+
 The first production `quick private --require-live-orders` run completed on
 2026-07-24:
 
@@ -1363,13 +1431,45 @@ Activated with explicit operator approval on 2026-07-23.
   were outside their required windows and must be verified at the next
   08:20/08:40/09:01 sequence.
 
-## Shared-host memory pool preparation — October 12, NOT applied
+## Shared-host memory pool — applied October 13
 
-The user's current authorization covers read-only host inspection, local prepared
-configuration and preflight. It does not authorize slice installation, container
-recreation, trading restart, BUY fence mutation or any USED PICK service/DB change.
-The reviewed candidate is isolated on `codex/memory-pool-preparation-20261012`.
-Do not treat these local source changes as a deployed memory policy.
+At the October 13 12:44 KST readback, all four services ran deployed revision
+`2ee507f9b73529db71d1e411ae967164faa32137` under `/kstock.slice`, whose actual
+`memory.max` was 3562012672 bytes (3397 MiB). The guarded full handoff completed
+at 12:42:53 with exit 0 and `source_handoff=ok`. All four were healthy with
+restart count 0; parent OOM/kill counters were 0. This is timestamped deployment
+evidence, not an assertion of ongoing zero failures. USED PICK was unchanged.
+
+Each child ceiling equals the project budget, so unused capacity is shared
+under the aggregate parent. Public/trading APIs have OOM score -500, scheduler
+-250 and morning analysis +500; preference does not guarantee uninterrupted
+trading. Both the checkout `.env` and external `runtime.env` select this order:
+
+1. `/home/ubuntu/Kstock/compose.yaml`
+2. `/home/ubuntu/.config/kstock/public-source.compose.json`
+3. `/home/ubuntu/.config/kstock/recovery-memory-preserve.compose.json`
+4. `/home/ubuntu/.config/kstock/memory-pool.compose.json`
+
+The installed `kstock-public-pipeline.service.d/memory-pool.conf` boot drop-in
+requires `kstock.slice` and runs `scripts/kstock_memory_pool.py --require-pool`.
+Keep the existing guarded source handoff for future transitions; standalone
+Compose or a manual checkout bypasses source/account/rollback safeguards.
+The deployed handoff retains its protected logs and the runtime-commit marker
+so caller-pipe loss or optional late cleanup cannot restore old source over a
+committed runtime. Completion still requires actual handoff/runtime receipts.
+
+Final evidence is recorded in [October 13 history](../daily_history/2026-10-13.md)
+and its retained raw receipts. The rollback backup is
+`/home/ubuntu/kstock-deploy-backups/deploy-20261013T033437Z`. Documentation-only
+follow-ups may be newer than this verified runtime revision; do not manufacture
+a new deployment receipt or restart trading merely to record an existing result.
+
+### Historical baseline — October 12 preparation
+
+The initial scope allowed only inspection and preparation. It was later
+superseded by explicit approval for all four services and pool activation, then
+the actual rollout recorded above. The following measurements describe the
+pre-activation host, not its current caps or permission state.
 
 At16:53:39 KST the measured host MemTotal is8005632KiB, swap0. The rule is
 `floor((MemTotal_KiB / 1024 - 1024) / 2)` MiB per project; currently3397MiB.
@@ -1378,8 +1478,8 @@ statistics2501 and tunnel128MiB are active child ceilings; backup512MiB is
 configured in the inactive `used-market-backup-storage.service`. Their ceilings
 overlap; the parent controls their sum. USED PICK was not changed.
 
-Kstock's implicit `kstock.slice` has no unit file/control group, is inactive and
-reports MemoryMax=infinity. All four containers remain under `/system.slice`:
+At that baseline, Kstock's implicit `kstock.slice` had no unit/control group
+and reported MemoryMax=infinity. All four containers were under `/system.slice`:
 public640, trading849, publisher1483MiB; scheduler's actual cap is8GiB. The
 small old scheduler425MiB ceiling caused the10:44 OOM and must not be restored.
 Additional kernel-confirmed cgroup OOMs affected tradingAPI14:37 and Chrome
@@ -1426,7 +1526,11 @@ installation for a requested pool is refused without the inherited deploy lock.
 Public-only source promotion preserves actual installed parent/OOM settings along
 with limits, and rejects resource overlays that change unrelated authority fields.
 
-Future approved activation uses the existing full private source-handoff lane:
+### Guarded rollout and recovery procedure
+
+Subsequent resource transitions use the existing full private source-handoff lane.
+Measure and capture their real before-state; the initial 8 GiB scheduler cap
+below is historical, not a default rollback target. For initial pool activation:
 
 1. Re-measure host budget and inspect current Compose labels/config hashes.
    Preserve `/home/ubuntu/Kstock/compose.yaml`, the external public-source override
@@ -1456,6 +1560,8 @@ Future approved activation uses the existing full private source-handoff lane:
    files, so an incoming process override cannot switch the inspection target.
    Do not improvise defaults.
 
+### Historical preparation checks — October 12
+
 Preflight passed: actual AWS Compose merge with proposed override on stdin;
 existing config hashes unchanged; planned four3397MiB/zero-swap fields and
 priorities match. The Linux read-only probe reports requested=false and does not
@@ -1467,7 +1573,7 @@ activation was attempted. Raw evidence is under
 `C:\DeVelop\KIWOM_Data\operational-recovery\2026-10-12\memory-*.json`;
 use explicit before/after receipts during future execution.
 
-### Subsequent full rollout authorization
+### Full rollout authorization recorded October 12
 
 The user explicitly authorized morning-pipeline plus the other three services
 on final main and aggregate3397MiB activation. The earlier recreation deferral

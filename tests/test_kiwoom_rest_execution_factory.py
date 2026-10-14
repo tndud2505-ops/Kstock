@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 import hashlib
@@ -1576,7 +1577,7 @@ def test_final_guard_blocks_when_snapshot_becomes_stale_before_order_post(tmp_pa
     assert result["status"] == "PRE_SUBMIT_REVALIDATION_REQUIRED"
     assert result["submitted"] is False
     assert len(session.calls) == 2
-    assert client.pilot_journal.has_unresolved() is True
+    assert client.pilot_journal.has_unresolved() is False
 
 
 def test_final_guard_blocks_when_arm_expires_during_account_scope_check(tmp_path: Path) -> None:
@@ -1633,7 +1634,7 @@ def test_account_scope_mismatch_blocks_before_order_endpoint(tmp_path: Path) -> 
     assert result["status"] == "ACCOUNT_SCOPE_MISMATCH"
     assert result["submitted"] is False
     assert len(session.calls) == 2
-    assert client.pilot_journal.has_unresolved() is True
+    assert client.pilot_journal.has_unresolved() is False
 
 
 def test_pilot_exit_ownership_requires_exact_journal_fill_and_holding(tmp_path: Path) -> None:
@@ -1863,6 +1864,262 @@ def test_broker_rejection_finishes_reservation_without_releasing_replay_key(tmp_
     assert len(session.calls) == 3
     if mode == "general":
         client._runtime_lock.release()
+
+
+@pytest.mark.parametrize("mode", ["pilot", "general"])
+@pytest.mark.parametrize("failure", ["scope_error", "scope_mismatch", "guard_error", "guard_false", "post_timeout", "record_error"])
+def test_not_sent_is_durable_only_before_order_transport(tmp_path: Path, mode: str, failure: str) -> None:
+    scope = _Response({"return_code": 0, "acctNo": [ACCOUNT]})
+    if failure == "scope_error":
+        scope = RuntimeError("account read unavailable")
+    elif failure == "scope_mismatch":
+        scope = _Response({"return_code": 0, "acctNo": ["87654321"]})
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        scope, TimeoutError("order response unavailable"),
+    )
+    extra = {}
+    if mode == "pilot":
+        client, nonce = _live_client(tmp_path, session)
+        extra["pilot_context"] = _pilot_context(nonce)
+        journal = client.pilot_journal
+    else:
+        client = build_kiwoom_rest_execution_client(
+            environ=_general_env(tmp_path, live=True), session=session, root=tmp_path,
+            runtime_commit_hash=COMMIT, host_id=HOST, worktree_clean=True, now=lambda: NOW,
+        )
+        client._capture_account_state = lambda include_history: {
+            "accounts": [ACCOUNT], "overview": {"orderable_cash": 1_000_000},
+            "holdings": [], "open_orders": [], "history": [],
+        }
+        journal = client.order_journal
+    def guard(_authorized):
+        if failure == "guard_error":
+            raise RuntimeError("guard read failed")
+        return failure not in {"guard_false", "record_error"}
+    client._pre_submit_guard = guard
+    if failure == "record_error":
+        client._order_result_recorder = lambda *_args: (_ for _ in ()).throw(OSError("disk failed"))
+    kwargs = dict(account_no=ACCOUNT, code=SYMBOL, side="buy", qty=1,
+                  price=70_000, rqname="pre-transport-once", **extra)
+    result = client.submit_stock_order(**kwargs)
+    unresolved = failure in {"post_timeout", "record_error"}
+    assert journal.has_unresolved() is unresolved
+    assert result["submitted"] is (failure == "post_timeout")
+    assert len(session.calls) == (3 if failure == "post_timeout" else 2)
+    with sqlite3.connect(journal.path) as connection:
+        status, proof = connection.execute("SELECT status, rejection_json FROM rest_pilot_order_intents").fetchone()
+    assert status == ("RESERVED" if unresolved else "NOT_SENT")
+    if not unresolved:
+        assert json.loads(proof)["order_transport_started"] is False
+        if mode == "pilot":
+            # No automatic rearm: the pilot's single-use authority stays consumed.
+            assert client._journal_unresolved() is True
+    journal.initialize()  # Restart must preserve the outcome and no-replay key.
+    prior_calls = len(session.calls)
+    assert client.submit_stock_order(**kwargs)["accepted"] is False
+    assert len(session.calls) == prior_calls
+    if mode == "general":
+        client._runtime_lock.release()
+
+
+def test_not_sent_upgrade_preserves_existing_rejection_evidence(tmp_path: Path) -> None:
+    journal = RestLivePilotOrderJournal(tmp_path / "existing.sqlite3")
+    journal.initialize()
+    pending = execution_factory._PendingAuthorization("auth", "nonce", "hash", "buy", SYMBOL, "key", NOW)
+    payload = {"authorization_id": "auth"}
+    assert journal.reserve(key="key", payload=payload, authorization=pending, now=NOW)
+    journal.mark_rejected(key="key", authorization_id="auth", now=NOW, result={
+        "status": "REJECTED", "accepted": False, "submitted": False,
+        "ret_code": 20, "idempotency_key": "key", "authorization_id": "auth",
+    })
+    with sqlite3.connect(journal.path) as connection:
+        before = connection.execute("SELECT * FROM rest_pilot_order_intents").fetchall()
+        # Recreate the actual preceding v1 CHECK, retaining all rejection evidence.
+        schema = connection.execute("SELECT sql FROM sqlite_master WHERE name='rest_pilot_order_intents'").fetchone()[0]
+        indexes = connection.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='rest_pilot_order_intents' AND sql IS NOT NULL").fetchall()
+        connection.execute("ALTER TABLE rest_pilot_order_intents RENAME TO previous_rows")
+        connection.execute(schema.replace(", 'NOT_SENT'", ""))
+        connection.execute("INSERT INTO rest_pilot_order_intents SELECT * FROM previous_rows")
+        connection.execute("DROP TABLE previous_rows")
+        for (sql,) in indexes:
+            connection.execute(sql)
+    journal.initialize()
+    with sqlite3.connect(journal.path) as connection:
+        assert connection.execute("SELECT * FROM rest_pilot_order_intents").fetchall() == before
+        RestLivePilotOrderJournal._validate_schema(connection)
+    assert not journal.reserve(key="key", payload=payload, authorization=pending, now=NOW)
+
+
+@pytest.mark.parametrize("change", [
+    {"order_transport_started": True}, {"submitted": True},
+    {"idempotency_key": "other"}, {"order_no": "42"}, {"http_status": 408},
+])
+def test_not_sent_refuses_ambiguous_or_unbound_evidence(tmp_path: Path, change) -> None:
+    journal = RestLivePilotOrderJournal(tmp_path / "proof.sqlite3")
+    journal.initialize()
+    pending = execution_factory._PendingAuthorization("auth", "nonce", "hash", "buy", SYMBOL, "key", NOW)
+    assert journal.reserve(key="key", payload={"authorization_id": "auth"}, authorization=pending, now=NOW)
+    result = {"status": "NOT_SENT", "accepted": False, "submitted": False,
+              "order_transport_started": False, "blocked_status": "PRE_SUBMIT_REVALIDATION_REQUIRED",
+              "idempotency_key": "key", "authorization_id": "auth", **change}
+    with pytest.raises(RuntimeError, match="pre-transport"):
+        journal.mark_not_sent(key="key", authorization_id="auth", result=result, now=NOW)
+    assert journal.has_unresolved()
+
+
+def _strategy_adapter(tmp_path: Path, session, *, cap=100_000):
+    journal = RestLivePilotOrderJournal(tmp_path / "strategies.sqlite3")
+    journal.initialize()
+    client = KiwoomRestLiveGeneralClient(
+        execution_factory.KiwoomRestExecutionConfig.from_env(_general_env(tmp_path, live=True)),
+        session=session, account_no=ACCOUNT, host_id=HOST,
+        symbol_allowlist=frozenset({SYMBOL, OTHER_SYMBOL}), allow_all_symbols=False,
+        runtime_commit_hash=COMMIT, order_journal=journal, authority_nonce="test-strategies",
+        symbol_allowlist_id="test", symbol_allowlist_fingerprint="test",
+        symbol_allowlist_source_commit=COMMIT, durable_buy_brake_path=tmp_path / "brake",
+        project_root=tmp_path, now=lambda: NOW, strategy_planning_capital=cap,
+        strategy_registry={"enabled": True, "instances": [
+            {"id": owner, "new_buys": True} for owner in ("legacy", "chart-no-symmetric-v1")
+        ]},
+    )
+    client._capture_account_state = lambda include_history: {
+        "accounts": [ACCOUNT], "overview": {"orderable_cash": 100_000},
+        "holdings": [], "open_orders": [], "history": [],
+    }
+    return client
+
+
+def test_adapter_strategy_admission_is_atomic_with_canonical_journal(tmp_path: Path) -> None:
+    session = _QueueSession()
+    client = _strategy_adapter(tmp_path, session)
+    intents = [KiwoomRestOrderIntent(
+        account_no=ACCOUNT, code=code, side="buy", qty=1, price=70_000, hoga="00",
+        order_no="", idempotency_key=f"strategy/{owner}/entry",
+    ) for owner, code in (("legacy", SYMBOL), ("chart-no-symmetric-v1", OTHER_SYMBOL))]
+    # Both decisions can precede the first reservation; cash must still be atomic.
+    authorized = [client._authorize_order(intent) for intent in intents]
+    def reserve(index):
+        intent = intents[index]
+        payload = {name: getattr(intent, name) for name in (
+            "account_no", "code", "side", "qty", "price", "idempotency_key")}
+        payload["authorization_id"] = authorized[index].authorization_id
+        return client._reserve_order(intent.idempotency_key, payload)
+    assert reserve(0)
+    with pytest.raises(ValueError, match="shared_account"):
+        reserve(1)
+    with sqlite3.connect(client.order_journal.path) as connection:
+        assert connection.execute("SELECT idempotency_key FROM rest_pilot_order_intents").fetchall() == [(intents[0].idempotency_key,)]
+        assert connection.execute("SELECT code, owner FROM strategy_symbol_owners").fetchall() == [(SYMBOL, "legacy")]
+        assert connection.execute("SELECT count(*) FROM strategy_cash_reservations").fetchone()[0] == 1
+    assert session.calls == []
+
+
+def test_adapter_recovers_holding_owner_from_reopened_journal(tmp_path: Path, monkeypatch) -> None:
+    from domains.execution.account_service_application import AccountService
+    from domains.position.position_service_application import PositionService
+    from domains.position.position_store_infra import PositionStore
+
+    session = _QueueSession()
+    client = _strategy_adapter(tmp_path, session)
+    chart = execution_factory.strategy_instance_ledger.CHART
+    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=SYMBOL, side="buy", qty=1,
+        price=70_000, hoga="00", order_no="", idempotency_key=f"strategy/{chart}/entry")
+    auth = client._authorize_order(intent)
+    assert client._reserve_order(intent.idempotency_key, {
+        "account_no": ACCOUNT, "code": SYMBOL, "side": "buy", "qty": 1, "price": 70_000,
+        "idempotency_key": intent.idempotency_key, "authorization_id": auth.authorization_id,
+    })
+    client.order_journal = RestLivePilotOrderJournal(client.order_journal.path)
+    broker_rows = [{"account_no": ACCOUNT, "code": code, "qty": 1, "sellable_qty": 1,
+                    "avg_price": 70_000} for code in (SYMBOL, OTHER_SYMBOL)]
+    monkeypatch.setattr(execution_factory.KiwoomRestExecutionAdapter, "get_account_holdings",
+                        lambda *args, **kwargs: broker_rows)
+    monkeypatch.setattr(client, "get_account_numbers", lambda: [ACCOUNT])
+    holdings = AccountService(client, account_no=ACCOUNT).get_holdings()
+    assert [row["engine_id"] for row in holdings] == [chart, "legacy"]
+    assert all("engine_id" not in row for row in broker_rows)
+    positions = PositionService(PositionStore(tmp_path / "recovered-positions.json"))
+    positions.replace_positions_from_account(holdings)
+    assert positions.get_position(SYMBOL)["engine_id"] == chart
+    before = positions.list_positions()
+    with pytest.raises(ValueError, match="owner conflict"):
+        positions.replace_positions_from_account([{**holdings[0], "engine_id": "legacy"}])
+    assert positions.list_positions() == before
+    with sqlite3.connect(client.order_journal.path) as connection:
+        connection.execute("UPDATE strategy_account SET account='0000000000'")
+    with pytest.raises(ValueError, match="account mismatch"):
+        client.get_account_holdings(account_no=ACCOUNT)
+    assert session.calls == []
+
+
+def test_owner_projection_without_strategy_history_defaults_to_legacy(tmp_path: Path, monkeypatch) -> None:
+    client = _strategy_adapter(tmp_path, _QueueSession())
+    monkeypatch.setattr(execution_factory.KiwoomRestExecutionAdapter, "get_account_holdings",
+        lambda *args, **kwargs: [{"account_no": ACCOUNT, "code": SYMBOL, "qty": 1}])
+    assert client.get_account_holdings(account_no=ACCOUNT)[0]["engine_id"] == "legacy"
+    with sqlite3.connect(client.order_journal.path) as connection:
+        connection.execute("CREATE TABLE strategy_symbol_owners (code TEXT, owner TEXT)")
+    with pytest.raises(ValueError, match="incomplete"):
+        client.get_account_holdings(account_no=ACCOUNT)
+
+
+def test_cancel_retry_only_after_proven_not_sent_and_remains_atomic(tmp_path: Path) -> None:
+    journal = RestLivePilotOrderJournal(tmp_path / "cancel.sqlite3")
+    journal.initialize()
+    def reserve(key):
+        pending = execution_factory._PendingAuthorization(key, "authority", "hash", "cancel_sell", SYMBOL, "42", NOW)
+        return journal.reserve(key=key, payload={"authorization_id": key}, authorization=pending, now=NOW)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(reserve, ["attempt-a", "attempt-b"]))
+    assert sum(results) == 1  # Different keys cannot race through the original-order index.
+    winner = ["attempt-a", "attempt-b"][results.index(True)]
+    assert not reserve("attempt-c")
+    journal.mark_not_sent(key=winner, authorization_id=winner, now=NOW, result={
+        "status": "NOT_SENT", "accepted": False, "submitted": False,
+        "order_transport_started": False, "blocked_status": "PRE_SUBMIT_REVALIDATION_REQUIRED",
+        "idempotency_key": winner, "authorization_id": winner,
+    })
+    journal.initialize()  # Existing rows survive restart/migration, including replay evidence.
+    assert not reserve(winner)
+    assert reserve("attempt-c")
+    journal.mark_submitted(key="attempt-c", authorization_id="attempt-c", broker_order_no="43", now=NOW)
+    assert not reserve("attempt-d")
+    with sqlite3.connect(journal.path) as connection:
+        assert connection.execute("SELECT idempotency_key, status FROM rest_pilot_order_intents ORDER BY created_at, idempotency_key").fetchall() == [
+            (winner, "NOT_SENT"), ("attempt-c", "SUBMITTED")]
+
+
+def test_adapter_rechecks_strategy_cap_and_releases_only_not_sent_reservation(tmp_path: Path) -> None:
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        _Response({"return_code": 0, "acctNo": [ACCOUNT]}),
+        _Response({"return_code": 0, "ord_no": "42"}),
+    )
+    client = _strategy_adapter(tmp_path, session)
+    captures = [0]
+    def state(include_history):
+        captures[0] += 1
+        # A fresh holding appears after reservation; cash alone still passes.
+        holdings = ([{"code": OTHER_SYMBOL, "qty": 1, "avg_price": 40_000, "sellable_qty": 1}]
+                    if captures[0] == 3 else [])
+        return {"accounts": [ACCOUNT], "overview": {"orderable_cash": 100_000},
+                "holdings": holdings, "open_orders": [], "history": []}
+    client._capture_account_state = state
+    args = dict(account_no=ACCOUNT, code=SYMBOL, side="buy", qty=1, price=70_000)
+    first_key = "strategy/chart-no-symmetric-v1/entry"
+    first = client.submit_stock_order(**args, rqname=first_key)
+    assert first["status"] == "PRE_SUBMIT_REVALIDATION_REQUIRED"
+    assert len(session.calls) == 2
+    assert not client.order_journal.has_unresolved()
+    second = client.submit_stock_order(**args, rqname="strategy/legacy/entry")
+    assert second["status"] == "SUBMITTED"
+    with sqlite3.connect(client.order_journal.path) as connection:
+        assert connection.execute("SELECT status FROM rest_pilot_order_intents WHERE idempotency_key=?", (first_key,)).fetchone()[0] == "NOT_SENT"
+        assert connection.execute("SELECT closed FROM strategy_cash_reservations WHERE intent_key=?", (first_key,)).fetchone()[0] == 1
+        assert connection.execute("SELECT owner FROM strategy_symbol_owners WHERE code=?", (SYMBOL,)).fetchone()[0] == "legacy"
+    assert len(session.calls) == 4  # Exactly one fake order transport call.
 
 
 def test_journal_terminal_extension_preserves_old_rows_and_rollback_queries(tmp_path: Path, monkeypatch) -> None:

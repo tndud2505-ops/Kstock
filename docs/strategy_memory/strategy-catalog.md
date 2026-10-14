@@ -1,5 +1,61 @@
 # KIWOM Strategy Catalog
 
+## October 13 later request — same account, no 50:50 allocation
+
+The user requested real trading on the same account and then replaced 50:50
+allocation with identical KRW50m planning bases. Additional funding becomes
+available only after broker synchronization; preserve the shared account ceiling
+and loss/data-readiness brakes. Existing holdings remain legacy-owned. Current
+code connects both strategies through the existing engine only in an isolated
+synthetic paper account. Separate worker containers and one paper executor are
+defined in `deploy/strategy-paper`; the production registry/factory remain
+unconnected. This is not an activated second strategy. The paper adapter enters
+in the first four minutes of the shared risk window, so it is not the earlier
+next-open backtest. See [integration and remaining limits](../strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
+This supersedes the earlier separate-account review request below, not the
+historical research results or deployment receipts.
+
+October14 evening software preparation adds optional general-adapter composition
+for atomic strategy reservations in the existing canonical journal and a final
+shared-cap/ownership recheck. Credential-free adapter tests cover reservation
+rollback and a changed holding/capital snapshot before transport. Production
+factory composition is still absent; the registry remains disabled. Definitive
+pre-transport failures now have a no-replay `NOT_SENT` journal outcome, while
+ambiguous transport stays unresolved. This is not live two-strategy deployment.
+The next preparation slice adds strategy-scoped sell/cancel identities and
+account-bound ownership recovery from the same journal into holdings. A later
+cancel decision has a distinct key after a definitely unsent attempt; ambiguous
+submissions still require reconciliation. Existing position ownership cannot be
+silently overwritten. Chart structural/20-session exits still run only in the
+paper adapter; these identity fixes do not compose that policy into production.
+
+## October 12 chart structure redesign — proposed, offline only
+
+October 13 [no-symmetrical-triangle sensitivity replay](../strategy_reviews/2026-10-13-no-symmetric-validation.md): same prices/config, structural exits +2.39% versus all-pattern -3.96%; the largest winner exceeds total profit and the remaining trades lose KRW69,875. Post-hoc in-sample research, no live promotion. AWS networkless one-shot replay completed at 12:54:42 KST after verified production source 2ee507f9b; research source b09b69c56, project kstock-chart-4cceeced2a96, exit 0. All 24 portfolio/4 paired-exit scenarios matched local replay. Production identities/health/restarts/OOM stayed unchanged and engine cycles progressed during observation; full ledger equality was not captured. Receipts are in the report's deployment evidence directory; heartbeat kstock is paused. Separate real account remains review-only.
+
+October 12 [three-month chart-entry simulation](../strategy_reviews/2026-10-12-chart-regime-three-month-simulation.md) is complete: 1,983 current-universe codes, 60 sessions. Basic-cost uniform reference -5.55% vs structural exits -3.96%, with worse drawdown for the candidate. All accepted entries were breakouts; pullback/reversal profitability remains untested. Research only, no live promotion.
+
+Follow-up [matched-entry exit experiment](../strategy_reviews/2026-10-12-matched-exit-validation.md)
+is complete: fixed 19 actual fills through October8 close, with 16 excluding
+unresolvable same-entry-day exits. Uniform 1R protection/1.5R partial was worse
+than the legacy daily model in every tested path/cost scenario; do not promote
+these numeric candidates. This does not validate or reject new chart-based entry
+selection in that earlier experiment. The subsequent three-month pilot above tests new entries. No live behavior changed.
+
+Production source `4a4603949554` was inspected directly: completed-session geometric
+chartScore/trendScore feed scan rows and recommendation ranking. The October 6 public-only design described the original delivery scope, not
+the production ranking boundary observed on October 12. Detailed pattern evidence is stripped from
+normal row metadata; its entry/failure/target geometry does not drive trade plans.
+
+The user requested connecting that structure to entry, invalidation and profit
+protection. [The v0 proposal](../strategy_reviews/2026-10-12-chart-structure-redesign.md)
+defines trend pullback/support reclaim, breakout/retest, and confirmed bottom
+families; frozen initial risk, pre-partial protection, and a separate long-term
+structural-risk exit remain research candidates. An independent offline evaluator
+and [operator explanation](../../project-communication/kstock-chart-structure-strategy-proposal.html)
+are implemented. Nineteen prior-close entry reconstructions are descriptive coverage,
+not profit validation. No live imports, profile changes or orders. Only the independent offline research container was deployed on October 13.
+
 ## October 7 superseding chart-factor integration
 
 The user subsequently authorized the shared chart/trend formula for server

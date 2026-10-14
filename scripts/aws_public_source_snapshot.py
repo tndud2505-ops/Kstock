@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
@@ -56,7 +57,7 @@ def validate_public_paths(paths: list[str]) -> None:
         raise RuntimeError('Not a public-only source change; ordinary approved source handoff required: ' + ', '.join(forbidden[:12]))
 
 
-def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, baseline: str, directory: Path) -> dict:
+def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, baseline: str, directory: Path, *, public_projection: bool = False) -> dict:
     """Read baseline objects through an isolated repo; do not fetch into live .git."""
     store = directory / 'import.git'
     source = directory / 'source'
@@ -72,6 +73,33 @@ def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, base
         raise RuntimeError('Bundle ref does not identify the explicitly approved target')
     run(git + ['merge-base', '--is-ancestor', baseline, target])
     paths = run(git + ['diff', '--name-only', baseline, target]).splitlines()
+    approved_main = target
+    retained = []
+    if public_projection:
+        # Install public paths from approved main while keeping all other blobs
+        # byte-for-byte at the active runtime. Never label this mixed tree as main.
+        retained = [p for p in paths if p not in PUBLIC_FILES and not p.startswith(PUBLIC_PREFIXES)]
+        paths = [p for p in paths if p not in retained]
+        environment = dict(os.environ, GIT_INDEX_FILE=str(directory / 'projection.index'),
+                           GIT_AUTHOR_NAME='Kstock public publisher', GIT_AUTHOR_EMAIL='publisher@localhost',
+                           GIT_COMMITTER_NAME='Kstock public publisher', GIT_COMMITTER_EMAIL='publisher@localhost')
+        stamp = run(git + ['show', '-s', '--format=%cI', target])
+        environment.update(GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+        def indexed(args, data=None):
+            result = subprocess.run(git + args, input=data.encode('utf-8') if data is not None else None,
+                                    env=environment, capture_output=True, check=True, timeout=180)
+            return result.stdout.decode('utf-8').strip()
+        indexed(['read-tree', baseline])
+        entries = []
+        for path in paths:
+            entry = run(git + ['ls-tree', target, '--', path])
+            entries.append(entry or ('0 ' + '0' * 40 + '\t' + path))
+        if entries:
+            indexed(['update-index', '--index-info'], '\n'.join(entries) + '\n')
+        tree = indexed(['write-tree'])
+        target = indexed(['commit-tree', tree, '-p', baseline],
+                         f'Public projection of {approved_main}; private runtime retained at {baseline}\n')
+        run(git + ['update-ref', 'refs/heads/main', target])
     validate_public_paths(paths)
     archive = directory / 'source.tar'
     with archive.open('wb') as stream:
@@ -81,6 +109,8 @@ def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, base
     with tarfile.open(archive) as stream:
         stream.extractall(source, filter='data')
     return {'git_dir':str(store), 'source':str(source), 'changed_paths':paths,
+            'effective_commit':target, 'approved_main_commit':approved_main,
+            'retained_runtime_paths':retained,
             'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest()}
 
 

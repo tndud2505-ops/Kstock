@@ -240,8 +240,8 @@ def _anomaly_artifacts_ready(
             project_root,
             active_codes=active_codes,
             now=now,
-            # The scan/pipeline status remains same-day and uses the caller's
-            # tighter limit. The immutable anomaly pair may legitimately be
+            # Scan/pipeline evidence remains same-day; public use retains the
+            # caller's tighter age limit. The anomaly pair may legitimately be
             # collected after Friday close and reused before Monday open.
             max_wall_age_minutes=max(float(max_age_minutes), ANOMALY_MAX_WALL_AGE_MINUTES),
             require_receipt=True,
@@ -269,7 +269,7 @@ def _pipeline_artifacts_ready(
     full_required_stages: tuple[str, ...],
     cache_only_required_stages: tuple[str, ...],
     artifacts_finished_at: object | None = None,
-    allow_fresh_intraday_scan_extension: bool = False,
+    allow_same_session_trading_data: bool = False,
 ) -> tuple[bool, str, dict[str, Any]]:
     finished_at = artifacts_finished_at if artifacts_finished_at is not None else status.get("finished_at")
     pipeline_age = _age_minutes(finished_at, now=now)
@@ -277,22 +277,19 @@ def _pipeline_artifacts_ready(
         return False, "pipeline result timestamp is missing or invalid", status
     if not _same_kst_date(finished_at, now):
         return False, "pipeline result is not from today's KST run", status
+    if _parse_timestamp(finished_at) > now:
+        return False, "pipeline result timestamp is in the future", status
     scan = _json_load(scan_path)
     if not scan:
         return False, f"latest scan snapshot is missing: {scan_path}", status
     scanned_at = scan.get("scanned_at")
     scan_age = _age_minutes(scanned_at, now=now)
-    scan_is_fresh = bool(
-        scan_age is not None
-        and scan_age <= max_age_minutes
-        and _same_kst_date(scanned_at, now)
-    )
-    intraday_scan_extended = bool(
-        pipeline_age > max_age_minutes
-        and allow_fresh_intraday_scan_extension
-        and scan_is_fresh
-    )
-    if pipeline_age > max_age_minutes and not intraday_scan_extended:
+    # This complete snapshot is daily prerequisite evidence. Intraday refresh
+    # deliberately writes a separate partial snapshot; the engine owns each
+    # candidate's 30-minute freshness and live-quote checks. Do not require a
+    # full-universe rewrite to keep that existing refresh/monitoring lane ready.
+    # Public publication keeps its independent, bounded artifact-age contract.
+    if pipeline_age > max_age_minutes and not allow_same_session_trading_data:
         return False, f"pipeline result is stale: age_minutes={pipeline_age}", status
     stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
     cache_only_contract = (
@@ -323,7 +320,11 @@ def _pipeline_artifacts_ready(
         exit_code = stage.get("exit_code", 1) if isinstance(stage, dict) else 1
         if not isinstance(stage, dict) or exit_code is None or int(exit_code) != 0:
             return False, f"required pipeline stage is missing or failed: {required}", status
-    if scan_age is None or scan_age > max_age_minutes or not _same_kst_date(scanned_at, now):
+    if scan_age is None or not _same_kst_date(scanned_at, now):
+        return False, f"latest scan snapshot is stale: age_minutes={scan_age}", status
+    if _parse_timestamp(scanned_at) > now:
+        return False, "latest scan snapshot timestamp is in the future", status
+    if scan_age > max_age_minutes and not allow_same_session_trading_data:
         return False, f"latest scan snapshot is stale: age_minutes={scan_age}", status
     scan_items = scan.get("items") if isinstance(scan.get("items"), list) else []
     active_codes = [
@@ -362,10 +363,10 @@ def _pipeline_artifacts_ready(
     )
     if not anomaly_ready:
         return False, anomaly_reason, status
-    if intraday_scan_extended:
+    if allow_same_session_trading_data and max(pipeline_age, scan_age) > max_age_minutes:
         return (
             True,
-            "fresh intraday scan extends same-session trading data readiness",
+            "same-session trading-data checkpoint is ready; runtime row freshness remains required",
             status,
         )
     return True, "fresh pipeline artifacts are ready", status
@@ -439,13 +440,13 @@ def _trading_data_success(
         full_required_stages=FULL_TRADING_DATA_REQUIRED_STAGES,
         cache_only_required_stages=CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES,
         artifacts_finished_at=artifacts_finished_at,
-        allow_fresh_intraday_scan_extension=True,
+        allow_same_session_trading_data=True,
     )
     if not ready:
         return ready, reason, status
     readiness_reason = (
         reason
-        if reason == "fresh intraday scan extends same-session trading data readiness"
+        if reason.startswith("same-session trading-data checkpoint")
         else "fresh trading data is ready"
     )
     if public_site_in_progress:
@@ -528,6 +529,8 @@ def _is_terminal_production_failure(status: Mapping[str, Any], *, now: datetime)
         for marker in (
             "production Pages deploy requires",
             "production Pages deploy found source changes",
+            "Production Pages source is not the verified current remote main",
+            "Scheduled public release source does not match the installed image",
             "Unattended public deploy requires CLOUDFLARE_API_TOKEN",
         )
     )
@@ -660,6 +663,7 @@ def _production_preflight_error(
     rest_env_file: Path | None = None,
     *,
     cache_only: bool = False,
+    installed_source: bool = False,
 ) -> str | None:
     """Validate coherent collection source or the exact publishing source."""
     try:
@@ -668,6 +672,7 @@ def _production_preflight_error(
             sys.path.insert(0, str(resolved_root))
         from scripts.run_linux_morning_pipeline import (
             _assert_production_source_ready,
+            _assert_scheduled_public_source_ready,
             _load_env,
             _normalize_rest_credential_aliases,
             _validate_runtime_environment,
@@ -686,11 +691,10 @@ def _production_preflight_error(
             skip_deploy=False,
             reuse_current_cache=cache_only,
         )
-        _assert_production_source_ready(
-            project_root,
-            environment,
-            require_current_remote_main=cache_only,
-        )
+        if installed_source:
+            _assert_scheduled_public_source_ready(project_root, environment)
+        else:
+            _assert_production_source_ready(project_root, environment, require_current_remote_main=cache_only)
     except Exception as exc:
         return str(exc)
     return None
@@ -1208,6 +1212,7 @@ class LinuxAutotradeScheduler:
         *,
         allow_terminal_recovery: bool = False,
         force: bool = False,
+        publish_only: bool = False,
     ) -> bool | None:
         # During an owned source transition the old image sees the new Git
         # checkout. Defer without replacing valid collection/resume evidence
@@ -1215,6 +1220,12 @@ class LinuxAutotradeScheduler:
         transition = self.root / "tmp" / "prebuild_image_tag_restore.required"
         if transition.exists() or transition.is_symlink():
             return None
+        unresolved = _json_load(self._event_status_path(event)) or {}
+        if unresolved.get('failed_stage') == 'public_deploy_verification':
+            # A clean preflight cannot establish whether an earlier upload was
+            # accepted. Even forced collection must preserve this receipt.
+            self.runtime_status['ok'] = False
+            return False
         reused_startup = self._reuse_startup_as_post_close(event, now)
         if reused_startup is not None:
             return reused_startup
@@ -1237,6 +1248,8 @@ class LinuxAutotradeScheduler:
                 marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
                 self._refresh_optional_chart_history(event, status)
             return bool(deploy_retry)
+        if publish_only:
+            return None  # Never start collection during the trading session.
         if not force and not self._pipeline_due(
             event,
             now,
@@ -1348,11 +1361,27 @@ class LinuxAutotradeScheduler:
 
     def _run_public_deploy_retry(self, event: str, now: datetime) -> bool | None:
         """Retry only a failed Pages deploy when the validated bundle remains available."""
+        # Share the collector/handoff lock; two publishers must never upload in parallel.
+        try:
+            import fcntl
+        except ImportError:
+            return self._run_public_deploy_retry_locked(event, now)
+        with (self.root / 'tmp' / 'linux_morning_pipeline.lock').open('a+') as handle:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            return self._run_public_deploy_retry_locked(event, now)
+
+    def _run_public_deploy_retry_locked(self, event: str, now: datetime) -> bool | None:
         status_path = self._event_status_path(event)
         status = _json_load(status_path) or {}
         if str(status.get("status") or "") != "failed" or str(status.get("failed_stage") or "") != "public_deploy":
             return None
-        if not _same_kst_date(status.get("finished_at"), now):
+        # A retry updates finished_at, but it cannot make yesterday's release
+        # today's collection. Let the existing scheduled pipeline handle a new
+        # session instead of retrying an overwritten dist forever.
+        if not _same_kst_date(status.get("started_at"), now):
             return None
         stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
         cache_only_release = isinstance(status.get("cache_only_contract"), dict)
@@ -1390,16 +1419,24 @@ class LinuxAutotradeScheduler:
             self.args.pipeline_env_file,
             self.args.rest_env_file,
             cache_only=True,
+            installed_source=True,
         )
         if preflight_error:
-            return None
+            status['deploy_retry_attempted_at'] = now.isoformat(timespec='seconds')
+            status['error'] = preflight_error
+            _write_json_atomic(status_path, status)
+            return False
         try:
             from scripts.run_linux_morning_pipeline import (
                 _directory_tree_sha256,
                 _load_env,
                 _without_secrets,
+                _assert_release_source_unchanged,
+                _public_deploy_command,
+                _public_upload_environment,
+                _verify_public_deployment,
             )
-            from scripts.public_static_release_receipt import verify_receipt
+            from scripts.seal_public_pages_dist import verify_receipt as verify_dist
 
             environment = dict(os.environ)
             _load_env(self.args.pipeline_env_file.resolve(), environment)
@@ -1412,32 +1449,23 @@ class LinuxAutotradeScheduler:
                 return None
             if _directory_tree_sha256(dist_path) != sealed_bundle_tree:
                 raise RuntimeError("public deploy retry bundle differs from the validated failed release")
-            receipt = verify_receipt(
-                dist_path / "data",
-                self.root / "cache" / "public_static_release_receipt.json",
-            )
-            # Do not rerun the full data suite for an upload retry. The source
-            # receipt plus the sealed full-dist hash close the mutation window.
-            upload_receipt = verify_receipt(
-                dist_path / "data",
-                self.root / "cache" / "public_static_release_receipt.json",
-            )
-            if upload_receipt["tree_sha256"] != receipt["tree_sha256"]:
-                raise RuntimeError("public deploy retry bundle changed after receipt validation")
+            # The final seal owns the accepted subset after quarantine. The
+            # pre-quarantine source receipt intentionally describes more files
+            # and must not be compared to this already browser-tested dist.
+            release = verify_dist(argparse.Namespace(dist_root=dist_path, data_root=dist_path / 'data',
+                receipt=dist_path / '.kstock-release-receipt.json', git_commit=''))
+            _assert_release_source_unchanged(self.root, environment,
+                sealed_commit=release['git_commit'], sealed_branch=branch)
+            smoke_path = Path(str(status.get('sealed_dist_smoke_receipt') or ''))
+            smoke = _json_load(smoke_path) or {}
+            if (smoke.get('used_sealed_dist') is not True
+                or smoke.get('release_git_commit') != release['git_commit']
+                or smoke.get('release_dist_sha256') != release['dist_sha256']
+                or smoke.get('release_data_sha256') != release['data_sha256']):
+                raise RuntimeError('Upload retry has no matching successful sealed browser receipt')
             if _directory_tree_sha256(dist_path) != sealed_bundle_tree:
                 raise RuntimeError("public deploy retry full bundle changed after receipt validation")
-            command = [
-                "npx",
-                "--yes",
-                "wrangler@4.111.0",
-                "pages",
-                "deploy",
-                "dist",
-                "--project-name",
-                project_name,
-                "--branch",
-                branch,
-            ]
+            command = _public_deploy_command(project_name, branch, release['git_commit'])
             status["deploy_retry_attempted_at"] = now.isoformat(timespec="seconds")
             status["current_stage"] = "public_deploy_retry"
             status["current_stage_started_at"] = now.isoformat(timespec="seconds")
@@ -1445,8 +1473,9 @@ class LinuxAutotradeScheduler:
             result = subprocess.run(
                 command,
                 cwd=dist_path.parent,
-                env=_without_secrets(environment, include_cloudflare=True),
+                env=_public_upload_environment(environment, self.root),
                 check=False,
+                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600,
             )
             finished_at = datetime.now(KST).isoformat()
             status.setdefault("stages", {})["public_deploy"] = {
@@ -1460,6 +1489,10 @@ class LinuxAutotradeScheduler:
             status["finished_at"] = finished_at
             status["scheduler_finished_at"] = finished_at
             if result.returncode == 0:
+                status['failed_stage'] = 'public_deploy_verification'
+                _write_json_atomic(status_path, status)
+                status['public_deployment_receipt'] = _verify_public_deployment(
+                    project_name, result.stdout, release, production=self.args.deployment_mode == 'production')
                 status["ok"] = True
                 status["status"] = "ok"
                 status.pop("failed_stage", None)
@@ -1467,14 +1500,16 @@ class LinuxAutotradeScheduler:
             else:
                 status["ok"] = False
                 status["status"] = "failed"
-                status["failed_stage"] = "public_deploy"
-                status["error"] = f"public deploy retry failed exit_code={result.returncode}"
+                status["failed_stage"] = "public_deploy_verification"
+                status["error"] = f"public upload outcome requires read-back reconciliation: exit_code={result.returncode}"
             _write_json_atomic(status_path, status)
             return result.returncode == 0
         except Exception as exc:
             status["ok"] = False
             status["status"] = "failed"
-            status["failed_stage"] = "public_deploy"
+            status["failed_stage"] = 'public_deploy_verification' if (
+                status.get('failed_stage') == 'public_deploy_verification' or isinstance(exc, subprocess.TimeoutExpired)
+            ) else 'public_deploy'
             status["error"] = f"public deploy retry failed: {str(exc)[:500]}"
             status["finished_at"] = datetime.now(KST).isoformat()
             _write_json_atomic(status_path, status)
@@ -2037,6 +2072,11 @@ class LinuxAutotradeScheduler:
             or self._prior_startup_failure_is_recoverable(current)
         )
         post_close_reached = self._event_reached(self.args.post_close_at, current)
+        if (not embedded_trading_events and not post_close_reached
+            and current >= _kst_clock(current, self.args.autotrade_start_at)):
+            pending_public = _json_load(self._event_status_path('morning')) or {}
+            if pending_public.get('failed_stage') == 'public_deploy':
+                self._run_scheduled_pipeline('morning', current, publish_only=True)
         startup_result: bool | None = None
         if startup_pipeline_enabled and not post_close_reached:
             # The per-day marker and retry cooldown live in _pipeline_due. Do

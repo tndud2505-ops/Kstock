@@ -10,6 +10,10 @@ scratch artifacts.
 
 ## First Read Path
 
+October 13 main integration combines the [recovery evidence](../docs/daily_history/2026-10-13.md)
+with the [offline chart research report](../docs/strategy_reviews/2026-10-13-no-symmetric-validation.md).
+The [independent Docker lane](../deploy/chart-validation/README.md) has no live
+order authority; its historical replay is separate from the production strategy.
 
 차트 점수 개편(2026-10-06 승인, 공개 프리뷰)은
 [확정 계약과 TradingView/Fidelity 근거](../docs/research/classic-chart-patterns.md#approved-public-comparison-contract),

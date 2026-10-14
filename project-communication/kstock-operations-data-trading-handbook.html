@@ -49,6 +49,7 @@
         text-align: left;
       }
       .reveal .slides section { padding: 18px 24px; }
+      .reveal .slides section[data-tab="공개 JSON"] { height: 100%; overflow-y: auto; }
       .reveal h1, .reveal h2, .reveal h3 {
         color: var(--ink);
         letter-spacing: -0.035em;
@@ -280,7 +281,7 @@
             <tr><td>종목정보</td><td>비교 점수 · 차트 상태 · 객관 지표 · 산업 비교 · 공매도·대차 · 최근 공시</td></tr>
           </tbody></table>
           <p>검색결과·차트분석의 조건명은 한 줄로 표시하고 항목 오른쪽 +에서 충족 상태·수치·날짜·설명을 펼칩니다. ‘이 조건만 보기’는 제거하고, 차트에 그려진 조건선은 체크박스로 조절합니다. 내용 숨김은 정보창에만 적용됩니다. 모바일은 두 손가락 확대·축소와 좌우 이동, PC는 휠과 드래그를 사용합니다. 차트의 ±·최근 버튼은 없애고 정보창을 여는 +만 유지합니다. 조회 기간은 기본·5년으로 선택합니다.</p>
-          <p>광고는 PC 정보창 아래, 모바일 차트 하단에 한 곳씩 배치합니다. 광고가 없으면 빈 공간을 접습니다. 점수·검색 조건·실거래 설정은 바뀌지 않습니다.</p>
+          <p>광고는 모두 카카오 애드핏을 사용하며 목록 상단과 상세 차트 하단에 한 곳씩 배치합니다. PC는 728×90, 모바일·태블릿은 320×50 크기로 표시하고, 창이 광고보다 좁으면 숨깁니다. 광고가 없으면 빈 공간을 접습니다. 점수·검색 조건·실거래 설정은 바뀌지 않습니다.</p>
         </section>
 
         <section data-group="개요" data-tab="정보의 출처">
@@ -297,6 +298,7 @@
         <section data-group="운영" data-tab="하루 시간표">
           <div class="eyebrow">03 · Daily Clock</div>
           <h2>하루 운영은 데이터 준비, 거래, 장후 정리 순서로 반복된다</h2>
+          <p>정기 수집·게시에는 PC나 대화창을 켜 둘 필요가 없습니다. 서버에 설치·검증된 코드가 아침과 장후 데이터를 게시하며, main에 다른 작업이 추가돼도 정기 게시를 중단하지 않습니다. 업로드만 실패하면 이미 검증한 파일을 다시 게시하고 실제 사이트 반영까지 확인합니다. 게시 성공 여부가 불명확하면 중복 업로드하지 않고 확인 대상으로 남깁니다. 재게시의 진행 기록은 매매가 참조하는 수집 완료 기록과 분리합니다. 수집 시각과 가격의 거래일은 다르므로, 장중 종가 자료는 직전 거래일로 표시될 수 있습니다.</p>
           <div class="clock">
             <div class="clock-time">06:20</div><div class="clock-event"><strong>아침 파이프라인</strong>배포된 가중치를 유지하면서 최신 장 데이터·공개 스냅샷을 수집·검증·게시한다. 데이터 게시만으로 GPT 가중치를 다시 선택하지 않는다.</div>
             <div class="clock-time">소스 배포 시</div><div class="clock-event"><strong>로컬 GPT 가중치 판단</strong>완료 거래일의 시장 요약으로 4요소 비중을 판단·봉인한다. 같은 비중을 다시 선택해도 정상이다. 입력이나 AI 판단 실패는 새 배포 전에 멈추며, 기존 운영값을 새 판단으로 자동 재사용하지 않는다. 데이터만 갱신하는 정기 게시에서는 다시 선택하지 않는다.</div>
@@ -428,10 +430,10 @@
    └─ stocks/
       ├─ 005930.json
       └─ 005930-chart.json · 공개 차트 120봉</code></pre>
-            <div class="panel"><h3>배포 전 검사</h3><ul><li>당일 활성 목록·scanner·수급·추천의 membership/fingerprint 일치</li><li>루트 JSON과 상세·차트·manifest의 허용된 종목 집합 일치, 격리 내역 기록</li><li>차트 최소 20봉, 당일 scanner freshness 충족</li><li>공매도·대차는 최근 완료 KRX 거래일 대비 제공처 지연 1거래일 이내, v3 쌍·파일 해시 receipt 일치, long-term 7일 이내</li><li>한글 인코딩, branch <code>main</code>, 허용된 변경만 존재. 캐시 게시도 기존 GitHub 읽기 전용 키로 실제 remote main을 확인</li></ul></div>
+            <div class="panel"><h3>배포 전 검사</h3><ul><li>당일 활성 목록·scanner·수급·추천의 membership/fingerprint 일치</li><li>루트 JSON과 상세·차트·manifest의 허용된 종목 집합 일치, 격리 내역 기록</li><li>차트 최소 20봉, 당일 scanner freshness 충족</li><li>공매도·대차는 최근 완료 KRX 거래일 대비 제공처 지연 1거래일 이내, v3 쌍·파일 해시 receipt 일치, long-term 7일 이내</li><li>한글 인코딩과 봉인한 설치 소스·파일 확인. 새 소스 설치는 실제 remote main을 확인하며, 정기 데이터 게시와 검증된 파일 재게시에는 설치된 소스를 사용</li></ul></div>
           </div>
           <div class="rule warn"><strong>R2 946종목 canary 완료 · 운영 전환 전</strong><p>현재 운영 사이트는 Pages의 단일 gzip replay를 계속 사용합니다. APAC Standard 버킷 <code>kstock-public-data</code>, 운영 사이트 전용 GET/HEAD CORS, <code>data.kstockclock.com</code>의 소유권·SSL은 모두 active입니다. 10개 불변 gzip shard와 마지막 receipt를 생성 전용으로 올린 뒤 공개 도메인에서 바이트·헤더·SHA-256을 모두 확인했습니다. 브라우저는 R2 receipt가 있을 때 한 번에 한 shard만 받고, 하나라도 실패하면 기존 Pages replay를 처음부터 다시 읽으며 두 경로가 모두 실패하면 배포된 요약본을 보여줍니다. 검증된 receipt가 포함된 미리보기 배포도 통과했지만 운영 manifest는 아직 바꾸지 않았습니다. 2,000종목은 서버 shadow RSS·결과 일치 검증 전까지 활성화하지 않습니다.</p></div>
-          <div class="rule warn"><strong>신선도는 목적별로 다름</strong><p>자동매매 시작은 같은 KST 날짜이면서 기본 240분 이내인 성공 파이프라인을 요구합니다. 읽기 전용 runtime audit의 공개 사이트 기준은 기본 96시간이라 더 느슨하므로, audit 통과만으로 신규매수 신선도를 대신할 수 없습니다.</p></div>
+          <div class="rule warn"><strong>게시 복구와 신규 매수 준비는 별개</strong><p>장중에는 기존 수집기가 대상 종목만 갱신합니다. 수정본은 당일 전체 수집의 완료 여부와 개별 종목의 신선도를 나눠 확인하며, 일반 신규 매수에는 실제 수집 후 30분 이내인 종목 자료와 실시간 가격이 필요합니다. 갱신하지 않은 종목의 시각은 바꾸지 않습니다. 10월 14일 사이트·게시 서버 반영은 완료됐지만, 이 매매 준비 판정 수정은 검증만 마쳤고 운영 적용은 남아 있습니다.</p></div>
         </section>
 
         <section data-group="배포" data-tab="실패와 재시도">
@@ -643,6 +645,7 @@
           <div class="rule warn"><strong>미체결 위험 매도</strong><p>손절·trailing·본전 매도가 60초 이상 남고 현재가가 지정가 아래면 원주문 신원을 확인해 취소한 뒤, 취소 완료가 확인된 다음 주기에만 시장가성 <code>hoga="03"</code>으로 최대 2회 재가격합니다. 15:15 이후에는 새 취소·재가격 절차를 시작하지 않습니다.</p></div>
           <div class="rule warn"><strong>시간대 trailing</strong><p>10시 전에는 trailing 폭을 15% 넓히고, 14:30 이후에는 15% 좁혀 장초 변동성과 장마감 위험을 다르게 다룹니다.</p></div>
           <div class="rule stop"><strong>엔진 정지의 한계</strong><p>ERROR도 명시적 정지 요청으로 STOPPED를 확인합니다. 오류 기록은 보존하며, 이미 제출된 live 주문은 자동 취소되지 않습니다. 미체결 목록에서 사라진 주문은 키움의 날짜별 주문 상세에서 원주문·계좌·수량이 맞는 취소 확인 또는 체결을 대조합니다. 취소를 체결로 기록하지 않으며, 확인할 수 없는 주문과 재전송 방지 기록은 유지합니다.</p></div>
+          <p class="lead">10/14 준비 코드·미배포: 전송 전 실패는 미전송으로 기록하고, 전송 후 불확실한 응답은 확인 대상으로 유지합니다. 전략별 매도·취소 식별과 재시작 후 보유 전략 복구를 가상 거래로 검증했습니다. 운영 후보·차트 매도 규칙 연결과 서버 교체는 아직 미완료입니다.</p>
         </section>
 
         <section data-group="장기" data-tab="장기 엔진 흐름">

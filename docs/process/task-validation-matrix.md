@@ -38,6 +38,15 @@ for durable docs.
 
 ## Test Suite Lanes
 
+### Isolated chart research
+
+Use `tests/test_run_chart_validation.py` (safety),
+`tests/test_simulate_chart_regime.py` (strategy), and
+`node --test tests/chart_regime_policy.test.mjs` for the separate replay lane.
+The [runbook](../../deploy/chart-validation/README.md) owns evidence seals,
+actual Docker isolation, existing parent-memory checks and before/after runtime
+receipts. Unit tests alone do not prove deployment or authorize a live account.
+
 ### Public chart history bundle
 
 For five-year chart changes, first read the
