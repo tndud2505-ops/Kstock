@@ -6,6 +6,7 @@ from pathlib import Path
 
 from domains.execution.account_service_application import AccountService
 from domains.execution.order_store_infra import OrderStore
+from domains.execution.strategy_instance_ledger import CHART, LEGACY
 from domains.position.position_service_application import PositionService
 from domains.position.position_store_infra import PositionStore
 
@@ -110,6 +111,49 @@ class _HoldingOnlyAccountService:
 
 
 class LiveHoldingsSyncTests(unittest.TestCase):
+    def test_chart_sync_preserves_confirmed_partial_but_does_not_infer_it(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            store = PositionStore(Path(temp_dir) / "positions.json")
+            service = PositionService(store)
+            entered = "2026-10-12T09:01:00+09:00"
+            base = {"code": "005930", "qty": 10, "peak_qty": 10,
+                    "avg_price": 1000, "engine_id": CHART, "opened_at": entered,
+                    "partial_taken": False, "stop_loss": 900}
+            store.save({"positions": {"005930": base}})
+            row = {"code": "005930", "qty": 5, "avg_price": 1000,
+                   "engine_id": CHART, "partial_taken": True,
+                   "chart_partial_session": "20261013"}
+            service.replace_positions_from_account([row])
+            pos = service.get_position("005930")
+            self.assertFalse(pos["partial_taken"])
+            self.assertNotIn("chart_partial_session", pos)
+            self.assertEqual(pos["opened_at"], entered)
+            service.merge_strategy_contexts({"005930": {"partial_taken": True}})
+            self.assertFalse(service.get_position("005930")["partial_taken"])
+
+            pos.update(partial_taken=True, chart_partial_session="20261014")
+            store.save({"positions": {"005930": pos}})
+            service.replace_positions_from_account([row])
+            service.merge_strategy_contexts({"005930": {"partial_taken": False}})
+            restarted = PositionService(PositionStore(store._path)).get_position("005930")
+            self.assertTrue(restarted["partial_taken"])
+            self.assertEqual(restarted["chart_partial_session"], "20261014")
+            self.assertEqual(restarted["stop_loss"], 900)
+
+            # An observed flat snapshot ends this position cycle.
+            service.replace_positions_from_account([])
+            service.replace_positions_from_account([row])
+            reopened = service.get_position("005930")
+            self.assertFalse(reopened["partial_taken"])
+            self.assertNotIn("chart_partial_session", reopened)
+            self.assertEqual(reopened["opened_at"], "")
+            service.replace_positions_from_account([{**row, "opened_at": entered}])
+            self.assertEqual(service.get_position("005930")["opened_at"], entered)
+
+            store.save({"positions": {"005930": {**base, "engine_id": LEGACY}}})
+            service.replace_positions_from_account([{**row, "engine_id": LEGACY}])
+            self.assertTrue(service.get_position("005930")["partial_taken"])
+
     def test_account_snapshot_falls_back_to_account_window_auto_password(self) -> None:
         client = _OverviewPasswordFallbackClient()
         service = AccountService(client, account_no="9999", password="1234")

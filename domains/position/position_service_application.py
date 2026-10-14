@@ -6,6 +6,7 @@ from typing import Any
 
 from domains.position.position_logic_domain import compute_unrealized_pct
 from domains.position.position_store_infra import PositionStore
+from domains.execution.strategy_instance_ledger import CHART
 
 _KST = timezone(timedelta(hours=9))
 
@@ -299,14 +300,16 @@ class PositionService:
             incoming_owner = str(row.get("engine_id") or "")
             if prior_owner and incoming_owner and prior_owner != incoming_owner:
                 raise ValueError(f"position strategy owner conflict: {code}")
+            chart_owned = (prior_owner or incoming_owner) == CHART
             peak_qty = int(prev.get("peak_qty") or qty)
             avg_price = float(row.get("avg_price") or prev.get("avg_price") or 0.0)
             current_price = row.get("current_price")
             unrealized_pct = row.get("unrealized_pct")
             if unrealized_pct is None and current_price is not None and avg_price > 0:
                 unrealized_pct = round(compute_unrealized_pct(avg_price, float(current_price)), 4)
-            partial_taken = bool(prev.get("partial_taken", row.get("partial_taken", False)))
-            if not partial_taken and peak_qty > qty:
+            partial_taken = bool(prev.get("partial_taken", False if chart_owned else row.get("partial_taken", False)))
+            # A holding decrease alone does not identify a chart target_1 fill.
+            if not chart_owned and not partial_taken and peak_qty > qty:
                 partial_taken = True
 
             synced[code] = {
@@ -324,7 +327,7 @@ class PositionService:
                 "last_action": str(prev.get("last_action") or "SYNC"),
                 "updated_at": now,
                 "synced_at": now,
-                "opened_at": str(prev.get("opened_at") or now),
+                "opened_at": str(prev.get("opened_at") or (row.get("opened_at") if chart_owned else now) or ""),
                 "peak_qty": peak_qty,
                 "current_price": float(current_price) if current_price is not None else prev.get("current_price"),
                 "unrealized_pct": float(unrealized_pct) if unrealized_pct is not None else prev.get("unrealized_pct"),
@@ -348,6 +351,10 @@ class PositionService:
                     "below_target" if row.get("target_1") is not None else "missing_target",
                 ),
             }
+            # This date is set by a confirmed fill path, not an account quantity
+            # snapshot or candidate context. Keep it across ordinary resyncs.
+            if chart_owned and prev.get("chart_partial_session"):
+                synced[code]["chart_partial_session"] = prev["chart_partial_session"]
             for key in (
                 "partial_fill_below_minimum_notional",
                 "partial_fill_cleanup_required",
@@ -407,7 +414,7 @@ class PositionService:
                 elif value is not None and pos.get(key) is None:
                     pos[key] = value
                     changed = True
-            if "partial_taken" in strategy:
+            if "partial_taken" in strategy and pos.get("engine_id") != CHART:
                 pos["partial_taken"] = bool(strategy.get("partial_taken"))
                 changed = True
             if "highest_price" in strategy and strategy.get("highest_price") is not None:

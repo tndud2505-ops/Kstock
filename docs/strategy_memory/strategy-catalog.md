@@ -30,7 +30,11 @@ silently overwritten. The 20-completed-session exit now runs in the common scope
 sell loop, after ownership, live-quote/window, pending-order, sellability and
 stop checks. Unknown entry age or missing stop does not imply a time exit;
 submission still awaits fill reconciliation. Structural-stop frames and partial
-fill-session persistence remain paper-only; production worker/adapter composition
+fill-session creation remain paper-only. Account resync now preserves a cached
+chart partial session without inferring target_1 from quantity reduction or
+candidate flags. Missing chart entry age remains unknown; an observed flat
+snapshot clears the previous position's state. Broker-confirmed reconstruction,
+unobserved same-symbol round trips and production worker/adapter composition
 and activation remain unfinished.
 
 ## October 12 chart structure redesign — proposed, offline only
