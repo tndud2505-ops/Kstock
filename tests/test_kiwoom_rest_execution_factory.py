@@ -2015,6 +2015,61 @@ def test_adapter_strategy_admission_is_atomic_with_canonical_journal(tmp_path: P
     assert session.calls == []
 
 
+@pytest.mark.parametrize("side", ["buy", "sell", "cancel_buy", "cancel_sell"])
+@pytest.mark.parametrize("missing_policy", ["chart_key", "foreign_owner"])
+def test_absent_strategy_registry_cannot_bypass_owner_admission(tmp_path: Path, side: str, missing_policy: str) -> None:
+    session = _QueueSession()
+    client = _strategy_adapter(tmp_path, session)
+    client._strategy_registry = None
+    state = {
+        "overview": {"orderable_cash": 100_000},
+        "holdings": [{"code": SYMBOL, "qty": 1, "sellable_qty": 1}],
+        "open_orders": [{"order_no": "42", "code": SYMBOL, "remaining_qty": 1}],
+    }
+    client._capture_account_state = lambda include_history: state
+    key = "legacy-action"
+    if missing_policy == "chart_key":
+        key = "strategy/chart-no-symmetric-v1/action"
+    else:
+        with sqlite3.connect(client.order_journal.path) as connection:
+            execution_factory.strategy_instance_ledger.initialize(connection)
+            connection.execute("INSERT INTO strategy_account VALUES (1, ?)", (ACCOUNT,))
+            connection.execute("INSERT INTO strategy_symbol_owners VALUES (?, ?)", (SYMBOL, "chart-no-symmetric-v1"))
+    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=SYMBOL, side=side,
+        qty=1, price=70_000, hoga="00", order_no="42", idempotency_key=key)
+    assert not client._validate_intent_against_state(intent, state)
+    assert client._authorize_order(intent) is None
+    assert not client.order_journal.has_unresolved()
+    assert session.calls == []
+
+
+@pytest.mark.parametrize("claim_timing", ["before_reservation", "before_transport"])
+def test_absent_registry_rechecks_owner_after_authorization(tmp_path: Path, claim_timing: str) -> None:
+    session = _QueueSession()
+    client = _strategy_adapter(tmp_path, session)
+    client._strategy_registry = None
+    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=SYMBOL, side="buy",
+        qty=1, price=70_000, hoga="00", order_no="", idempotency_key="legacy-entry")
+    authorized = client._authorize_order(intent)
+    assert authorized is not None  # No-ledger legacy authorization is unchanged.
+    payload = {name: getattr(intent, name) for name in (
+        "account_no", "code", "side", "qty", "price", "idempotency_key")}
+    payload["authorization_id"] = authorized.authorization_id
+    if claim_timing == "before_transport":
+        assert client._reserve_order(intent.idempotency_key, payload)
+    with sqlite3.connect(client.order_journal.path) as connection:
+        execution_factory.strategy_instance_ledger.initialize(connection)
+        connection.execute("INSERT INTO strategy_account VALUES (1, ?)", (ACCOUNT,))
+        connection.execute("INSERT INTO strategy_symbol_owners VALUES (?, ?)", (SYMBOL, "chart-no-symmetric-v1"))
+    if claim_timing == "before_reservation":
+        with pytest.raises(ValueError, match="strategy identity"):
+            client._reserve_order(intent.idempotency_key, payload)
+        assert not client.order_journal.has_unresolved()  # Journal insert rolls back.
+    else:
+        assert not client._pre_submit_order(authorized)
+    assert session.calls == []
+
+
 @pytest.mark.parametrize("registry_state", ["enabled", "disabled", "absent"])
 def test_adapter_recovers_holding_owner_from_reopened_journal(tmp_path: Path, monkeypatch, registry_state: str) -> None:
     from domains.execution.account_service_application import AccountService

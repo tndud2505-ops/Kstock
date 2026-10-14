@@ -54,6 +54,10 @@ break-even promotion; prior-cycle and identity-incomplete orders are not restore
 Journal ownership projection now survives a disabled or absent strategy registry,
 so a lost position cache preserves chart identity and unknown entry/partial state.
 Admission and production worker composition remain separate and unfinished.
+An absent registry cannot authorize chart-key orders or legacy actions against
+chart-owned symbols. The same guard runs before authorization, inside journal
+reservation and again immediately before transport; ordinary no-ledger legacy
+behavior keeps its existing cash and live-authority rules.
 
 ## October 12 chart structure redesign — proposed, offline only
 

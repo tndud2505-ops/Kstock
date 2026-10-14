@@ -33,6 +33,9 @@ Holdings now recover exact-account journal ownership even when the admission
 registry is absent or disabled. A missing position cache therefore cannot turn
 a known chart holding into legacy or invent its entry time. This does not wire
 production decision workers or enable strategy admission.
+Without a registry, the adapter also rejects non-legacy order keys and actions
+against journal-claimed chart holdings during authorization, atomic reservation
+and final pre-submit. Missing configuration cannot bypass strategy ownership.
 Linux Docker smoke38569644819 passed on sourcec051ba797:159 rehearsal tests,
 14 scan-release checks and three isolated paper containers. Downloaded receipts
 independently match the image/source, report hash, cash/holdings, same-day stop

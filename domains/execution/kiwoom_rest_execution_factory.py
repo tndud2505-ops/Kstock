@@ -1980,12 +1980,28 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         except (OSError, ValueError, TypeError, AttributeError, OverflowError):
             return 0
 
+    def _strategy_identity_allowed(
+        self, intent: KiwoomRestOrderIntent, connection: sqlite3.Connection | None = None,
+    ) -> bool:
+        if self._strategy_registry is not None:
+            return True  # Full admission runs atomically in the existing journal.
+        if strategy_instance_ledger.strategy_from_key(intent.idempotency_key) != strategy_instance_ledger.LEGACY:
+            return False
+        owners = (
+            strategy_instance_ledger.holding_owners(connection, account=self.intended_account_no)
+            if connection is not None else
+            self.order_journal.strategy_holding_owners(account=self.intended_account_no)
+        )
+        return owners.get(intent.code, strategy_instance_ledger.LEGACY) == strategy_instance_ledger.LEGACY
+
     def _validate_intent_against_state(
         self,
         intent: KiwoomRestOrderIntent,
         state: Mapping[str, Any],
     ) -> bool:
         if _normalize_account(intent.account_no) != self.intended_account_no:
+            return False
+        if not self._strategy_identity_allowed(intent):
             return False
         side = intent.side.lower()
         if side == "buy":
@@ -2065,14 +2081,17 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             pending = self._pending_authorizations.get(authorization_id)
         if pending is None:
             return False
-        on_reserved = None
-        if self._strategy_registry is not None:
-            intent = pending.intent
-            if intent is None or key != intent.idempotency_key or any(
-                payload.get(field) != getattr(intent, field)
-                for field in ("account_no", "code", "side", "qty", "price", "idempotency_key")
-            ):
-                return False
+        intent = pending.intent
+        if intent is None or key != intent.idempotency_key or any(
+            payload.get(field) != getattr(intent, field)
+            for field in ("account_no", "code", "side", "qty", "price", "idempotency_key")
+        ):
+            return False
+        if self._strategy_registry is None:
+            def on_reserved(connection):
+                if not self._strategy_identity_allowed(intent, connection):
+                    raise ValueError("strategy identity requires its admission registry")
+        else:
             state = self._capture_account_state(include_history=False)
             orders = self._broker_order_store.list_all()
             def on_reserved(connection):
