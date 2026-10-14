@@ -9,6 +9,7 @@ import math
 import re
 import sys
 import time
+import traceback
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
@@ -1105,7 +1106,7 @@ def verify_site(
     profile: str = "ui-fast",
 ) -> dict[str, Any]:
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
     except ImportError as exc:
         raise RuntimeError(
             r"Playwright is required: .\.venv\Scripts\python.exe -m pip install playwright"
@@ -1173,11 +1174,20 @@ def verify_site(
             console_errors.append(message.text)
         page.on("console", observe_console)
         try:
-            checks["adfit_device_separation"] = _verify_adfit_devices(browser, base_url, str(search_row["code"]))
-            ad_warning_count = sum(len(record["warnings"])
-                                   for records in checks["adfit_device_separation"].values() for record in records)
-            if ad_warning_count:
-                warnings.append(f"optional ad layout observations: {ad_warning_count}; see adfit_device_separation")
+            try:
+                checks["adfit_device_separation"] = _verify_adfit_devices(browser, base_url, str(search_row["code"]))
+            except PlaywrightTimeoutError as exc:
+                # This optional device/resize matrix must not block daily data.
+                # Primary navigation, mobile drawer/overlap and API boundaries
+                # below still run and still fail closed on unusable content.
+                checks["adfit_device_separation"] = {"completed": False, "error": str(exc),
+                                                      "traceback": traceback.format_exc()}
+                warnings.append("optional ad device matrix timed out; core page checks still required")
+            else:
+                ad_warning_count = sum(len(record["warnings"])
+                                       for records in checks["adfit_device_separation"].values() for record in records)
+                if ad_warning_count:
+                    warnings.append(f"optional ad layout observations: {ad_warning_count}; see adfit_device_separation")
             page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
             search = page.locator("#scanner-search-input")
             search.wait_for(state="visible")
@@ -1334,6 +1344,7 @@ def main() -> int:
             profile=args.profile,
         )
     except Exception as exc:  # noqa: BLE001 - harness must emit one operator-readable failure.
+        traceback.print_exc(file=sys.stderr)
         result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
