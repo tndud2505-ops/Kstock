@@ -1,6 +1,13 @@
 # AWS Operations Strategy
 
-Last updated: 2026-10-13 KST
+Last updated: 2026-10-14 KST
+
+Public-only source promotion requires healthy public services and all four
+existing services running without OOM failure. Private health remains visible
+in before/after receipts; a prior account-refresh failure or normal recovery
+does not by itself block replacement of only the publisher. Private container
+identity, image, start time, restart/OOM evidence and host configuration remain
+exact preservation checks. Full private-runtime deployment keeps its own gates.
 
 ## Short-sale absence policy (October10)
 
@@ -82,9 +89,9 @@ not the UI-only completion lane, for this change.
 
 Collection validates the clean image-owned source, main branch, HEAD and input
 integrity without treating a cached origin/main ref as current GitHub truth.
-Production publication and cache-only upload retry still verify actual remote
-main. This prevents a stale local remote ref from blocking the data owner before
-collection, without admitting a stale source for production publication.
+Scheduled production publication and upload retry use the immutable installed
+source admission described below. Manual source promotion still verifies actual
+remote main. A stale local remote ref is never evidence of current GitHub identity.
 
 The standalone cache-only publisher projects only the installed repository
 read-only key/verified-host mounts and strict `GIT_SSH_COMMAND` from the managed
@@ -128,6 +135,19 @@ receipt lists retained paths, approved main and effective image commit. This is
 not a full-main runtime deployment and never advances the shared checkout or
 private services. Rollback remains the saved prior publisher image and Compose
 configuration. Ordinary scheduling stays06:20/16:20 with19:00 reconciliation.
+
+The current UI-only release reader cannot use a projected Git commit as a
+canonical-main ancestry base. Its public marker does not yet include the
+approved-main provenance. After a projected release, use the guarded public
+source handoff for the next source update; do not bypass the UI ancestry check
+or relabel the derived commit as main. This does not block scheduled data-only
+publication from the installed image.
+
+An ad-hoc `--reuse-current-cache` republish must use its own `--status-path`
+under the operation's evidence directory. Do not use `linux_pipeline_morning.last.json`
+or another canonical collection event receipt: private trading readiness consumes
+those files, and an in-progress cache-only receipt can trigger its data brake.
+Keep the genuine collection receipt in place while publication is verified.
 
 The existing `run_aws_public_source_handoff.py` accepts an optional
 `--wait-for-idle-seconds` admission budget. Default zero preserves fail-fast

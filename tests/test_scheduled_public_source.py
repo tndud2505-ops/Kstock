@@ -1,6 +1,7 @@
 """Installed data publication must not activate unrelated main changes."""
 import os
 import json
+import copy
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,6 +14,51 @@ from scripts import run_aws_public_source_handoff as handoff
 
 
 class ScheduledPublicSourceTest(unittest.TestCase):
+    def test_public_promotion_retains_private_process_even_when_health_recovers(self):
+        services = {name: {'id': name, 'health': 'unhealthy', 'running': True,
+                          'restart_count': 0, 'oom_killed': False, 'host_config_sha256': 'same'}
+                    for name in ('public-api', 'trading-api', 'trading-scheduler', 'morning-pipeline')}
+        before = {'commit': 'same', 'private_files': {}, 'services': services}
+        after = copy.deepcopy(before)
+        after['services']['trading-scheduler']['health'] = 'healthy'
+        handoff.assert_preserved(before, after)
+        for field, value in (('id', 'replacement'), ('restart_count', 1),
+                             ('oom_killed', True), ('host_config_sha256', 'changed')):
+            changed = copy.deepcopy(after)
+            changed['services']['trading-scheduler'][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(RuntimeError, 'Unrelated runtime changed'):
+                handoff.assert_preserved(before, changed)
+
+    def test_public_promotion_admits_prior_private_health_failure_but_not_oom(self):
+        names = ('public-api', 'trading-api', 'trading-scheduler', 'morning-pipeline')
+        items = {name: {'Id': name, 'Image': 'image', 'RestartCount': 0,
+                       'Config': {'Image': 'tag', 'Labels': {'com.docker.compose.service': name}},
+                       'State': {'StartedAt': 'same', 'Running': True, 'OOMKilled': False,
+                                 'Health': {'Status': 'unhealthy' if name == 'trading-scheduler' else 'healthy'}},
+                       'HostConfig': {'Memory': 100, 'MemorySwap': 100, 'OomScoreAdj': 0}}
+                 for name in names}
+        def run(command, **kwargs):
+            if command[:2] == ['docker', 'compose']:
+                return '\n'.join(names)
+            if command[:2] == ['docker', 'inspect']:
+                return json.dumps([items[command[-1]]])
+            return 'commit'
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(handoff, 'run', side_effect=run):
+            root = Path(temporary)
+            for path in handoff.PRIVATE_FILES:
+                target = root/path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text('unchanged')
+            result = handoff.runtime_snapshot(root)
+            self.assertEqual(result['services']['trading-scheduler']['health'], 'unhealthy')
+            items['trading-scheduler']['State']['OOMKilled'] = True
+            with self.assertRaisesRegex(RuntimeError, 'OOM'):
+                handoff.runtime_snapshot(root)
+            items['trading-scheduler']['State']['OOMKilled'] = False
+            items['morning-pipeline']['State']['Health']['Status'] = 'unhealthy'
+            with self.assertRaisesRegex(RuntimeError, 'healthy public'):
+                handoff.runtime_snapshot(root)
+
     def test_memory_overlays_validate_final_compose_order(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary).resolve()

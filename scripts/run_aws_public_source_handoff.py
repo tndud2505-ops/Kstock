@@ -142,13 +142,17 @@ def runtime_snapshot(root: Path) -> dict:
         containers[service]={'id':item['Id'],'image':item['Image'],'image_ref':item['Config']['Image'],
             'started_at':item['State']['StartedAt'],'revision':labels.get('org.opencontainers.image.revision'),
             'health':item['State'].get('Health',{}).get('Status'),'running':item['State']['Running'],
+            'restart_count':item['RestartCount'],'oom_killed':item['State'].get('OOMKilled',False),
+            'host_config_sha256':hashlib.sha256(json.dumps(item['HostConfig'],sort_keys=True).encode()).hexdigest(),
             'memory':item['HostConfig']['Memory'],'memory_swap':item['HostConfig']['MemorySwap'],
             'cgroup_parent':item['HostConfig'].get('CgroupParent',''),
             'oom_score_adj':item['HostConfig']['OomScoreAdj']}
     if set(containers)!={'public-api','trading-api','trading-scheduler','morning-pipeline'}:
         raise RuntimeError('Expected exactly the four existing primary services')
-    if any(not c['running'] or c['health']!='healthy' for c in containers.values()):
-        raise RuntimeError('Public source promotion requires healthy existing services')
+    if any(not c['running'] or c['oom_killed'] for c in containers.values()):
+        raise RuntimeError('Public source promotion requires running services without OOM failure')
+    if any(containers[name]['health']!='healthy' for name in ('public-api','morning-pipeline')):
+        raise RuntimeError('Public source promotion requires healthy public services')
     return {'commit':run(['git','-C',str(root),'rev-parse','HEAD']), 'services':containers,
             'private_files':{p:hashlib.sha256((root/p).read_bytes()).hexdigest() for p in PRIVATE_FILES}}
 
@@ -157,7 +161,12 @@ def assert_preserved(before: dict, after: dict) -> None:
     if before['commit']!=after['commit'] or before['private_files']!=after['private_files']:
         raise RuntimeError('Shared source or protected private configuration changed')
     for name in ('public-api','trading-api','trading-scheduler'):
-        if before['services'][name]!=after['services'][name]:
+        # Private health can recover or retain a prior task failure independently
+        # of this public-only recreation. Keep it in the receipt, but compare the
+        # actual process/image/configuration and restart/OOM evidence exactly.
+        prior={k:v for k,v in before['services'][name].items() if k!='health'}
+        current={k:v for k,v in after['services'][name].items() if k!='health'}
+        if prior!=current:
             raise RuntimeError(f'Unrelated runtime changed during public promotion: {name}')
     for field in ('memory','memory_swap','cgroup_parent','oom_score_adj'):
         if before['services']['morning-pipeline'].get(field)!=after['services']['morning-pipeline'].get(field):
