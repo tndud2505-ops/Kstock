@@ -200,7 +200,8 @@ def _verify_compact_scanner_filters(page: Any, base_url: str, rows: list[dict[st
             shell.get_by_role("button", name="검색 필터", exact=True).click(no_wait_after=True)
         dialog.wait_for(state="visible")
         selected_tab = dialog.get_by_role("tab", name=tab, exact=True)
-        selected_tab.click(no_wait_after=True)
+        if selected_tab.get_attribute("aria-selected") != "true":
+            selected_tab.click(no_wait_after=True)
         _wait_for(lambda: selected_tab.get_attribute("aria-selected") == "true", detail="filter dialog tab selected")
         return dialog
 
@@ -1335,7 +1336,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://127.0.0.1:4275")
     parser.add_argument("--data-root", type=Path, default=ROOT / "public-web" / "public" / "data")
-    parser.add_argument("--timeout-ms", type=int, default=20_000)
+    # The shared Linux publisher can yield CPU to trading; keep usability
+    # assertions bounded without treating a short scheduling delay as failure.
+    parser.add_argument("--timeout-ms", type=int, default=60_000 if sys.platform.startswith("linux") else 20_000)
     parser.add_argument("--profile", choices=("ui-fast", "full"), default="ui-fast")
     parser.add_argument("--output", type=Path, default=ROOT / "tmp" / "kstock_public_site_browser.json")
     parser.add_argument("--failure-screenshot", type=Path, default=ROOT / "tmp" / "kstock_public_site_browser_failure.png")
