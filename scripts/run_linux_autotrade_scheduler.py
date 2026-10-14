@@ -240,8 +240,8 @@ def _anomaly_artifacts_ready(
             project_root,
             active_codes=active_codes,
             now=now,
-            # The scan/pipeline status remains same-day and uses the caller's
-            # tighter limit. The immutable anomaly pair may legitimately be
+            # Scan/pipeline evidence remains same-day; public use retains the
+            # caller's tighter age limit. The anomaly pair may legitimately be
             # collected after Friday close and reused before Monday open.
             max_wall_age_minutes=max(float(max_age_minutes), ANOMALY_MAX_WALL_AGE_MINUTES),
             require_receipt=True,
@@ -269,7 +269,7 @@ def _pipeline_artifacts_ready(
     full_required_stages: tuple[str, ...],
     cache_only_required_stages: tuple[str, ...],
     artifacts_finished_at: object | None = None,
-    allow_fresh_intraday_scan_extension: bool = False,
+    allow_same_session_trading_data: bool = False,
 ) -> tuple[bool, str, dict[str, Any]]:
     finished_at = artifacts_finished_at if artifacts_finished_at is not None else status.get("finished_at")
     pipeline_age = _age_minutes(finished_at, now=now)
@@ -277,22 +277,19 @@ def _pipeline_artifacts_ready(
         return False, "pipeline result timestamp is missing or invalid", status
     if not _same_kst_date(finished_at, now):
         return False, "pipeline result is not from today's KST run", status
+    if _parse_timestamp(finished_at) > now:
+        return False, "pipeline result timestamp is in the future", status
     scan = _json_load(scan_path)
     if not scan:
         return False, f"latest scan snapshot is missing: {scan_path}", status
     scanned_at = scan.get("scanned_at")
     scan_age = _age_minutes(scanned_at, now=now)
-    scan_is_fresh = bool(
-        scan_age is not None
-        and scan_age <= max_age_minutes
-        and _same_kst_date(scanned_at, now)
-    )
-    intraday_scan_extended = bool(
-        pipeline_age > max_age_minutes
-        and allow_fresh_intraday_scan_extension
-        and scan_is_fresh
-    )
-    if pipeline_age > max_age_minutes and not intraday_scan_extended:
+    # This complete snapshot is daily prerequisite evidence. Intraday refresh
+    # deliberately writes a separate partial snapshot; the engine owns each
+    # candidate's 30-minute freshness and live-quote checks. Do not require a
+    # full-universe rewrite to keep that existing refresh/monitoring lane ready.
+    # Public publication keeps its independent, bounded artifact-age contract.
+    if pipeline_age > max_age_minutes and not allow_same_session_trading_data:
         return False, f"pipeline result is stale: age_minutes={pipeline_age}", status
     stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
     cache_only_contract = (
@@ -323,7 +320,11 @@ def _pipeline_artifacts_ready(
         exit_code = stage.get("exit_code", 1) if isinstance(stage, dict) else 1
         if not isinstance(stage, dict) or exit_code is None or int(exit_code) != 0:
             return False, f"required pipeline stage is missing or failed: {required}", status
-    if scan_age is None or scan_age > max_age_minutes or not _same_kst_date(scanned_at, now):
+    if scan_age is None or not _same_kst_date(scanned_at, now):
+        return False, f"latest scan snapshot is stale: age_minutes={scan_age}", status
+    if _parse_timestamp(scanned_at) > now:
+        return False, "latest scan snapshot timestamp is in the future", status
+    if scan_age > max_age_minutes and not allow_same_session_trading_data:
         return False, f"latest scan snapshot is stale: age_minutes={scan_age}", status
     scan_items = scan.get("items") if isinstance(scan.get("items"), list) else []
     active_codes = [
@@ -362,10 +363,10 @@ def _pipeline_artifacts_ready(
     )
     if not anomaly_ready:
         return False, anomaly_reason, status
-    if intraday_scan_extended:
+    if allow_same_session_trading_data and max(pipeline_age, scan_age) > max_age_minutes:
         return (
             True,
-            "fresh intraday scan extends same-session trading data readiness",
+            "same-session trading-data checkpoint is ready; runtime row freshness remains required",
             status,
         )
     return True, "fresh pipeline artifacts are ready", status
@@ -439,13 +440,13 @@ def _trading_data_success(
         full_required_stages=FULL_TRADING_DATA_REQUIRED_STAGES,
         cache_only_required_stages=CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES,
         artifacts_finished_at=artifacts_finished_at,
-        allow_fresh_intraday_scan_extension=True,
+        allow_same_session_trading_data=True,
     )
     if not ready:
         return ready, reason, status
     readiness_reason = (
         reason
-        if reason == "fresh intraday scan extends same-session trading data readiness"
+        if reason.startswith("same-session trading-data checkpoint")
         else "fresh trading data is ready"
     )
     if public_site_in_progress:

@@ -19,9 +19,15 @@ approved main `e0d62b8e5`, derived runtime `a4c21ce64`, image `07bf46e1f19e`.
 Primary read-back verified the actual image/source,1200-second browser budget,
 06:20/16:20 clocks, disabled startup/private events and preservation of the other
 three services. The next regular publication has not yet been observed.
-Private trading remains on2ee507f9; the morning scan exceeded its240-minute age
-at11:58:54 and the existing BUY brake remains separate from publication recovery.
-Intraday collection continuity and the second live strategy remain unfinished.
+Private trading remains on2ee507f9 with the existing BUY brake. At14:36 the
+existing intraday owner successfully refreshed120 rows in `latest_scan_partial.json`;
+the full morning baseline correctly stayed unchanged. The scheduler incorrectly
+required that full baseline to refresh within240 minutes. The main correction
+validates the same-session daily prerequisite separately from the engine's
+per-row30-minute/live-quote checks; it adds no collector, timer or configuration.
+Tests and read-only evaluation against unchanged server inputs passed, but this
+private correction has not been deployed or used to release the BUY pause.
+The second live strategy also remains unfinished.
 Actual receipts and recovery are recorded in
 [today's log](docs/daily_history/2026-10-14.md).
 
@@ -479,6 +485,9 @@ need new public historical features; do not approximate them from event ages.
 No data formulas, score weights, engine or order behavior change in this work.
 
 ## September 17 intraday trading-data continuity correction
+
+Historical deployment below predates the dedicated partial-snapshot path. See
+the October14 correction above for the current mismatch and pending private fix.
 
 The user approved removing a false short-term BUY pause caused only by the
 morning pipeline receipt aging past 240 minutes while the canonical intraday

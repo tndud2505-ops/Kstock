@@ -1829,6 +1829,69 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertFalse(ready)
             self.assertIn("did not reach the trading-data checkpoint", reason)
 
+    def test_trading_data_checkpoint_does_not_expire_while_runtime_owns_row_freshness(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            morning = datetime(2026, 7, 20, 7, 58, tzinfo=KST)
+            now = datetime(2026, 7, 20, 14, 0, tzinfo=KST)
+            _write_ready_pipeline(root, morning, active_codes=["000001", "000002"])
+            scan_path = root / "cache" / "latest_scan.json"
+            status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+            original = scan_path.read_bytes()
+            partial_path = scan_path.with_name("latest_scan_partial.json")
+            # The existing runtime owns this subset; it must not rewrite or
+            # replace the complete morning evidence to keep monitoring ready.
+            partial_path.write_text(json.dumps({
+                "scanned_at": (now - timedelta(minutes=2)).isoformat(),
+                "items": [{"code": "000001", "scanned_at": (now - timedelta(minutes=2)).isoformat()}],
+            }), encoding="utf-8")
+            ready, reason, _ = scheduler_module._trading_data_success(
+                status_path, scan_path, now=now, max_age_minutes=240,
+            )
+            self.assertTrue(ready, reason)
+            self.assertIn("same-session trading-data checkpoint", reason)
+            self.assertEqual(scan_path.read_bytes(), original)
+            self.assertFalse(scheduler_module._pipeline_success(
+                status_path, scan_path, now=now, max_age_minutes=240,
+            )[0])
+            # The checkpoint does not assert fresh candidates or consume their
+            # mutable file. Missing partial data still blocks at the engine's
+            # existing per-row freshness gate, not by erasing daily readiness.
+            partial_path.unlink()
+            self.assertTrue(scheduler_module._trading_data_success(
+                status_path, scan_path, now=now, max_age_minutes=240,
+            )[0])
+
+    def test_trading_checkpoint_rejects_wrong_session_future_and_incomplete_full_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            morning = datetime(2026, 7, 20, 7, 58, tzinfo=KST)
+            now = datetime(2026, 7, 20, 14, 0, tzinfo=KST)
+            for change in ("prior_scan", "future_scan", "future_receipt", "missing_member", "failed_stage", "bad_anomaly"):
+                with self.subTest(change=change):
+                    _write_ready_pipeline(root, morning, active_codes=["000001", "000002"])
+                    scan_path = root / "cache" / "latest_scan.json"
+                    status_path = root / "tmp" / "linux_pipeline_morning.last.json"
+                    scan = json.loads(scan_path.read_text(encoding="utf-8"))
+                    status = json.loads(status_path.read_text(encoding="utf-8"))
+                    if change == "prior_scan":
+                        scan["scanned_at"] = (morning - timedelta(days=1)).isoformat()
+                    elif change == "future_scan":
+                        scan["scanned_at"] = (now + timedelta(minutes=1)).isoformat()
+                    elif change == "future_receipt":
+                        status["finished_at"] = (now + timedelta(minutes=1)).isoformat()
+                    elif change == "missing_member":
+                        scan["items"].pop()
+                    elif change == "failed_stage":
+                        status["stages"]["rest_scan_core"]["exit_code"] = 1
+                    else:
+                        (root / "cache" / "anomaly_scoring_latest.json").write_text("{}", encoding="utf-8")
+                    scan_path.write_text(json.dumps(scan), encoding="utf-8")
+                    status_path.write_text(json.dumps(status), encoding="utf-8")
+                    self.assertFalse(scheduler_module._trading_data_success(
+                        status_path, scan_path, now=now, max_age_minutes=240,
+                    )[0])
+
     def test_trading_data_gate_accepts_fresh_intraday_scan_after_pipeline_age(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -1849,7 +1912,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             )
 
             self.assertTrue(ready, reason)
-            self.assertIn("fresh intraday scan extends", reason)
+            self.assertIn("same-session trading-data checkpoint", reason)
             self.assertFalse(
                 scheduler_module._pipeline_success(
                     status_path,

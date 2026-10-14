@@ -149,7 +149,9 @@ class _BlockingRiskService:
 class AutoTradeContextContractTests(unittest.TestCase):
     def test_live_buy_uses_actual_row_age_even_when_partial_scan_is_fresh(self) -> None:
         service = object.__new__(WebShellService)
-        service.risk_service = _BlockingRiskService()
+        # Isolate freshness: a separate always-failing risk check would hide a
+        # regression that allowed a stale row behind a fresh aggregate time.
+        service.risk_service = SimpleNamespace(build_buy_preflight=lambda **_: {"ok": True, "blockers": []})
         service.order_store = _DummyOrderStore()
         service.position_service = _DummyPositionService()
         service.execution_service = _DummyExecutionService()
@@ -162,7 +164,8 @@ class AutoTradeContextContractTests(unittest.TestCase):
                     snapshot_scanned_at=now.isoformat())
                 self.assertEqual(candidate["snapshot_scanned_at"], row_stamp)
                 candidate.update(trade_setup="pullback", entry_min=99, entry_max=101, stop_loss=95,
-                                 target_1=110, risk_reward_1=1.8, suggested_position_pct=10)
+                                 target_1=110, risk_reward_1=1.8, suggested_position_pct=10,
+                                 block_reason=None)
                 result = service._decorate_candidate_for_runtime(candidate, mode="real",
                     available_cash=2_000_000, account_equity=2_000_000,
                     price_map={"111111": 100}, source_by_code={"111111": "live"},
@@ -171,7 +174,8 @@ class AutoTradeContextContractTests(unittest.TestCase):
                     context_watch_set={"categories": {}}, context_feed={"status": "OFF"},
                     live_group_context={}, context_brake_enabled=True)
                 self.assertEqual(result["real_scan_fresh"], expected_fresh)
-                self.assertFalse(result["preflight_ready"])
+                self.assertEqual(result["preflight_ready"], expected_fresh,
+                    (result.get("block_reason"), result.get("preflight_blockers")))
 
     def test_runtime_consumer_preserves_funded_capacity_with_hard_ceiling(self) -> None:
         bounded = _WEB_SHELL_SERVICE_MODULE._bounded_runtime_shortterm_profile

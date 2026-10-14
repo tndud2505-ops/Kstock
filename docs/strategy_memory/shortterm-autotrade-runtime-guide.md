@@ -963,12 +963,12 @@ Current freshness windows:
 - preclose decision snapshot freshness: `15` minutes
 - preclose live quote freshness: `120` seconds
 - live sync freshness requirement: roughly `4` minutes max age
-- the scheduler does not expire a successful same-session trading-data receipt
-  merely because its 240-minute receipt age elapsed when the canonical intraday
-  scan has been refreshed and the required stages, exact tradable membership,
-  anomaly receipt/schema/hash, and provider-session checks still pass
-- this exception cannot reuse a prior-session pipeline and does not change the
-  independent 30-minute BUY scan gate or public publication freshness
+- October14 main correction (tested, private deployment pending): the scheduler
+  validates the complete same-session daily prerequisite independently of
+  intraday row freshness, preserving required stages, exact tradable membership,
+  anomaly receipt/schema/hash and provider-session checks after240 minutes
+- prior-session/future evidence still fails; the independent per-row30-minute
+  BUY gate, live quotes and public publication freshness remain unchanged
 - if a live-sync call returns `sync_in_progress` while a cached live-sync
   timestamp is still inside that freshness window, the engine should preserve
   the fresh sync state instead of downgrading runtime readiness to a hard
@@ -1004,9 +1004,12 @@ Runtime refresh behavior:
 - before real start, stale scan can still trigger a refresh when no valid
   premarket reference snapshot exists
 - during a real cycle, stale scan can trigger a refresh
-- a successful canonical intraday refresh can release only the scheduler-owned
-  `public_trading_data_not_ready` pause when the same-session pipeline's durable
-  data-integrity checks remain valid; operator/deployment pauses are untouched
+- the existing targeted refresh writes its own partial snapshot; it does not
+  refresh the canonical full snapshot's age
+- the October14 scheduler correction preserves daily readiness separately from
+  those candidate rows. Its existing pause reconciliation is limited to
+  `public_trading_data_not_ready`; operator/deployment pauses are untouched.
+  This correction has not been deployed or used to release the current pause
 - the 13:50 preparation scan and 14:40 live-price rerank own a stricter
   15-minute decision snapshot contract
 
@@ -1017,7 +1020,9 @@ Important safety rule:
   score basis before the candidate list is cached
 - autotrade candidate score-basis changes are rejected while the engine is in
   an active state
-- default start-time partial refresh now append-merges targeted symbols into the canonical snapshot
+- default start-time partial refresh saves targeted symbols to
+  `cache/latest_scan_partial.json`; reading overlays only rows newer than the
+  corresponding canonical rows and preserves each row's actual collection time
 - preclose refresh still writes to the dedicated preclose snapshot path
 - the atomic daily decision is written under
   `cache/preclose_rerank/YYYY-MM-DD.decision.json`
@@ -1030,17 +1035,17 @@ gates.
 Current hardening:
 
 - full runtime refresh saves to `cache/latest_scan.json`
-- targeted partial runtime refresh also saves to `cache/latest_scan.json` using append/merge semantics
+- targeted partial runtime refresh saves only its rows to
+  `cache/latest_scan_partial.json`; it cannot replace the canonical full snapshot
 - default start-time refresh should prefer targeted append mode over a broad full-universe rebuild
 - explicit full refresh should keep a slower request interval than append refresh
 - successful canonical snapshot refresh can trigger public static web-data
   export through `scripts/refresh_public_web_static_data.ps1`
-- append-style publish now uses the canonical snapshot as the single source of
-  truth for both local autotrade and public-site export
-- append publish can defer public-site export for a cooldown window, while full
-  replace publish can bypass that cooldown
+- partial refresh does not trigger public-site export; the existing full-data
+  publisher owns that separate path
 
-This keeps the live operator snapshot path stable while avoiding a broad full scan for every stale-start recovery.
+This reuses the existing intraday owner without another full-universe scan,
+timer or service. A newly refreshed subset does not make untouched rows fresh.
 
 ## 14. Holdings Sync And Missing Strategy Context
 
