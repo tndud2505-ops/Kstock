@@ -1,5 +1,6 @@
 """Installed data publication must not activate unrelated main changes."""
 import os
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,9 +9,34 @@ from unittest import mock
 from scripts import aws_public_source_snapshot as snapshot
 from scripts import public_release_source as identity
 from scripts import run_linux_morning_pipeline as pipeline
+from scripts import run_aws_public_source_handoff as handoff
 
 
 class ScheduledPublicSourceTest(unittest.TestCase):
+    def test_memory_overlays_validate_final_compose_order(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            root = base/'repo'
+            root.mkdir()
+            override = base/'public.json'
+            recovery = base/'recovery.json'
+            pool = base/'pool.json'
+            recovery.write_text(json.dumps({'services': {'morning-pipeline': {
+                'mem_limit': 100, 'memswap_limit': 200}}}))
+            pool.write_text(json.dumps({'services': {'morning-pipeline': {
+                'mem_limit': 300, 'memswap_limit': 300, 'cgroup_parent': 'kstock.slice'}}}))
+            services = {'morning-pipeline': {'memory': 300, 'memory_swap': 300,
+                                             'cgroup_parent': 'kstock.slice'}}
+            files = [root/'compose.yaml', override, recovery, pool]
+            config = lambda paths: 'COMPOSE_FILE='+os.pathsep.join(map(str, paths))
+            self.assertEqual(handoff.reviewed_compose_files(root, override, config(files), services), files)
+            with self.assertRaisesRegex(RuntimeError, 'actual installed memory'):
+                handoff.reviewed_compose_files(root, override, config(files[:2]+[pool,recovery]), services)
+            recovery.write_text(json.dumps({'services': {'morning-pipeline': {
+                'mem_limit': 100, 'memswap_limit': 200, 'privileged': True}}}))
+            with self.assertRaisesRegex(RuntimeError, 'more than installed memory'):
+                handoff.reviewed_compose_files(root, override, config(files), services)
+
     def test_projection_preserves_private_blobs_and_attests_effective_tree(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)

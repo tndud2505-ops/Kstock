@@ -188,8 +188,9 @@ def reviewed_compose_files(root: Path, override: Path, existing: str, services: 
     entries=[line.split('=',1)[1].strip().strip('"\'') for line in existing.splitlines() if line.startswith('COMPOSE_FILE=')]
     if len(entries)>1: raise RuntimeError('Ambiguous Compose configuration')
     expected=[root/'compose.yaml',override]
-    files=[Path(value) for value in entries[0].split(':')] if entries else expected
+    files=[Path(value) for value in entries[0].split(os.pathsep)] if entries else expected
     if files[:2]!=expected: raise RuntimeError('An existing Compose override must be reviewed before public promotion')
+    effective_settings={}
     for path in files[2:]:
         if not path.is_absolute() or path.is_symlink() or path.resolve().is_relative_to(root.resolve()):
             raise RuntimeError('Memory preservation overlay must remain an external regular file')
@@ -202,11 +203,15 @@ def reviewed_compose_files(root: Path, override: Path, existing: str, services: 
             if name not in services or not {'mem_limit','memswap_limit'}.issubset(settings) \
                 or set(settings)-{'mem_limit','memswap_limit','cgroup_parent','oom_score_adj'}:
                 raise RuntimeError('Overlay changes more than installed memory limits')
-            installed={'mem_limit':services[name]['memory'],'memswap_limit':services[name]['memory_swap'],
-                       'cgroup_parent':services[name].get('cgroup_parent',''),
-                       'oom_score_adj':services[name].get('oom_score_adj',0)}
-            if any(value!=installed[key] for key,value in settings.items()):
-                raise RuntimeError('Overlay differs from actual installed memory limits')
+            effective_settings.setdefault(name,{}).update(settings)
+    # Compose applies scalar settings in file order. Older recovery overlays
+    # may be superseded by the installed shared memory pool configuration.
+    for name,settings in effective_settings.items():
+        installed={'mem_limit':services[name]['memory'],'memswap_limit':services[name]['memory_swap'],
+                   'cgroup_parent':services[name].get('cgroup_parent',''),
+                   'oom_score_adj':services[name].get('oom_score_adj',0)}
+        if any(value!=installed[key] for key,value in settings.items()):
+            raise RuntimeError('Overlay differs from actual installed memory limits')
     return files
 
 
