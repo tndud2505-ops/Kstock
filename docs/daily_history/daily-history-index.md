@@ -1,6 +1,8 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-13
+Last updated: 2026-10-14
+
+- [2026-10-14 — server publication autonomy repair](2026-10-14.md): Today's trading observation, collected-but-unpublished public data, installed-source publication and bounded upload recovery.
 
 - [2026-10-13 — recovery, shared memory and chart research integration](2026-10-13.md): Actual AWS/public recovery receipts, 3397 MiB pool, independent no-symmetric replay and main integration. Research remains order-free; previous replay and revised pool-binding validation are recorded separately.
 - [2026-10-12 — deployment preparation and chart strategy research](2026-10-12.md): Industry repair, memory and handoff safeguards, loss review, matched exits and three-month chart replay.

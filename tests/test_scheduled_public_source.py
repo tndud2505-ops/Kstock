@@ -1,0 +1,74 @@
+"""Installed data publication must not activate unrelated main changes."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from scripts import aws_public_source_snapshot as snapshot
+from scripts import public_release_source as identity
+from scripts import run_linux_morning_pipeline as pipeline
+
+
+class ScheduledPublicSourceTest(unittest.TestCase):
+    def test_projection_preserves_private_blobs_and_attests_effective_tree(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            repo = base / 'repo'
+            repo.mkdir()
+            git = lambda *args: snapshot.run(['git', '-C', str(repo), *args])
+            git('init', '-b', 'main')
+            git('config', 'user.name', 'test')
+            git('config', 'user.email', 'test@localhost')
+            git('config', 'core.autocrlf', 'false')
+            (repo/'public-web').mkdir()
+            (repo/'domains').mkdir()
+            public = repo/'public-web/page.txt'
+            private = repo/'domains/engine.py'
+            public.write_text('old public\n')
+            private.write_text('old private\n')
+            git('add', '.')
+            git('commit', '-m', 'baseline')
+            baseline = git('rev-parse', 'HEAD')
+            public.write_text('new public\n')
+            private.write_text('new private\n')
+            git('add', '.')
+            git('commit', '-m', 'main updates')
+            target = git('rev-parse', 'HEAD')
+            bundle = base/'source.bundle'
+            git('bundle', 'create', str(bundle), 'main', '^'+baseline)
+            git('checkout', '--detach', baseline)
+            work = base/'work'
+            work.mkdir()
+            prepared = snapshot.prepare_source(repo, bundle, 'refs/heads/main', target, baseline, work,
+                                               public_projection=True)
+            effective = prepared['effective_commit']
+            self.assertNotIn(effective, (baseline, target))
+            self.assertEqual(prepared['retained_runtime_paths'], ['domains/engine.py'])
+            source = Path(prepared['source'])
+            self.assertEqual((source/'domains/engine.py').read_bytes(), private.read_bytes())
+            self.assertEqual((source/'public-web/page.txt').read_text(), 'new public\n')
+            owned = snapshot.prepare_identity(Path(prepared['git_dir']), source, effective, baseline,
+                                               work, str(repo), prepared['changed_paths'])
+            embedded = owned/'source-commit'
+            embedded.write_text(effective+'\n')
+            env = {'KSTOCK_PUBLIC_SOURCE_GIT_DIR':str(owned/'git')}
+            with mock.patch.object(identity, 'PUBLIC_GIT_PATH', owned/'git'), mock.patch.object(
+                identity, 'IMAGE_COMMIT_PATH', embedded), mock.patch.object(pipeline, 'IMAGE_COMMIT_PATH', embedded):
+                pipeline._assert_scheduled_public_source_ready(source, env)
+                with self.assertRaisesRegex(RuntimeError, 'current remote main'):
+                    pipeline._assert_production_source_ready(source, env)
+                self.assertEqual(identity.public_calculation_environment(repo, env)['KSTOCK_SOURCE_COMMIT'], baseline)
+                (source/'public-web/page.txt').write_text('unreviewed')
+                with self.assertRaisesRegex(RuntimeError, 'source changes'):
+                    pipeline._assert_scheduled_public_source_ready(source, env)
+                embedded.write_text('b'*40+'\n')
+                with self.assertRaises(RuntimeError):
+                    pipeline._assert_scheduled_public_source_ready(source, env)
+            self.assertEqual(git('rev-parse', 'HEAD'), baseline)
+
+    def test_installed_guard_rejects_missing_image_seal(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
+            pipeline, 'IMAGE_COMMIT_PATH', Path(temporary)/'missing'):
+            with self.assertRaises(FileNotFoundError):
+                pipeline._assert_scheduled_public_source_ready(Path(temporary), {})

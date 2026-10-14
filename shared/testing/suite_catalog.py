@@ -195,6 +195,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_linux_autotrade_scheduler",
         "test_linux_kstock_runtime_audit",
         "test_linux_morning_pipeline",
+        "test_scheduled_public_source",
         "test_linux_pipeline_health",
         "test_linux_trading_scheduler",
         "test_weekly_search_catchup",

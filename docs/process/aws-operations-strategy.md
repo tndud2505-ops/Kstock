@@ -111,6 +111,24 @@ terminal outcome.
 
 ## Bounded public source admission
 
+Scheduled startup/morning/post-close publication uses the immutable installed
+image commit plus the existing clean-source and sealed data/dist/browser guards.
+A newer remote main does not revoke an installed collector's daily publication
+authority. Manual/UI source publication and promotion still require current
+canonical main. The existing scheduler retries only a sealed failed upload during
+market hours, under the existing pipeline lock; it never starts collection there.
+Successful retries require deployment URL, production markers and asset hashes.
+An upload timeout or uncertain read-back stays unresolved and cannot be retried
+as another publication automatically.
+
+When main also contains undeployed private changes, the explicit
+`--public-projection` option builds a derived Git tree: allowlisted public paths
+from verified main, every other path from the active runtime baseline. The
+receipt lists retained paths, approved main and effective image commit. This is
+not a full-main runtime deployment and never advances the shared checkout or
+private services. Rollback remains the saved prior publisher image and Compose
+configuration. Ordinary scheduling stays06:20/16:20 with19:00 reconciliation.
+
 The existing `run_aws_public_source_handoff.py` accepts an optional
 `--wait-for-idle-seconds` admission budget. Default zero preserves fail-fast
 behavior. A finite positive budget waits for the same deployment/runtime/pipeline/

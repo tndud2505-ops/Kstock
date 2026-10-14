@@ -273,17 +273,23 @@ def execute(args: argparse.Namespace) -> int:
             if '@' in mutable: raise RuntimeError('Existing publisher does not use the expected Compose-managed image tag')
             if json.loads(run(['docker','image','inspect',mutable]))[0]['Id']!=publisher['image']:
                 raise RuntimeError('Publisher mutable image tag and running image disagree')
-            prepared=prepare_source(root,bundle,args.ref,args.target_commit,args.expected_runtime_commit,directory)
+            prepared=prepare_source(root,bundle,args.ref,args.target_commit,args.expected_runtime_commit,directory,
+                                    public_projection=getattr(args,'public_projection',False))
             report['source']=prepared
             origin=verify_canonical_target(args.target_commit,key=key,known_hosts=hosts)
-            identity=prepare_identity(Path(prepared['git_dir']),Path(prepared['source']),args.target_commit,
+            effective=prepared['effective_commit']
+            identity=prepare_identity(Path(prepared['git_dir']),Path(prepared['source']),effective,
                                       args.expected_runtime_commit,directory,origin,prepared['changed_paths'])
+            proof_path=identity/'public-source.json'
+            proof=json.loads(proof_path.read_text(encoding='utf-8'))
+            proof.update(approved_main_commit=args.target_commit, retained_runtime_paths=prepared['retained_runtime_paths'])
+            write_report(proof_path,proof)
             report['status']='verified_plan';write_report(receipt,report)
             if not args.apply: return 0
-            base_image=f'kstock-public-source:build-{args.target_commit}'
-            image=f'kstock-public-source:{args.target_commit}'
+            base_image=f'kstock-public-source:build-{effective}'
+            image=f'kstock-public-source:{effective}'
             with (directory/'build.log').open('w',encoding='utf-8') as log:
-                subprocess.run(['docker','build','--build-arg',f'KSTOCK_SOURCE_COMMIT={args.target_commit}',
+                subprocess.run(['docker','build','--build-arg',f'KSTOCK_SOURCE_COMMIT={effective}',
                                 '-t',base_image,str(prepared['source'])],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=1200)
                 ssh_install='RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*\n' if key else ''
                 dockerfile=f'FROM {base_image}\n{ssh_install}COPY git/ /opt/kstock/public-source.git/\nCOPY public-source.json /opt/kstock/public-source.json\nENV KSTOCK_PUBLIC_SOURCE_GIT_DIR=/opt/kstock/public-source.git\n'
@@ -292,7 +298,7 @@ def execute(args: argparse.Namespace) -> int:
             report['built_image']=json.loads(run(['docker','image','inspect',image]))[0]['Id']
             verification="import os,json; from pathlib import Path; from scripts.run_linux_morning_pipeline import _release_source_identity; print(json.dumps({'public_identity':_release_source_identity(Path('/app'),os.environ)}))"
             report['image_verification']=json.loads(run(['docker','run','--rm','--network','none',image,'python','-c',verification]))
-            if report['image_verification']['public_identity']!=[args.target_commit,'main']:
+            if report['image_verification']['public_identity']!=[effective,'main']:
                 raise RuntimeError('Built image source verification failed')
             assert_preserved(before,runtime_snapshot(root))
             rollback=f'kstock-public-source:rollback-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}'
@@ -319,13 +325,14 @@ def execute(args: argparse.Namespace) -> int:
             run(compose+['up','-d','--no-build','--no-deps','--force-recreate','--wait','morning-pipeline'],cwd=root)
             after=runtime_snapshot(root);assert_preserved(before,after)
             actual=after['services']['morning-pipeline']
-            if actual['image']!=report['built_image'] or actual['revision']!=args.target_commit:
+            if actual['image']!=report['built_image'] or actual['revision']!=effective:
                 raise RuntimeError('Existing publisher did not activate the target image')
             validate_public_switches(actual['id'])
             report['runtime_verification']=json.loads(run(['docker','exec',actual['id'],'python','-c',verification]))
-            if report['runtime_verification']['public_identity']!=[args.target_commit,'main']:
+            if report['runtime_verification']['public_identity']!=[effective,'main']:
                 raise RuntimeError('Running public source identity mismatch')
-            remote_check="import os; from pathlib import Path; from scripts.run_linux_morning_pipeline import _assert_production_source_ready; _assert_production_source_ready(Path('/app'),dict(os.environ)); print('canonical_main_verified')"
+            remote_check="import os; from pathlib import Path; from scripts.run_linux_morning_pipeline import _assert_scheduled_public_source_ready; _assert_scheduled_public_source_ready(Path('/app'),dict(os.environ)); print('installed_source_verified')"
+            verify_canonical_target(args.target_commit,key=key,known_hosts=hosts)
             report['runtime_remote_main']=run(['docker','exec',actual['id'],'python','-c',remote_check])
             report.update(status='source_promoted',after=after,finished_at=datetime.now(timezone.utc).isoformat(),
                           publication='not_executed_by_source_handoff',scheduler='existing morning-pipeline; schedule unchanged')
@@ -384,6 +391,8 @@ def main() -> int:
     parser.add_argument('--expected-runtime-commit',required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--apply',action='store_true')
+    parser.add_argument('--public-projection',action='store_true',
+                        help='Project only allowlisted public paths from main; retain every other runtime blob and record the derived identity')
     parser.add_argument('--wait-for-idle-seconds', type=float, default=0,
                         help='Bounded admission wait for existing locks; does not interrupt their owners')
     parser.add_argument('--github-key',type=Path,help='Existing repository read-only deploy key; never copied into the image')

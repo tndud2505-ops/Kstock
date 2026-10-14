@@ -1149,6 +1149,9 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 "KIWOM_PUBLIC_PAGES_PROJECT_NAME=kiwom-public-web\nKIWOM_PUBLIC_PAGES_BRANCH=main\n",
                 encoding="utf-8",
             )
+            smoke_path = root / 'tmp/smoke.json'
+            smoke_path.write_text(json.dumps({'used_sealed_dist': True, 'release_git_commit': 'a'*40,
+                'release_dist_sha256': 'dist', 'release_data_sha256': 'data'}), encoding='utf-8')
             status_path.write_text(
                 json.dumps(
                     {
@@ -1158,6 +1161,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                         "failed_stage": "public_deploy",
                         "error": "stage failed: public_deploy exit_code=1",
                         "deploy_bundle_tree_sha256": "bundle-tree",
+                        "sealed_dist_smoke_receipt": str(smoke_path),
                         "stages": {
                             name: {"exit_code": 0}
                             for name in ("public_static_export", "public_release_receipt_write", "public_web_build", "public_release_receipt_dist_verify")
@@ -1167,7 +1171,7 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             scheduler = scheduler_module.LinuxAutotradeScheduler(args)
-            completed = subprocess.CompletedProcess(args=["npx"], returncode=0)
+            completed = subprocess.CompletedProcess(args=["npm"], returncode=0, stdout='upload receipt')
             with mock.patch.object(scheduler_module, "_production_preflight_error", return_value=None) as preflight, mock.patch(
                 "scripts.public_static_release_receipt.verify_receipt",
                 return_value={"universe_count": 1, "tree_sha256": "tree"},
@@ -1176,13 +1180,17 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 return_value="bundle-tree",
             ), mock.patch.object(
                 scheduler_module.subprocess, "run", return_value=completed
-            ) as run_mock:
+            ) as run_mock, mock.patch('scripts.seal_public_pages_dist.verify_receipt',
+                return_value={'git_commit':'a'*40, 'dist_sha256':'dist', 'data_sha256':'data'}), mock.patch(
+                'scripts.run_linux_morning_pipeline._assert_release_source_unchanged'), mock.patch(
+                'scripts.run_linux_morning_pipeline._verify_public_deployment', return_value={'status':'verified'}) as verify:
                 result = scheduler._run_scheduled_pipeline("post_close", retry, allow_terminal_recovery=True)
 
             self.assertTrue(result)
             self.assertTrue(preflight.call_args.kwargs["cache_only"])
             command = run_mock.call_args.args[0]
-            self.assertEqual(command[0:5], ["npx", "--yes", "wrangler@4.111.0", "pages", "deploy"])
+            self.assertIn('node', command)
+            verify.assert_called_once()
             self.assertEqual(run_mock.call_count, 1)
             self.assertEqual(json.loads(status_path.read_text(encoding="utf-8"))["status"], "ok")
 

@@ -401,7 +401,10 @@ def _verify_compact_scanner_filters(page: Any, base_url: str, rows: list[dict[st
     assert any(value.startswith("gap60:") for value in route_state()["rule"])
     assert any(value.startswith("gap20:") for value in route_state()["rule"])
     shell.get_by_role("button", name="초기화", exact=True).click()
-    _wait_for(lambda: not route_state(), detail="reset staged criteria")
+    try:
+        _wait_for(lambda: not route_state(), detail="reset staged criteria")
+    except RuntimeError as exc:
+        raise RuntimeError(f"{exc}; url={current_url()}; remaining={route_state()}") from exc
 
     checked_widths = []
     for width in (1440, 880, 390, 320):

@@ -1,5 +1,17 @@
 # KIWOM AI Context
 
+## October 14 public automation repair
+
+Today's morning collection completed (1983 accepted, scan07:58 KST), but the
+public site still served October13. Publication had been coupled to current
+remote main rather than its installed source; the latest run also failed a
+scanner reset browser check. Repair code separates scheduled data publication
+from source promotion and binds upload retries to installed source/dist/browser
+receipts with deployment read-back. Public projection can install approved main's
+allowlisted publisher changes while retaining all other active-runtime blobs;
+its derived commit is explicitly different from full main. Actual deployment and
+trading observations are recorded in [today's log](docs/daily_history/2026-10-14.md).
+
 ## October 13 single-main consolidation
 
 Latest paper-engine code is `7f5d073af`: Linux Docker run `38410732505`
