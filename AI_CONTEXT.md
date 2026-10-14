@@ -29,6 +29,10 @@ broker fill evidence matching the account, owner, scenario and position entry.
 New SELL records retain that cycle identity. Observation timestamps are explicitly
 not first-fill dates, so asynchronous partial-session reconstruction remains
 unfinished and unknown dates cannot promote break-even.
+Holdings now recover exact-account journal ownership even when the admission
+registry is absent or disabled. A missing position cache therefore cannot turn
+a known chart holding into legacy or invent its entry time. This does not wire
+production decision workers or enable strategy admission.
 Linux Docker smoke38569644819 passed on sourcec051ba797:159 rehearsal tests,
 14 scan-release checks and three isolated paper containers. Downloaded receipts
 independently match the image/source, report hash, cash/holdings, same-day stop

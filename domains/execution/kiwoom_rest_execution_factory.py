@@ -1432,8 +1432,10 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         self._require_intended_account(account_no)
         try:
             rows = super().get_account_holdings(account_no=account_no, password=password)
-            if self._strategy_registry is not None:
-                owners = self.order_journal.strategy_holding_owners(account=self.intended_account_no)
+            # Persisted ownership survives a disabled/missing admission registry.
+            # Otherwise a lost position cache can relabel chart holdings as legacy.
+            owners = self.order_journal.strategy_holding_owners(account=self.intended_account_no)
+            if self._strategy_registry is not None or owners:
                 projected = []
                 for row in rows:
                     if _normalize_account(row.get("account_no")) != self.intended_account_no:

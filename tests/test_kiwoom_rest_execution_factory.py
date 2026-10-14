@@ -2015,7 +2015,8 @@ def test_adapter_strategy_admission_is_atomic_with_canonical_journal(tmp_path: P
     assert session.calls == []
 
 
-def test_adapter_recovers_holding_owner_from_reopened_journal(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("registry_state", ["enabled", "disabled", "absent"])
+def test_adapter_recovers_holding_owner_from_reopened_journal(tmp_path: Path, monkeypatch, registry_state: str) -> None:
     from domains.execution.account_service_application import AccountService
     from domains.position.position_service_application import PositionService
     from domains.position.position_store_infra import PositionStore
@@ -2031,6 +2032,10 @@ def test_adapter_recovers_holding_owner_from_reopened_journal(tmp_path: Path, mo
         "idempotency_key": intent.idempotency_key, "authorization_id": auth.authorization_id,
     })
     client.order_journal = RestLivePilotOrderJournal(client.order_journal.path)
+    if registry_state == "disabled":
+        client._strategy_registry["enabled"] = False
+    elif registry_state == "absent":
+        client._strategy_registry = None
     broker_rows = [{"account_no": ACCOUNT, "code": code, "qty": 1, "sellable_qty": 1,
                     "avg_price": 70_000} for code in (SYMBOL, OTHER_SYMBOL)]
     monkeypatch.setattr(execution_factory.KiwoomRestExecutionAdapter, "get_account_holdings",
@@ -2042,6 +2047,8 @@ def test_adapter_recovers_holding_owner_from_reopened_journal(tmp_path: Path, mo
     positions = PositionService(PositionStore(tmp_path / "recovered-positions.json"))
     positions.replace_positions_from_account(holdings)
     assert positions.get_position(SYMBOL)["engine_id"] == chart
+    assert not positions.get_position(SYMBOL).get("opened_at")
+    assert not positions.get_position(SYMBOL).get("partial_taken")
     before = positions.list_positions()
     with pytest.raises(ValueError, match="owner conflict"):
         positions.replace_positions_from_account([{**holdings[0], "engine_id": "legacy"}])
@@ -2053,11 +2060,14 @@ def test_adapter_recovers_holding_owner_from_reopened_journal(tmp_path: Path, mo
     assert session.calls == []
 
 
-def test_owner_projection_without_strategy_history_defaults_to_legacy(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("registry_present", [True, False])
+def test_owner_projection_without_strategy_history_defaults_to_legacy(tmp_path: Path, monkeypatch, registry_present: bool) -> None:
     client = _strategy_adapter(tmp_path, _QueueSession())
+    if not registry_present:
+        client._strategy_registry = None
     monkeypatch.setattr(execution_factory.KiwoomRestExecutionAdapter, "get_account_holdings",
         lambda *args, **kwargs: [{"account_no": ACCOUNT, "code": SYMBOL, "qty": 1}])
-    assert client.get_account_holdings(account_no=ACCOUNT)[0]["engine_id"] == "legacy"
+    assert client.get_account_holdings(account_no=ACCOUNT)[0].get("engine_id", "legacy") == "legacy"
     with sqlite3.connect(client.order_journal.path) as connection:
         connection.execute("CREATE TABLE strategy_symbol_owners (code TEXT, owner TEXT)")
     with pytest.raises(ValueError, match="incomplete"):

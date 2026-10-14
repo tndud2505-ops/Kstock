@@ -51,6 +51,9 @@ restore partials.
 It does not derive chart_partial_session from order_date, order_time or the local
 observation timestamp. Unknown first-fill dates still prevent next-session
 break-even promotion; prior-cycle and identity-incomplete orders are not restored.
+Journal ownership projection now survives a disabled or absent strategy registry,
+so a lost position cache preserves chart identity and unknown entry/partial state.
+Admission and production worker composition remain separate and unfinished.
 
 ## October 12 chart structure redesign — proposed, offline only
 
