@@ -4,13 +4,16 @@
 
 Today's morning collection completed (1983 accepted, scan07:58 KST), but the
 public site still served October13. Publication had been coupled to current
-remote main rather than its installed source; the latest run also failed a
-scanner reset browser check. Repair code separates scheduled data publication
+remote main rather than its installed source; browser checks also stopped on
+optional ad iframe/resize waits. Repair code separates scheduled data publication
 from source promotion and binds upload retries to installed source/dist/browser
 receipts with deployment read-back. Public projection can install approved main's
 allowlisted publisher changes while retaining all other active-runtime blobs;
-its derived commit is explicitly different from full main. Actual deployment and
-trading observations are recorded in [today's log](docs/daily_history/2026-10-14.md).
+its derived commit is explicitly different from full main. Optional ad timeouts
+are explicit incomplete warnings; mandatory page usability and private boundaries
+remain blocking. Upload-only retry validates the final quarantined dist rather
+than comparing it to the larger source inventory. Actual deployment and trading
+observations are recorded in [today's log](docs/daily_history/2026-10-14.md).
 
 ## October 13 single-main consolidation
 

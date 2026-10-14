@@ -195,8 +195,13 @@ def _verify_compact_scanner_filters(page: Any, base_url: str, rows: list[dict[st
     def open_dialog(tab="조건"):
         dialog = page.get_by_role("dialog", name="검색 필터", exact=True)
         if not dialog.count():
-            shell.get_by_role("button", name="검색 필터", exact=True).click()
-        dialog.get_by_role("tab", name=tab, exact=True).click()
+            # This button only changes local dialog state. Observe that result
+            # instead of waiting for unrelated scheduled frame navigation.
+            shell.get_by_role("button", name="검색 필터", exact=True).click(no_wait_after=True)
+        dialog.wait_for(state="visible")
+        selected_tab = dialog.get_by_role("tab", name=tab, exact=True)
+        selected_tab.click(no_wait_after=True)
+        _wait_for(lambda: selected_tab.get_attribute("aria-selected") == "true", detail="filter dialog tab selected")
         return dialog
 
     dialog = open_dialog("차트 모양")
