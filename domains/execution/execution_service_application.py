@@ -18,6 +18,7 @@ from domains.execution.order_store_infra import OrderStore
 from domains.execution import strategy_instance_ledger
 from domains.longterm.execution_policy_domain import is_shortterm_owned
 from domains.position.position_service_application import PositionService
+from domains.recommendation import chart_live_strategy
 from domains.risk.daily_buy_budget_policy import shared_buy_budget_limits
 from domains.risk.risk_service_application import RiskService
 
@@ -1896,7 +1897,7 @@ class ExecutionService:
                 )
                 continue
             qty = min(qty, sellable_qty)
-            dynamic_stop = self._dynamic_stop_price(pos=updated_pos, now=now)
+            dynamic_stop = self._dynamic_stop_price(pos=updated_pos, now=current_time)
             avg_price = float(updated_pos.get("avg_price") or 0.0)
             target_1 = updated_pos.get("target_1")
             target_2 = updated_pos.get("target_2")
@@ -1916,6 +1917,22 @@ class ExecutionService:
                     decision_at=current_time,
                 )
                 continue
+
+            if (self.strategy_instance_id == strategy_instance_ledger.CHART
+                    and dynamic_stop is not None and cur > float(dynamic_stop)):
+                sessions = chart_live_strategy.completed_holding_sessions(updated_pos, current_time)
+                if sessions is not None and sessions >= 20:
+                    self._handle_sell_action(
+                        actions=actions,
+                        pos=updated_pos,
+                        code=code,
+                        qty=qty,
+                        current_price=cur,
+                        reason="chart_20_session_exit",
+                        label="SELL_ALL",
+                        decision_at=current_time,
+                    )
+                    continue
 
             if target_2 is not None and cur >= float(target_2):
                 self._handle_sell_action(

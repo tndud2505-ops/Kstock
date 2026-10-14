@@ -26,8 +26,12 @@ The next preparation slice adds strategy-scoped sell/cancel identities and
 account-bound ownership recovery from the same journal into holdings. A later
 cancel decision has a distinct key after a definitely unsent attempt; ambiguous
 submissions still require reconciliation. Existing position ownership cannot be
-silently overwritten. Chart structural/20-session exits still run only in the
-paper adapter; these identity fixes do not compose that policy into production.
+silently overwritten. The 20-completed-session exit now runs in the common scoped
+sell loop, after ownership, live-quote/window, pending-order, sellability and
+stop checks. Unknown entry age or missing stop does not imply a time exit;
+submission still awaits fill reconciliation. Structural-stop frames and partial
+fill-session persistence remain paper-only; production worker/adapter composition
+and activation remain unfinished.
 
 ## October 12 chart structure redesign — proposed, offline only
 

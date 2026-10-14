@@ -184,3 +184,25 @@ def structural_stop(position, frame, *, partial_before_session):
             if positive(value) and positive(frame.get("close")) and value < frame["close"]:
                 stop=max(stop,value)
     return stop
+
+
+def completed_holding_sessions(position, now: datetime) -> int | None:
+    """Count completed exchange sessions; unknown entry time has no inferred age."""
+    from scripts.market_data_lifecycle import parse_closed_dates
+
+    try:
+        opened = datetime.fromisoformat(position["opened_at"])
+        if opened.utcoffset() is None or now.utcoffset() is None:
+            return None
+        start = opened.astimezone(KST).date()
+        end = datetime.strptime(latest_completed_session_date(now.astimezone(KST)), "%Y%m%d").date()
+    except (KeyError, TypeError, ValueError):
+        return None
+    if start > end:
+        return 0
+    closed = parse_closed_dates(years=range(start.year, end.year + 1))
+    count = 0
+    while start <= end:
+        count += start.weekday() < 5 and start.strftime("%Y%m%d") not in closed
+        start += timedelta(days=1)
+    return count

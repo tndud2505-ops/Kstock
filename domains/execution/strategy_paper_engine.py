@@ -7,7 +7,7 @@ Immediate full fills at the supplied quote are a wiring model, not fill evidence
 from __future__ import annotations
 
 from contextlib import closing
-from datetime import datetime, timedelta
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -83,23 +83,6 @@ class _PaperExecution(ExecutionService):
         day = now.astimezone(chart.KST).strftime("%Y%m%d")
         partial = str(pos.get("chart_partial_session") or "")
         return chart.structural_stop(pos, frame, partial_before_session=bool(partial and partial < day))
-
-    def monitor_and_sell(self, **kwargs):
-        actions = []
-        if self.strategy_instance_id == ledger.CHART:
-            now = kwargs["now"]
-            for pos in self.position_service.list_positions():
-                if pos.get("engine_id") != ledger.CHART:
-                    continue
-                price = kwargs["current_price_by_code"].get(pos["code"])
-                sessions = self.broker.account.completed_holding_sessions(pos, now)
-                stop = self._dynamic_stop_price(pos=pos, now=now)
-                if price and sessions >= 20 and price > stop:
-                    self._handle_sell_action(actions=actions, pos=pos, code=pos["code"],
-                                             qty=int(pos["qty"]), current_price=price,
-                                             reason="chart_20_session_exit", label="SELL_ALL")
-            self.broker.account.recover_positions()
-        return actions + super().monitor_and_sell(**kwargs)
 
 
 class PaperStrategyAccount:
@@ -261,17 +244,7 @@ class PaperStrategyAccount:
                          snapshot_scanned_at=now.isoformat())
         return SimpleNamespace(**candidate), None
 
-    @staticmethod
-    def completed_holding_sessions(position, now):
-        from scripts.market_data_lifecycle import parse_closed_dates
-        start = _kst(datetime.fromisoformat(position["opened_at"])).date()
-        end = datetime.strptime(chart.latest_completed_session_date(now), "%Y%m%d").date()
-        closed = parse_closed_dates(years=range(start.year, end.year+1))
-        count = 0
-        while start <= end:
-            count += start.weekday() < 5 and start.strftime("%Y%m%d") not in closed
-            start += timedelta(days=1)
-        return count
+    completed_holding_sessions = staticmethod(chart.completed_holding_sessions)
 
     def _persist_marks(self):
         projected = self.position_store.load()["positions"]

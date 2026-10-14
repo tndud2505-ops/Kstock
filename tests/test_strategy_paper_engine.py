@@ -188,7 +188,7 @@ class PaperEngineTests(unittest.TestCase):
 
     def test_stop_loss_precedes_twenty_session_exit(self):
         self.account.evaluate(CHART, self.candidate(), 1000, now=self.now, max_order_value=100_000)
-        with mock.patch.object(self.account, "completed_holding_sessions", return_value=20):
+        with mock.patch("domains.recommendation.chart_live_strategy.completed_holding_sessions", return_value=20):
             self.account.monitor({"000660": 940}, now=self.now)
         self.assertEqual(self.account.report()["fills"][-1]["reason"], "stop_loss")
         self.assertEqual(len(self.account.report()["fills"]), 2)
@@ -204,7 +204,7 @@ class PaperEngineTests(unittest.TestCase):
     def test_above_stop_at_twenty_sessions_exits_only_chart(self):
         self.account.evaluate(LEGACY, legacy_candidate(), 1000, now=self.now, max_order_value=100_000)
         self.account.evaluate(CHART, self.candidate(), 1000, now=self.now, max_order_value=100_000)
-        with mock.patch.object(self.account, "completed_holding_sessions", return_value=20):
+        with mock.patch("domains.recommendation.chart_live_strategy.completed_holding_sessions", return_value=20):
             self.account.monitor({"005930": 1000, "000660": 1010}, now=self.now)
         self.assertEqual(self.account.report()["fills"][-1]["reason"], "chart_20_session_exit")
         self.assertEqual([p["engine_id"] for p in self.account.report()["holdings"]], [LEGACY])

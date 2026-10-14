@@ -51,6 +51,14 @@ class ChartDecisionTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(len(strategy.watch_candidates(payload)), 1)
 
+    def test_unknown_entry_time_does_not_invent_holding_age(self):
+        for opened in (None, "invalid", "2026-09-01T09:15:00"):
+            with self.subTest(opened=opened):
+                self.assertIsNone(strategy.completed_holding_sessions({"opened_at": opened}, self.now))
+        self.assertIsNone(strategy.completed_holding_sessions({}, self.now))
+        self.assertEqual(strategy.completed_holding_sessions(
+            {"opened_at": "2026-10-13T09:01:00+09:00"}, self.now), 0)
+
     def test_stale_and_mismatched_authority_cannot_produce_candidates(self):
         for key, bad in (("heartbeat_at", "2026-10-13T08:58:59+09:00"), ("source_commit", "b"*40),
                          ("policy_id", "b"*64), ("market_manifest_sha256", "b"*64),

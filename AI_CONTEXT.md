@@ -11,8 +11,10 @@ compose that option and the registry remains disabled. Scoped SELL/cancel paths
 now preserve strategy identity; distinct later cancellation attempts can recover
 after a definite NOT_SENT result. The optional adapter projects account-checked
 ownership from the existing journal into holdings after restart, with conflicting
-cached ownership rejected before saving. Worker/chart-exit composition and full
-live reconciliation remain unfinished. These
+cached ownership rejected before saving. The chart 20-completed-session exit now
+uses the common scoped sell loop after quote/window/pending/sellability/stop
+checks; unknown holding age or missing stop cannot trigger it. Worker composition,
+chart structural exits and full live reconciliation remain unfinished. These
 changes have not been deployed. See today's history for validation and runtime
 read-back; do not mistake adapter tests for an operating second strategy.
 

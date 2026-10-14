@@ -4,6 +4,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -16,6 +17,7 @@ from domains.execution.order_store_infra import OrderStore
 from domains.position.position_service_application import PositionService
 from domains.position.position_store_infra import PositionStore
 from domains.risk.risk_service_application import RiskService
+from domains.execution.strategy_instance_ledger import CHART
 
 _KST = timezone(timedelta(hours=9))
 _WEB_SHELL_SERVICE_PATH = ROOT / "platform" / "api" / "web_shell_service.py"
@@ -188,6 +190,65 @@ class _FilledMarketSellBroker:
 
 
 class RealSellSafetyTests(unittest.TestCase):
+    def test_chart_time_exit_uses_shared_sell_guards_and_pending_accounting(self) -> None:
+        # Fake transport only: even an accepted order must retain the position
+        # until a broker fill is reconciled. The common service owns all gates.
+        cases = (
+            ("ready", {}),
+            ("not_yet_due", {"sessions": 19}),
+            ("unknown_age", {"sessions": None}),
+            ("missing_stop", {"stop": None}),
+            ("stale_quote", {"source": "snapshot"}),
+            ("outside_window", {"hour": 16}),
+            ("pending", {"pending": True}),
+            ("unsellable", {"sellable": 0}),
+            ("foreign_owner", {"owner": "legacy"}),
+            ("stop_first", {"price": 940}),
+        )
+        for name, options in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                position_store = PositionStore(root / "positions.json")
+                positions = PositionService(position_store)
+                positions.upsert_buy(code="000660", name="fixture", group_key="fixture", qty=10,
+                                     price=1000, stop_loss=options.get("stop", 950), target_1=1120, target_2=1200,
+                                     engine_id=options.get("owner", CHART))
+                state = position_store.load()
+                state["positions"]["000660"]["sellable_qty"] = options.get("sellable", 4)
+                position_store.save(state)
+                broker = _SubmittedSellBroker()
+                broker.default_hoga = "00"
+                # Capture strategy identity without making any HTTP call.
+                submit = mock.Mock(side_effect=lambda **kw: _SubmittedSellBroker.place_sell(
+                    broker, code=kw["code"], qty=kw["qty"], price=kw["price"]))
+                broker.place_sell = submit
+                orders = OrderStore(root / "orders.json")
+                service = ExecutionService(position_service=positions, risk_service=RiskService(),
+                                           broker_client=broker, order_store=orders,
+                                           state_store=AutoTradeStateStore(root / "state.json"),
+                                           strategy_instance_id=CHART)
+                service.start("real")
+                now = datetime(2026, 10, 13, options.get("hour", 10), 0, tzinfo=_KST)
+                pending = {"code": "000660"} if options.get("pending") else None
+                with mock.patch("domains.recommendation.chart_live_strategy.completed_holding_sessions",
+                                return_value=options.get("sessions", 20)), \
+                     mock.patch.object(service, "_working_order_for_code_action", return_value=pending), \
+                     mock.patch.object(service, "_request_stale_sell_reprice_cancel"):
+                    actions = service.monitor_and_sell(
+                        current_price_by_code={"000660": options.get("price", 1010)},
+                        price_source_by_code={"000660": options.get("source", "live")},
+                        require_live_prices=True, enforce_live_sell_window=True, now=now)
+                self.assertEqual(positions.get_position("000660")["qty"], 10)
+                if name in {"ready", "stop_first"}:
+                    submit.assert_called_once()
+                    self.assertEqual(submit.call_args.kwargs["qty"], 4)
+                    self.assertTrue(submit.call_args.kwargs["idempotency_key"].startswith(f"strategy/{CHART}/sell-"))
+                    self.assertEqual(actions[0]["reason"], "stop_loss" if name == "stop_first" else "chart_20_session_exit")
+                    self.assertTrue(actions[0]["fill_pending"])
+                    self.assertEqual(actions[0]["cash_delta"], 0)
+                else:
+                    submit.assert_not_called()
+
     def test_real_sell_monitor_does_not_submit_outside_regular_safety_window(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

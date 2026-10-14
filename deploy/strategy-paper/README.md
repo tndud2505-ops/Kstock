@@ -17,8 +17,11 @@ fill. It must never be interpreted as a real broker receipt.
 
 The chart adapter uses the shared risk window's first four minutes (currently
 09:15–09:18 KST), not the research backtest's next open. Families without shared
-engine targets remain rejected. Chart stops, partial exits and the 20 completed
-exchange-session exit run in the paper adapter. The proof does not establish a
+engine targets remain rejected. Chart structural stops and partial-fill session
+state remain in the paper adapter. The 20-completed-exchange-session exit uses the
+common scoped engine's quote/window, pending, sellability and stop guards; the
+paper adapter no longer bypasses those guards with its own time-exit loop.
+The proof does not establish a
 profitable strategy or model real pending orders, partial broker fills, fees,
 slippage, market impact, or broker reconciliation.
 
