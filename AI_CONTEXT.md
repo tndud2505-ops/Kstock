@@ -2,8 +2,8 @@
 
 ## October 14 public automation repair
 
-Today's morning collection completed (1983 accepted, scan07:58 KST), but the
-public site still served October13. Publication had been coupled to current
+Today's morning collection completed (1983 source rows, scan07:58 KST), and the
+public site was refreshed at12:58:43 KST after the repair. Publication had been coupled to current
 remote main rather than its installed source; browser checks also stopped on
 optional ad iframe/resize waits. Repair code separates scheduled data publication
 from source promotion and binds upload retries to installed source/dist/browser
@@ -12,8 +12,18 @@ allowlisted publisher changes while retaining all other active-runtime blobs;
 its derived commit is explicitly different from full main. Optional ad timeouts
 are explicit incomplete warnings; mandatory page usability and private boundaries
 remain blocking. Upload-only retry validates the final quarantined dist rather
-than comparing it to the larger source inventory. Actual deployment and trading
-observations are recorded in [today's log](docs/daily_history/2026-10-14.md).
+than comparing it to the larger source inventory. Both public domains now match
+the sealed1976-stock release; live UI shows October14 refresh and one remaining
+lagged candle series. At13:51:39 KST the publisher source promotion completed:
+approved main `e0d62b8e5`, derived runtime `a4c21ce64`, image `07bf46e1f19e`.
+Primary read-back verified the actual image/source,1200-second browser budget,
+06:20/16:20 clocks, disabled startup/private events and preservation of the other
+three services. The next regular publication has not yet been observed.
+Private trading remains on2ee507f9; the morning scan exceeded its240-minute age
+at11:58:54 and the existing BUY brake remains separate from publication recovery.
+Intraday collection continuity and the second live strategy remain unfinished.
+Actual receipts and recovery are recorded in
+[today's log](docs/daily_history/2026-10-14.md).
 
 ## October 13 single-main consolidation
 
