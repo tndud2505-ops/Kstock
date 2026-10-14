@@ -6,7 +6,6 @@ import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { PublicPageSummaryTarget } from "@shared/components/PublicPageSummary";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
-import { AdsterraBanner, useDesktopAdVisibility } from "./AdsterraBanner";
 import { KakaoAdFitInlineBanner } from "./KakaoAdFitInlineBanner";
 import { fetchPublicDataManifest, formatPublicDataDate, formatPublicDataDateTime, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
 import { fetchAnomalySummary } from "../api/anomalyApi";
@@ -138,9 +137,7 @@ export function AppLayout() {
   const mobileMoreButtonRef = useRef<HTMLButtonElement>(null);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const [summaryTarget, setSummaryTarget] = useState<HTMLDivElement | null>(null);
-  const isDesktopAdVisible = useDesktopAdVisibility();
   const showAd = isAdEligibleRoute(location.pathname);
-  const showDesktopAd = showAd && isDesktopAdVisible;
   const parameterDefaultsQuery = useQuery({
     queryKey: ["public", "parameter-defaults"],
     queryFn: loadStaticParameterDefaults,
@@ -190,7 +187,6 @@ export function AppLayout() {
   const bodyClassName = [
     "public-body",
     isScannerRoute ? "is-scanner-route" : "",
-    showDesktopAd ? "has-adfit-rail" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -276,7 +272,7 @@ export function AppLayout() {
           profileFingerprint={parameterProfileFingerprint}
         />
       </header>
-      {showAd && !isDesktopAdVisible ? (
+      {showAd ? (
         <KakaoAdFitInlineBanner
           key={`compact:${location.pathname}`}
           pageKey={location.pathname}
@@ -357,9 +353,6 @@ export function AppLayout() {
             </RouteErrorBoundary>
           </PublicPageSummaryTarget.Provider>
         </main>
-        {showDesktopAd ? (
-          <AdsterraBanner key={`desktop:${location.pathname}`} />
-        ) : null}
       </div>
       <footer className="public-footer">
         <div className="public-footer-brand">

@@ -443,7 +443,7 @@ export function PublicStockFullChartView({
       aria-busy={!detail && !detailError}
       data-detail-error={detailError ? "true" : undefined}
     >
-      {isMobileChart ? <DetailAdBanner stockCode={code} className="mobile-chart-bottom-ad" /> : null}
+      <DetailAdBanner stockCode={code} className="mobile-chart-bottom-ad" />
       <div
         className={`stock-full-chart-layout${infoOpen ? "" : " is-info-collapsed"}${isInfoRailResizing ? " is-info-rail-resizing" : ""}`}
         style={{ "--stock-full-chart-rail-width": `${infoRailWidth}px`, ...Object.fromEntries(Object.entries(evidenceLineColors).map(([key, value]) => [`--chart-${key}-color`, value])) } as CSSProperties}
@@ -695,7 +695,6 @@ export function PublicStockFullChartView({
                 </div>
               </div>
             </>
-          {!isMobileChart ? <DetailAdBanner stockCode={code} /> : null}
         </aside>
       </div>
     </div>

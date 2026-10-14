@@ -37,14 +37,14 @@
   .public-shell .mobile-research-row .longterm-evidence-cell { font-size: 12px; color: var(--muted); }
   .public-shell .public-mobile-more-menu { max-height: calc(100dvh - 90px); overflow-y: auto; }
 }
+.stock-full-chart-view,
+.stock-full-chart-view:has(> .mobile-chart-bottom-ad:not(.is-empty)) { --chart-bottom-ad-height: 0px; display: grid; grid-template-rows: minmax(0,1fr) auto; background: #fff; overflow: hidden; }
+.stock-full-chart-view:has(> .mobile-chart-bottom-ad:not(.is-empty)) { --chart-bottom-ad-height: 59px; }
+.stock-full-chart-view:has(> .mobile-chart-bottom-ad[data-ad-device="desktop"]:not(.is-empty)) { --chart-bottom-ad-height: 99px; }
+.stock-full-chart-view > .mobile-chart-bottom-ad.is-empty { height: 0; padding: 0; border: 0; }
+.stock-full-chart-view > .stock-full-chart-layout { grid-row: 1; }
+.stock-full-chart-view > .mobile-chart-bottom-ad { grid-row: 2; position: relative; padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); border-top: 1px solid #edf0f3; border-bottom: 0; }
 @media (max-width: 900px) {
-  .stock-full-chart-view,
-  .stock-full-chart-view:has(> .mobile-chart-bottom-ad:not(.is-empty)) { --chart-bottom-ad-height: 0px; display: grid; grid-template-rows: minmax(0,1fr) auto; background: #fff; overflow: hidden; }
-  .stock-full-chart-view:has(> .mobile-chart-bottom-ad:not(.is-empty)) { --chart-bottom-ad-height: 59px; }
-  .stock-full-chart-view:has(> .mobile-chart-bottom-ad[data-ad-device="desktop"]:not(.is-empty)) { --chart-bottom-ad-height: 259px; }
-  .stock-full-chart-view > .mobile-chart-bottom-ad.is-empty { height: 0; padding: 0; border: 0; }
-  .stock-full-chart-view > .stock-full-chart-layout { grid-row: 1; }
-  .stock-full-chart-view > .mobile-chart-bottom-ad { grid-row: 2; position: relative; padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); border-top: 1px solid #edf0f3; border-bottom: 0; }
   .stock-full-chart-header { position: static; min-height: 44px; height: 44px; padding: 0 10px; border: 0; }
   .stock-full-chart-identity { display: grid; width: 100%; grid-template-columns: minmax(0,max-content) 30px auto; gap: 6px; overflow: visible; }
   .stock-full-chart-exit { width: 30px; height: 44px; min-height: 44px; padding: 0; justify-content: flex-start; }

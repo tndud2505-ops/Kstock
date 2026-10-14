@@ -15,11 +15,11 @@ export function PrivacyPage() {
       </p>
       <h2>광고와 쿠키</h2>
       <p>
-        Google 및 제3자 광고 사업자(카카오 AdFit, Adsterra 등)는 광고 제공, 노출 빈도 관리, 성과 측정, 부정 사용 방지, 개인 맞춤 광고를 위해 쿠키, IP 주소,
+        제3자 광고 사업자인 카카오 AdFit은 광고 제공, 노출 빈도 관리, 성과 측정, 부정 사용 방지, 개인 맞춤 광고를 위해 쿠키, IP 주소,
         브라우저·기기 식별자를 사용할 수 있습니다. 개인 맞춤 여부는 이용자의 설정과 적용되는 동의 기준에 따라 달라집니다.
       </p>
       <p>
-        <a href="https://adssettings.google.com/" target="_blank" rel="noreferrer">Google 광고 설정</a>에서 개인 맞춤 광고를 관리하거나 해제할 수
+        <a href="https://info.ds.kakao.com/optout.do?lang=ko" target="_blank" rel="noreferrer">카카오 맞춤형 광고 안내</a>에서 개인 맞춤 광고를 관리하거나 해제할 수
         있습니다. 해제 후에도 현재 페이지 내용이나 대략적인 위치 같은 문맥을 기준으로 광고가 표시될 수 있습니다.
       </p>
     </article>

@@ -1000,7 +1000,7 @@ def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
     }
 
 
-def _observe_ad_layout(page: Any, expected: list, *, rail: bool, detail: bool) -> dict[str, Any]:
+def _observe_ad_layout(page: Any, expected: list) -> dict[str, Any]:
     # Read the parent DOM once. Locator.bounding_box() can wait on an iframe's
     # execution context even when its outer element is already visible.
     observed = page.evaluate("""() => {
@@ -1012,8 +1012,6 @@ def _observe_ad_layout(page: Any, expected: list, *, rail: bool, detail: bool) -
             usable: document.documentElement.clientWidth,
             units: [...document.querySelectorAll('ins.kakao_ad_area')].map(el =>
                 ['data-ad-unit', 'data-ad-width', 'data-ad-height'].map(key => el.getAttribute(key))),
-            rail: boxes('iframe[title="Adsterra 광고"]'),
-            detail: boxes('iframe[title="Adsterra 상세 광고"]'),
             frame: boxes('.public-chart-ad-frame')
         };
     }""")
@@ -1021,8 +1019,6 @@ def _observe_ad_layout(page: Any, expected: list, *, rail: bool, detail: bool) -
     if observed["units"] != expected:
         warnings.append("ad unit selection differs from expected device layout")
     for kind, dimensions in (
-        ("rail", (160, 600) if rail else None),
-        ("detail", (300, 250) if detail else None),
         ("frame", (int(expected[0][1]), int(expected[0][2])) if expected else None),
     ):
         boxes = observed[kind]
@@ -1058,15 +1054,13 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
         });""" % (json.dumps(platform), touch))
         context.route("**/kas/static/ba.min.js", lambda route: route.fulfill(
             status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */"))
-        context.route("**/bauval.org/**", lambda route: route.fulfill(
-            status=200, content_type="application/javascript", body="/* Adsterra QA: no network ads */"))
         page = context.new_page()
         page.set_default_timeout(20_000)
         records = []
         try:
             for path in ("/", f"/stocks/{code}"):
                 page.goto(base_url.rstrip("/") + path, wait_until="domcontentloaded")
-                page.locator(".chart-stock-legend" if path != "/" else "#scanner-search-input").wait_for(state="visible")
+                page.locator(".chart-stock-legend" if path != "/" else "#scanner-search-input").wait_for(state="attached")
                 for width in (1440, 800, 727, 390, 319, 1440):
                     entering_sheet = page.viewport_size["width"] > 900 and width <= 900
                     page.set_viewport_size({"width": width, "height": 1000})
@@ -1078,15 +1072,16 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
                         trigger = page.get_by_role("button", name="종목정보" if width <= 900 else "정보 패널 열기", exact=True)
                         if trigger.get_attribute("aria-expanded") != "true":
                             trigger.click()
-                    desktop_rail = path == "/" and width >= 1360
-                    expected = [] if desktop_rail else (([mobile] if width >= 320 else []) if is_mobile else (
-                        [desktop] if width >= 728 else []))
-                    if path != "/":
-                        expected = ([mobile] if width >= 320 else []) if is_mobile else []
-                    adsterra_detail = path != "/" and not is_mobile and width >= 300
+                    expected = ([mobile] if width >= 320 else []) if is_mobile else (
+                        [desktop] if width >= 728 else [])
+                    # ResizeObserver and React commit the selection asynchronously.
+                    page.wait_for_function("""expected => {
+                        const units = [...document.querySelectorAll('ins.kakao_ad_area')].map(el =>
+                            ['data-ad-unit', 'data-ad-width', 'data-ad-height'].map(key => el.getAttribute(key)));
+                        return JSON.stringify(units) === JSON.stringify(expected);
+                    }""", arg=expected)
                     records.append({"path": path, "width": width, "units": expected,
-                                    "adsterra_rail": desktop_rail, "adsterra_detail": adsterra_detail,
-                                    **_observe_ad_layout(page, expected, rail=desktop_rail, detail=adsterra_detail)})
+                                    **_observe_ad_layout(page, expected)})
                 # No-fill reclaims the actual layout space for either device bucket.
                 if page.locator("ins.kakao_ad_area").count():
                     page.evaluate("""() => { const el = document.querySelector('ins.kakao_ad_area');
@@ -1150,8 +1145,6 @@ def verify_site(
         context = browser.new_context(viewport={"width": 1440, "height": 1000})
         context.route("**/kas/static/ba.min.js", lambda route: route.fulfill(
             status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */"))
-        context.route("**/bauval.org/**", lambda route: route.fulfill(
-            status=200, content_type="application/javascript", body="/* Adsterra QA: no network ads */"))
         page = context.new_page()
         page.set_default_timeout(timeout_ms)
         page.on("request", lambda request: requests.append(request.url))

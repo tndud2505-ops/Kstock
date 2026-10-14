@@ -1188,12 +1188,12 @@ class SharedPublicUiContractTest(unittest.TestCase):
         for token in ("범위", "72시간", "7일", "결측", "점수"):
             self.assertIn(token, about_page)
         for token in (
-            "Google 및 제3자 광고 사업자",
+            "제3자 광고 사업자인 카카오 AdFit",
             "개인 맞춤 광고",
             "쿠키",
             "IP 주소",
             "브라우저·기기 식별자",
-            "https://adssettings.google.com/",
+            "https://info.ds.kakao.com/optout.do?lang=ko",
         ):
             self.assertIn(token, privacy_page)
 

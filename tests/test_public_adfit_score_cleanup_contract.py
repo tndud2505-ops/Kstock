@@ -14,69 +14,35 @@ PUBLIC_WEB = ROOT / "public-web"
 class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
     def test_optional_ad_geometry_warns_but_browser_errors_propagate(self) -> None:
         page = Mock()
+        expected = [["DAN-Uv3alcRAev4IbHur", "728", "90"]]
         page.evaluate.return_value = {
-            "usable": 1440, "units": [], "detail": [], "frame": [],
-            "rail": [{"x": 1280, "width": 159.5, "height": 600.5}],
+            "usable": 1440, "units": expected,
+            "frame": [{"x": 356, "width": 728.5, "height": 90.5}],
         }
-        self.assertEqual(_observe_ad_layout(page, [], rail=True, detail=False)["warnings"], [])
-        page.evaluate.return_value["rail"] = []
-        result = _observe_ad_layout(page, [], rail=True, detail=False)
+        self.assertEqual(_observe_ad_layout(page, expected)["warnings"], [])
+        page.evaluate.return_value["frame"] = []
+        result = _observe_ad_layout(page, expected)
         self.assertTrue(result["warnings"])
-        self.assertEqual(result["observed"]["rail"], [])
         page.evaluate.side_effect = RuntimeError("browser disconnected")
         with self.assertRaisesRegex(RuntimeError, "browser disconnected"):
-            _observe_ad_layout(page, [], rail=True, detail=False)
+            _observe_ad_layout(page, expected)
 
-    def test_desktop_banner_uses_the_approved_right_rail_unit(self) -> None:
-        banner = (PUBLIC_WEB / "src" / "app" / "AdsterraBanner.tsx").read_text(encoding="utf-8")
-        layout = (PUBLIC_WEB / "src" / "app" / "AppLayout.tsx").read_text(encoding="utf-8")
-        stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
-
-        for token in (
-            'id: "31574308"',
-            'key: "4c008a283dbf9b9394d7a3307914761b"',
-            'loaderSrc: "https://bauval.org/22/4c008a283dbf9b9394d7a3307914761b"',
-            'width: 160',
-            'height: 600',
-            'sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"',
-            '"(min-width: 1360px)"',
-            "useDesktopAdVisibility",
-        ):
-            self.assertIn(token, banner)
-        self.assertIn("showDesktopAd", layout)
-        ad_route_helper = layout[layout.index("function isAdEligibleRoute") : layout.index("const primaryNavItems")]
-        self.assertNotIn(r"/^\/stocks\/[0-9]{6}$/", ad_route_helper)
-        self.assertIn("@media (min-width: 1360px)", stylesheet)
-        self.assertIn("grid-template-columns: 4.7rem minmax(0, 1fr) 160px;", stylesheet)
-        self.assertNotIn("DAN-NuCEQmwakaAKHv6p", banner)
-        self.assertNotIn("DAN-BSqyibr7MQgFxk0p", banner)
-        self.assertNotIn("public-adfit-banner.is-mobile", stylesheet)
-
-    def test_stock_chart_ad_uses_adsterra_on_desktop_and_adfit_on_mobile(self) -> None:
-        banner = (PUBLIC_WEB / "src/app/DetailAdBanner.tsx").read_text(encoding="utf-8")
-        full_chart = (PUBLIC_WEB / "src/pages/public/PublicStockFullChartView.tsx").read_text(encoding="utf-8")
-        adsterra = (PUBLIC_WEB / "src/app/AdsterraBanner.tsx").read_text(encoding="utf-8")
-        self.assertIn('HORIZONTAL_AD_UNITS[device]', banner)
+    def test_all_ad_placements_use_existing_native_adfit_units(self) -> None:
         devices = (PUBLIC_WEB / "src/app/adFitDevice.ts").read_text(encoding="utf-8")
-        self.assertIn('ADSTERRA_DETAIL_RECTANGLE', banner)
-        self.assertIn('<AdsterraDetailBanner />', banner)
-        for token in (
-            'id: "31644189"',
-            'key: "d98cfb7ed985d3b34d75cf5952772e3e"',
-            'loaderSrc: "https://bauval.org/22/d98cfb7ed985d3b34d75cf5952772e3e"',
-            'width: 300',
-            'height: 250',
-        ):
-            self.assertIn(token, adsterra)
-        self.assertFalse((PUBLIC_WEB / "src/app/AdcashBanner.tsx").exists())
-        self.assertFalse((PUBLIC_WEB / "public/ads/adcash-300x250.html").exists())
-        self.assertNotIn("DAN-fXD8B0aG9OwvB1aY", devices)
-        self.assertIn('data-ad-onfail={callbackName}', banner)
-        self.assertIn('if (device === "desktop" || !fits || !unit.id) return;', banner)
-        self.assertNotIn('DAN-GTqJvgn78A4iTE9E', banner)
-        self.assertIn('className="mobile-chart-bottom-ad"', full_chart)
-        self.assertGreater(full_chart.rindex('<DetailAdBanner'), full_chart.index('id="stock-full-chart-rail-body"'))
-
+        self.assertIn('desktop: { id: "DAN-Uv3alcRAev4IbHur", width: 728, height: 90 }', devices)
+        self.assertIn('"mobile-tablet": { id: "DAN-BSqyibr7MQgFxk0p", width: 320, height: 50 }', devices)
+        for name in ("DetailAdBanner.tsx", "KakaoAdFitInlineBanner.tsx"):
+            banner = (PUBLIC_WEB / "src/app" / name).read_text(encoding="utf-8")
+            self.assertIn("HORIZONTAL_AD_UNITS[device]", banner)
+            self.assertIn("https://t1.kakaocdn.net/kas/static/ba.min.js", banner)
+            self.assertIn("data-ad-onfail={callbackName}", banner)
+        for source in (PUBLIC_WEB / "src").rglob("*.tsx"):
+            content = source.read_text(encoding="utf-8")
+            self.assertNotIn("bauval.org", content, str(source))
+            self.assertNotIn("Adsterra", content, str(source))
+        full_chart = (PUBLIC_WEB / "src/pages/public/PublicStockFullChartView.tsx").read_text(encoding="utf-8")
+        self.assertEqual(full_chart.count("<DetailAdBanner"), 1)
+        self.assertLess(full_chart.index("<DetailAdBanner"), full_chart.index('className={`stock-full-chart-layout'))
 
     def test_scanner_groups_filters_and_integrates_the_score_tab(self) -> None:
         scanner = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")

@@ -10328,19 +10328,6 @@ body.is-table-column-resizing {
   color: var(--muted);
 }
 
-.public-adfit-banner {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.public-adfit-banner.is-empty {
-  display: none;
-  min-height: 0;
-  margin-top: 0;
-}
-
 .public-chart-ad-container {
   position: relative;
   display: flex;
@@ -10397,27 +10384,6 @@ body.is-table-column-resizing {
 @media (max-width: 359px) {
   .public-chart-ad-badge {
     display: none;
-  }
-}
-
-@media (min-width: 1360px) {
-  .public-body.has-adfit-rail {
-    grid-template-columns: 4.7rem minmax(0, 1fr) 160px;
-  }
-
-  .public-body.has-adfit-rail:has(> .public-adfit-banner.is-empty) {
-    grid-template-columns: 4.7rem minmax(0, 1fr);
-  }
-
-  .public-adfit-banner.is-desktop:not(.is-empty) {
-    position: sticky;
-    top: 1rem;
-    display: flex;
-    align-self: start;
-    width: 160px;
-    min-width: 160px;
-    min-height: 600px;
-    margin-top: 1.25rem;
   }
 }
 
