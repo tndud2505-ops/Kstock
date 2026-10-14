@@ -781,6 +781,69 @@ def test_general_builder_rejects_public_snapshot_authority_flag(tmp_path: Path) 
         )
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_factory_composes_strategy_policy_without_granting_live_authority(tmp_path: Path, enabled: bool) -> None:
+    registry = json.loads((Path(execution_factory.ROOT) / "config/strategy_instances.json").read_text(encoding="utf-8"))
+    registry["enabled"] = enabled
+    for instance in registry["instances"]:
+        instance["new_buys"] = True  # Test fixture only; checked-in policy stays disabled.
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/strategy_instances.json").write_text(json.dumps(registry), encoding="utf-8")
+    env = _general_env(tmp_path, live=False)
+    env["KIWOM_STRATEGY_PLANNING_CAPITAL_KRW"] = "100000"
+    session = _QueueSession()
+    client = build_kiwoom_rest_execution_client(environ=env, root=tmp_path, session=session,
+        runtime_commit_hash=COMMIT, host_id=HOST, now=lambda: NOW)
+    assert client.config.live_orders_enabled is False
+    assert client.order_journal.path == tmp_path / "cache/rest_live_orders.sqlite3"
+    if not enabled:
+        assert client._strategy_registry is None
+        assert session.calls == []
+        return
+    assert client._strategy_registry == registry
+    assert client._strategy_planning_capital == 100_000
+    client._capture_account_state = lambda include_history: {
+        "accounts": [ACCOUNT], "overview": {"orderable_cash": 200_000},
+        "holdings": [], "open_orders": [], "history": [],
+    }
+    intents = [KiwoomRestOrderIntent(account_no=ACCOUNT, code=SYMBOL, side="buy",
+        qty=1, price=70_000, hoga="00", order_no="", idempotency_key=f"strategy/{owner}/entry")
+        for owner in ("chart-no-symmetric-v1", "legacy")]
+    authorized = [client._authorize_order(intent) for intent in intents]
+    for index, intent in enumerate(intents):
+        payload = {name: getattr(intent, name) for name in (
+            "account_no", "code", "side", "qty", "price", "idempotency_key")}
+        assert authorized[index] is not None
+        payload["authorization_id"] = authorized[index].authorization_id
+        if index == 0:
+            assert client._reserve_order(intent.idempotency_key, payload)
+        else:
+            with pytest.raises(ValueError, match="strategy_owner_conflict"):
+                client._reserve_order(intent.idempotency_key, payload)
+    with sqlite3.connect(client.order_journal.path) as connection:
+        assert connection.execute("SELECT count(*) FROM rest_pilot_order_intents").fetchone()[0] == 1
+    assert session.calls == []
+
+
+@pytest.mark.parametrize("override", [
+    {"enabled": "false"}, {"account_authority": "other_account"},
+    {"allocation_split": [0.5, 0.5]}, {"planning_capital_default_krw": 0},
+    {"instances": [{"id": "unknown", "new_buys": True}]},
+])
+def test_factory_rejects_invalid_enabled_strategy_authority(tmp_path: Path, override: dict) -> None:
+    registry = json.loads((Path(execution_factory.ROOT) / "config/strategy_instances.json").read_text(encoding="utf-8"))
+    registry.update(enabled=True)
+    registry.update(override)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/strategy_instances.json").write_text(json.dumps(registry), encoding="utf-8")
+    session = _QueueSession()
+    with pytest.raises(ValueError):
+        build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False),
+            root=tmp_path, session=session, host_id=HOST, now=lambda: NOW)
+    assert not (tmp_path / "cache/rest_live_orders.sqlite3").exists()
+    assert session.calls == []
+
+
 def test_general_live_path_accepts_engine_sized_buy_after_final_account_recheck(tmp_path: Path) -> None:
     session = _QueueSession(
         _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),

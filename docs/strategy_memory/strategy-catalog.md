@@ -8,8 +8,8 @@ available only after broker synchronization; preserve the shared account ceiling
 and loss/data-readiness brakes. Existing holdings remain legacy-owned. Current
 code connects both strategies through the existing engine only in an isolated
 synthetic paper account. Separate worker containers and one paper executor are
-defined in `deploy/strategy-paper`; the production registry/factory remain
-unconnected. This is not an activated second strategy. The paper adapter enters
+defined in `deploy/strategy-paper`; the production registry remains disabled
+and the decision cycle is unconnected. This is not an activated second strategy. The paper adapter enters
 in the first four minutes of the shared risk window, so it is not the earlier
 next-open backtest. See [integration and remaining limits](../strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
 This supersedes the earlier separate-account review request below, not the
@@ -19,7 +19,10 @@ October14 evening software preparation adds optional general-adapter composition
 for atomic strategy reservations in the existing canonical journal and a final
 shared-cap/ownership recheck. Credential-free adapter tests cover reservation
 rollback and a changed holding/capital snapshot before transport. Production
-factory composition is still absent; the registry remains disabled. Definitive
+factory composition now reads the existing registry and shared planning-capital
+setting. Disabled/missing policy keeps the legacy path; enabled policy validates
+shared-account authority and known strategy instances without granting live-order
+permission. The checked-in registry remains disabled. Definitive
 pre-transport failures now have a no-replay `NOT_SENT` journal outcome, while
 ambiguous transport stays unresolved. This is not live two-strategy deployment.
 The next preparation slice adds strategy-scoped sell/cancel identities and
@@ -39,7 +42,7 @@ remain unconnected. Account resync now preserves a cached
 chart partial session without inferring target_1 from quantity reduction or
 candidate flags. Missing chart entry age remains unknown; an observed flat
 snapshot clears the previous position's state. Broker-confirmed reconstruction,
-unobserved same-symbol round trips and production worker/adapter composition
+unobserved same-symbol round trips and production worker/cycle composition
 and activation remain unfinished.
 The subsequent recovery slice persists the SELL's scenario and position entry
 identity and records positive strictly matched broker fill evidence in the
@@ -53,7 +56,7 @@ observation timestamp. Unknown first-fill dates still prevent next-session
 break-even promotion; prior-cycle and identity-incomplete orders are not restored.
 Journal ownership projection now survives a disabled or absent strategy registry,
 so a lost position cache preserves chart identity and unknown entry/partial state.
-Admission and production worker composition remain separate and unfinished.
+Admission and production worker composition remain separate; the latter is unfinished.
 An absent registry cannot authorize chart-key orders or legacy actions against
 chart-owned symbols. The same guard runs before authorization, inside journal
 reservation and again immediately before transport; ordinary no-ledger legacy

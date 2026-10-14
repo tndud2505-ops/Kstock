@@ -1327,8 +1327,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         self.symbol_allowlist_source_commit = _text(symbol_allowlist_source_commit)
         self.durable_buy_brake_path = Path(durable_buy_brake_path)
         self.project_root = Path(project_root).resolve()
-        # Explicit composition only; production does not load/enable the prototype
-        # registry until decision, exit and holdings ownership paths are wired.
+        # Admission policy is distinct from live-order authority and persisted ownership.
         self._strategy_registry = (
             json.loads(json.dumps(strategy_registry)) if strategy_registry is not None else None
         )
@@ -2183,6 +2182,40 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             self._pending_authorizations.pop(authorization_id, None)
 
 
+def _load_strategy_composition(project_root: Path, env: Mapping[str, str]) -> tuple[dict[str, Any] | None, float]:
+    path = project_root / "config/strategy_instances.json"
+    try:
+        registry = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, 50_000_000
+    if not isinstance(registry, dict) or type(registry.get("enabled")) is not bool:
+        raise ValueError("strategy registry requires an explicit boolean enabled flag")
+    if not registry["enabled"]:
+        return None, 50_000_000
+    if (registry.get("account_authority") != "existing_single_trading_api"
+        or registry.get("allocation_split") is not None):
+        raise ValueError("strategy registry must use the existing shared account without allocation split")
+    capital_source = "KIWOM_STRATEGY_PLANNING_CAPITAL_KRW"
+    if registry.get("planning_capital_source", capital_source) != capital_source:
+        raise ValueError("strategy registry must use the existing planning capital source")
+    instances = registry.get("instances")
+    if not isinstance(instances, list) or not instances:
+        raise ValueError("strategy registry requires instances")
+    seen = set()
+    for instance in instances:
+        if (not isinstance(instance, dict)
+            or instance.get("id") not in strategy_instance_ledger.STRATEGIES
+            or instance["id"] in seen or type(instance.get("new_buys")) is not bool):
+            raise ValueError("invalid or duplicate strategy instance authority")
+        seen.add(instance["id"])
+    capital = strategy_instance_ledger.number(
+        env.get(capital_source) or registry.get("planning_capital_default_krw", 50_000_000)
+    )
+    if capital <= 0:
+        raise ValueError("strategy planning capital must be positive")
+    return registry, capital
+
+
 def build_kiwoom_rest_execution_client(
     *,
     environ: Mapping[str, str] | None = None,
@@ -2219,6 +2252,10 @@ def build_kiwoom_rest_execution_client(
 
     config = KiwoomRestExecutionConfig.from_env(env)
     execution_mode = config.execution_mode
+    strategy_registry, strategy_capital = (
+        _load_strategy_composition(project_root, env) if execution_mode == "general"
+        else (None, 50_000_000)
+    )
     account_no = _normalize_account(env.get("KIWOOM_REST_TRADING_ACCOUNT_NO"))
     configured_host = _text(env.get("KIWOOM_REST_TRADING_HOST_ID"))
     actual_host = _text(host_id or socket.gethostname())
@@ -2370,6 +2407,8 @@ def build_kiwoom_rest_execution_client(
             symbol_allowlist_source_commit=allowlist_source_commit,
             durable_buy_brake_path=durable_buy_brake_path,
             project_root=project_root,
+            strategy_registry=strategy_registry,
+            strategy_planning_capital=strategy_capital,
             market_data_client=market_data_client,
             now=now,
             runtime_lock=runtime_lock,

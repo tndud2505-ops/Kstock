@@ -53,8 +53,9 @@ fixture cap is not an operating strategy allocation. Legacy worker input is a
 representative frozen candidate, chart worker input is a frozen non-symmetric
 signal; these workers do not run the complete production selection pipeline.
 
-Live same-account arbitration remains unconnected. The production factory and
-checked-in strategy registry stay disabled for the new strategy. Broker pending
+The production factory can compose the existing registry and planning-capital
+setting into the general adapter, but the checked-in registry remains disabled
+and the operating decision cycle is unconnected. Broker pending
 order/cancel reconciliation, unknown-submit recovery, real quote ingestion and
 operational activation have not been established by this rehearsal.
 

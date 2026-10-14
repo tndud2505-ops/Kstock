@@ -6,8 +6,9 @@ Local code now records definitely pre-transport failures as `NOT_SENT` in the
 existing journal while retaining replay keys. Post-transport ambiguity remains
 unresolved; pilot single-use arms remain consumed. An explicitly composed general
 adapter can reserve shared cash/symbol ownership atomically with the canonical
-journal and recheck it before transport. The production factory does not yet
-compose that option and the registry remains disabled. Scoped SELL/cancel paths
+journal and recheck it before transport. The production factory now reads the
+existing registry and planning-capital setting; the registry remains disabled,
+so this does not enable a second strategy or change live authority. Scoped SELL/cancel paths
 now preserve strategy identity; distinct later cancellation attempts can recover
 after a definite NOT_SENT result. The optional adapter projects account-checked
 ownership from the existing journal into holdings after restart, with conflicting
