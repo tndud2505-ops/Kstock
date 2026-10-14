@@ -8178,8 +8178,13 @@ class WebShellService:
         latest_buy_orders = _latest_engine_buy_orders_by_code(_strategy_context_order_rows(self.order_store))
         candidate_strategy = _candidate_strategy_by_code(state.get("candidate_snapshot"))
         enriched_holdings: list[dict[str, Any]] = []
+        synchronized_account_no = str(getattr(live_account_service, "account_no", None) or resolved_account_no or "").strip()
         for row in holdings:
             enriched = dict(row)
+            if synchronized_account_no:
+                if enriched.get("account_no") and enriched["account_no"] != synchronized_account_no:
+                    raise ValueError("holding account does not match synchronized account")
+                enriched["account_no"] = synchronized_account_no
             code = _normalize_symbol_code(enriched.get("code"))
             if not code:
                 enriched_holdings.append(enriched)
@@ -8247,6 +8252,10 @@ class WebShellService:
 
         holdings = enriched_holdings
         synced_positions = self.position_service.replace_positions_from_account(holdings)
+        partial_restored = self.position_service.apply_confirmed_chart_partials(
+            _strategy_context_order_rows(self.order_store), account_no=synchronized_account_no)
+        if partial_restored:
+            synced_positions = self.position_service.list_positions()
         for row in holdings:
             code = str(row.get("code") or "").upper()
             if not code:

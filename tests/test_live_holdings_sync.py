@@ -1,6 +1,7 @@
 ﻿import unittest
 import threading
 import tempfile
+from unittest import mock
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
@@ -111,6 +112,89 @@ class _HoldingOnlyAccountService:
 
 
 class LiveHoldingsSyncTests(unittest.TestCase):
+    def test_chart_partial_restore_uses_broker_fill_and_exact_position_cycle(self) -> None:
+        account = "0000009999"
+        opened = "2026-10-14T09:01:00+09:00"
+        pending = {"account_no": account, "order_date": "20261014", "order_no": "12345",
+                   "code": "005930", "action": "SELL", "engine_id": CHART,
+                   "scenario_id": "entry-cycle", "position_opened_at": opened,
+                   "reason": "target_1", "broker_mode": "real", "status": "SUBMITTED",
+                   "qty": 5, "order_qty": 5, "fill_pending": True}
+        with tempfile.TemporaryDirectory() as directory:
+            store = PositionStore(Path(directory) / "positions.json")
+            positions = PositionService(store)
+            orders = OrderStore(Path(directory) / "orders.json")
+            base = {"code": "005930", "account_no": account, "engine_id": CHART,
+                    "scenario_id": "entry-cycle", "opened_at": opened,
+                    "qty": 8, "avg_price": 1000, "stop_loss": 900, "partial_taken": False}
+            store.save({"positions": {"005930": base}})
+            orders.add(pending)
+            self.assertEqual(positions.apply_confirmed_chart_partials(orders.list_all(), account_no=account), [])
+            fill = {**pending, "source": "ka10076", "order_status": "PARTIAL",
+                    "filled_qty_total": 2, "remaining_qty": 3, "fill_price": 1125}
+            with mock.patch("domains.execution.order_store_infra._now_iso", return_value="2026-10-14T10:00:00+09:00"):
+                confirmed = orders.apply_order_history([fill])[0]
+            self.assertEqual(confirmed["broker_confirmed_filled_qty"], 2)
+            for changes in ({"account_no": "0000008888"}, {"engine_id": LEGACY},
+                            {"scenario_id": "old-cycle"}, {"position_opened_at": "2026-10-13T09:01:00+09:00"},
+                            {"reason": "stop_loss"}, {"broker_confirmed_filled_qty": 0},
+                            {"broker_fill_observed_at": ""}):
+                with self.subTest(changes=changes):
+                    self.assertEqual(positions.apply_confirmed_chart_partials(
+                        [{**confirmed, **changes}], account_no=account), [])
+            self.assertEqual(positions.apply_confirmed_chart_partials([confirmed], account_no=account), ["005930"])
+            pos = positions.get_position("005930")
+            self.assertTrue(pos["partial_taken"])
+            self.assertEqual(pos["stop_loss"], 900)
+            self.assertNotIn("chart_partial_session", pos)
+            self.assertEqual(positions.apply_confirmed_chart_partials([confirmed], account_no=account), [])
+            with mock.patch("domains.execution.order_store_infra._now_iso", return_value="2026-10-14T10:02:00+09:00"):
+                terminal = orders.apply_order_history([{**fill, "filled_qty_total": 5, "remaining_qty": 0,
+                                                       "order_status": "FILLED"}])[0]
+            self.assertEqual(terminal["broker_fill_observed_at"], confirmed["broker_fill_observed_at"])
+            self.assertEqual(terminal["broker_confirmed_filled_qty"], 5)
+            store.save({"positions": {"005930": {**base, "opened_at": "2026-10-14T11:00:00+09:00"}}})
+            self.assertEqual(positions.apply_confirmed_chart_partials([terminal], account_no=account), [])
+            with self.assertRaisesRegex(ValueError, "account conflict"):
+                positions.replace_positions_from_account([{**base, "account_no": "0000008888"}])
+            unbound = {k: v for k, v in base.items() if k != "account_no"}
+            store.save({"positions": {"005930": unbound}})
+            positions.replace_positions_from_account([base])
+            self.assertNotIn("account_no", positions.get_position("005930"))
+            self.assertEqual(positions.apply_confirmed_chart_partials([confirmed], account_no=account), [])
+
+    def test_live_sync_applies_confirmed_chart_partial_without_inventing_fill_date(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = PositionStore(Path(directory) / "positions.json")
+            positions = PositionService(store)
+            opened = "2026-10-14T09:01:00+09:00"
+            store.save({"positions": {"005930": {"code": "005930", "qty": 10, "avg_price": 1000,
+                "stop_loss": 900, "engine_id": CHART, "scenario_id": "entry", "opened_at": opened,
+                "account_no": "0000009999"}}})
+            orders = OrderStore(Path(directory) / "orders.json")
+            pending = {"account_no": "0000009999", "order_date": "20261014", "order_no": "12345",
+                "code": "005930", "action": "SELL", "engine_id": CHART, "scenario_id": "entry",
+                "position_opened_at": opened, "reason": "target_1", "broker_mode": "real",
+                "status": "SUBMITTED", "qty": 5, "order_qty": 5, "fill_pending": True}
+            orders.add(pending)
+            class Account(_HoldingOnlyAccountService):
+                holdings = [{"code": "005930", "qty": 5, "avg_price": 1000, "current_price": 1100}]
+                def get_recent_order_history(self, order_date=None):
+                    return [{**pending, "source": "ka10076", "order_status": "FILLED",
+                             "filled_qty_total": 5, "remaining_qty": 0, "fill_price": 1125}]
+            service = object.__new__(WebShellService)
+            service.client = object()
+            service.position_service, service.order_store = positions, orders
+            service._load_account_credentials = lambda: ("9999", "", "runtime")
+            service._cached_account_payload = lambda: {"resolved_account_no": "0000009999"}
+            service._save_state_patch = lambda **kwargs: None
+            service.state_store = type("State", (), {"load": lambda self: {}})()
+            with mock.patch.object(_WEB_SHELL_SERVICE_MODULE, "AccountService", Account):
+                result = service._sync_positions_from_live_account()
+            self.assertTrue(result["ok"], result)
+            self.assertTrue(positions.get_position("005930")["partial_taken"])
+            self.assertNotIn("chart_partial_session", positions.get_position("005930"))
+
     def test_chart_sync_preserves_confirmed_partial_but_does_not_infer_it(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             store = PositionStore(Path(temp_dir) / "positions.json")

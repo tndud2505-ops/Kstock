@@ -970,6 +970,13 @@ class OrderStore:
 
         if payload.get("metadata") is not None:
             row["sync_metadata"] = payload.get("metadata")
+        if strict_broker_identity and not is_cancel_confirmation and incoming_filled_qty > 0:
+            # This is when positive broker fill evidence was observed, not an
+            # exchange fill timestamp. Quantity-only holdings recovery cannot
+            # create this evidence.
+            row["broker_fill_observed_at"] = row.get("broker_fill_observed_at") or _now_iso()
+            row["broker_confirmed_filled_qty"] = max(
+                int(row.get("broker_confirmed_filled_qty") or 0), incoming_filled_qty)
         if row["status"] == "FILLED":
             row["filled_at"] = row.get("filled_at") or _now_iso()
         normalized_terminal_evidence_source = str(terminal_evidence_source or "").strip()

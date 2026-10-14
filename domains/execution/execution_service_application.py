@@ -786,6 +786,7 @@ class ExecutionService:
             for key in (
                 "engine_id",
                 "scenario_id",
+                "position_opened_at",
                 "strategy_scope",
                 "group_key",
                 "stop_loss",
@@ -1725,7 +1726,9 @@ class ExecutionService:
             atr=getattr(candidate, "atr", None),
             trade_setup=getattr(candidate, "trade_setup", None),
             **({"engine_id": self.strategy_instance_id, "scenario_id": getattr(candidate, "scenario_id", ""),
-                "strategy_scope": "shortterm"} if self.strategy_instance_id else {}),
+                "strategy_scope": "shortterm",
+                "account_no": order.metadata.get("account_no") if isinstance(order.metadata, dict) else None}
+               if self.strategy_instance_id else {}),
         )
         self._record_order(
             action="BUY",
@@ -2019,6 +2022,8 @@ class ExecutionService:
             )
             return
         sell_context = {
+            "scenario_id": pos.get("scenario_id"),
+            "position_opened_at": pos.get("opened_at"),
             "position_avg_price": avg_price,
             "cost_basis_price": avg_price,
             "observed_holding_sessions": int(pos.get("observed_holding_sessions") or 1),

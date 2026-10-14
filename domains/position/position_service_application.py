@@ -66,6 +66,7 @@ class PositionService:
         strategy_scope: str | None = None,
         engine_id: str | None = None,
         scenario_id: str | None = None,
+        account_no: str | None = None,
         target_weight_pct: float | None = None,
     ) -> None:
         db = self._store.load()
@@ -74,6 +75,8 @@ class PositionService:
         now = datetime.now(_KST).isoformat(timespec="seconds")
         if key in positions:
             prev = positions[key]
+            if engine_id == CHART and account_no and prev.get("account_no") and prev["account_no"] != account_no:
+                raise ValueError(f"position account conflict: {key}")
             prev_qty = int(prev.get("qty", 0))
             prev_avg = float(prev.get("avg_price", 0.0))
             new_qty = prev_qty + int(qty)
@@ -142,6 +145,8 @@ class PositionService:
                 "last_observed_session_date": now[:10],
                 "target_1_status": "below_target" if target_1 is not None else "missing_target",
             }
+            if engine_id == CHART and account_no:
+                positions[key]["account_no"] = str(account_no)
         self._store.save(db)
 
     @_serialized_mutation
@@ -309,6 +314,9 @@ class PositionService:
             if prior_owner and incoming_owner and prior_owner != incoming_owner:
                 raise ValueError(f"position strategy owner conflict: {code}")
             chart_owned = (prior_owner or incoming_owner) == CHART
+            account_no = str(row.get("account_no") or prev.get("account_no") or "")
+            if chart_owned and prev.get("account_no") and account_no != prev["account_no"]:
+                raise ValueError(f"position account conflict: {code}")
             peak_qty = int(prev.get("peak_qty") or qty)
             avg_price = float(row.get("avg_price") or prev.get("avg_price") or 0.0)
             current_price = row.get("current_price")
@@ -363,6 +371,11 @@ class PositionService:
             # snapshot or candidate context. Keep it across ordinary resyncs.
             if chart_owned and prev.get("chart_partial_session"):
                 synced[code]["chart_partial_session"] = prev["chart_partial_session"]
+            # A pre-existing unbound cache is not proof of this account's entry
+            # cycle. Only a new position snapshot or already-bound cache may
+            # retain the synchronized account identity.
+            if chart_owned and account_no and (not prev or prev.get("account_no")):
+                synced[code]["account_no"] = account_no
             for key in (
                 "partial_fill_below_minimum_notional",
                 "partial_fill_cleanup_required",
@@ -391,6 +404,55 @@ class PositionService:
         db["positions"] = synced
         self._store.save(db)
         return list(synced.values())
+
+    @_serialized_mutation
+    def apply_confirmed_chart_partials(self, orders: list[dict[str, Any]], *, account_no: str) -> list[str]:
+        """Restore target_1 completion for the exact account and position cycle.
+
+        Broker observation time cannot establish the first fill session, so this
+        path never invents chart_partial_session or promotes the stop.
+        """
+        account_no = str(account_no or "").strip()
+        if not account_no.isdigit() or len(account_no) < 8:
+            return []
+        db = self._store.load()
+        positions = db.setdefault("positions", {})
+        updated = []
+        for order in orders:
+            code = str(order.get("code") or "").upper().strip()
+            pos = positions.get(code)
+            if (not pos or pos.get("engine_id") != CHART or pos.get("partial_taken")
+                    or pos.get("account_no") != account_no
+                    or order.get("account_no") != account_no
+                    or order.get("engine_id") != CHART
+                    or str(order.get("broker_mode") or "").lower() != "real"
+                    or str(order.get("action") or "").upper() != "SELL"
+                    or str(order.get("reason") or "").lower().replace("_", "") != "target1"
+                    or not pos.get("scenario_id") or order.get("scenario_id") != pos["scenario_id"]
+                    or not pos.get("opened_at") or order.get("position_opened_at") != pos["opened_at"]
+                    or str(order.get("normalized_status") or order.get("status") or "").upper()
+                    not in {"PARTIAL", "FILLED", "CANCELLED", "CANCELED", "EXPIRED"}):
+                continue
+            try:
+                opened = datetime.fromisoformat(pos["opened_at"])
+                observed = datetime.fromisoformat(order["broker_fill_observed_at"])
+                quantities = [float(order[key]) for key in
+                              ("broker_confirmed_filled_qty", "filled_qty", "order_qty")]
+                if (opened.utcoffset() is None or observed.utcoffset() is None or observed < opened
+                        or not all(v.is_integer() for v in quantities)
+                        or not 0 < quantities[0] <= quantities[1] <= quantities[2]
+                        or not str(order.get("order_no") or "").isdigit()
+                        or int(order["order_no"]) <= 0 or not order.get("order_date")):
+                    continue
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            pos["partial_taken"] = True
+            pos["target_1_status"] = "reached_partial"
+            pos["updated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
+            updated.append(code)
+        if updated:
+            self._store.save(db)
+        return updated
 
     @_serialized_mutation
     def merge_strategy_contexts(self, strategy_by_code: dict[str, dict[str, Any]]) -> list[str]:

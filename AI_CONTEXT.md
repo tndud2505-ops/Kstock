@@ -24,6 +24,11 @@ and worker composition and asynchronous broker-fill reconstruction remain
 unfinished. These
 changes have not been deployed. See today's history for validation and runtime
 read-back; do not mistake adapter tests for an operating second strategy.
+Account sync now restores chart target_1 completion only from positive strict
+broker fill evidence matching the account, owner, scenario and position entry.
+New SELL records retain that cycle identity. Observation timestamps are explicitly
+not first-fill dates, so asynchronous partial-session reconstruction remains
+unfinished and unknown dates cannot promote break-even.
 Linux Docker smoke38569644819 passed on sourcec051ba797:159 rehearsal tests,
 14 scan-release checks and three isolated paper containers. Downloaded receipts
 independently match the image/source, report hash, cash/holdings, same-day stop

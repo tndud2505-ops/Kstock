@@ -41,6 +41,16 @@ candidate flags. Missing chart entry age remains unknown; an observed flat
 snapshot clears the previous position's state. Broker-confirmed reconstruction,
 unobserved same-symbol round trips and production worker/adapter composition
 and activation remain unfinished.
+The subsequent recovery slice persists the SELL's scenario and position entry
+identity and records positive strictly matched broker fill evidence in the
+existing OrderStore. Account sync can restore target_1 completion for that exact
+account/owner/position cycle, preventing a second target_1 decision after a
+confirmed partial. Chart account switches reject conflicting cached ownership;
+old unbound caches are not assigned to the currently selected account and cannot
+restore partials.
+It does not derive chart_partial_session from order_date, order_time or the local
+observation timestamp. Unknown first-fill dates still prevent next-session
+break-even promotion; prior-cycle and identity-incomplete orders are not restored.
 
 ## October 12 chart structure redesign — proposed, offline only
 

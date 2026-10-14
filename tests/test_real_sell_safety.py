@@ -212,7 +212,7 @@ class RealSellSafetyTests(unittest.TestCase):
                 positions = PositionService(position_store)
                 positions.upsert_buy(code="000660", name="fixture", group_key="fixture", qty=10,
                                      price=1000, stop_loss=options.get("stop", 950), target_1=1120, target_2=1200,
-                                     engine_id=options.get("owner", CHART))
+                                     engine_id=options.get("owner", CHART), scenario_id="position-cycle")
                 state = position_store.load()
                 state["positions"]["000660"]["sellable_qty"] = options.get("sellable", 4)
                 position_store.save(state)
@@ -246,6 +246,10 @@ class RealSellSafetyTests(unittest.TestCase):
                     self.assertEqual(actions[0]["reason"], "stop_loss" if name == "stop_first" else "chart_20_session_exit")
                     self.assertTrue(actions[0]["fill_pending"])
                     self.assertEqual(actions[0]["cash_delta"], 0)
+                    recorded = orders.list_recent(1)[0]
+                    self.assertEqual(recorded["scenario_id"], "position-cycle")
+                    self.assertEqual(recorded["position_opened_at"], positions.get_position("000660")["opened_at"])
+                    self.assertNotIn("broker_fill_observed_at", recorded)
                 else:
                     submit.assert_not_called()
 
