@@ -24,8 +24,13 @@ October14. The shared dist had been rebuilt by the morning run, so the sealed
 identity check correctly refused upload. Main now binds upload-only retry to
 the original start session, allowing the existing next-session collector to run
 instead of treating the old release as today's work. Same-session integrity and
-uncertain-upload reconciliation guards remain unchanged. Installation of this
-follow-up correction still requires the publisher handoff receipt.
+uncertain-upload reconciliation guards remain unchanged. Public source handoff
+completed at21:09:49 KST from approved main4edabf4fa, installing publisher source
+69c223b4a. Independent read-back verified the actual code/image, unchanged private
+configuration and the other three services. The ordinary scheduler started a new
+post-close collection at21:11:09 KST; publication has not yet been verified.
+Merge3c792358f integrates the exact deployed public lineage without changing the
+main tree. The private engine remains on2ee507f9 and is not a deployed two-track engine.
 
 Today's morning collection completed (1983 source rows, scan07:58 KST), and the
 public site was refreshed at12:58:43 KST after the repair. Publication had been coupled to current
