@@ -76,15 +76,6 @@ class _PaperExecution(ExecutionService):
         self.broker.context = {**kwargs["pos"], "exit_reason": kwargs["reason"]}
         return super()._handle_sell_action(**kwargs)
 
-    def _dynamic_stop_price(self, *, pos, now):
-        if self.strategy_instance_id != ledger.CHART:
-            return super()._dynamic_stop_price(pos=pos, now=now)
-        frame = self.broker.account.frames.get(pos["code"], {})
-        day = now.astimezone(chart.KST).strftime("%Y%m%d")
-        partial = str(pos.get("chart_partial_session") or "")
-        return chart.structural_stop(pos, frame, partial_before_session=bool(partial and partial < day))
-
-
 class PaperStrategyAccount:
     """One isolated account, two existing ExecutionService consumers, zero HTTP."""
     def __init__(self, root: Path, *, initial_cash: float, now):
@@ -122,7 +113,8 @@ class PaperStrategyAccount:
             service = _PaperExecution(position_service=self.positions, risk_service=RiskService(),
                                       broker_client=broker, order_store=self.orders,
                                       state_store=AutoTradeStateStore(self.root / (owner + ".json")),
-                                      strategy_instance_id=owner, clock=lambda: self.now)
+                                      strategy_instance_id=owner, clock=lambda: self.now,
+                                      chart_frame_provider=lambda code, now: self.frames.get(code))
             service.start("paper")
             self.services[owner] = service
 
@@ -256,8 +248,6 @@ class PaperStrategyAccount:
                 if changed is None:
                     continue
                 protected = {k: prior[k] for k in ("qty", "sellable_qty", "avg_price", "engine_id")}
-                if prior.get("engine_id") == ledger.CHART and prior.get("chart_partial_session") == self.now.strftime("%Y%m%d"):
-                    protected["stop_loss"] = prior["stop_loss"]
                 prior.update(changed)
                 prior.update(protected)
                 c.execute("UPDATE paper_holdings SET payload=? WHERE code=?", (json.dumps(prior), code))

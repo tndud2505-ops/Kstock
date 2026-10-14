@@ -29,8 +29,13 @@ submissions still require reconciliation. Existing position ownership cannot be
 silently overwritten. The 20-completed-session exit now runs in the common scoped
 sell loop, after ownership, live-quote/window, pending-order, sellability and
 stop checks. Unknown entry age or missing stop does not imply a time exit;
-submission still awaits fill reconciliation. Structural-stop frames and partial
-fill-session creation remain paper-only. Account resync now preserves a cached
+submission still awaits fill reconciliation. Structural-stop policy now runs in
+the common engine with an optional frame provider: only the latest completed KRX
+session and already-known pivots may raise the stop. Missing, invalid or failed
+frame input preserves the stored stop; confirmed prior-session partials permit
+break-even. Immediate confirmed fills record the KST partial session and preserve
+the same-day stop. Production frame input and asynchronous fill reconstruction
+remain unconnected. Account resync now preserves a cached
 chart partial session without inferring target_1 from quantity reduction or
 candidate flags. Missing chart entry age remains unknown; an observed flat
 snapshot clears the previous position's state. Broker-confirmed reconstruction,

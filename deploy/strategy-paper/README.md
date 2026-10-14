@@ -65,4 +65,9 @@ journal. Run `tests/test_strategy_paper_engine.py`,
 `tests/test_strategy_instance_ledger.py` and
 `tests/test_kiwoom_rest_execution_factory.py` through the existing pytest harness.
 These tests are part of the existing safety lane and do not replace a real
-deployment receipt or establish the unconnected production chart exit policy.
+deployment receipt or establish the unconnected production chart frame input.
+The common engine now owns structural-stop evaluation as well as the 20-session
+exit. The paper adapter only supplies frames and confirmed synthetic fills;
+it no longer overrides stop evaluation or repairs same-day stops afterward.
+Missing/stale/broken frame input retains the stored stop. Actual broker-fill
+session reconstruction remains separate unfinished work.

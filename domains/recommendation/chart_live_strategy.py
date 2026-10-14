@@ -186,6 +186,35 @@ def structural_stop(position, frame, *, partial_before_session):
     return stop
 
 
+def structural_exit_stop(position, frame, now: datetime) -> float | None:
+    """Use only completed-session structure; missing input retains the stop."""
+    stop = position.get("stop_loss")
+    if not positive(stop):
+        return None
+    if now.utcoffset() is None:
+        return float(stop)
+    current = now.astimezone(KST)
+
+    def session(value):
+        if not isinstance(value, str) or not re.fullmatch(r"\d{8}", value):
+            return None
+        try:
+            return datetime.strptime(value, "%Y%m%d").date()
+        except ValueError:
+            return None
+
+    partial_day = session(position.get("chart_partial_session"))
+    prior_partial = bool(position.get("partial_taken") and partial_day
+                         and partial_day < current.date() and positive(position.get("avg_price")))
+    accepted = {}
+    if isinstance(frame, dict) and frame.get("date") == latest_completed_session_date(current):
+        pivot = frame.get("confirmedLow")
+        known = session(pivot.get("knownAt")) if isinstance(pivot, dict) else None
+        if known and known <= session(frame["date"]):
+            accepted = frame
+    return structural_stop(position, accepted, partial_before_session=prior_partial)
+
+
 def completed_holding_sessions(position, now: datetime) -> int | None:
     """Count completed exchange sessions; unknown entry time has no inferred age."""
     from scripts.market_data_lifecycle import parse_closed_dates

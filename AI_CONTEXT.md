@@ -16,8 +16,12 @@ uses the common scoped sell loop after quote/window/pending/sellability/stop
 checks; unknown holding age or missing stop cannot trigger it. Chart account
 resync no longer infers target_1 completion from reduced quantity or candidate
 flags; it preserves the cached confirmed partial session and keeps unknown entry
-age unknown. Broker-fill reconstruction is still unfinished. Worker composition,
-chart structural exits and full live reconciliation remain unfinished. These
+age unknown. Structural exits also use the common engine, accepting only a
+completed-session frame and a confirmed prior-session partial for break-even.
+Missing/broken frame input retains the existing stop. Confirmed immediate fills
+record the KST partial session without lifting that day's stop. Production frame
+and worker composition and asynchronous broker-fill reconstruction remain
+unfinished. These
 changes have not been deployed. See today's history for validation and runtime
 read-back; do not mistake adapter tests for an operating second strategy.
 

@@ -130,6 +130,30 @@ class ChartDecisionTests(unittest.TestCase):
         frame["confirmedLow"] = {"knownAt": "20261013", "price": 1050}
         self.assertEqual(strategy.structural_stop(pos, frame, partial_before_session=True), 1000)
 
+    def test_exit_stop_rejects_stale_future_or_malformed_structure(self):
+        pos = {"stop_loss": 950, "avg_price": 1000, "trade_setup": "chart_breakout",
+               "partial_taken": True, "chart_partial_session": "20261012"}
+        frame = {"date": "20261012", "close": 1100,
+                 "confirmedLow": {"knownAt": "20261012", "price": 1050}}
+        self.assertEqual(strategy.structural_exit_stop(pos, frame, self.now), 1050)
+        for bad in (None, [], {**frame, "date": "20261008"}, {**frame, "date": "20261013"},
+                    {**frame, "confirmedLow": {"knownAt": 20261012, "price": 1050}},
+                    {**frame, "confirmedLow": {"knownAt": "20261013", "price": 1050}},
+                    {**frame, "confirmedLow": {"knownAt": "20260230", "price": 1050}},
+                    {**frame, "confirmedLow": {"knownAt": "20261012", "price": float("nan")}}):
+            with self.subTest(frame=bad):
+                self.assertEqual(strategy.structural_exit_stop(pos, bad, self.now), 1000)
+        for partial in (None, "20261013", "20261014", "20260230"):
+            self.assertEqual(strategy.structural_exit_stop(
+                {**pos, "chart_partial_session": partial}, frame, self.now), 950)
+        self.assertEqual(strategy.structural_exit_stop(
+            {**pos, "partial_taken": False}, frame, self.now), 950)
+        self.assertEqual(strategy.structural_exit_stop(
+            {**pos, "trade_setup": "chart_trend_pullback", "partial_taken": False}, frame, self.now), 1050)
+        self.assertEqual(strategy.structural_exit_stop(
+            {**pos, "stop_loss": 1075}, frame, self.now), 1075)
+        self.assertIsNone(strategy.structural_exit_stop({**pos, "stop_loss": None}, frame, self.now))
+
     @unittest.skipUnless(shutil.which("node"), "Node required for worker integration")
     def test_actual_worker_uses_sealed_chart_and_invalidates_output_on_tamper(self):
         market = self.root / "worker-market"

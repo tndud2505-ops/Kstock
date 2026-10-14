@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -104,10 +105,12 @@ class ExecutionService:
         config: EngineConfig | None = None,
         strategy_instance_id: str | None = None,
         clock: Callable[[], datetime] | None = None,
+        chart_frame_provider: Callable[[str, datetime], dict[str, Any] | None] | None = None,
     ) -> None:
         if strategy_instance_id not in {None, "legacy", "chart-no-symmetric-v1"}:
             raise ValueError("unknown strategy instance")
         self._clock = clock or (lambda: datetime.now(_KST))
+        self._chart_frame_provider = chart_frame_provider
         self.strategy_instance_id = strategy_instance_id
         self.position_service = position_service
         self.risk_service = risk_service
@@ -881,6 +884,17 @@ class ExecutionService:
         return round(width, 4)
 
     def _dynamic_stop_price(self, *, pos: dict[str, Any], now: datetime | None) -> float | None:
+        if self.strategy_instance_id == strategy_instance_ledger.CHART:
+            current = now or self._clock()
+            frame = None
+            if self._chart_frame_provider:
+                try:
+                    frame = self._chart_frame_provider(str(pos["code"]), current)
+                except Exception as exc:
+                    # Missing structure must not suppress the existing stop.
+                    logging.getLogger(__name__).warning(
+                        "Chart exit frame unavailable (%s); retaining persisted stop", type(exc).__name__)
+            return chart_live_strategy.structural_exit_stop(pos, frame, current)
         stop_candidates: list[float] = []
         stop_loss = pos.get("stop_loss")
         avg_price = float(pos.get("avg_price") or 0.0)
@@ -2155,7 +2169,10 @@ class ExecutionService:
                 actions[-1]["reprice_mode"] = reprice_mode
             return
 
-        sold = self.position_service.reduce_or_close(code=code, qty=qty, price=current_price, reason=reason.upper())
+        sold = self.position_service.reduce_or_close(
+            code=code, qty=qty, price=current_price, reason=reason.upper(),
+            executed_at=decision_at or self._clock(),
+        )
         realized = float((sold or {}).get("realized_pnl", 0.0))
         self._record_order(
             action="SELL",

@@ -87,6 +87,34 @@ class PaperEngineTests(unittest.TestCase):
         self.assertEqual(restarted.positions.get_position("000660")["engine_id"], CHART)
         self.assertEqual(len(restarted.orders.list_recent(100)), 1)
 
+    def test_confirmed_partial_keeps_same_day_stop_then_uses_completed_structure(self):
+        self.account.evaluate(CHART, self.candidate(), 1000, now=self.now, max_order_value=100_000)
+        self.account.monitor({"000660": 1125}, now=self.now)
+        pos = self.account.positions.get_position("000660")
+        self.assertTrue(pos["partial_taken"])
+        self.assertEqual(pos["chart_partial_session"], "20261013")
+        self.assertEqual(pos["stop_loss"], 950)
+        self.account.monitor({"000660": 990}, now=self.now + timedelta(minutes=1))
+        self.assertIsNotNone(self.account.positions.get_position("000660"))
+        self.account.close()
+        restarted = PaperStrategyAccount(self.root, initial_cash=50_000_000, now=self.now)
+        self.addCleanup(restarted.close)
+        frame = {"date": "20261013", "close": 1100,
+                 "confirmedLow": {"knownAt": "20261013", "price": 1050}}
+        result = restarted.monitor({"000660": 1040}, now=self.now + timedelta(days=1),
+                                   frames={"000660": frame})
+        self.assertEqual(result[CHART][0]["reason"], "trailing_stop")
+        self.assertIsNone(restarted.positions.get_position("000660"))
+        self.assertEqual(restarted.report()["fills"][-1]["engine_id"], CHART)
+
+    def test_failed_chart_frame_provider_does_not_suppress_existing_stop(self):
+        self.account.evaluate(CHART, self.candidate(), 1000, now=self.now, max_order_value=100_000)
+        self.account.services[CHART]._chart_frame_provider = mock.Mock(side_effect=OSError("unavailable"))
+        with self.assertLogs("domains.execution.execution_service_application", level="WARNING"):
+            result = self.account.monitor({"000660": 940}, now=self.now)
+        self.assertEqual(result[CHART][0]["reason"], "stop_loss")
+        self.assertIsNone(self.account.positions.get_position("000660"))
+
     def test_sell_keys_preserve_owner_and_distinguish_decisions_and_repricing(self):
         self.account.evaluate(CHART, self.candidate(), 1000, now=self.now, max_order_value=100_000)
         service = self.account.services[CHART]

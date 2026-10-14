@@ -145,7 +145,12 @@ class PositionService:
         self._store.save(db)
 
     @_serialized_mutation
-    def reduce_or_close(self, *, code: str, qty: int, price: float, reason: str) -> dict[str, Any] | None:
+    def reduce_or_close(self, *, code: str, qty: int, price: float, reason: str,
+                        executed_at: datetime | None = None) -> dict[str, Any] | None:
+        filled_at = executed_at or datetime.now(_KST)
+        if filled_at.utcoffset() is None:
+            raise ValueError("confirmed fill requires timezone")
+        filled_at = filled_at.astimezone(_KST)
         db = self._store.load()
         positions = db.setdefault("positions", {})
         pos = positions.get(code.upper())
@@ -164,12 +169,15 @@ class PositionService:
             remaining,
         )
         pos["last_action"] = reason
-        pos["updated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
+        pos["updated_at"] = filled_at.isoformat(timespec="seconds")
         pos["synced_at"] = pos["updated_at"]
         normalized_reason = reason.upper().replace("_", "").replace("-", "")
         if normalized_reason == "TARGET1" and remaining > 0:
             pos["partial_taken"] = True
-            pos["stop_loss"] = max(float(pos.get("stop_loss") or 0.0), avg) if avg > 0 else pos.get("stop_loss")
+            if pos.get("engine_id") == CHART:
+                pos.setdefault("chart_partial_session", filled_at.strftime("%Y%m%d"))
+            else:
+                pos["stop_loss"] = max(float(pos.get("stop_loss") or 0.0), avg) if avg > 0 else pos.get("stop_loss")
         if remaining <= 0:
             pos["status"] = "CLOSED"
             del positions[code.upper()]
