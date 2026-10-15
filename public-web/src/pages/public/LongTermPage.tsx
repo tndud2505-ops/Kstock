@@ -13,12 +13,15 @@ export function LongTermPage() {
   const params = useParams();
   const [searchParams] = useSearchParams();
   const requestedIndustry = String(params.industry || searchParams.get("industry") || "").trim();
-  const industryLabel = requestedIndustry ? formatPublicIndustryLabel(requestedIndustry) : "";
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
   const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
   const scannerQuery = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot });
   const comparison = useMemo(() => projectPublicLongTermIndustries(boardQuery.data, taxonomyQuery.data, scannerQuery.data?.rows),
     [boardQuery.data, taxonomyQuery.data, scannerQuery.data?.rows]);
+  const normalizeKey = (value: string) => value.trim().replace(/[\s\/-]+/g, "_").toLowerCase();
+  const selectedIndustry = comparison.taxonomy.industries?.find(industry =>
+    normalizeKey(industry.group_key || industry.industry) === normalizeKey(requestedIndustry));
+  const industryLabel = requestedIndustry ? selectedIndustry?.industry || formatPublicIndustryLabel(requestedIndustry) : "";
   const isLoading = boardQuery.isLoading || taxonomyQuery.isLoading || scannerQuery.isLoading;
 
   return (

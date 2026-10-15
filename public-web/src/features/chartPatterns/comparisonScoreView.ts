@@ -2,12 +2,12 @@ import type { ChartComparison } from "@shared/types/chartComparison";
 import { comparisonSummary, evidenceState, evidenceContributionSteps, trendContributionSteps } from "./comparisonPresentation";
 
 export function comparisonStateLabel(c?: ChartComparison): string {
-  if (!c || c.status !== "ok" || c.chartScore === null || c.trendScore === null) return "자료 부족 · 미산출";
-  const selected = c.evidence.filter(e => e.selected && e.contribution);
+  if (!c || c.status !== "ok" || c.chartScore === null) return "차트 자료 부족 · 미산출";
+  const selected = c.evidence.filter(e => e.bucket === "pattern" && e.selected && e.contribution);
   if (selected.some(e => e.direction > 0) && selected.some(e => e.direction < 0)) return "상승·하락 근거 함께 관측";
   const strongest = [...selected].sort((a, b) => Math.abs(b.contribution!) - Math.abs(a.contribution!))[0];
   if (strongest) return evidenceState(strongest);
-  const pending = c.evidence.find(e => e.phase === "forming" && e.direction === 0);
+  const pending = c.evidence.find(e => e.bucket === "pattern" && e.phase === "forming" && e.direction === 0);
   if (pending) return "돌파 전 · 방향 미정";
   return "현재 유효한 기여 없음 · 중립";
 }

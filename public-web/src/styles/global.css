@@ -16370,7 +16370,7 @@ a.anomaly-hub-stock-link:hover strong {
     var(--stock-industry-industry-width, 6.5rem)
     var(--stock-industry-market-width, 6.5rem)
     var(--stock-industry-excess-width, 6.5rem);
-  width: var(--stock-industry-grid-width, 30rem);
+  width: calc(var(--stock-industry-grid-width, 30rem) + 1.12rem);
   min-width: 100%;
   gap: 0.28rem;
   align-items: baseline;
@@ -16396,6 +16396,17 @@ a.anomaly-hub-stock-link:hover strong {
   color: var(--text);
   text-align: left;
 }
+
+.stock-full-chart-industry-row > .industry-excess-value {
+  display: flex;
+  justify-content: flex-end;
+}
+.industry-excess-value > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.industry-excess-value > :last-child { flex-shrink: 0; }
 
 .stock-full-chart-industry-row.is-head {
   min-height: 1.52rem;

@@ -19,6 +19,25 @@ const readModels = await compile("../../../../ui-shared/adapters/publicReadModel
 const characteristics = await compile("patternPresentation.ts");
 const overlay = await compile("patternOverlay.ts");
 
+test("chart state remains neutral when only trend prerequisites are unavailable", () => {
+  assert.match(scoreView.comparisonStateLabel({ status: "ok", chartScore: 50, trendScore: null, evidence: [] }), /중립/);
+  assert.match(scoreView.comparisonStateLabel({ status: "ok", chartScore: null, trendScore: null, evidence: [] }), /미산출/);
+});
+
+test("saved trend pivots without guides render their last two anchors without mutating evidence", () => {
+  const points = [0, 1, 2].flatMap(i => [
+    { date: `2026-10-0${i * 2 + 1}`, price: 110 + i * 5, label: "고점" },
+    { date: `2026-10-0${i * 2 + 2}`, price: 100 + i * 5, label: "저점" },
+  ]);
+  for (const kind of ["uptrend", "downtrend"]) {
+    const match = { id: kind, kind, points, guides: [], trace: points, stage: "structure", direction: "up", asOf: "2026-10-06", knownAt: "2026-10-06", eventDate: "2026-10-06" };
+    const before = JSON.stringify(match);
+    const rendered = overlay.observedPatternOverlay(match);
+    assert.deepEqual(rendered.paths.map(p => p.points), [[points[2], points[4]], [points[3], points[5]]]);
+    assert.equal(JSON.stringify(match), before);
+  }
+});
+
 test("box absence reasons survive detail normalization and do not guess legacy nulls", () => {
   for (const [status, label] of [["not_formed", "박스권 미형성"], ["insufficient_data", "자료 부족"], ["unavailable", "확인 불가"], [undefined, "확인 불가"], ["observed", "확인 불가"]]) {
     const detail = readModels.normalizePublicStockDetail({ code: "006730", name: "sample", box_status: status });

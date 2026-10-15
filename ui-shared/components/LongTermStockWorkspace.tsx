@@ -71,7 +71,7 @@ function numberValue(value: number | null | undefined) {
 function normalizeIndustrySelectionKey(value: string | null | undefined) {
   const text = String(value || "").trim();
   if (!text) return "other";
-  const key = text.replace(/[\s-]+/g, "_").toLowerCase();
+  const key = text.replace(/[\s\/-]+/g, "_").toLowerCase();
   return /^unclassified_\d{6}$/.test(key) ? "other" : key;
 }
 
@@ -362,7 +362,7 @@ function buildRelativeFlowProfile(candidate: PublicLongTermCandidate) {
     };
   }
   return {
-    label: "혼조 흐름",
+    label: hasEqualIndustryReturns(candidate) ? "산업과 같은 수준" : "혼조 흐름",
     tone: "mixed" as const,
     score,
     keywords,
@@ -400,6 +400,7 @@ function judgmentPriority(label: string) {
     "확인 더 필요": 4,
     "최근 힘 약화": 4,
     "방향 섞여 있음": 3,
+    "산업과 같은 수준": 3,
     "낙폭·변동성 부담": 2,
     "지금 추격 부담": 2,
     "약한 흐름 지속": 1,
@@ -412,6 +413,7 @@ function judgmentPriority(label: string) {
 
 function judgmentDescription(label: string) {
   const descriptions: Record<string, string> = {
+    "산업과 같은 수준": "공개된 모든 기간의 산업 대비 수익률이 0.00%p입니다. 산업 내 종목이 하나라면 자기 자신과의 비교이므로 상대적 강약을 판단할 수 없습니다.",
     "강한 흐름 유지": "산업도 강하고 종목도 계속 앞서는 흐름",
     "산업보다 강한 편": "선두권은 아니어도 같은 산업 안에서 강함",
     "최근 힘 약화": "산업 흐름보다 최근 1M/5D 힘이 꺾임",
@@ -431,7 +433,15 @@ function judgmentDescription(label: string) {
   return descriptions[label] || "산업 상태와 종목 흐름을 함께 본 판단";
 }
 
+function hasEqualIndustryReturns(candidate: PublicLongTermCandidate) {
+  return COMPARISON_HORIZONS.every(horizon => {
+    const value = numberValue(candidate[horizon.excessKey as ComparisonExcessKey]);
+    return value !== null && Math.abs(value) < 0.005;
+  });
+}
+
 function stockJudgment(candidate: PublicLongTermCandidate, trendLabel: string) {
+  if (hasEqualIndustryReturns(candidate)) return { label: "산업과 같은 수준", tone: "mixed" as const };
   const recentPositive = countPositive([candidate.return_5d_pct, candidate.return_1m_pct]);
   const recentNegative = countNegative([candidate.return_5d_pct, candidate.return_1m_pct]);
   const industryRecentPositive = countPositive([

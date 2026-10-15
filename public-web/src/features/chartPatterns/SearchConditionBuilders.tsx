@@ -132,7 +132,7 @@ export function ScoreRuleBuilder({ value, onChange, onAdd }: { value: NumericSea
     <div className="search-rule-calculation">
       <ThresholdInputs value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
       <PredicateSelect value={value} onChange={(patch) => onChange({ ...value, ...patch })} />
-      {onAdd && <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 최신 공개 점수만 사용합니다. 과거 가격 차트에서 점수 이력을 추정하지 않습니다.`} />}
+      {onAdd && <RuleHelp detail={`${NUMERIC_FIELD_CONFIG[value.field].detail} 화면 반올림 전의 최신 공개 점수로 비교합니다. 과거 가격 차트에서 점수 이력을 추정하지 않습니다.`} />}
     </div>
     <SubmitRule invalid={invalidThreshold(value)} onAdd={onAdd} latest="최신 자료 기준" />
   </>;

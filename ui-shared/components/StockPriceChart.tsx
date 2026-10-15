@@ -541,11 +541,22 @@ export function StockPriceChart({
         const captionVisible = captionMark && captionMark.x >= padding.left && captionMark.x <= width - padding.right
           && captionMark.y >= padding.top && captionMark.y <= chartView.priceBottom;
         if (end && path.endLabel && visible.length && !captionVisible) {
-          const fraction = [.25, .65, .45, .8, .15][pathSlot++ % 5];
-          const first = visible[0], last = visible[visible.length - 1];
-          const anchor = projected.length === 2 ? { x: first.x + (last.x - first.x) * fraction, y: first.y + (last.y - first.y) * fraction }
-            : visible[Math.round((visible.length - 1) * fraction)];
-          addLabel({ ...end, label: path.endLabel, color: path.color }, false, anchor);
+          if (path.lineKey) {
+            // Name an MA at its own visible endpoint, including its price.
+            // Floating mid-curve labels can look attached to a nearby MA.
+            const anchorMark = [...path.points].reverse().find(mark => {
+              const point = project(mark);
+              return point && point.x >= padding.left && point.x <= width - padding.right
+                && point.y >= padding.top && point.y <= chartView.priceBottom;
+            });
+            if (anchorMark) addLabel({ ...anchorMark, label: `${path.endLabel} ${formatNumber(anchorMark.price, 0)}원`, color: path.color }, true);
+          } else {
+            const fraction = [.25, .65, .45, .8, .15][pathSlot++ % 5];
+            const first = visible[0], last = visible[visible.length - 1];
+            const anchor = projected.length === 2 ? { x: first.x + (last.x - first.x) * fraction, y: first.y + (last.y - first.y) * fraction }
+              : visible[Math.round((visible.length - 1) * fraction)];
+            addLabel({ ...end, label: path.endLabel, color: path.color }, false, anchor);
+          }
         }
         return [{ ...path, d: buildPath(projected) }];
       });

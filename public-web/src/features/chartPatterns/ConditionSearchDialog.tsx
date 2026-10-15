@@ -42,7 +42,7 @@ const entryLabel = (entry: Entry) => entry.kind === "event" ? eventRuleLabel(ent
 const validEntry = (entry: Entry) => entry.kind === "event" ? Boolean(parseEventRule(eventRuleToken(entry.value)))
   : entry.kind === "line" || Number.isFinite(entry.value.value) && (entry.value.operator !== "between" || Number.isFinite(entry.value.upper) && entry.value.value <= entry.value.upper!);
 function scoreFieldHelp(field: NumericField, _comparison = false) {
-  return NUMERIC_FIELD_CONFIG[field].detail;
+  return `${NUMERIC_FIELD_CONFIG[field].detail}${isScoreField(field) ? " 조건은 화면 반올림 전 점수로 비교합니다." : ""}`;
 }
 function conditionHelp(entry: Entry, comparison = false) {
   if (entry.kind === "event") return `${eventRuleLabel(entry.value)}. ${eventRuleHelp(entry.value)}`;

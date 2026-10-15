@@ -202,6 +202,10 @@ test("ATR graphic compares the saved Wilder magnitude with the actual gap-aware 
   assert.deepEqual(gap.paths.map(p=>p.endLabel),["60일선","20일선"]);
   assert.notEqual(gap.paths[0].lineKey,gap.paths[1].lineKey);
   assert.equal(gap.measurements[0].label,"20일선 ↔ 60일선 +11.11%");
+  const reverse = build({candles:bars},{...facts,source},analysis,options,new URLSearchParams("rule=ma60_ma20_gap_pct:<=:0")).items[0].overlay;
+  assert.deepEqual(reverse.paths.map(p => [p.lineKey, p.endLabel, p.points.at(-1).price]), [["ma20", "20일선", 100], ["ma60", "60일선", 90]]);
+  assert.equal(reverse.measurements[0].label, "60일선 ↔ 20일선 -10.00%");
+  assert.equal(reverse.measurements[0].lineKey, "ma20");
 });
 
 test("regression diagrams retain signed per-session slope and the correct 19/59 intervals", () => {

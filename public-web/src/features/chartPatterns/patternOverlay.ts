@@ -53,6 +53,14 @@ export function patternEvidence(match: PatternMatch, chart: PublicStockChart | n
 
 export function observedPatternOverlay(match: PatternMatch | null, chart?: PublicStockChart | null): StockChartOverlay | null {
   if (!match) return null;
+  // Scored trend observations can contain pivots without saved guide segments.
+  // Join their last two same-side anchors for display only; never redetect or
+  // extrapolate prices from a separate pattern result.
+  const guides = match.guides.length || !["uptrend", "downtrend"].includes(match.kind) ? match.guides
+    : ["고점", "저점"].flatMap(side => {
+      const points = match.points.filter(point => point.label.includes(side)).slice(-2);
+      return points.length === 2 ? [{ label: side === "고점" ? "저항선" : "지지선", from: points[0], to: points[1] }] : [];
+    });
   return {
     id: match.id,
     color: patternColor(match.kind),
@@ -61,7 +69,7 @@ export function observedPatternOverlay(match: PatternMatch | null, chart?: Publi
     compactMarks: true,
     paths: [
       ...(isStructureKind(match.kind) ? [] : [{ points: match.trace, label: "실제 극점과 관측 종가 연결" }]),
-      ...match.guides.flatMap((guide): StockChartOverlay["paths"] => {
+      ...guides.flatMap((guide): StockChartOverlay["paths"] => {
         const structural = isStructureKind(match.kind);
         const levelRole = match.kind === "support" ? "지지" : "저항";
         const levelCaption = match.comparisonState?.includes("전환 후보") ? `${levelRole} 전환 후보`

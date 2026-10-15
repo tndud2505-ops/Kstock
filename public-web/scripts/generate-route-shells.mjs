@@ -100,14 +100,27 @@ async function readJson(path) {
 
 function normalizeIndustryKey(value) {
   if (typeof value !== "string") return null;
-  const normalized = value.trim().replace(/[\s-]+/g, "_").toLowerCase();
-  return normalized && /^[a-z0-9_]+$/.test(normalized) ? normalized : null;
+  const normalized = value.trim().replace(/[\s\/-]+/g, "_").toLowerCase();
+  // Official Korean industry names are route identities too. Keep filesystem
+  // separators, URL delimiters and traversal out of generated shell paths.
+  return normalized && /^[\p{L}\p{N}_,();·&]+$/u.test(normalized) ? normalized : null;
+}
+
+function publicIndustryRouteKey(row) {
+  const identity = row?.rs_group_key?.trim();
+  if (!identity?.startsWith("industry:") || !identity.slice(9).trim()) return "other";
+  const label = identity.slice(9).trim();
+  // Keep these aliases aligned with verifiedPublicIndustryAlias in the reader.
+  if (/보험/.test(label)) return "insurance";
+  if (/자동차.*(제조업|부품)/.test(label)) return "auto";
+  if (/선박.*건조업/.test(label)) return "shipbuilding";
+  return normalizeIndustryKey(label);
 }
 
 function formatIndustryLabel(value) {
   const normalized = normalizeIndustryKey(value);
   if (!normalized) return "기타/미분류";
-  return INDUSTRY_LABELS[normalized] || normalized.replaceAll("_", " ");
+  return INDUSTRY_LABELS[normalized] || value.trim().replace(/[_-]+/g, " ");
 }
 
 function normalizeLastmod(value) {
@@ -182,7 +195,7 @@ function sitemapXml(entries) {
   const urls = [...uniqueEntries.values()]
     .map(({ route, lastmod }) => [
       "  <url>",
-      `    <loc>${new URL(route, SITE_ORIGIN).href}</loc>`,
+      `    <loc>${escapeHtml(new URL(route, SITE_ORIGIN).href)}</loc>`,
       ...(lastmod ? [`    <lastmod>${lastmod}</lastmod>`] : []),
       "  </url>",
     ].join("\n"))
@@ -250,10 +263,18 @@ async function main() {
     }
   }
 
+  const industryLabels = new Map(taxonomy.industries.map(row => [
+    normalizeIndustryKey(row?.group_key || row?.industry),
+    formatIndustryLabel(row?.industry || row?.group_key || ""),
+  ]));
+  for (const row of scanSnapshot.rows) {
+    const key = publicIndustryRouteKey(row);
+    if (key) industryLabels.set(key, INDUSTRY_LABELS[key] || row.rs_group_key?.slice(9).trim() || formatIndustryLabel(key));
+  }
   const industryKeys = [
     ...new Set(
-      taxonomy.industries
-        .map((row) => normalizeIndustryKey(row?.group_key || row?.industry))
+      [...taxonomy.industries.map((row) => normalizeIndustryKey(row?.group_key || row?.industry)),
+        ...scanSnapshot.rows.map(publicIndustryRouteKey)]
         .filter(Boolean),
     ),
   ].sort();
@@ -350,7 +371,7 @@ async function main() {
   const routeShells = [
     ...FIXED_ROUTES.map((route) => ({ route, robots: "index,follow", metadata: FIXED_ROUTE_METADATA[route] })),
     ...industryKeys.map((industry) => {
-      const label = formatIndustryLabel(industry);
+      const label = industryLabels.get(industry) || formatIndustryLabel(industry);
       return {
         route: `/longterm/${industry}`,
         robots: "index,follow",

@@ -1373,6 +1373,26 @@ rollback must include the public-auth override as well. This public-only handoff
 does not edit or invoke that private rollback workflow. Its own rollback restores
 the previous Compose selection and image together.
 
+### Public display corrections from the October 15 browser review (2026-10-16)
+
+Static route shells cover the official industry identities used by the reader,
+including Korean names, as well as legacy taxonomy keys. Reader links and shell
+generation normalize whitespace, hyphens and slashes to underscores; unknown
+routes still return404. This fixes industry-detail refreshes without a blanket
+SPA fallback.
+
+Chart evidence remains the saved scored evidence: missing up/down-trend guide
+segments connect the last two saved same-side pivots, without recalculation or
+extrapolation. MA overlays label their own visible endpoints with period and
+price. A missing trend score does not invalidate an available chart score.
+All-zero industry-relative periods are described as equal, including the
+single-member limitation; industry-table excess-return units remain visible.
+Score-filter help explicitly distinguishes the raw filter value from display
+rounding. None of these changes alters score formulas or trading behavior.
+
+The Downloads workbook/PDF findings, scoped validation and actual publication
+status are recorded in `docs/daily_history/2026-10-16.md`.
+
 ### Public anomaly reuse must be serveable (2026-09-28)
 
 Before skipping REST anomaly collection, the public pipeline retains all existing

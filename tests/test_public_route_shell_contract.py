@@ -152,6 +152,7 @@ class PublicRouteShellContractTest(unittest.TestCase):
                         "industries": [
                             {"group_key": "steel"},
                             {"group_key": "semicon-equipment"},
+                            {"group_key": "기계/장비"},
                             {"group_key": "steel"},
                             {"group_key": "../escape"},
                             {"group_key": ""},
@@ -166,6 +167,8 @@ class PublicRouteShellContractTest(unittest.TestCase):
                 "total_scanned": 2,
                 "snapshot_is_stale": False,
             }
+            scan_payload["rows"][0]["rs_group_key"] = "industry:경비, 경호 및 탐정업"
+            scan_payload["rows"][1]["rs_group_key"] = "industry:통신 및 방송 장비 제조업"
             (data_dir / "scan-snapshot.json").write_text(json.dumps(scan_payload), encoding="utf-8")
             (data_dir / "longterm-summary.json").write_text(
                 json.dumps({"snapshot_scanned_at": fresh_timestamp, "freshness_status": "fresh"}),
@@ -195,11 +198,15 @@ class PublicRouteShellContractTest(unittest.TestCase):
                 "disclaimer.html",
                 "longterm/steel.html",
                 "longterm/semicon_equipment.html",
+                "longterm/기계_장비.html",
+                "longterm/경비,_경호_및_탐정업.html",
+                "longterm/통신_및_방송_장비_제조업.html",
                 "stocks/005930.html",
                 "stocks/000660.html",
             }
             actual_html = {path.relative_to(dist).as_posix() for path in dist.rglob("*.html")}
             self.assertEqual(actual_html, expected_html)
+            self.assertIn("기계/장비 업종 주식 분석", (dist / "longterm/기계_장비.html").read_text(encoding="utf-8"))
 
             root_shell = (dist / "index.html").read_text(encoding="utf-8")
             self.assertIn('<link rel="canonical" href="https://kstockclock.com/"', root_shell)
@@ -233,8 +240,12 @@ class PublicRouteShellContractTest(unittest.TestCase):
             sitemap = (dist / "sitemap.xml").read_text(encoding="utf-8")
             self.assertIn("<loc>https://kstockclock.com/stocks/005930</loc>", sitemap)
             self.assertIn("<loc>https://kstockclock.com/stocks/000660</loc>", sitemap)
-            self.assertEqual(sitemap.count("<loc>"), 13)
-            self.assertEqual(sitemap.count("<lastmod>"), 13)
+            from urllib.parse import quote
+            for industry in ("경비,_경호_및_탐정업", "통신_및_방송_장비_제조업"):
+                self.assertIn(quote(industry, safe=","), sitemap)
+            self.assertEqual(sitemap.count("<loc>"), len(expected_html) - 1)
+            self.assertEqual(sitemap.count("<lastmod>"), len(expected_html) - 1)
+            self.assertFalse((dist / "longterm" / "unknown.html").exists())
             self.assertEqual((dist / "404.html").read_text(encoding="utf-8"), static_404)
 
             # Exercise the real release CLI with v2 missing-factor data, not just

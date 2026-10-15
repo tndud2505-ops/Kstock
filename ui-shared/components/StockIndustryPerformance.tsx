@@ -93,7 +93,7 @@ export function StockIndustryPerformance({
   const xAt = (index: number) => periods.length <= 1 ? 50 : 20 + index * (240 / (periods.length - 1));
   const yAt = (value: number) => 48 - (value / maxAbs) * 31;
   const industryLabel = formatPublicIndustryLabel(performance.industry_label || performance.group_key);
-  const href = `/longterm/${encodeURIComponent(performance.group_key)}`;
+  const href = `/longterm/${encodeURIComponent(performance.group_key.trim().replace(/[\s\/-]+/g, "_").toLowerCase())}`;
   const unclassifiedIndustry = isUnclassifiedIndustry(performance);
   const tableStyle = {
     "--stock-industry-period-width": `${resizable.widthFor("period")}px`,
@@ -173,7 +173,9 @@ export function StockIndustryPerformance({
             <span className={tone(period.stock_return_pct)} role="cell">{signedPercent(period.stock_return_pct)}</span>
             <span className={tone(period.industry_return_pct)} role="cell">{signedPercent(period.industry_return_pct)}</span>
             <span className={tone(period.market_return_pct)} role="cell">{signedPercent(period.market_return_pct)}</span>
-            <span className={tone(period.excess_return_pct)} role="cell">{signedPercent(period.excess_return_pct, "%p")}</span>
+            <span className={`${tone(period.excess_return_pct)} industry-excess-value`} role="cell" title={signedPercent(period.excess_return_pct, "%p")}>
+              <span>{signedPercent(period.excess_return_pct, "")}</span>{numberValue(period.excess_return_pct) !== null ? <span>%p</span> : null}
+            </span>
           </div>
         ))}
       </div>
