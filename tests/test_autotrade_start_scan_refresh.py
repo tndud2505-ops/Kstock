@@ -6,6 +6,7 @@ import unittest
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2990,6 +2991,148 @@ class AutotradeStartScanRefreshTests(unittest.TestCase):
                 web_shell_service.WebShellService.start_autotrade(service, mode="real", confirm_live=True)
         finally:
             service._engine_start_lock.release()
+
+
+class ChartCycleCompositionTests(unittest.TestCase):
+    """Run the real API cycle with synthetic account/quotes and recording executors."""
+
+    def setUp(self):
+        self.now = datetime(2026, 10, 13, 9, 16, tzinfo=timezone(timedelta(hours=9)))
+        for name, value in (("_now_kst", self.now), ("_now_iso", self.now.isoformat())):
+            patched = patch.object(web_shell_service, name, return_value=value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.calls = []
+        self.service = s = object.__new__(web_shell_service.WebShellService)
+        s.state_store = _MemoryStateStore({"engine_state": "RUNNING", "mode": "real"})
+        s._save_state_patch = lambda **updates: s.state_store.save({**s.state_store.load(), **updates})
+        s.order_store = SimpleNamespace(list_pending=lambda limit: [], realized_pnl_today=lambda: 0)
+        s.position_service = SimpleNamespace(list_positions=lambda: [])
+        s.risk_service = web_shell_service.RiskService()
+        registry = {"enabled": True, "instances": [{"id": web_shell_service.CHART, "new_buys": True}]}
+        s.client = SimpleNamespace(is_connected=lambda: True, _strategy_registry=registry)
+        self.chart_pending = False
+
+        def executor(owner):
+            def buy(**kwargs):
+                self.calls.append((owner, kwargs))
+                pending = owner == web_shell_service.CHART and self.chart_pending
+                return {"ok": not pending, "fill_pending": pending, "qty": 100,
+                        "price": 1000, "code": kwargs["candidate"].code, "cash_delta": -100000}
+            return SimpleNamespace(strategy_instance_id=owner, config=SimpleNamespace(max_new_buys_per_cycle=2),
+                                   evaluate_and_buy=buy, monitor_and_sell=lambda **kw: [],
+                                   _consecutive_stop_loss_count=lambda: 0)
+
+        s.execution_service = executor(None)
+        s._strategy_sell_services = (executor("legacy"), executor(web_shell_service.CHART))
+        s._apply_pending_candidate_weights_at_cycle_boundary = lambda state: (state, {})
+        s._sanitize_candidate_weight_state = lambda state: (state, {})
+        s._runtime_parameter_consumers_current = lambda state: True
+        s._effective_execution_limits = lambda state: {
+            "capital_deployment_profile": "seed_15m_fast", "minimum_order_notional_krw": 0,
+            "max_buy_qty": None, "max_buy_notional": None, "max_new_buys_per_cycle": 2,
+            "execution_mode": "general"}
+        s._buy_window_status = lambda: (True, None)
+        s._cached_account_payload = lambda: {"auth_status": "ready", "orderable_cash": 1000000}
+        s._refresh_account_for_loop = lambda force=False: s._cached_account_payload()
+        s._maybe_sync_positions_from_live_account = lambda force=False: {"ok": True}
+        s._stop_requested_since = lambda stamp: False
+        s._restore_cached_position_strategy_context = lambda snapshot: {"updated": False}
+        self.references = [
+            {"code": "005930", "name": "legacy fixture", "group_key": "chips",
+             "runtime_execution_status": "now", "preflight_ready": True, "runtime_total_score": 70},
+            {"code": "000660", "name": "chart fixture", "group_key": "chips", "preflight_ready": False},
+            {"code": "000270", "name": "second legacy", "group_key": "cars",
+             "runtime_execution_status": "now", "preflight_ready": True, "runtime_total_score": 69}]
+        s._load_candidate_snapshot = lambda **kw: {
+            "built_at": self.now.isoformat(), "scanned_at": self.now.isoformat(),
+            "candidates": self.references}
+        self.quote_sources = {"005930": "live", "000660": "live", "000270": "live"}
+        self.quote_stamp = self.now.isoformat()
+        self.watched_codes = []
+
+        def quotes(**kwargs):
+            self.watched_codes[:] = kwargs["live_price_codes"]
+            s._last_live_quote_batch_metadata = {"quoted_at_by_code": {"000660": self.quote_stamp}}
+            return {"005930": 1000, "000660": 1000, "000270": 1000}, dict(self.quote_sources), []
+
+        s._collect_current_prices = quotes
+        s._record_context_live_prices = lambda **kw: {"tracked_codes": 2}
+        s._context_feed_status = lambda **kw: {"status": "LIVE", "reason": "", "code_count": 2,
+                                              "live_count": 2, "covered_count": 2}
+        s._build_live_group_context = lambda **kw: {}
+        s._paper_cash_balance = lambda: 0
+        s._decorate_candidate_for_runtime = lambda item, **kw: dict(item)
+        s._refresh_scan_during_real_cycle_if_needed = lambda **kw: {"ok": True, "refreshed": False}
+        s._pending_buy_group_count = lambda **kw: 0
+        signal = {"family": "breakout", "event_id": "fixture-event", "kind": "descending_triangle",
+                  "signal_date": "20261012", "known_at": "20261012", "stop": 950,
+                  "boundary": 980, "reference_close": 1000, "targets": [1120, 1200],
+                  "rank": 60, "turnover": 100000000}
+        self.payload = {"heartbeat_at": self.now.isoformat(), "names": {},
+                        "frames": {"000660": {"date": "20261012", "close": 1000, "signals": [signal]}}}
+        loader = patch.object(web_shell_service.chart_live_strategy, "load_signals", return_value=(self.payload, None))
+        self.loader = loader.start()
+        self.addCleanup(loader.stop)
+
+    def test_cycle_routes_both_owners_through_shared_cash_without_changing_legacy_identity(self):
+        result = self.service.run_autotrade_cycle()
+        self.assertEqual([owner for owner, _ in self.calls], [web_shell_service.CHART, None])
+        chart, legacy = [kwargs for _, kwargs in self.calls]
+        self.assertIn("000660", self.watched_codes)
+        self.assertEqual(chart["candidate"].scenario_id, "fixture-event")
+        self.assertEqual(chart["candidate"].total_score, 0)
+        self.assertEqual(chart["top_candidate_score"], 0)
+        self.assertEqual(chart["actionable_candidates_count"], 1)
+        self.assertEqual(legacy["top_candidate_score"], 70)
+        self.assertEqual(legacy["actionable_candidates_count"], 2)
+        self.assertGreater(chart["candidate"].suggested_position_pct, 0)
+        self.assertEqual(chart["account_equity"], 50000000)
+        self.assertEqual(legacy["account_equity"], 50000000)
+        self.assertEqual(legacy["available_cash"], chart["available_cash"] - 100000)
+        self.assertEqual(legacy["strategy_deployed_capital"], 100000)
+        self.assertGreaterEqual(self.loader.call_count, 2)
+        self.assertEqual(self.service._strategy_sell_services[1]._engine_state, "RUNNING")
+        self.assertEqual(len(result["buy_actions"]), 2)
+
+    def test_pending_chart_order_consumes_the_shared_cycle_slot(self):
+        self.chart_pending = True
+        with patch.object(web_shell_service, "_effective_cycle_buy_cap", return_value=1):
+            self.service.run_autotrade_cycle()
+        self.assertEqual([owner for owner, _ in self.calls], [web_shell_service.CHART])
+
+    def test_pause_and_missing_live_quote_or_group_do_not_reach_chart_executor(self):
+        for blocked in ("pause", "quote", "group", "disabled", "stale", "old_quote", "missing_quote"):
+            with self.subTest(blocked=blocked):
+                self.calls.clear()
+                self.service.state_store.save({"engine_state": "RUNNING", "mode": "real",
+                                               "new_buys_paused": blocked == "pause"})
+                self.quote_sources["000660"] = "snapshot" if blocked == "quote" else "live"
+                self.quote_stamp = (None if blocked == "missing_quote" else
+                                    (self.now - timedelta(minutes=3)).isoformat() if blocked == "old_quote"
+                                    else self.now.isoformat())
+                self.references[1]["group_key"] = "" if blocked == "group" else "chips"
+                self.service.client._strategy_registry["instances"][0]["new_buys"] = blocked != "disabled"
+                self.loader.return_value = ({"frames": {}, "names": {}}, "worker heartbeat stale") if blocked == "stale" else (self.payload, None)
+                self.service.run_autotrade_cycle()
+                self.assertNotIn(web_shell_service.CHART, [owner for owner, _ in self.calls])
+
+    def test_quote_budget_preserves_holdings_and_includes_both_rankings(self):
+        legacy = [{"code": f"{100000+i}", "total_score": 99-i} for i in range(50)]
+        chart = [{"code": f"{200000+i}"} for i in range(50)]
+        result = self.service._build_context_live_watch_set(
+            candidates=legacy, strategy_candidates=chart,
+            positions=[{"code": "005930"}], pending_orders=[{"code": "000660"}], limit=8)
+        self.assertEqual(result["codes"][:2], ["005930", "000660"])
+        self.assertEqual(result["count"], 8)
+        self.assertIn("100000", result["codes"])
+        self.assertIn("200000", result["codes"])
+
+    def test_signal_expiring_during_quote_io_cannot_enter_the_buy_route(self):
+        self.loader.side_effect = [(self.payload, None), ({"frames": {}, "names": {}}, "worker heartbeat stale")]
+        result = self.service.run_autotrade_cycle()
+        self.assertNotIn(web_shell_service.CHART, [owner for owner, _ in self.calls])
+        self.assertEqual(result["chart_entry_input_error"], "worker heartbeat stale")
 
 
 if __name__ == "__main__":

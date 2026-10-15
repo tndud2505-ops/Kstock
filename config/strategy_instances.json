@@ -6,7 +6,7 @@
   "planning_capital_default_krw": 50000000,
   "allocation_split": null,
   "additional_deposits": "available_only_after_broker_sync",
-  "implementation_status": "unconnected_prototype",
+  "implementation_status": "source_wired_pending_fill_recovery",
   "budget_policy": "same_existing_limits_shared_account_ceiling",
   "symbol_policy": "exclusive_owner_until_flat_and_reconciled",
   "instances": [

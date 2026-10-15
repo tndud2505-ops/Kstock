@@ -95,6 +95,17 @@ def positive(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
 
 
+def quote_is_fresh(value, now: datetime) -> bool:
+    """Use the existing live-entry quote age bound, without another setting."""
+    from domains.execution.preclose_rerank_contract import DEFAULT_QUOTE_MAX_AGE_SECONDS
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return (stamp.utcoffset() is not None and now.utcoffset() is not None
+                and 0 <= (now - stamp).total_seconds() <= DEFAULT_QUOTE_MAX_AGE_SECONDS)
+    except (ValueError, TypeError):
+        return False
+
+
 def valid_signal(signal, session):
     if not isinstance(signal, dict):
         return False

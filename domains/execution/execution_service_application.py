@@ -1119,6 +1119,30 @@ class ExecutionService:
         is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
             return {"ok": False, "reason": "Autotrade engine is not active."}
+        risk_target = getattr(candidate, "target_1", None)
+        if self.strategy_instance_id == strategy_instance_ledger.CHART:
+            # Recheck chart geometry and the opening window at the execution
+            # boundary, including cycles whose quote/account IO ran too long.
+            prepared, error = chart_live_strategy.entry_candidate(
+                {"chart_signal": getattr(candidate, "chart_signal", None)},
+                current_price, now or self._clock(),
+                entry_start_minute=self.risk_service.config.buy_start_hour * 60
+                + self.risk_service.config.buy_start_minute)
+            if error:
+                return {"ok": False, "reason": error}
+            if self.broker.mode == "real" and not chart_live_strategy.quote_is_fresh(
+                getattr(candidate, "quote_at", None), now or self._clock()
+            ):
+                return {"ok": False, "reason": "chart_live_quote_stale_or_missing"}
+            if any(getattr(candidate, key, None) != prepared[key] for key in
+                   ("stop_loss", "target_1", "target_2", "trade_setup", "scenario_id",
+                    "entry_min", "entry_max", "risk_reward_1")):
+                return {"ok": False, "reason": "chart_candidate_geometry_mismatch"}
+            # Pullback exits follow confirmed structure, not a fixed target.
+            # Its first obstacle still validates entry R/R in the common risk
+            # preflight; it is never persisted as an automatic profit exit.
+            if risk_target is None:
+                risk_target = candidate.chart_signal["targets"][0]
         strategy_capital_values = (
             strategy_planning_capital,
             strategy_deployed_capital,
@@ -1194,6 +1218,10 @@ class ExecutionService:
         if (self.strategy_instance_id and existing_position is not None
             and (existing_position.get("engine_id") or "legacy") != self.strategy_instance_id):
             return {"ok": False, "reason": "strategy_owner_conflict"}
+        if self.strategy_instance_id == strategy_instance_ledger.CHART and existing_position is not None:
+            # The chart policy owns one entry/stop/event until flat. Legacy's
+            # minimum-notional top-up must not replace that position cycle.
+            return {"ok": False, "reason": "Position already exists for this symbol."}
         top_up_context = self._existing_position_top_up_context(
             position=existing_position,
             current_price=float(current_price),
@@ -1264,7 +1292,7 @@ class ExecutionService:
             available_cash=float(available_cash),
             account_equity=float(account_equity or available_cash),
             stop_loss=getattr(candidate, "stop_loss", None),
-            target_1=getattr(candidate, "target_1", None),
+            target_1=risk_target,
             risk_reward_1=getattr(candidate, "risk_reward_1", None),
             suggested_position_pct=getattr(candidate, "suggested_position_pct", None),
             snapshot_age_minutes=snapshot_age_minutes,
@@ -1593,6 +1621,16 @@ class ExecutionService:
             else:
                 key = f"strategy/legacy/buy-{candidate.code}-{int((now or self._clock()).timestamp()*1000000)}"
             broker_submit_kwargs["idempotency_key"] = key
+        if self.strategy_instance_id == strategy_instance_ledger.CHART and self.broker.mode == "real":
+            submit_at = self._clock()
+            if not chart_live_strategy.quote_is_fresh(getattr(candidate, "quote_at", None), submit_at):
+                return {"ok": False, "reason": "chart_live_quote_stale_or_missing"}
+            _, error = chart_live_strategy.entry_candidate(
+                {"chart_signal": candidate.chart_signal}, current_price, submit_at,
+                entry_start_minute=self.risk_service.config.buy_start_hour * 60
+                + self.risk_service.config.buy_start_minute)
+            if error:
+                return {"ok": False, "reason": error}
         order = self.broker.place_buy(
             code=candidate.code,
             qty=qty,

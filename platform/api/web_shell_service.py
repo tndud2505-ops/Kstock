@@ -3564,8 +3564,8 @@ class WebShellService:
         if (execution_service is None and isinstance(registry, dict)
             and registry.get("enabled") is True
             and any(row.get("id") == CHART for row in registry.get("instances", []))):
-            # Keep BUY identity unchanged (including exact preclose keys).
-            # Only the sell monitors are scoped; all account/state owners stay shared.
+            # Keep legacy BUY identity unchanged (including exact preclose keys).
+            # Scoped services share the original account, settings and lifecycle.
             self._strategy_sell_services = tuple(ExecutionService(
                 position_service=self.position_service, risk_service=self.risk_service,
                 broker_client=self.broker_client, order_store=self.order_store,
@@ -3634,6 +3634,89 @@ class WebShellService:
             actions.extend(service.monitor_and_sell(**kwargs))
         return actions
 
+    def _chart_buy_service(self) -> ExecutionService | None:
+        registry = getattr(getattr(self, "client", None), "_strategy_registry", None)
+        if (not isinstance(registry, dict) or registry.get("enabled") is not True
+            or not any(row.get("id") == CHART and row.get("new_buys") is True
+                       for row in registry.get("instances", []))):
+            return None
+        return next((service for service in getattr(self, "_strategy_sell_services", ())
+                     if service.strategy_instance_id == CHART), None)
+
+    def _chart_entry_watch(self, reference_candidates: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str | None]:
+        if self._chart_buy_service() is None:
+            return [], "strategy_disabled"
+        now = _now_kst()
+        config = self.risk_service.config
+        start = config.buy_start_hour * 60 + config.buy_start_minute
+        if not start <= now.hour * 60 + now.minute < start + 4:
+            return [], "chart_opening_window_closed"
+        payload, error = chart_live_strategy.load_signals(
+            now, root=Path(getattr(self.client, "project_root", chart_live_strategy.ROOT)))
+        if error:
+            return [], error
+        references = {row.get("code"): row for row in reference_candidates}
+        rows = chart_live_strategy.watch_candidates(payload)
+        for row in rows:
+            reference = references.get(row["code"], {})
+            row["group_key"] = str(reference.get("group_key") or "").strip()
+            for key in ("market_risk_off_score", "group_breadth_weakness_score", "context_weakening_score"):
+                row[key] = reference.get(key)
+            # Completed-session validity comes from the sealed loader; freshness
+            # here is the actual worker heartbeat, never a fabricated scan time.
+            row["snapshot_scanned_at"] = payload["heartbeat_at"]
+        return rows, None
+
+    def _chart_cycle_entries(self, *, reference_candidates: list[dict[str, Any]],
+                             price_map: dict[str, float], price_sources: dict[str, str],
+                             mode: str, cash_balance: float, account_equity: float,
+                             live_group_context: dict[str, Any] | None = None,
+                             context_brake_enabled: bool = True,
+                             ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None]:
+        # Revalidate the seal/session/heartbeat after potentially slow quote IO.
+        rows, error = self._chart_entry_watch(reference_candidates)
+        accepted, skipped = [], []
+        now = _now_kst()
+        config = self.risk_service.config
+        for row in rows:
+            code = row["code"]
+            price = price_map.get(code)
+            quote_at = (getattr(self, "_last_live_quote_batch_metadata", {}).get("quoted_at_by_code") or {}).get(code)
+            if not row["group_key"] or row["group_key"] in {"UNSET", "unknown"}:
+                candidate, reason = None, "chart_group_mapping_missing"
+            elif mode == "real" and price_sources.get(code) != "live":
+                candidate, reason = None, "Live quote is required for real trading."
+            elif mode == "real" and not chart_live_strategy.quote_is_fresh(quote_at, now):
+                candidate, reason = None, "chart_live_quote_stale_or_missing"
+            else:
+                candidate, reason = chart_live_strategy.entry_candidate(
+                    row, price, now,
+                    entry_start_minute=config.buy_start_hour * 60 + config.buy_start_minute)
+            if candidate is None:
+                skipped.append({"code": code, "engine_id": CHART, "reason": reason})
+                continue
+            profile = self.risk_service.build_capital_profile(
+                account_equity=account_equity, available_cash=cash_balance,
+                current_price=price)
+            candidate["suggested_position_pct"] = 100 * profile.position_pct_cap
+            candidate["price_source"] = price_sources.get(code)
+            candidate["quote_at"] = quote_at
+            # Reuse only existing context brakes/size reductions. Their legacy
+            # score adjustments must not become chart rank or entry geometry.
+            context = self._apply_live_group_overlay({
+                **candidate, "effective_current_price": price,
+                "context_brake_enabled": context_brake_enabled,
+                "trade_setup": {"breakout": "breakout", "reversal": "rebound",
+                                "trend_pullback": "pullback"}[row["chart_signal"]["family"]],
+            }, live_group_context=live_group_context)
+            if self._runtime_execution_status(context) != "now":
+                skipped.append({"code": code, "engine_id": CHART,
+                                "reason": context.get("group_live_block_reason") or "chart_context_brake"})
+                continue
+            candidate["suggested_position_pct"] = context["suggested_position_pct"]
+            accepted.append(candidate)
+        return accepted, skipped, error
+
     def _is_engine_active_state(self, state: str | None) -> bool:
         return str(state or "").upper() in _ACTIVE_ENGINE_STATES
 
@@ -3658,6 +3741,10 @@ class WebShellService:
             self.execution_service.set_engine_state(state)
         else:
             self._save_state_patch(engine_state=str(state or "").upper())
+        for service in getattr(self, "_strategy_sell_services", ()):
+            # One persistent writer; scoped consumers still need the same
+            # in-memory lifecycle for evaluate_and_buy's active-engine check.
+            service._engine_state = str(state or "").upper()
         if updates:
             self._save_state_patch(**updates)
 
@@ -4029,6 +4116,7 @@ class WebShellService:
         candidates: list[dict[str, Any]] | None = None,
         positions: list[dict[str, Any]] | None = None,
         pending_orders: list[dict[str, Any]] | None = None,
+        strategy_candidates: list[dict[str, Any]] | None = None,
         market_proxy_codes: list[str] | tuple[str, ...] | None = None,
         limit: int = _CONTEXT_WATCH_SET_LIMIT,
         per_group_sample: int = _CONTEXT_WATCH_GROUP_SAMPLE,
@@ -4079,8 +4167,14 @@ class WebShellService:
                 str(item.get("code") or ""),
             ),
         )
-        for item in sorted_candidates:
-            add(item.get("code"), "candidate")
+        # Keep incomparable strategy ranks separate. Interleave their watch
+        # lists within the existing cap, after holdings/pending/proxy priority.
+        strategy_rows = list(strategy_candidates or [])
+        for index in range(max(len(sorted_candidates), len(strategy_rows))):
+            if index < len(sorted_candidates):
+                add(sorted_candidates[index].get("code"), "candidate")
+            if index < len(strategy_rows):
+                add(strategy_rows[index].get("code"), "strategy_candidate")
 
         grouped: dict[str, list[dict[str, Any]]] = {}
         for item in sorted_candidates:
@@ -12095,10 +12189,15 @@ class WebShellService:
         if strategy_restore.get("updated"):
             positions_before_cycle = self.position_service.list_positions()
         context_candidates = runtime_candidates
+        chart_watch, chart_entry_error = (
+            ([], "deployment_monitoring_only") if guarded_deploy_monitoring_only
+            else self._chart_entry_watch(raw_candidates)
+        )
         context_watch_set = self._build_context_live_watch_set(
             candidates=context_candidates,
             positions=positions_before_cycle,
             pending_orders=pending_orders_for_cycle,
+            strategy_candidates=chart_watch,
         )
         live_price_codes = list(context_watch_set.get("codes") or [])
         if (
@@ -12130,7 +12229,7 @@ class WebShellService:
             allow_live_prices=bool(live_price_codes) and mode == "real" and self.client.is_connected(),
         )
         live_group_context = self._build_live_group_context(
-            candidates=context_candidates,
+            candidates=context_candidates + chart_watch,
             positions=positions_before_cycle,
             pending_orders=pending_orders_for_cycle,
             watch_set=context_watch_set,
@@ -12229,10 +12328,12 @@ class WebShellService:
                 if strategy_restore.get("updated"):
                     positions_before_cycle = self.position_service.list_positions()
                 context_candidates = runtime_candidates
+                chart_watch, chart_entry_error = self._chart_entry_watch(raw_candidates)
                 context_watch_set = self._build_context_live_watch_set(
                     candidates=context_candidates,
                     positions=positions_before_cycle,
                     pending_orders=pending_orders_for_cycle,
+                    strategy_candidates=chart_watch,
                 )
                 live_price_codes = list(context_watch_set.get("codes") or [])
                 if (
@@ -12264,7 +12365,7 @@ class WebShellService:
                     allow_live_prices=bool(live_price_codes) and mode == "real" and self.client.is_connected(),
                 )
                 live_group_context = self._build_live_group_context(
-                    candidates=context_candidates,
+                    candidates=context_candidates + chart_watch,
                     positions=positions_before_cycle,
                     pending_orders=pending_orders_for_cycle,
                     watch_set=context_watch_set,
@@ -12485,8 +12586,29 @@ class WebShellService:
                     attempted_groups=attempted_preclose_groups,
                 )
             ]
+        chart_entries, chart_skipped = [], []
+        if not guarded_deploy_monitoring_only and not preclose_snapshot_active:
+            chart_entries, chart_skipped, chart_entry_error = self._chart_cycle_entries(
+                reference_candidates=raw_candidates, price_map=price_map,
+                price_sources=price_sources, mode=mode,
+                cash_balance=float(cash_balance), account_equity=float(account_equity),
+                live_group_context=live_group_context, context_brake_enabled=context_brake_enabled)
+        # Chart entries have only the opening four-minute window. Consider them
+        # first there; preserve legacy order/keys and the one shared cycle cap.
+        legacy_actionable_count = len(actionable)
+        legacy_top_score = max((float(item.get("runtime_total_score") or item.get("total_score") or 0)
+                                for item in actionable), default=0.0)
+        buy_routes = []
+        chart_service = self._chart_buy_service()
+        if chart_service is not None:
+            buy_routes.extend((item, chart_service) for item in chart_entries)
+        buy_routes.extend((item, self.execution_service) for item in actionable)
         if stop_requested_before_orders:
+            buy_routes = []
             actionable = []
+        else:
+            actionable = [item for item, _service in buy_routes]
+        candidates.extend(chart_entries)
         preclose_counts = _preclose_readiness_counts(candidates)
         pattern_distribution = _count_by_key(candidates, "pattern_name", default="NONE")
         trade_setup_distribution = _count_by_key(
@@ -12501,8 +12623,8 @@ class WebShellService:
         )
 
         buy_actions: list[dict[str, Any]] = []
-        skipped_buys: list[dict[str, Any]] = []
-        actionable_top_score = max((float(item.get("runtime_total_score") or item.get("total_score") or 0.0) for item in actionable), default=0.0)
+        skipped_buys: list[dict[str, Any]] = list(chart_skipped)
+        actionable_top_score = legacy_top_score
         actionable_market_risk_off_score = max(
             (float(item.get("market_risk_off_score") or 0.0) for item in actionable),
             default=0.0,
@@ -12520,7 +12642,7 @@ class WebShellService:
             available_cash=float(cash_balance),
         )
         market_regime = self.risk_service.assess_market_regime(
-            actionable_candidates_count=len(actionable),
+            actionable_candidates_count=legacy_actionable_count,
             top_candidate_score=actionable_top_score,
             consecutive_stop_losses=self.execution_service._consecutive_stop_loss_count(),
             daily_realized_pnl=self.order_store.realized_pnl_today(),
@@ -12541,6 +12663,17 @@ class WebShellService:
             capital_profile_name=capital_profile.name,
             preclose_snapshot_active=preclose_snapshot_active,
         )
+        chart_cycle_cap = self.risk_service.assess_market_regime(
+            actionable_candidates_count=len(chart_entries), top_candidate_score=0,
+            consecutive_stop_losses=self.execution_service._consecutive_stop_loss_count(),
+            daily_realized_pnl=self.order_store.realized_pnl_today(),
+            daily_loss_limit=capital_profile.daily_loss_limit,
+            capital_deployment_profile=capital_deployment_profile,
+            capital_profile_name=capital_profile.name,
+            market_risk_off_score=actionable_market_risk_off_score,
+            group_breadth_weakness_score=actionable_group_breadth_weakness_score,
+            context_weakening_score=actionable_context_weakening_score,
+        ).max_new_buys_per_cycle if chart_entries else 0
         preclose_remaining_attempts = DEFAULT_MAX_SELECTED
         if preclose_snapshot_active:
             preclose_remaining_attempts = max(
@@ -12579,7 +12712,9 @@ class WebShellService:
         )
         preclose_order_attempt_codes: list[str] = []
         preclose_order_attempt_groups: list[str] = []
-        for item in actionable:
+        reserved_buy_count = 0
+        chart_reserved_buy_count = 0
+        for item, entry_service in buy_routes:
             if cycle_new_buys_paused:
                 skipped_buys.append(
                     {
@@ -12606,6 +12741,10 @@ class WebShellService:
                 continue
             if cycle_buy_cap <= 0:
                 skipped_buys.append({"code": str(item.get("code") or "").upper(), "reason": market_regime.reason})
+                continue
+            if entry_service is chart_service and chart_reserved_buy_count >= chart_cycle_cap:
+                skipped_buys.append({"code": item["code"], "engine_id": CHART,
+                                     "reason": "chart_risk_cycle_limit"})
                 continue
             code = str(item.get("code") or "").upper()
             if mode == "real" and not live_sync_ok_for_trading:
@@ -12654,15 +12793,19 @@ class WebShellService:
                     }
                     save_preclose_rerank_decision(preclose_decision)
                     self._save_state_patch(preclose_rerank=preclose_decision)
-            result = self.execution_service.evaluate_and_buy(
+            result = entry_service.evaluate_and_buy(
                 candidate=self._candidate_namespace(item),
                 available_cash=float(cash_balance),
                 account_equity=float(account_equity),
                 current_price=float(current_price),
                 current_group_count=current_group_count,
-                snapshot_age_minutes=snapshot_age_minutes,
-                actionable_candidates_count=len(actionable),
-                top_candidate_score=actionable_top_score,
+                snapshot_age_minutes=(
+                    _age_minutes(item.get("snapshot_scanned_at"))
+                    if entry_service is chart_service else snapshot_age_minutes
+                ),
+                actionable_candidates_count=(len(chart_entries) if entry_service is chart_service
+                                             else legacy_actionable_count),
+                top_candidate_score=0 if entry_service is chart_service else legacy_top_score,
                 now=_now_kst(),
                 capital_deployment_profile=capital_deployment_profile,
                 minimum_order_notional=minimum_order_notional_krw,
@@ -12711,8 +12854,13 @@ class WebShellService:
                     else None
                 ),
             )
+            if entry_service is chart_service:
+                result["engine_id"] = CHART
             reservation_notional = 0.0
             if bool(result.get("ok")) or bool(result.get("fill_pending")):
+                reserved_buy_count += 1
+                if entry_service is chart_service:
+                    chart_reserved_buy_count += 1
                 reservation_notional = max(
                     0.0,
                     float(result.get("qty") or 0.0)
@@ -12741,8 +12889,6 @@ class WebShellService:
                 buy_actions.append(result)
                 if mode != "real":
                     cash_balance += float(result.get("cash_delta") or 0.0)
-                if len(buy_actions) >= cycle_buy_cap:
-                    break
             else:
                 skipped_buys.append(
                     {
@@ -12751,6 +12897,9 @@ class WebShellService:
                         "blockers": list(result.get("blockers") or []),
                     }
                 )
+
+            if reserved_buy_count >= cycle_buy_cap:
+                break
 
         if not runtime_consumers_ready and not cycle_new_buys_paused:
             cycle_new_buys_paused = True
@@ -12894,6 +13043,7 @@ class WebShellService:
             "engine_state": final_state,
             "candidate_count": len(candidates),
             "actionable_count": len(actionable),
+            "chart_entry_input_error": chart_entry_error,
             **preclose_counts,
             "tracked_codes": len(price_map),
             "live_watch_codes": live_price_codes,

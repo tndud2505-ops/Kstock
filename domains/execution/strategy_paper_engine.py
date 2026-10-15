@@ -227,8 +227,6 @@ class PaperStrategyAccount:
             entry_start_minute=risk.config.buy_start_hour*60+risk.config.buy_start_minute)
         if candidate is None:
             return None, reason
-        if candidate["target_1"] is None:
-            return None, "chart_family_has_no_shared_engine_target_contract"
         with closing(self.journal._connect()) as c:
             cash = self.snapshot(c)["overview"]["orderable_cash"]
         profile = risk.build_capital_profile(account_equity=PLANNING_CAPITAL, available_cash=cash, current_price=price)

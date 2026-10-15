@@ -1,5 +1,23 @@
 # KIWOM AI Context
 
+## October 15 continuation — chart entry cycle prepared, not deployed
+
+The API source now routes sealed chart candidates into the same existing BUY
+cycle. Its bounded quote list interleaves the two rankings after holdings,
+pending orders and market proxies. Chart eligibility is checked again after
+quote IO and at the execution boundary in the existing risk window's first four
+minutes. Chart entries receive first consideration in that short window, then
+legacy candidates retain their existing order and exact order keys. Both routes
+share capital, cash, risk limits and the cycle cap; accepted/unresolved pending
+BUYs also consume a slot. Chart rank never becomes a legacy quality score.
+Known snapshot group mapping, existing context brakes and profile-based sizing
+are required. Chart pullbacks keep no fixed profit target: the first obstacle
+is used only for entry risk/reward, and confirmed structure drives the stop.
+An existing chart holding cannot inherit legacy minimum-notional top-ups or a
+different event's position context. The registry remains disabled; no server or
+live-order controls were changed. Broker first-fill session reconstruction and
+production deployment remain unverified/incomplete.
+
 ## October 15 continuation — decision worker ownership prepared
 
 Scoped SELL-cycle composition is on main at `f9fd9fde5`; decision-worker
@@ -14,16 +32,17 @@ are excluded from the inherited environment. Start failure does not abort
 protective monitoring; sealed source/policy/session/heartbeat checks still admit
 frames, and missing input retains the stored stop. No new service/timer/mount or
 configuration was added. Tests passed109 with31 subtests. This source connection
-is not a deployment: chart entry-cycle composition and exact first-fill session
-recovery remain unfinished; the checked-in registry is still disabled.
+is not a deployment. The subsequent entry-cycle slice is described above;
+exact first-fill session recovery remains unfinished and the registry is disabled.
 
 The user explicitly prioritizes the final engine over public UI corrections.
 Fresh AWS read-back at 10:21 still found both private services on `2ee507f9b`,
 with no strategy registry in the host checkout. At 10:22:45, the cycle count had
 advanced to 94716, last completed cycle 10:22:05 OK, account sync 10:22:31 OK,
 zero pending orders and 48/48 live quotes. This confirms the existing engine,
-not the new strategy. The API still never passes chart decision frames into its
-BUY candidate path. Broker observation/order times also cannot establish first
+not the new strategy. At that inspection the API did not pass chart decision
+frames into its BUY path; the later source connection above is not installed.
+Broker observation/order times also cannot establish first
 execution session; do not manufacture dates to enable holding-age exits or
 next-session stop promotion. No live deployment or activation was performed.
 

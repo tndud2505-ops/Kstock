@@ -16,9 +16,11 @@ journal's `SUBMITTED` is an admission state; `paper_fills` records the actual fa
 fill. It must never be interpreted as a real broker receipt.
 
 The chart adapter uses the shared risk window's first four minutes (currently
-09:15–09:18 KST), not the research backtest's next open. Families without shared
-engine targets remain rejected. Chart structural stops and partial-fill session
-state remain in the paper adapter. The 20-completed-exchange-session exit uses the
+09:15–09:18 KST), not the research backtest's next open. Trend pullbacks validate
+entry reward/risk against the first obstacle but persist no fixed profit target;
+the common engine follows confirmed structure for their stop. Existing chart
+positions reject legacy minimum-notional top-ups, preserving one event's context
+until flat. The 20-completed-exchange-session exit uses the
 common scoped engine's quote/window, pending, sellability and stop guards; the
 paper adapter no longer bypasses those guards with its own time-exit loop.
 The proof does not establish a
@@ -55,7 +57,14 @@ signal; these workers do not run the complete production selection pipeline.
 
 The production factory can compose the existing registry and planning-capital
 setting into the general adapter, but the checked-in registry remains disabled
-and chart entry-cycle composition is unfinished. The operating cycle now
+and exact broker first-fill session reconstruction is unfinished. The API source
+now composes chart entries into its existing BUY cycle after sealed input,
+known group mapping, live quote and structural entry checks. The first four
+minutes of the shared risk window give chart entries first consideration; legacy
+keeps its ordering/keys, and both consume the same cash and cycle limits, including
+pending orders. Chart rank is not substituted for legacy quality. A bounded
+interleaved quote list avoids starving either strategy without another collector.
+This is tested source, not an operating-server deployment. The operating cycle also
 has optional scoped legacy/chart SELL monitors sharing the existing engine's
 stores, runtime settings and lifecycle writer. When composed, the existing API
 also owns the existing Node decision worker using its read-only market mount.

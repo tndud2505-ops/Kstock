@@ -62,6 +62,66 @@ class PaperEngineTests(unittest.TestCase):
         self.assertFalse(blocked_sell.ok)
         self.assertEqual(len(self.account.report()["fills"]), 1)
 
+    def test_chart_pullback_keeps_structural_exit_without_fixed_profit_target(self):
+        row = chart_row("000660")
+        row["chart_signal"]["family"] = "trend_pullback"
+        candidate, reason = self.account.chart_candidate(row, 1000, now=self.now)
+        self.assertIsNone(reason)
+        result = self.account.evaluate(CHART, candidate, 1000, now=self.now, max_order_value=100_000)
+        self.assertTrue(result["ok"], result)
+        position = self.account.positions.get_position("000660")
+        self.assertIsNone(position["target_1"])
+        self.assertIsNone(position["target_2"])
+        qty = position["qty"]
+        # Crossing the entry obstacle is not a fixed-target liquidation.
+        self.account.monitor({"000660": 1200}, now=self.now + timedelta(minutes=1))
+        self.assertEqual(self.account.positions.get_position("000660")["qty"], qty)
+        frame = {"date": "20261013", "close": 1200,
+                 "confirmedLow": {"knownAt": "20261013", "price": 1100}}
+        result = self.account.monitor({"000660": 1090}, now=self.now + timedelta(days=1),
+                                      frames={"000660": frame})
+        self.assertEqual(result[CHART][0]["reason"], "stop_loss")
+        self.assertIsNone(self.account.positions.get_position("000660"))
+        self.assertEqual(self.account.report()["fills"][-1]["price"], 1090)
+
+    def test_chart_execution_rechecks_window_and_geometry_before_broker(self):
+        candidate = self.candidate()
+        late = self.account.evaluate(CHART, candidate, 1000, now=self.now + timedelta(minutes=4))
+        self.assertEqual(late["reason"], "chart_opening_window_closed")
+        candidate.stop_loss = 990
+        changed = self.account.evaluate(CHART, candidate, 1000, now=self.now)
+        self.assertEqual(changed["reason"], "chart_candidate_geometry_mismatch")
+        self.assertEqual(self.account.report()["fills"], [])
+
+    def test_chart_holding_never_inherits_legacy_minimum_notional_top_up(self):
+        candidate = self.candidate()
+        self.assertTrue(self.account.evaluate(CHART, candidate, 1000, now=self.now, max_order_value=100_000)["ok"])
+        prior = self.account.positions.get_position(candidate.code)
+        service = self.account.services[CHART]
+        with mock.patch.object(service, "_existing_position_top_up_context",
+                               side_effect=AssertionError("chart must not enter legacy top-up path")):
+            result = service.evaluate_and_buy(candidate=candidate, current_price=1000,
+                available_cash=3000000, account_equity=PLANNING_CAPITAL,
+                current_group_count=1, minimum_order_notional=300000, now=self.now)
+        self.assertEqual(result["reason"], "Position already exists for this symbol.")
+        self.assertEqual(self.account.positions.get_position(candidate.code), prior)
+
+    def test_real_chart_quote_is_rechecked_after_risk_work_before_transport(self):
+        candidate = self.candidate()
+        candidate.quote_at = self.now.isoformat()
+        service = self.account.services[CHART]
+        # Only a synthetic broker is present. Any attempted transport fails the test.
+        with mock.patch.object(service.broker, "mode", "real"), \
+             mock.patch.object(service, "_clock", return_value=self.now + timedelta(minutes=3)), \
+             mock.patch.object(service.broker, "place_buy", side_effect=AssertionError("transport forbidden")):
+            result = service.evaluate_and_buy(candidate=candidate, current_price=1000,
+                available_cash=4000000, account_equity=PLANNING_CAPITAL,
+                current_group_count=0, snapshot_age_minutes=0, now=self.now,
+                strategy_planning_capital=PLANNING_CAPITAL, strategy_deployed_capital=0,
+                strategy_remaining_capital=PLANNING_CAPITAL, strategy_remaining_stop_floor=0)
+        self.assertEqual(result["reason"], "chart_live_quote_stale_or_missing")
+        self.assertEqual(self.account.report()["fills"], [])
+
     def test_chart_partial_and_exit_do_not_sell_legacy(self):
         self.account.evaluate(LEGACY, legacy_candidate(), 1000, now=self.now, max_order_value=100_000)
         self.account.evaluate(CHART, self.candidate(), 1000, now=self.now, max_order_value=100_000)

@@ -6,10 +6,10 @@ The user requested real trading on the same account and then replaced 50:50
 allocation with identical KRW50m planning bases. Additional funding becomes
 available only after broker synchronization; preserve the shared account ceiling
 and loss/data-readiness brakes. Existing holdings remain legacy-owned. Current
-code connects both strategies through the existing engine only in an isolated
-synthetic paper account. Separate worker containers and one paper executor are
-defined in `deploy/strategy-paper`; the production registry remains disabled
-and chart entry composition is unfinished. The existing API now owns the chart
+code includes both an isolated synthetic account and the API source composition.
+Separate worker containers and one paper executor are defined in
+`deploy/strategy-paper`; the production registry remains disabled and exact
+broker fill-session recovery is unfinished. The existing API now owns the chart
 decision worker in source, but this has not been deployed. This is not an
 activated second strategy. The paper adapter enters
 in the first four minutes of the shared risk window, so it is not the earlier
@@ -50,13 +50,29 @@ API's existing public-data mount, inherits no broker credentials or Node preload
 hooks, reuses a live child, and closes that child on API shutdown. Launch failure
 does not abort protective monitoring; the loader still validates all frame
 identities and freshness. Production generation remains unobserved. Chart entry
-composition and asynchronous fill reconstruction remain unfinished.
+composition was subsequently connected in source as described below;
+asynchronous fill-session reconstruction remains unfinished.
+
+October15 entry-cycle source consumes sealed chart signals after revalidating
+the completed session and heartbeat following quote IO. Holdings, pending orders
+and proxies retain quote priority; chart/legacy watch rankings interleave within
+the existing bounded quote cap. Existing snapshot group mapping and context
+brakes apply; an unmapped group cannot bypass concentration checks. The normal
+risk profile supplies size, with no chart-rank-to-legacy-score conversion.
+Chart entries receive first consideration only in the existing risk window's
+first four minutes; legacy candidates then retain their ordering and exact
+preclose/general order identities. Both routes share one cash/capital policy and
+cycle limit, counting pending/ambiguous accepted BUYs as occupied slots. Scoped
+consumers follow the original lifecycle writer. Entry geometry/window is checked
+again by the scoped executor. Chart pullbacks keep target_1/target_2 unset;
+their first obstacle validates entry reward/risk only, with structural stops
+owning exits. Existing chart holdings reject minimum-notional top-ups to avoid
+mixing signal events. This source is not activated or deployed.
 Account resync preserves a cached
 chart partial session without inferring target_1 from quantity reduction or
 candidate flags. Missing chart entry age remains unknown; an observed flat
 snapshot clears the previous position's state. Broker-confirmed reconstruction,
-unobserved same-symbol round trips and production worker/entry-cycle composition
-and activation remain unfinished.
+unobserved same-symbol round trips and production activation remain unfinished.
 The subsequent recovery slice persists the SELL's scenario and position entry
 identity and records positive strictly matched broker fill evidence in the
 existing OrderStore. Account sync can restore target_1 completion for that exact
@@ -69,7 +85,8 @@ observation timestamp. Unknown first-fill dates still prevent next-session
 break-even promotion; prior-cycle and identity-incomplete orders are not restored.
 Journal ownership projection now survives a disabled or absent strategy registry,
 so a lost position cache preserves chart identity and unknown entry/partial state.
-Admission and production worker composition remain separate; the latter is unfinished.
+Admission and worker composition remain separate; source composition does not
+establish production operation.
 An absent registry cannot authorize chart-key orders or legacy actions against
 chart-owned symbols. The same guard runs before authorization, inside journal
 reservation and again immediately before transport; ordinary no-ledger legacy
