@@ -553,15 +553,17 @@ Core public pages should be treated as product surfaces, not operator tools:
   chart overlay selections, search predicates, scores, or data. The existing
   chart-display checkboxes own overlays. Full-chart range shortcuts are removed;
   desktop zoom, pan and the neutral 최근 reset remain; mobile uses pinch and pan.
-- All active display ads use Kakao AdFit. Lists use a centered top banner;
+- All active display ads use Kakao AdFit. Eligible lists use the existing
+  160x600 `DAN-nAlLQwAbcgXEhRnk` right rail on desktop at1360px and wider;
+  narrower desktop/mobile/tablet layouts use a centered top banner instead.
   stock detail uses a single full-width bottom row outside the information rail.
   Desktop uses native 728x90 `DAN-Uv3alcRAev4IbHur`; mobile/tablet uses native
   320x50 `DAN-BSqyibr7MQgFxk0p`. The list and detail routes are mutually exclusive,
   so each page mounts one unit. Device signals own reporting; a narrow PC never
   substitutes the mobile unit. Hide placements that cannot fit their native width
   and reclaim no-fill space. Panel toggles preserve the detail ad instance.
-  Adsterra loaders/iframes are removed. Historical/deleted AdFit rail and rectangle
-  IDs are not reused; their present account status is unverified.
+  Adsterra loaders/iframes are removed. The restored rail returned a real creative
+  during October15 browser verification. Rectangle units remain unused.
 - Keep the chart copy concise. Do not restore repeated browser-setting, order,
   score/recommendation, return-methodology, raw ISO timestamp, or daily-session
   helper sentences when the adjacent labels already convey the information.

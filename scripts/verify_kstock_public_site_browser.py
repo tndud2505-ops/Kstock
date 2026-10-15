@@ -1037,6 +1037,7 @@ def _observe_ad_layout(page: Any, expected: list) -> dict[str, Any]:
 def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, Any]:
     """Exercise real React selection without requesting paid ad impressions."""
     desktop = ["DAN-Uv3alcRAev4IbHur", "728", "90"]
+    rail = ["DAN-nAlLQwAbcgXEhRnk", "160", "600"]
     mobile = ["DAN-BSqyibr7MQgFxk0p", "320", "50"]
     profiles = [
         ("pc", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", 0, False),
@@ -1073,7 +1074,7 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str) -> dict[str, A
                         if trigger.get_attribute("aria-expanded") != "true":
                             trigger.click()
                     expected = ([mobile] if width >= 320 else []) if is_mobile else (
-                        [desktop] if width >= 728 else [])
+                        [rail] if path == "/" and width >= 1360 else [desktop] if width >= 728 else [])
                     # ResizeObserver and React commit the selection asynchronously.
                     page.wait_for_function("""expected => {
                         const units = [...document.querySelectorAll('ins.kakao_ad_area')].map(el =>

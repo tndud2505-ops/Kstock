@@ -1,14 +1,29 @@
 import { useEffect, useId, useState } from "react";
-import { getAdFitDevice, HORIZONTAL_AD_UNITS } from "./adFitDevice";
+import { getAdFitDevice, HORIZONTAL_AD_UNITS, DESKTOP_RAIL_AD_UNIT } from "./adFitDevice";
 
 const canFitAd = (width: number) => typeof document !== "undefined" && document.documentElement.clientWidth >= width;
 
-export function KakaoAdFitInlineBanner({ pageKey, className = "" }: {
+const desktopRailQuery = "(min-width: 1360px)";
+
+export function useDesktopAdFitVisibility() {
+  const visible = () => typeof window !== "undefined" && getAdFitDevice() === "desktop" && window.matchMedia(desktopRailQuery).matches;
+  const [showRail, setShowRail] = useState(visible);
+  useEffect(() => {
+    const query = window.matchMedia(desktopRailQuery);
+    const update = () => setShowRail(visible());
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return showRail;
+}
+
+export function KakaoAdFitInlineBanner({ pageKey, className = "", placement = "inline" }: {
   pageKey: string;
   className?: string;
+  placement?: "inline" | "rail";
 }) {
   const [device] = useState(getAdFitDevice);
-  const unit = HORIZONTAL_AD_UNITS[device];
+  const unit = placement === "rail" ? DESKTOP_RAIL_AD_UNIT : HORIZONTAL_AD_UNITS[device];
   const [fits, setFits] = useState(() => canFitAd(unit.width));
   const [isEmpty, setIsEmpty] = useState(false);
   const id = useId();
@@ -48,7 +63,7 @@ export function KakaoAdFitInlineBanner({ pageKey, className = "" }: {
   if (!fits || !unitId) return null;
   return (
     <aside
-      className={`public-chart-ad-container public-list-ad-container is-${device} ${className}${isEmpty ? " is-empty" : ""}`}
+      className={`public-chart-ad-container ${placement === "rail" ? "public-adfit-banner" : "public-list-ad-container"} is-${device} ${className}${isEmpty ? " is-empty" : ""}`}
       data-ad-device={device}
       aria-label="스폰서 광고"
       aria-hidden={isEmpty || undefined}

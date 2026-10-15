@@ -23,3 +23,7 @@ export const HORIZONTAL_AD_UNITS = {
   desktop: { id: "DAN-Uv3alcRAev4IbHur", width: 728, height: 90 },
   "mobile-tablet": { id: "DAN-BSqyibr7MQgFxk0p", width: 320, height: 50 },
 } as const;
+
+export const DESKTOP_RAIL_AD_UNIT = {
+  id: "DAN-nAlLQwAbcgXEhRnk", width: 160, height: 600,
+} as const;

@@ -10359,6 +10359,22 @@ body.is-table-column-resizing {
   --ad-native-width: 728px;
 }
 
+@media (min-width: 1360px) {
+  .public-body.has-adfit-rail:has(.public-adfit-banner:not(.is-empty)) {
+    grid-template-columns: 4.7rem minmax(0, 1fr) 160px;
+  }
+
+  .public-adfit-banner {
+    position: sticky;
+    top: 1rem;
+    width: 160px;
+    margin-top: 1.25rem;
+    padding: 0;
+    border: 0;
+    align-self: start;
+  }
+}
+
 .public-chart-ad-badge {
   position: absolute;
   left: 4px;

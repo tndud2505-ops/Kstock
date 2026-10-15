@@ -31,6 +31,7 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         devices = (PUBLIC_WEB / "src/app/adFitDevice.ts").read_text(encoding="utf-8")
         self.assertIn('desktop: { id: "DAN-Uv3alcRAev4IbHur", width: 728, height: 90 }', devices)
         self.assertIn('"mobile-tablet": { id: "DAN-BSqyibr7MQgFxk0p", width: 320, height: 50 }', devices)
+        self.assertIn('id: "DAN-nAlLQwAbcgXEhRnk", width: 160, height: 600', devices)
         for name in ("DetailAdBanner.tsx", "KakaoAdFitInlineBanner.tsx"):
             banner = (PUBLIC_WEB / "src/app" / name).read_text(encoding="utf-8")
             self.assertIn("HORIZONTAL_AD_UNITS[device]", banner)

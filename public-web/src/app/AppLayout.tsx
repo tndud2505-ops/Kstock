@@ -6,7 +6,7 @@ import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { PublicPageSummaryTarget } from "@shared/components/PublicPageSummary";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
-import { KakaoAdFitInlineBanner } from "./KakaoAdFitInlineBanner";
+import { KakaoAdFitInlineBanner, useDesktopAdFitVisibility } from "./KakaoAdFitInlineBanner";
 import { fetchPublicDataManifest, formatPublicDataDate, formatPublicDataDateTime, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
 import { fetchAnomalySummary } from "../api/anomalyApi";
 import { fetchLongTermBoard } from "../api/longtermApi";
@@ -138,6 +138,8 @@ export function AppLayout() {
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const [summaryTarget, setSummaryTarget] = useState<HTMLDivElement | null>(null);
   const showAd = isAdEligibleRoute(location.pathname);
+  const desktopAdVisible = useDesktopAdFitVisibility();
+  const showDesktopAd = showAd && desktopAdVisible;
   const parameterDefaultsQuery = useQuery({
     queryKey: ["public", "parameter-defaults"],
     queryFn: loadStaticParameterDefaults,
@@ -186,6 +188,7 @@ export function AppLayout() {
   const mobilePageTitle = location.pathname === "/" ? "종목검색" : location.pathname === "/rs" ? "선행·후행" : location.pathname === "/anomaly" ? "공매도" : location.pathname === "/longterm" ? "산업" : "";
   const bodyClassName = [
     "public-body",
+    showDesktopAd ? "has-adfit-rail" : "",
     isScannerRoute ? "is-scanner-route" : "",
   ]
     .filter(Boolean)
@@ -272,7 +275,7 @@ export function AppLayout() {
           profileFingerprint={parameterProfileFingerprint}
         />
       </header>
-      {showAd ? (
+      {showAd && !showDesktopAd ? (
         <KakaoAdFitInlineBanner
           key={`compact:${location.pathname}`}
           pageKey={location.pathname}
@@ -353,6 +356,9 @@ export function AppLayout() {
             </RouteErrorBoundary>
           </PublicPageSummaryTarget.Provider>
         </main>
+        {showDesktopAd ? (
+          <KakaoAdFitInlineBanner key={`rail:${location.pathname}`} pageKey={location.pathname} placement="rail" />
+        ) : null}
       </div>
       <footer className="public-footer">
         <div className="public-footer-brand">
