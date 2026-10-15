@@ -1,5 +1,39 @@
 # KIWOM AI Context
 
+## October 15 22:17 KST — two-strategy production handoff succeeded
+
+The user's fourth execution completed successfully for
+3e304c2fef70ae4e8a19597f41067cad6a4a1556. Source handoff130214Z has the
+source_handoff=ok marker and the local execution receipt has ok=true.
+Independent reads confirmed host HEAD and all four running/healthy services'
+label and embedded source revisions match that target. Both legacy and
+chart-no-symmetric-v1 are enabled; the chart worker is running/ready and its
+1,975 completed-session20261015 frames pass source/policy/session/integrity
+admission. This count is an observation, not a required universe size.
+
+The engine is active in real mode, gateway connected/live-orders enabled,
+BUY pause and durable brake false; holdings11, pending/open orders0. Recovery
+and deployment pause markers are absent. Detailed observations are in
+KIWOM_Data/operational-recovery/2026-10-15/two-strategy-control-fix-3e304c2fe.
+The final22:28 KST independent observation confirms all four services healthy,
+cycle94926->94929, last completed22:26:49/OK/no error and sync22:28:00/OK.
+The pause reason is the normal15:15 new-buy cutoff; deployment BUY pause remains
+false. Scheduler advanced to outside_start_window at22:26:49 with fresh heartbeat.
+A transient unhealthy interval exposed Connection reset by peer retained by
+the REST adapter until a complete account read. One existing account-prepare
+read/reconciliation succeeded in16.1 seconds (all queries/auth/sync ready,
+holdings11/open orders0); subsequent passive healthchecks recovered without
+restart or changes to engine/fence/order controls. Gateway errors are now null.
+The reset's original cause and future recurrence are not established. Initial
+6m30 inter-cycle latency was observed; night checks do not certify market-hours
+latency. No further execution of the consumed deployment command is needed.
+Audit warnings include ctx_feed_not_live, partitioned
+research failures/unknowns and non-fatal host cleanup lacking pandas. Night
+verification does not prove next-session entries/fills. Earlier failure and
+undeployed statements below are historical checkpoints, superseded by this
+actual handoff receipt; the registry's implementation_status text is descriptive
+and stale, not an activation gate. No duplicate deployment was launched.
+
 ## October 15 late evening — third operator attempt rolled back
 
 The already-started1251b1df0 source handoff (20261015T123741Z) failed before
