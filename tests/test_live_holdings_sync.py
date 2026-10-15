@@ -132,7 +132,7 @@ class LiveHoldingsSyncTests(unittest.TestCase):
             order = {"ts": "2026-10-14T09:16:00+09:00", "order_date": "20261014",
                 "account_no": "0000009999", "order_no": "100", "code": "005930", "action": "BUY",
                 "engine_id": CHART, "scenario_id": "current", "metadata": {"idempotency_key": entry_key},
-                "broker_mode": "real", "status": "FILLED", "qty": 10, "order_qty": 10, "filled_qty": 10,
+                "broker_mode": "real", "status": "CANCELLED", "qty": 10, "order_qty": 10, "filled_qty": 0,
                 "fill_pending": False, "stop_loss": 900, "target_1": None, "target_2": None}
             service.order_store.add(order)
             service.order_store.add({**order, "order_no": "101", "scenario_id": "other",
@@ -157,6 +157,10 @@ class LiveHoldingsSyncTests(unittest.TestCase):
             self.assertEqual(position["scenario_id"], "current")
             self.assertEqual(position["stop_loss"], 900)
             self.assertEqual(position["chart_entry_session"], "20261014")
+            confirmed = next(row for row in service.order_store.list_all() if row.get("order_no") == "100")
+            self.assertEqual(confirmed["filled_qty"], 10)
+            self.assertEqual(confirmed["status"], "CANCELLED")
+            self.assertFalse(confirmed["fill_pending"])
             self.assertEqual(position["opened_at"], "")
             self.assertFalse(position["partial_taken"])
             self.assertNotIn("chart_partial_session", position)

@@ -915,6 +915,7 @@ class OrderStore:
             if strict_broker_identity and not is_cancel_confirmation and incoming_filled_qty > 0:
                 # Enrich evidence without reopening or rewriting a terminal order.
                 _record_positive_broker_fill(row, payload, incoming_filled_qty)
+                row["filled_qty"] = filled_qty_total
                 rows[index] = row
                 self._save(db)
             return dict(row)
