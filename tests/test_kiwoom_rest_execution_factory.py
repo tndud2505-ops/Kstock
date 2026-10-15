@@ -2221,16 +2221,45 @@ def test_adapter_recovers_holding_owner_from_reopened_journal(tmp_path: Path, mo
 
 @pytest.mark.parametrize("registry_present", [True, False])
 def test_owner_projection_without_strategy_history_defaults_to_legacy(tmp_path: Path, monkeypatch, registry_present: bool) -> None:
+    from domains.position.position_service_application import PositionService
+    from domains.position.position_store_infra import PositionStore
+    from domains.longterm.execution_policy_domain import is_longterm_owned, is_shortterm_owned
     client = _strategy_adapter(tmp_path, _QueueSession())
     if not registry_present:
         client._strategy_registry = None
     monkeypatch.setattr(execution_factory.KiwoomRestExecutionAdapter, "get_account_holdings",
         lambda *args, **kwargs: [{"account_no": ACCOUNT, "code": SYMBOL, "qty": 1}])
-    assert client.get_account_holdings(account_no=ACCOUNT)[0].get("engine_id", "legacy") == "legacy"
+    projected = client.get_account_holdings(account_no=ACCOUNT)
+    assert projected[0].get("engine_id", "legacy") == "legacy"
+    positions = PositionService(PositionStore(tmp_path / "historical-longterm.json"))
+    positions.replace_positions_from_account([{"code": SYMBOL, "qty": 1, "engine_id": "longterm",
+                                             "strategy_scope": "longterm", "stop_loss": 60000}])
+    positions.replace_positions_from_account(projected)
+    preserved = positions.get_position(SYMBOL)
+    assert preserved["engine_id"] == "longterm"
+    assert preserved["stop_loss"] == 60000
+    assert is_longterm_owned(preserved) and not is_shortterm_owned(preserved)
+    for conflicting in ("chart-no-symmetric-v1", "unregistered"):
+        with pytest.raises(ValueError, match="owner conflict"):
+            positions.replace_positions_from_account([{**projected[0], "engine_id": conflicting}])
+        assert positions.get_position(SYMBOL) == preserved
     with sqlite3.connect(client.order_journal.path) as connection:
         connection.execute("CREATE TABLE strategy_symbol_owners (code TEXT, owner TEXT)")
     with pytest.raises(ValueError, match="incomplete"):
         client.get_account_holdings(account_no=ACCOUNT)
+
+
+@pytest.mark.parametrize("prior", [{"engine_id": "unregistered"}, {"engine_id": "longterm"}])
+def test_owner_projection_rejects_unproven_cached_lane(tmp_path: Path, prior: dict) -> None:
+    from domains.position.position_service_application import PositionService
+    from domains.position.position_store_infra import PositionStore
+    store = PositionStore(tmp_path / "unknown-owner.json")
+    cached = {"code": SYMBOL, "qty": 1, **prior}
+    store.save({"positions": {SYMBOL: cached}})
+    positions = PositionService(store)
+    with pytest.raises(ValueError, match="owner conflict"):
+        positions.replace_positions_from_account([{"code": SYMBOL, "qty": 1, "engine_id": "legacy"}])
+    assert positions.get_position(SYMBOL) == cached
 
 
 def test_cancel_retry_only_after_proven_not_sent_and_remains_atomic(tmp_path: Path) -> None:

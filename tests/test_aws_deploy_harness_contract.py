@@ -3116,6 +3116,30 @@ from scripts.recover_aws_failed_handoff import IDENTITY_FIELDS, OFFLINE_STOP, co
 
 
 class FailedHandoffRecoveryTests(unittest.TestCase):
+    def test_recovery_accepts_already_stopped_but_never_active_missing_pre_baseline(self) -> None:
+        from scripts.recover_aws_failed_handoff import recovery_baseline
+        for state in ("ERROR", "STOPPED"):
+            self.assertEqual(recovery_baseline({"engine_state": state}, None), state)
+        for state in ("RUNNING", "PAUSED", None):
+            with self.assertRaises(RuntimeError):
+                recovery_baseline({"engine_state": state}, None)
+        with self.assertRaises(RuntimeError):
+            recovery_baseline({"engine_state": "ERROR"}, {})
+
+    def test_recovery_binds_each_service_to_saved_revision_and_private_api_to_rollback(self) -> None:
+        from scripts.recover_aws_failed_handoff import verify_source_revision
+        def image(revision):
+            return {"Config": {"Labels": {"org.opencontainers.image.revision": revision}}}
+        verify_source_revision("morning-pipeline", image("publisher"), image("publisher"), "private")
+        verify_source_revision("trading-api", image("private"), image("private"), "private")
+        for service, actual, saved, commit in (
+            ("morning-pipeline", "other", "publisher", "private"),
+            ("trading-api", "publisher", "publisher", "private"),
+            ("morning-pipeline", None, None, "private"),
+        ):
+            with self.assertRaises(RuntimeError):
+                verify_source_revision(service, image(actual), image(saved), commit)
+
     def test_fresh_collection_checks_live_guard_not_old_pipeline_success(self) -> None:
         from contextlib import redirect_stdout
         from copy import deepcopy

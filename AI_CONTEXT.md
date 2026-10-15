@@ -1,5 +1,23 @@
 # KIWOM AI Context
 
+## October 15 latest — operator handoff failed; compatibility fix
+
+The operator executed the prepared f8f9e4767 release at14:35 KST. It failed in
+pre-handoff-dated-history: historical engine_id=longterm / strategy_scope=longterm
+holdings conflicted with the new ledger's legacy account projection. Source and
+images returned to2ee507f9b (the publisher retains its separately saved image),
+but missing-pre-receipt reconciliation left failure markers and BUY fences.
+The observed engine is STOPPED; container health is not trading completion.
+
+Snapshot comparison now recognizes that exact historical longterm lane as
+legacy ownership, retaining its stored lane and protective context. Scoped
+execution and canonical order identity checks are unchanged; chart/unknown
+ownership conflicts still fail. The narrow recovery helper now accepts an
+already STOPPED baseline, compares each service with its own saved revision,
+and still binds the private API to the rollback commit. Recovery keeps every
+BUY fence and compares fresh account/holdings/orders/journal receipts. Actual
+recovery evidence and corrected preparation are recorded in today's history.
+
 ## October 15 current — operator-executed deployment preparation
 
 The user requested completed code, verification and prepared deployment inputs,

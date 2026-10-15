@@ -104,6 +104,21 @@ def compare_receipts(before: dict, after: dict, *, baseline_state: str = "ERROR"
                 f"current recovery identity mismatch: {field}")
 
 
+def recovery_baseline(before: dict, historical: dict | None) -> str:
+    state = before.get("engine_state")
+    require(state in ({"ERROR", "STOPPED"} if historical is None else {"STOPPED"}),
+            "not the documented fenced recovery baseline")
+    return state
+
+
+def verify_source_revision(service: str, runtime: dict, saved: dict, commit: str) -> None:
+    expected = saved["Config"]["Labels"].get("org.opencontainers.image.revision")
+    require(bool(expected) and runtime["Config"]["Labels"].get("org.opencontainers.image.revision") == expected,
+            f"runtime source revision differs from saved service: {service}")
+    if service == "trading-api":
+        require(expected == commit, "private runtime source differs from rollback identity")
+
+
 def run(command: list[str], *, root: Path, source: str | None = None,
         check: bool = True, timeout: float = 120) -> subprocess.CompletedProcess:
     environment = dict(os.environ, PYTHONPATH=str(root))
@@ -168,8 +183,7 @@ def verify_runtime(root: Path, backup: Path, rollback: dict, tags: dict,
                 f"image-tag recovery identity mismatch: {service}")
         image = json.loads(run(["docker", "image", "inspect", tags[f"image_ref_{index}"]], root=root).stdout)[0]
         require(image["Id"] == expected, f"mutable service tag differs: {service}")
-        require(runtime["Config"]["Labels"].get("org.opencontainers.image.revision") == commit,
-                f"runtime source revision differs: {service}")
+        verify_source_revision(service, runtime, saved_inspect, commit)
         if service in stopped:
             require(runtime["State"]["Status"] == "exited", f"runtime was not stopped: {service}")
         else:
@@ -315,12 +329,11 @@ def recover(args: argparse.Namespace) -> dict:
             run(["docker", "stop", "--time", "30", containers["trading-scheduler"]], root=root)
             verify_runtime(root, backup, rollback, tags, containers, stopped={"trading-scheduler"})
             before = capture_receipt(root, containers["trading-api"], evidence, "recovery-before", harness)
-            baseline_state = "ERROR" if historical is None else "STOPPED"
-            require(before["engine_state"] == baseline_state, "not the documented fenced recovery baseline")
+            baseline_state = recovery_baseline(before, historical)
             if historical is not None:
                 require(all(historical[field] == before.get(field) for field in IDENTITY_FIELDS),
                         "current recovery differs from the real historical rollback identity")
-            else:
+            elif baseline_state == "ERROR":
                 run(["docker", "stop", "--time", "30", containers["trading-api"]], root=root)
                 verify_runtime(root, backup, rollback, tags, containers, stopped={"trading-api", "trading-scheduler"})
                 image = rollback["service.trading-api.expected_image"]

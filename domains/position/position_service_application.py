@@ -6,9 +6,19 @@ from typing import Any
 
 from domains.position.position_logic_domain import compute_unrealized_pct
 from domains.position.position_store_infra import PositionStore
-from domains.execution.strategy_instance_ledger import CHART, _identity, order_owner
+from domains.execution.strategy_instance_ledger import CHART, LEGACY, _identity, order_owner
 
 _KST = timezone(timedelta(hours=9))
+
+
+def _snapshot_owner(row: dict[str, Any]) -> str:
+    """Compare account ownership without changing historical execution lanes."""
+    label = str(row.get("engine_id") or "")
+    if label == "longterm" and row.get("strategy_scope") == "longterm":
+        return LEGACY
+    if label not in {"", LEGACY, CHART}:
+        raise ValueError("position strategy owner conflict: unknown label")
+    return label
 
 
 def _position_sellable_qty(position: dict[str, Any], *, fallback: int) -> int:
@@ -312,8 +322,8 @@ class PositionService:
             prev = existing.get(code, {})
             # An explicit account projection must not be hidden by stale cached
             # ownership. Validate before saving the replacement snapshot.
-            prior_owner = str(prev.get("engine_id") or "")
-            incoming_owner = str(row.get("engine_id") or "")
+            prior_owner = _snapshot_owner(prev)
+            incoming_owner = _snapshot_owner(row)
             if prior_owner and incoming_owner and prior_owner != incoming_owner:
                 raise ValueError(f"position strategy owner conflict: {code}")
             chart_owned = (prior_owner or incoming_owner) == CHART

@@ -1154,8 +1154,12 @@ explicit project root and validator SHA-256. Its default is preflight;
 checks prior image/tag/source/configuration identity, disabled activation timer,
 owned full scheduler pause and durable/API BUY fences. Fresh account preparation
 reconciles in the API process; recovery receipt validation is read-only. It
-stops the API before calling the canonical execution stop in the exact old
-image, isolated with no network. It restarts the same old containers and compares
+accepts only an inactive ERROR or already STOPPED missing-pre baseline. For ERROR
+it stops the API before calling the canonical execution stop in the exact old
+image, isolated with no network; an already STOPPED API is left running. Each
+service revision must match its saved inspection, with the private API also
+bound to the rollback commit, so a separately published morning image is not
+mistaken for source drift. It restores the same old containers and compares
 new before/after account, holdings, pending identities and journal watermark.
 It preserves error evidence and archives the original markers only after those
 checks; it does not release BUY fences or claim the old rollback instant was
