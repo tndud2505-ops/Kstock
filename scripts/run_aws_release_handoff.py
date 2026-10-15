@@ -7,6 +7,8 @@ handoff is executed by ``run_aws_source_handoff.sh`` on AWS.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -539,6 +541,7 @@ print(json.dumps({'snapshot_text':snapshot_text, 'daily_bars':bars, 'previous_pr
         remote_partial=f"{destination}.partial-{uuid.uuid4().hex[:8]}", remote_final=destination,
         expected_sha256=_sha256_file(local_path), ssh_host=ssh_host, ssh_key=ssh_key)
     return {"remote_path": destination, "profile_fingerprint": sealed["profile_fingerprint"],
+            "reference_trading_date": sealed["reference_trading_date"],
             "weights": sealed["weights"], "selection_status": sealed.get("selection_status")}
 
 
@@ -682,6 +685,7 @@ def run_release_handoff(
     mode: str,
     extra_options: Sequence[str],
     retain_candidate_weights: bool = False,
+    prepared_dir: Path | None = None,
 ) -> dict[str, Any]:
     root = Path(project_root).resolve()
     key = Path(ssh_key).resolve()
@@ -696,7 +700,11 @@ def run_release_handoff(
         raise ValueError("SSH key is missing")
     target_commit = _resolve_target_commit(root, target_ref)
     remote_bundle_cleanup: dict[str, str] = {"status": "not_uploaded"}
-    with tempfile.TemporaryDirectory(prefix="kstock-release-handoff-") as temporary:
+    if prepared_dir is not None:
+        prepared_dir = Path(prepared_dir).resolve()
+        prepared_dir.mkdir(parents=True, exist_ok=False)
+    context = nullcontext(str(prepared_dir)) if prepared_dir is not None else tempfile.TemporaryDirectory(prefix="kstock-release-handoff-")
+    with context as temporary:
         workspace = Path(temporary)
         holdings_goal_check = prepare_deployment_holdings_goal_receipt(
             project_root=root,
@@ -727,6 +735,22 @@ def run_release_handoff(
             project_root=root, workspace=workspace, target_commit=target_commit,
             ssh_host=ssh_host, ssh_key=key, remote_project_root=remote_project_root,
         )
+        if prepared_dir is not None:
+            manifest = {
+                "schema_version": 1, "source_handoff_invoked": False,
+                "project_root": str(root), "ssh_host": ssh_host, "ssh_key": str(key),
+                "remote_project_root": remote_project_root, "target_ref": target_ref,
+                "target_commit": target_commit, "mode": mode, "extra_options": list(extra_options),
+                "remote_bundle": remote_bundle, "handoff_script": handoff_script,
+                "deployment_profile": deployment_profile, "holdings_goal_check": holdings_goal_check,
+                "files": {str(path.relative_to(workspace)): _sha256_file(path)
+                          for path in workspace.iterdir() if path.is_file()},
+            }
+            receipt = workspace / "prepared-handoff.json"
+            receipt.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            return {"ok": True, "target_commit": target_commit, "source_handoff_invoked": False,
+                    "prepared_receipt": str(receipt), "prepared_sha256": _sha256_file(receipt),
+                    "deployment_profile": deployment_profile, "remote_bundle_cleanup": {"status": "retained"}}
         invoke_remote_source_handoff(
             ssh_host=ssh_host,
             ssh_key=key,
@@ -764,14 +788,65 @@ def run_release_handoff(
     }
 
 
+def execute_prepared_handoff(receipt: Path, expected_sha256: str) -> dict[str, Any]:
+    """Explicit operator action; never called by preparation or a scheduler."""
+    from scripts.market_data_lifecycle import KST, latest_completed_session_date
+    receipt = Path(receipt).resolve()
+    if not _SHA256.fullmatch(expected_sha256 or "") or _sha256_file(receipt) != expected_sha256:
+        raise ValueError("prepared receipt sha256 mismatch")
+    prepared = json.loads(receipt.read_text(encoding="utf-8"))
+    if prepared.get("schema_version") != 1 or prepared.get("source_handoff_invoked") is not False:
+        raise ValueError("invalid prepared handoff receipt")
+    for name, digest in prepared["files"].items():
+        path = receipt.parent / name
+        if path.resolve().parent != receipt.parent or _sha256_file(path) != digest:
+            raise ValueError("prepared artifact sha256 mismatch")
+    profile = prepared["deployment_profile"]
+    if str(profile["reference_trading_date"]).replace("-", "") != latest_completed_session_date(datetime.now(KST)):
+        raise ValueError("prepared market session expired; prepare again before deployment")
+    _validate_connection_values(ssh_host=prepared["ssh_host"],
+        remote_project_root=prepared["remote_project_root"], target_ref=prepared["target_ref"])
+    if prepared["mode"] not in {"full", "stage-only"} or not _COMMIT.fullmatch(prepared["target_commit"]):
+        raise ValueError("invalid prepared target")
+    root = Path(prepared["project_root"])
+    if _resolve_target_commit(root, prepared["target_ref"]) != prepared["target_commit"]:
+        raise ValueError("prepared source ref changed; prepare again")
+    claim = receipt.with_name("handoff-execution.json")
+    # One durable attempt per receipt. Lost SSH/process output requires runtime
+    # reconciliation, not an automatic second deployment of the same command.
+    with claim.open("x", encoding="utf-8") as handle:
+        json.dump({"status": "invocation_started", "target_commit": prepared["target_commit"],
+                   "prepared_sha256": expected_sha256}, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    invoke_remote_source_handoff(ssh_host=prepared["ssh_host"], ssh_key=Path(prepared["ssh_key"]),
+        remote_project_root=prepared["remote_project_root"], bundle_path=prepared["remote_bundle"],
+        target_ref=prepared["target_ref"], mode=prepared["mode"], target_commit=prepared["target_commit"],
+        extra_options=prepared["extra_options"], deployment_profile_path=profile["remote_path"],
+        handoff_script=prepared["handoff_script"])
+    cleanup = {"status": "removed"}
+    try:
+        remove_remote_git_bundle(prepared["remote_bundle"], ssh_host=prepared["ssh_host"], ssh_key=Path(prepared["ssh_key"]))
+    except Exception as exc:
+        cleanup = {"status": "warning", "error": str(exc)[:500]}
+    result = {"ok": True, "target_commit": prepared["target_commit"], "source_handoff_invoked": True,
+              "remote_bundle_cleanup": cleanup}
+    claim.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    return result
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, default=ROOT)
-    parser.add_argument("--ssh-host", required=True)
-    parser.add_argument("--ssh-key", type=Path, required=True)
+    parser.add_argument("--ssh-host")
+    parser.add_argument("--ssh-key", type=Path)
     parser.add_argument("--remote-project-root", default="/home/ubuntu/Kstock")
-    parser.add_argument("--target-ref", required=True)
-    parser.add_argument("--mode", choices=("full", "stage-only"), required=True)
+    parser.add_argument("--target-ref")
+    parser.add_argument("--mode", choices=("full", "stage-only"))
+    parser.add_argument("--prepare-only", action="store_true", help="seal and upload inputs without invoking handoff")
+    parser.add_argument("--prepared-dir", type=Path, help="new persistent directory for prepared inputs")
+    parser.add_argument("--execute-prepared", type=Path, help="operator-only final execution of a prepared receipt")
+    parser.add_argument("--prepared-sha256", help="expected SHA-256 of the prepared receipt")
     parser.add_argument("--retain-candidate-weights", action="store_true",
                         help="attempt local GPT review but retain the validated current numeric weights for an explicitly weight-preserving release")
     parser.add_argument(
@@ -790,9 +865,19 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    argv = list(argv) if argv is not None else sys.argv[1:]
     args = _parser().parse_args(argv)
     try:
-        if args.preflight_only:
+        if args.execute_prepared:
+            if args.handoff_options or any(token.split("=", 1)[0] not in {"--execute-prepared", "--prepared-sha256"}
+                                           for token in argv if token.startswith("--")):
+                raise ValueError("execute-prepared cannot be combined with other options")
+            result = execute_prepared_handoff(args.execute_prepared, args.prepared_sha256)
+        elif not all((args.ssh_host, args.ssh_key, args.target_ref, args.mode)):
+            raise ValueError("ssh-host, ssh-key, target-ref and mode are required for preparation/handoff")
+        elif args.prepare_only != bool(args.prepared_dir) or (args.prepare_only and args.preflight_only):
+            raise ValueError("prepare-only requires prepared-dir and cannot use preflight-only")
+        elif args.preflight_only:
             result = run_release_handoff_preflight(
                 project_root=args.project_root,
                 ssh_host=args.ssh_host,
@@ -812,6 +897,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 mode=args.mode,
                 extra_options=args.handoff_options,
                 retain_candidate_weights=args.retain_candidate_weights,
+                prepared_dir=args.prepared_dir,
             )
     except Exception as exc:
         print(
@@ -820,7 +906,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "ok": False,
                     "error": str(exc)[:4000],
                     "preflight_only": bool(args.preflight_only),
-                    "source_handoff_invoked": False,
+                    "source_handoff_invoked": False if args.preflight_only or args.prepare_only else None,
                 },
                 ensure_ascii=False,
                 sort_keys=True,

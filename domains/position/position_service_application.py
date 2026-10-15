@@ -6,7 +6,7 @@ from typing import Any
 
 from domains.position.position_logic_domain import compute_unrealized_pct
 from domains.position.position_store_infra import PositionStore
-from domains.execution.strategy_instance_ledger import CHART
+from domains.execution.strategy_instance_ledger import CHART, _identity, order_owner
 
 _KST = timezone(timedelta(hours=9))
 
@@ -67,6 +67,7 @@ class PositionService:
         engine_id: str | None = None,
         scenario_id: str | None = None,
         account_no: str | None = None,
+        position_entry_key: str | None = None,
         target_weight_pct: float | None = None,
     ) -> None:
         db = self._store.load()
@@ -147,6 +148,8 @@ class PositionService:
             }
             if engine_id == CHART and account_no:
                 positions[key]["account_no"] = str(account_no)
+            if engine_id == CHART and position_entry_key:
+                positions[key]["position_entry_key"] = position_entry_key
         self._store.save(db)
 
     @_serialized_mutation
@@ -317,6 +320,16 @@ class PositionService:
             account_no = str(row.get("account_no") or prev.get("account_no") or "")
             if chart_owned and prev.get("account_no") and account_no != prev["account_no"]:
                 raise ValueError(f"position account conflict: {code}")
+            incoming_key = str(row.get("position_entry_key") or "")
+            if chart_owned and "position_entry_key" in row and not incoming_key:
+                # An authoritative null anchor cannot attest the cached cycle.
+                # Retain only the already stored protective stop, not age/targets.
+                prev = {key: prev[key] for key in ("engine_id", "account_no", "stop_loss") if key in prev}
+            if (chart_owned and incoming_key
+                    and incoming_key != prev.get("position_entry_key")):
+                # The journal's new entry anchor proves a different round trip.
+                # Never carry the previous cycle's stop/partial/age into it.
+                prev = {}
             peak_qty = int(prev.get("peak_qty") or qty)
             avg_price = float(row.get("avg_price") or prev.get("avg_price") or 0.0)
             current_price = row.get("current_price")
@@ -371,6 +384,10 @@ class PositionService:
             # snapshot or candidate context. Keep it across ordinary resyncs.
             if chart_owned and prev.get("chart_partial_session"):
                 synced[code]["chart_partial_session"] = prev["chart_partial_session"]
+            if chart_owned and prev.get("chart_entry_session"):
+                synced[code]["chart_entry_session"] = prev["chart_entry_session"]
+            if chart_owned and (incoming_key or prev.get("position_entry_key")):
+                synced[code]["position_entry_key"] = incoming_key or prev["position_entry_key"]
             # A pre-existing unbound cache is not proof of this account's entry
             # cycle. Only a new position snapshot or already-bound cache may
             # retain the synchronized account identity.
@@ -407,10 +424,11 @@ class PositionService:
 
     @_serialized_mutation
     def apply_confirmed_chart_partials(self, orders: list[dict[str, Any]], *, account_no: str) -> list[str]:
-        """Restore target_1 completion for the exact account and position cycle.
+        """Restore chart fill sessions only from exact account/cycle evidence.
 
-        Broker observation time cannot establish the first fill session, so this
-        path never invents chart_partial_session or promotes the stop.
+        Dated positive KRX day-order fills establish a session, not a timestamp.
+        Old caches without an entry anchor retain the narrower partial-only
+        timestamp binding; no age/session is inferred from observation time.
         """
         account_no = str(account_no or "").strip()
         if not account_no.isdigit() or len(account_no) < 8:
@@ -421,24 +439,20 @@ class PositionService:
         for order in orders:
             code = str(order.get("code") or "").upper().strip()
             pos = positions.get(code)
-            if (not pos or pos.get("engine_id") != CHART or pos.get("partial_taken")
+            if (not pos or pos.get("engine_id") != CHART
                     or pos.get("account_no") != account_no
                     or order.get("account_no") != account_no
                     or order.get("engine_id") != CHART
                     or str(order.get("broker_mode") or "").lower() != "real"
-                    or str(order.get("action") or "").upper() != "SELL"
-                    or str(order.get("reason") or "").lower().replace("_", "") != "target1"
                     or not pos.get("scenario_id") or order.get("scenario_id") != pos["scenario_id"]
-                    or not pos.get("opened_at") or order.get("position_opened_at") != pos["opened_at"]
                     or str(order.get("normalized_status") or order.get("status") or "").upper()
                     not in {"PARTIAL", "FILLED", "CANCELLED", "CANCELED", "EXPIRED"}):
                 continue
             try:
-                opened = datetime.fromisoformat(pos["opened_at"])
                 observed = datetime.fromisoformat(order["broker_fill_observed_at"])
                 quantities = [float(order[key]) for key in
                               ("broker_confirmed_filled_qty", "filled_qty", "order_qty")]
-                if (opened.utcoffset() is None or observed.utcoffset() is None or observed < opened
+                if (observed.utcoffset() is None
                         or not all(v.is_integer() for v in quantities)
                         or not 0 < quantities[0] <= quantities[1] <= quantities[2]
                         or not str(order.get("order_no") or "").isdigit()
@@ -446,10 +460,51 @@ class PositionService:
                     continue
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
-            pos["partial_taken"] = True
-            pos["target_1_status"] = "reached_partial"
+            action = str(order.get("action") or "").upper()
+            is_partial = action == "SELL" and str(order.get("reason") or "").lower().replace("_", "") == "target1"
+            entry_key = pos.get("position_entry_key")
+            fill_session = None
+            if entry_key:
+                try:
+                    if (order_owner(order) != CHART or
+                        (action == "BUY" and _identity(order) != entry_key) or
+                        (action == "SELL" and order.get("position_entry_key") != entry_key)):
+                        continue
+                    raw_session = order.get("broker_fill_session")
+                    if raw_session:
+                        day = datetime.strptime(raw_session, "%Y%m%d").date()
+                        if (raw_session != str(order.get("order_date")) or
+                                day > observed.astimezone(_KST).date()):
+                            continue
+                        fill_session = raw_session
+                except (ValueError, TypeError):
+                    continue
+            else:
+                try:
+                    opened = datetime.fromisoformat(pos["opened_at"])
+                    if (opened.utcoffset() is None or observed < opened
+                            or order.get("position_opened_at") != pos["opened_at"]):
+                        continue
+                except (KeyError, TypeError, ValueError):
+                    continue
+            changed = False
+            if action == "BUY" and entry_key and fill_session and not pos.get("chart_entry_session"):
+                pos["chart_entry_session"] = fill_session
+                changed = True
+            if is_partial:
+                if not pos.get("partial_taken"):
+                    pos["partial_taken"] = True
+                    pos["target_1_status"] = "reached_partial"
+                    changed = True
+                if fill_session and (not pos.get("chart_partial_session")
+                                     or fill_session < pos["chart_partial_session"]):
+                    pos["chart_partial_session"] = fill_session
+                    changed = True
+            if not changed:
+                continue
             pos["updated_at"] = datetime.now(_KST).isoformat(timespec="seconds")
-            updated.append(code)
+            if code not in updated:
+                updated.append(code)
         if updated:
             self._store.save(db)
         return updated

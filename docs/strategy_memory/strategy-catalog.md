@@ -1,5 +1,29 @@
 # KIWOM Strategy Catalog
 
+## October 15 current source — two-strategy operator handoff pending
+
+Both strategy flags are now enabled in the prepared source, with the shared
+account ceiling and existing risk authority unchanged. They are not installed
+on the operating server. This supersedes the earlier disabled/source-incomplete
+checkpoints below; historical research and production receipts remain distinct.
+
+The current cycle's canonical BUY key is retained in the existing ownership
+table until flat reconciliation. Account resync uses only that exact key and
+positive matched broker fills to recover chart geometry/session state; neither
+the latest same-code BUY nor a new candidate may substitute. A positive dated
+kt00007 KRX/day-order receipt supports its session date by the documented
+same-day validity rule, not a first-fill timestamp. The original timestamp stays
+unknown if lost. Earliest confirmed target-1 session wins; break-even requires a
+later session. Missing key/order context preserves uncertainty and cannot grant
+a session-age exit. Ownership still prevents another strategy trading the symbol.
+
+Recovery: the nullable owner-table column is additive and must be retained with
+the canonical journal. Do not delete ownership/order evidence or roll an active
+chart portfolio back to a legacy-only engine. The existing deployment backup can
+restore the pre-release runtime under retained BUY fences; any post-entry code
+rollback must retain chart-aware ownership/SELL monitoring and reconcile pending
+orders first. Earlier two-column experimental readers are not schema-compatible.
+
 ## October 13 later request — same account, no 50:50 allocation
 
 The user requested real trading on the same account and then replaced 50:50

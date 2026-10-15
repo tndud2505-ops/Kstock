@@ -1,5 +1,23 @@
 # AWS Operations Strategy
 
+## Prepared operator handoff (October 15)
+
+For the user's requested final-command workflow, the existing
+`scripts/run_aws_release_handoff.py --prepare-only --prepared-dir NEW_DIRECTORY`
+prepares the current decision profile, advisory holdings receipt, source bundle
+and target-version handoff script. It uploads and verifies these inputs but
+does not invoke source handoff, stop services, change BUY fences or install an
+activation timer. Stage-only is a deployment and must not be used as preparation.
+
+The wrapper returns prepared-handoff.json and its SHA-256. The operator invokes
+the same wrapper with `--execute-prepared RECEIPT --prepared-sha256 SHA`.
+It checks the sealed files, exact target ref and current completed KRX session,
+then invokes the existing verified-FD handoff with the sealed options. Full
+preparation includes `-- --require-live-orders`; no manual Compose shortcut is
+needed. If the session or source changes, prepare again. Deployment failures
+retain the existing rollback evidence/BUY fences; never erase order journals.
+Source-ready flags and successful preparation do not establish runtime success.
+
 Last updated: 2026-10-14 KST
 
 Public-only source promotion requires healthy public services and all four

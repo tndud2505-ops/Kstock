@@ -175,6 +175,21 @@ def _canonical_status_hint(value: Any) -> str:
     return aliases.get(compact, raw)
 
 
+def _record_positive_broker_fill(row: dict, payload: dict, quantity: int) -> None:
+    # Called only after strict account/order/date/quantity matching. Observation
+    # is not exchange execution time. Dated KRX day fills establish session only.
+    row["broker_fill_observed_at"] = row.get("broker_fill_observed_at") or _now_iso()
+    row["broker_confirmed_filled_qty"] = max(int(row.get("broker_confirmed_filled_qty") or 0), quantity)
+    if payload.get("source") == "kt00007" and payload.get("exchange") == "KRX":
+        raw = str(payload.get("order_date") or "")
+        try:
+            day = datetime.strptime(raw, "%Y%m%d").strftime("%Y%m%d")
+        except (ValueError, TypeError):
+            return
+        if day == raw:
+            row["broker_fill_session"] = day
+
+
 class OrderStore:
     _PRE_SUBMISSION_COMPACT_STATUSES = frozenset(_PRE_SUBMISSION_STATUSES)
 
@@ -897,6 +912,11 @@ class OrderStore:
         )
         existing_status = _canonical_status_hint(row.get("normalized_status") or row.get("status"))
         if existing_status in _TERMINAL_STATUSES:
+            if strict_broker_identity and not is_cancel_confirmation and incoming_filled_qty > 0:
+                # Enrich evidence without reopening or rewriting a terminal order.
+                _record_positive_broker_fill(row, payload, incoming_filled_qty)
+                rows[index] = row
+                self._save(db)
             return dict(row)
         if status in _TERMINAL_STATUSES and not terminal_transition_authorized:
             if row:
@@ -971,12 +991,7 @@ class OrderStore:
         if payload.get("metadata") is not None:
             row["sync_metadata"] = payload.get("metadata")
         if strict_broker_identity and not is_cancel_confirmation and incoming_filled_qty > 0:
-            # This is when positive broker fill evidence was observed, not an
-            # exchange fill timestamp. Quantity-only holdings recovery cannot
-            # create this evidence.
-            row["broker_fill_observed_at"] = row.get("broker_fill_observed_at") or _now_iso()
-            row["broker_confirmed_filled_qty"] = max(
-                int(row.get("broker_confirmed_filled_qty") or 0), incoming_filled_qty)
+            _record_positive_broker_fill(row, payload, incoming_filled_qty)
         if row["status"] == "FILLED":
             row["filled_at"] = row.get("filled_at") or _now_iso()
         normalized_terminal_evidence_source = str(terminal_evidence_source or "").strip()

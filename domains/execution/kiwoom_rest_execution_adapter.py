@@ -634,6 +634,9 @@ class KiwoomRestExecutionAdapter:
                            ord_stt=status, cntr_pric=raw.get("cntr_uv"))
             row = self._normalize_order_row(payload, account, source="kt00007", order_date=requested_date)
             if row:
+                # The request is scoped to KRX. Its ordinary day-valid orders
+                # can establish a fill session, never an exact execution time.
+                row["exchange"] = "KRX"
                 result.append(row)
         return result
 

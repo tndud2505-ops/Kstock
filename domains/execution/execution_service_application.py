@@ -792,6 +792,7 @@ class ExecutionService:
                 "engine_id",
                 "scenario_id",
                 "position_opened_at",
+                "position_entry_key",
                 "strategy_scope",
                 "group_key",
                 "stop_loss",
@@ -1651,6 +1652,8 @@ class ExecutionService:
         }
         if self.strategy_instance_id:
             strategy_context.update(engine_id=self.strategy_instance_id, scenario_id=getattr(candidate, "scenario_id", ""))
+        if self.strategy_instance_id == strategy_instance_ledger.CHART:
+            strategy_context["position_entry_key"] = broker_submit_kwargs["idempotency_key"]
         if is_preclose_entry:
             strategy_context.update(
                 {
@@ -1770,6 +1773,7 @@ class ExecutionService:
             trade_setup=getattr(candidate, "trade_setup", None),
             **({"engine_id": self.strategy_instance_id, "scenario_id": getattr(candidate, "scenario_id", ""),
                 "strategy_scope": "shortterm",
+                "position_entry_key": broker_submit_kwargs.get("idempotency_key"),
                 "account_no": order.metadata.get("account_no") if isinstance(order.metadata, dict) else None}
                if self.strategy_instance_id else {}),
         )
@@ -2067,6 +2071,7 @@ class ExecutionService:
         sell_context = {
             "scenario_id": pos.get("scenario_id"),
             "position_opened_at": pos.get("opened_at"),
+            "position_entry_key": pos.get("position_entry_key"),
             "position_avg_price": avg_price,
             "cost_basis_price": avg_price,
             "observed_holding_sessions": int(pos.get("observed_holding_sessions") or 1),

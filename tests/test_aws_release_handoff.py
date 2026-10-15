@@ -13,6 +13,70 @@ import pytest
 from scripts import run_aws_release_handoff as handoff
 
 
+def test_prepare_and_operator_execution_preserve_identity_and_never_activate_during_prepare(monkeypatch, tmp_path):
+    from scripts.market_data_lifecycle import KST, latest_completed_session_date
+    from datetime import datetime
+    key = tmp_path / "key.pem"
+    key.write_text("test")
+    target = "a" * 40
+    session = latest_completed_session_date(datetime.now(KST))
+    events = []
+    monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *a: target)
+    monkeypatch.setattr(handoff, "prepare_deployment_holdings_goal_receipt", lambda **kw: {"status": "ok"})
+
+    def profile(**kw):
+        (kw["workspace"] / "candidate-score-profile.json").write_text("sealed test profile")
+        return {"remote_path": "/tmp/profile.json", "reference_trading_date": session}
+
+    def bundle(**kw):
+        path = kw["output_root"] / "code.bundle"
+        path.write_bytes(b"sealed test bundle")
+        return path
+
+    monkeypatch.setattr(handoff, "prepare_local_deployment_profile", profile)
+    monkeypatch.setattr(handoff, "prepare_git_bundle", bundle)
+    monkeypatch.setattr(handoff, "upload_and_verify_git_bundle", lambda **kw: "/tmp/kstock-"+"a"*12+"-"+"b"*64+".bundle")
+    monkeypatch.setattr(handoff, "prepare_source_handoff_script", lambda **kw: {"remote_path": "/tmp/script.sh", "sha256": "b"*64})
+    monkeypatch.setattr(handoff, "invoke_remote_source_handoff", lambda **kw: events.append(kw))
+    cleanups = []
+    monkeypatch.setattr(handoff, "remove_remote_git_bundle", lambda *a, **kw: cleanups.append(a))
+    result = handoff.run_release_handoff(project_root=tmp_path, ssh_host="ubuntu@example.invalid",
+        ssh_key=key, remote_project_root="/home/ubuntu/Kstock", target_ref="refs/heads/main",
+        mode="full", extra_options=[], prepared_dir=tmp_path / "prepared")
+    assert not events
+    assert not cleanups
+    assert result["source_handoff_invoked"] is False
+    receipt = Path(result["prepared_receipt"])
+    original = receipt.read_bytes()
+    with pytest.raises(ValueError, match="sha256"):
+        handoff.execute_prepared_handoff(receipt, "0"*64)
+    manifest = json.loads(original)
+    manifest["deployment_profile"]["reference_trading_date"] = "2000-01-01"
+    receipt.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="expired"):
+        handoff.execute_prepared_handoff(receipt, handoff._sha256_file(receipt))
+    receipt.write_bytes(original)
+    (receipt.parent / "code.bundle").write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="artifact sha256"):
+        handoff.execute_prepared_handoff(receipt, result["prepared_sha256"])
+    (receipt.parent / "code.bundle").write_bytes(b"sealed test bundle")
+    monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *a: "c"*40)
+    with pytest.raises(ValueError, match="source ref changed"):
+        handoff.execute_prepared_handoff(receipt, result["prepared_sha256"])
+    assert not events
+    monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *a: target)
+    assert handoff.execute_prepared_handoff(receipt, result["prepared_sha256"])["source_handoff_invoked"] is True
+    assert len(events) == 1
+    assert events[0]["target_commit"] == target
+    assert events[0]["handoff_script"]["sha256"] == "b"*64
+    assert len(cleanups) == 1
+    with pytest.raises(FileExistsError):
+        handoff.execute_prepared_handoff(receipt, result["prepared_sha256"])
+    assert len(events) == 1
+    assert handoff.main(["--execute-prepared", str(receipt), "--prepared-sha256", result["prepared_sha256"],
+                         "--ssh-host", "different.invalid"]) == 1
+
+
 def test_source_upload_fixes_permissions_before_publication(tmp_path):
     partial, final = tmp_path / "upload.partial", tmp_path / "target.sh"
     partial.write_bytes(b"#!/bin/sh\nexit 0\n")

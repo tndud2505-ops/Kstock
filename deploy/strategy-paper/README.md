@@ -55,9 +55,11 @@ fixture cap is not an operating strategy allocation. Legacy worker input is a
 representative frozen candidate, chart worker input is a frozen non-symmetric
 signal; these workers do not run the complete production selection pipeline.
 
-The production factory can compose the existing registry and planning-capital
-setting into the general adapter, but the checked-in registry remains disabled
-and exact broker first-fill session reconstruction is unfinished. The API source
+The production factory composes the existing registry and planning-capital
+setting into the general adapter. The prepared source now enables both strategies;
+production handoff is left to the operator and has not been executed. Exact dated
+positive KRX/day-order evidence can restore the current cycle's fill session,
+but never an exact first-fill timestamp. The API source
 now composes chart entries into its existing BUY cycle after sealed input,
 known group mapping, live quote and structural entry checks. The first four
 minutes of the shared risk window give chart entries first consideration; legacy
@@ -87,4 +89,5 @@ The common engine now owns structural-stop evaluation as well as the 20-session
 exit. The paper adapter only supplies frames and confirmed synthetic fills;
 it no longer overrides stop evaluation or repairs same-day stops afterward.
 Missing/stale/broken frame input retains the stored stop. Actual broker-fill
-session reconstruction remains separate unfinished work.
+session reconstruction is covered separately by exact-account/current-cycle
+tests in test_live_holdings_sync; this synthetic rehearsal is not broker proof.

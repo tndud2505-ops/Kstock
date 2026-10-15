@@ -40,7 +40,7 @@ from domains.execution.broker_client_infra import (
     exact_live_order_identity,
 )
 from domains.execution.execution_service_application import ExecutionService
-from domains.execution.strategy_instance_ledger import CHART, LEGACY
+from domains.execution.strategy_instance_ledger import CHART, LEGACY, _identity as _strategy_order_key, order_owner
 from domains.execution.preclose_rerank_contract import (
     DEFAULT_MAX_SELECTED,
     DEFAULT_QUOTE_BATCH_SIZE,
@@ -8295,6 +8295,34 @@ class WebShellService:
             else:
                 if order_history:
                     self.order_store.apply_order_history(order_history)
+            # A restart can miss the entry/partial's day. Query only dates of
+            # orders bound to currently held chart cycles, using the existing
+            # dated-history owner; receipt time is never the fill session.
+            chart_entries = {row.get("position_entry_key") for row in holdings
+                             if row.get("engine_id") == CHART and row.get("position_entry_key")}
+            recovery_dates = set()
+            for saved in _strategy_context_order_rows(self.order_store):
+                if (not chart_entries or saved.get("engine_id") != CHART
+                        or saved.get("account_no") != str(getattr(live_account_service, "account_no", None) or resolved_account_no or "").strip()
+                        or saved.get("broker_fill_session")):
+                    continue
+                try:
+                    key = _strategy_order_key(saved)
+                    belongs = key in chart_entries if saved.get("action") == "BUY" else saved.get("position_entry_key") in chart_entries
+                    day = str(saved.get("order_date") or str(saved.get("ts") or "")[:10]).replace("-", "")
+                    datetime.strptime(day, "%Y%m%d")
+                    if belongs and day < _now_kst().strftime("%Y%m%d"):
+                        recovery_dates.add(day)
+                except (ValueError, TypeError):
+                    continue
+            for day in sorted(recovery_dates):
+                try:
+                    historical = live_account_service.get_recent_order_history(order_date=day)
+                    self.order_store.apply_order_history(historical)
+                except Exception as exc:
+                    # Keep monitoring known stops when older evidence is not
+                    # available; missing session data does not grant an exit.
+                    order_history_warning = str(exc)
             self.order_store.expire_missing_live_open_orders(
                 live_order_nos=[
                     str(row.get("order_no") or "").strip()
@@ -8318,6 +8346,13 @@ class WebShellService:
             if _normalize_symbol_code(row.get("code"))
         }
         latest_buy_orders = _latest_engine_buy_orders_by_code(_strategy_context_order_rows(self.order_store))
+        chart_buy_orders = {}
+        for saved in _strategy_context_order_rows(self.order_store):
+            try:
+                if saved.get("action") == "BUY" and order_owner(saved) == CHART:
+                    chart_buy_orders[_strategy_order_key(saved)] = saved
+            except ValueError:
+                continue
         candidate_strategy = _candidate_strategy_by_code(state.get("candidate_snapshot"))
         enriched_holdings: list[dict[str, Any]] = []
         synchronized_account_no = str(getattr(live_account_service, "account_no", None) or resolved_account_no or "").strip()
@@ -8333,6 +8368,21 @@ class WebShellService:
                 continue
 
             prev = existing_positions.get(code, {})
+            if enriched.get("engine_id") == CHART or prev.get("engine_id") == CHART:
+                entry_key = enriched.get("position_entry_key")
+                exact_buy = chart_buy_orders.get(entry_key, {})
+                if (exact_buy.get("account_no") == synchronized_account_no
+                        and exact_buy.get("code") == code
+                        and exact_buy.get("broker_mode") == "real"
+                        and exact_buy.get("scenario_id")
+                        and (_safe_number(exact_buy.get("broker_confirmed_filled_qty")) or 0) > 0):
+                    # Explicit None targets matter for structural pullbacks.
+                    for key in ("group_key", "stop_loss", "target_1", "target_2", "atr",
+                                "trade_setup", "scenario_id", "strategy_scope"):
+                        if key in exact_buy:
+                            enriched[key] = exact_buy[key]
+                enriched_holdings.append(enriched)
+                continue
             buy_order = latest_buy_orders.get(code, {})
             candidate_seed = candidate_strategy.get(code, {}) if buy_order else {}
 
@@ -8402,6 +8452,8 @@ class WebShellService:
             code = str(row.get("code") or "").upper()
             if not code:
                 continue
+            if row.get("engine_id") == CHART:
+                continue  # Quantity alone cannot reconcile a chart order/cycle.
             buy_order = latest_buy_orders.get(code, {})
             partial_fill_context = _under_minimum_partial_fill_context(
                 holding=row,
@@ -8423,6 +8475,8 @@ class WebShellService:
         live_codes = {str(row.get("code") or "").upper() for row in holdings if str(row.get("code") or "").strip()}
         for pending in self.order_store.list_pending(200):
             if str(pending.get("action", "")).upper() != "SELL":
+                continue
+            if pending.get("engine_id") == CHART:
                 continue
             code = str(pending.get("code") or "").upper()
             if code and code not in live_codes:
@@ -11389,6 +11443,10 @@ class WebShellService:
         for pos in self.position_service.list_positions():
             code = _normalize_symbol_code(pos.get("code"))
             if not code:
+                continue
+            if pos.get("engine_id") == CHART:
+                # Chart context is restored during exact-account holdings sync.
+                # Startup's latest-symbol/candidate fallback is legacy-only.
                 continue
             buy_order = latest_buy_orders.get(code, {})
             candidate_seed = strategies.get(code, {})

@@ -112,6 +112,105 @@ class _HoldingOnlyAccountService:
 
 
 class LiveHoldingsSyncTests(unittest.TestCase):
+    def test_restart_sync_recovers_only_current_chart_entry_and_dated_fill(self) -> None:
+        from datetime import datetime, timezone, timedelta
+        with tempfile.TemporaryDirectory() as directory:
+            service = object.__new__(WebShellService)
+            service.client = object()
+            service.position_service = PositionService(PositionStore(Path(directory) / "positions.json"))
+            service.position_service._store.save({"positions": {"005930": {
+                "code": "005930", "qty": 10, "avg_price": 1000, "engine_id": CHART,
+                "account_no": "0000009999", "scenario_id": "stale-unanchored", "stop_loss": 777,
+                "opened_at": "2026-09-01T09:16:00+09:00", "chart_entry_session": "20260901",
+                "chart_partial_session": "20260902", "partial_taken": True}}})
+            service.order_store = OrderStore(Path(directory) / "orders.json")
+            service._load_account_credentials = lambda: ("9999", "", "runtime")
+            service._cached_account_payload = lambda: {"resolved_account_no": "0000009999"}
+            service._save_state_patch = lambda **kw: None
+            service.state_store = type("State", (), {"load": lambda self: {}})()
+            entry_key = f"strategy/{CHART}/current-entry"
+            order = {"ts": "2026-10-14T09:16:00+09:00", "order_date": "20261014",
+                "account_no": "0000009999", "order_no": "100", "code": "005930", "action": "BUY",
+                "engine_id": CHART, "scenario_id": "current", "metadata": {"idempotency_key": entry_key},
+                "broker_mode": "real", "status": "FILLED", "qty": 10, "order_qty": 10, "filled_qty": 10,
+                "fill_pending": False, "stop_loss": 900, "target_1": None, "target_2": None}
+            service.order_store.add(order)
+            service.order_store.add({**order, "order_no": "101", "scenario_id": "other",
+                "stop_loss": 777, "metadata": {"idempotency_key": f"strategy/{CHART}/other-entry"}})
+            calls = []
+            class Account(_HoldingOnlyAccountService):
+                account_no = "0000009999"
+                holdings = [{"code": "005930", "engine_id": CHART, "position_entry_key": entry_key,
+                             "qty": 10, "avg_price": 1000, "current_price": 1100}]
+                def get_recent_order_history(self, order_date=None):
+                    calls.append(order_date)
+                    return [{**order, "source": "kt00007", "exchange": "KRX", "filled_qty_total": 10,
+                             "remaining_qty": 0, "fill_price": 1000}] if order_date == "20261014" else []
+            now = datetime(2026, 10, 15, 9, tzinfo=timezone(timedelta(hours=9)))
+            with mock.patch.object(_WEB_SHELL_SERVICE_MODULE, "AccountService", Account), \
+                 mock.patch.object(_WEB_SHELL_SERVICE_MODULE, "_now_kst", return_value=now), \
+                 mock.patch("domains.execution.order_store_infra._now_iso", return_value=now.isoformat()):
+                result = service._sync_positions_from_live_account()
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(calls, ["20261015", "20261014"])
+            position = service.position_service.get_position("005930")
+            self.assertEqual(position["scenario_id"], "current")
+            self.assertEqual(position["stop_loss"], 900)
+            self.assertEqual(position["chart_entry_session"], "20261014")
+            self.assertEqual(position["opened_at"], "")
+            self.assertFalse(position["partial_taken"])
+            self.assertNotIn("chart_partial_session", position)
+            service._restore_cached_position_strategy_context({})
+            self.assertEqual(service.position_service.get_position("005930")["stop_loss"], 900)
+
+    def test_chart_sessions_recover_from_exact_dated_krx_orders_after_restart(self) -> None:
+        from domains.recommendation.chart_live_strategy import completed_holding_sessions, structural_exit_stop
+        from datetime import datetime, timezone, timedelta
+        account, code = "0000009999", "005930"
+        entry = f"strategy/{CHART}/entry-one"
+        sell = f"strategy/{CHART}/sell-one"
+        with tempfile.TemporaryDirectory() as directory:
+            store = PositionStore(Path(directory) / "positions.json")
+            positions = PositionService(store)
+            orders = OrderStore(Path(directory) / "orders.json")
+            base = {"code": code, "account_no": account, "engine_id": CHART,
+                    "scenario_id": "scenario-one", "position_entry_key": entry,
+                    "qty": 8, "avg_price": 1000, "stop_loss": 900, "opened_at": ""}
+            positions.replace_positions_from_account([base])
+            for side, key, qty, filled, number in (("BUY", entry, 10, 10, "100"), ("SELL", sell, 5, 2, "101")):
+                local = {"ts": "2026-10-14T09:16:00+09:00", "order_date": "20261014",
+                         "account_no": account, "code": code, "engine_id": CHART,
+                         "scenario_id": "scenario-one", "position_entry_key": entry,
+                         "metadata": {"idempotency_key": key}, "order_no": number,
+                         "action": side, "reason": "target_1" if side == "SELL" else "rule_engine_buy",
+                         "broker_mode": "real", "status": "SUBMITTED", "fill_pending": True,
+                         "qty": qty, "order_qty": qty}
+                orders.add(local)
+                with mock.patch("domains.execution.order_store_infra._now_iso", return_value="2026-10-15T09:00:00+09:00"):
+                    proof = orders.apply_order_history([{**local, "source": "kt00007", "exchange": "KRX",
+                        "filled_qty_total": filled, "remaining_qty": qty-filled, "fill_price": 1100}])[0]
+                self.assertEqual(proof["broker_fill_session"], "20261014")
+            positions = PositionService(PositionStore(store._path))
+            self.assertEqual(positions.apply_confirmed_chart_partials(orders.list_all(), account_no=account), [code])
+            recovered = positions.get_position(code)
+            self.assertEqual(recovered["chart_entry_session"], "20261014")
+            self.assertEqual(recovered["chart_partial_session"], "20261014")
+            self.assertEqual(recovered["opened_at"], "")
+            self.assertEqual(recovered["stop_loss"], 900)
+            now = datetime(2026, 10, 15, 9, tzinfo=timezone(timedelta(hours=9)))
+            self.assertEqual(completed_holding_sessions(recovered, now), 1)
+            self.assertEqual(structural_exit_stop(recovered, None, now), 1000)
+            self.assertEqual(structural_exit_stop(recovered, None, now-timedelta(days=1)), 900)
+            positions.replace_positions_from_account([{**base, "position_entry_key": f"strategy/{CHART}/entry-two"}])
+            self.assertEqual(positions.apply_confirmed_chart_partials(orders.list_all(), account_no=account), [])
+            self.assertNotIn("chart_entry_session", positions.get_position(code))
+            self.assertFalse(positions.get_position(code)["partial_taken"])
+            positions.replace_positions_from_account([{**base, "position_entry_key": ""}])
+            unknown = positions.get_position(code)
+            self.assertNotIn("position_entry_key", unknown)
+            self.assertNotIn("chart_entry_session", unknown)
+            self.assertEqual(positions.apply_confirmed_chart_partials(orders.list_all(), account_no=account), [])
+
     def test_chart_partial_restore_uses_broker_fill_and_exact_position_cycle(self) -> None:
         account = "0000009999"
         opened = "2026-10-14T09:01:00+09:00"

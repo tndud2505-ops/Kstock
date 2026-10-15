@@ -293,14 +293,19 @@ def structural_exit_stop(position, frame, now: datetime) -> float | None:
 
 
 def completed_holding_sessions(position, now: datetime) -> int | None:
-    """Count completed exchange sessions; unknown entry time has no inferred age."""
+    """Count completed exchange sessions from proven entry session or cached time."""
     from scripts.market_data_lifecycle import parse_closed_dates
 
     try:
-        opened = datetime.fromisoformat(position["opened_at"])
-        if opened.utcoffset() is None or now.utcoffset() is None:
+        if now.utcoffset() is None:
             return None
-        start = opened.astimezone(KST).date()
+        if position.get("chart_entry_session"):
+            start = datetime.strptime(position["chart_entry_session"], "%Y%m%d").date()
+        else:
+            opened = datetime.fromisoformat(position["opened_at"])
+            if opened.utcoffset() is None:
+                return None
+            start = opened.astimezone(KST).date()
         end = datetime.strptime(latest_completed_session_date(now.astimezone(KST)), "%Y%m%d").date()
     except (KeyError, TypeError, ValueError):
         return None

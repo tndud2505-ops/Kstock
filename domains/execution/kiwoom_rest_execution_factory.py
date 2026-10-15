@@ -339,6 +339,14 @@ class RestLivePilotOrderJournal:
         finally:
             connection.close()
 
+    def strategy_holding_entry_keys(self, *, account: str) -> dict[str, str]:
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN")
+            return strategy_instance_ledger.holding_entry_keys(connection, account=account)
+        finally:
+            connection.close()
+
     def initialize(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = self._connect()
@@ -1434,13 +1442,16 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             # Persisted ownership survives a disabled/missing admission registry.
             # Otherwise a lost position cache can relabel chart holdings as legacy.
             owners = self.order_journal.strategy_holding_owners(account=self.intended_account_no)
+            entry_keys = self.order_journal.strategy_holding_entry_keys(account=self.intended_account_no)
             if self._strategy_registry is not None or owners:
                 projected = []
                 for row in rows:
                     if _normalize_account(row.get("account_no")) != self.intended_account_no:
                         raise RuntimeError("REST holdings contain a different account number")
                     code = _normalize_symbol(row.get("code"))
-                    projected.append({**row, "engine_id": owners.get(code, strategy_instance_ledger.LEGACY)})
+                    projected.append({**row, "engine_id": owners.get(code, strategy_instance_ledger.LEGACY),
+                                      **({"position_entry_key": entry_keys.get(code, "")}
+                                         if owners.get(code) == strategy_instance_ledger.CHART else {})})
                 rows = projected
             self._record_readiness("holdings")
             return rows
@@ -1486,7 +1497,14 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                         if row.get("remaining_qty") == 0 and row.get("order_qty", 0) > 0
                         and row.get("filled_qty_total") == row.get("order_qty")}
             pending = self._broker_order_store.list_pending()
-            if any(
+            needs_chart_session = any(
+                row.get("engine_id") == strategy_instance_ledger.CHART
+                and row.get("account_no") == self.intended_account_no
+                and _text(row.get("order_date") or _text(row.get("ts"))[:10]).replace("-", "") == requested_date
+                and not row.get("broker_fill_session")
+                for row in self._broker_order_store.list_all()
+            )
+            if needs_chart_session or any(
                 _text(row.get("broker_mode")).lower() == "real"
                 and _text(row.get("account_no")) == self.intended_account_no
                 and _text(row.get("ts"))[:10].replace("-", "") == requested_date

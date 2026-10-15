@@ -2138,7 +2138,7 @@ def test_absent_strategy_registry_cannot_bypass_owner_admission(tmp_path: Path, 
         with sqlite3.connect(client.order_journal.path) as connection:
             execution_factory.strategy_instance_ledger.initialize(connection)
             connection.execute("INSERT INTO strategy_account VALUES (1, ?)", (ACCOUNT,))
-            connection.execute("INSERT INTO strategy_symbol_owners VALUES (?, ?)", (SYMBOL, "chart-no-symmetric-v1"))
+            connection.execute("INSERT INTO strategy_symbol_owners (code, owner) VALUES (?, ?)", (SYMBOL, "chart-no-symmetric-v1"))
     intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=SYMBOL, side=side,
         qty=1, price=70_000, hoga="00", order_no="42", idempotency_key=key)
     assert not client._validate_intent_against_state(intent, state)
@@ -2164,7 +2164,7 @@ def test_absent_registry_rechecks_owner_after_authorization(tmp_path: Path, clai
     with sqlite3.connect(client.order_journal.path) as connection:
         execution_factory.strategy_instance_ledger.initialize(connection)
         connection.execute("INSERT INTO strategy_account VALUES (1, ?)", (ACCOUNT,))
-        connection.execute("INSERT INTO strategy_symbol_owners VALUES (?, ?)", (SYMBOL, "chart-no-symmetric-v1"))
+        connection.execute("INSERT INTO strategy_symbol_owners (code, owner) VALUES (?, ?)", (SYMBOL, "chart-no-symmetric-v1"))
     if claim_timing == "before_reservation":
         with pytest.raises(ValueError, match="strategy identity"):
             client._reserve_order(intent.idempotency_key, payload)

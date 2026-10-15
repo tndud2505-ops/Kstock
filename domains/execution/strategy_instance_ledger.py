@@ -42,6 +42,8 @@ def initialize(connection: sqlite3.Connection) -> None:
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), account TEXT NOT NULL)""")
     connection.execute("""CREATE TABLE IF NOT EXISTS strategy_symbol_owners (
         code TEXT PRIMARY KEY, owner TEXT NOT NULL)""")
+    if "entry_key" not in {row[1] for row in connection.execute("PRAGMA table_info(strategy_symbol_owners)")}:
+        connection.execute("ALTER TABLE strategy_symbol_owners ADD COLUMN entry_key TEXT")
     connection.execute("""CREATE TABLE IF NOT EXISTS strategy_cash_reservations (
         intent_key TEXT PRIMARY KEY, account TEXT NOT NULL, code TEXT NOT NULL,
         owner TEXT NOT NULL, qty INTEGER NOT NULL, price REAL NOT NULL,
@@ -96,6 +98,28 @@ def holding_owners(connection: sqlite3.Connection, *, account: str) -> dict[str,
     return owners
 
 
+def holding_entry_keys(connection: sqlite3.Connection, *, account: str) -> dict[str, str]:
+    """Current position cycle, retained with ownership until reconciled flat.
+
+    Older claims without a cycle anchor stay unknown; recent same-symbol orders
+    cannot establish which round trip the current holding belongs to.
+    """
+    owners = holding_owners(connection, account=account)
+    if not owners or "entry_key" not in {row[1] for row in connection.execute("PRAGMA table_info(strategy_symbol_owners)")}:
+        return {}
+    result = {}
+    for code, key in connection.execute("SELECT code, entry_key FROM strategy_symbol_owners WHERE entry_key IS NOT NULL"):
+        row = connection.execute("""SELECT r.account, r.code, r.owner, r.side, r.baseline_qty,
+            j.status FROM strategy_cash_reservations r JOIN rest_pilot_order_intents j
+            ON j.idempotency_key=r.intent_key WHERE r.intent_key=?""", (key,)).fetchone()
+        if (not row or tuple(row[:5]) != (account, code, CHART, "buy", 0)
+                or owners.get(code) != CHART or strategy_from_key(key) != CHART):
+            raise ValueError("position entry identity conflicts with canonical journal")
+        if row[5] not in {"REJECTED", "NOT_SENT"}:
+            result[code] = key
+    return result
+
+
 def reconcile(
     connection: sqlite3.Connection, *, account: str,
     holdings: list[dict], orders: list[dict],
@@ -119,7 +143,7 @@ def reconcile(
         if qty:
             number(row.get("avg_price"))
             live[code] = row
-            connection.execute("INSERT OR IGNORE INTO strategy_symbol_owners VALUES (?, ?)", (code, LEGACY))
+            connection.execute("INSERT OR IGNORE INTO strategy_symbol_owners (code, owner) VALUES (?, ?)", (code, LEGACY))
     by_key = {}
     for row in orders:
         key = _identity(row)
@@ -148,7 +172,7 @@ def reconcile(
             or not str(journal["broker_order_no"]).isdigit()
             or int(broker_no) != int(journal["broker_order_no"])
             or row.get("broker_mode") != "real"
-            or row.get("sync_source") not in {"ka10075", "ka10076"}):
+            or row.get("sync_source") not in {"ka10075", "ka10076", "kt00007"}):
             continue
         filled = number(row.get("filled_qty", 0))
         remaining = number(row.get("remaining_qty"))
@@ -270,7 +294,10 @@ def admit(
     notional = number(intent.qty) * number(intent.price)
     if notional <= 0 or notional > min(cap - deployed - pending, cash - pending):
         raise ValueError("shared_account_cash_or_capital_limit")
-    connection.execute("INSERT OR IGNORE INTO strategy_symbol_owners VALUES (?, ?)", (code, owner))
+    if owner == CHART and code in live:
+        raise ValueError("chart position already exists")
+    connection.execute("INSERT OR IGNORE INTO strategy_symbol_owners (code, owner, entry_key) VALUES (?, ?, ?)",
+                       (code, owner, intent.idempotency_key if owner == CHART else None))
     if not existing_reservation:
         connection.execute("INSERT INTO strategy_cash_reservations VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'buy', ?)",
                            (intent.idempotency_key, account, code, owner, intent.qty, intent.price, intent.qty, int(number(live.get(code, {}).get("qty", 0)))))

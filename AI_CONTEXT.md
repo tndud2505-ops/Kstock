@@ -1,5 +1,30 @@
 # KIWOM AI Context
 
+## October 15 current — operator-executed deployment preparation
+
+The user requested completed code, verification and prepared deployment inputs,
+then one final command for the user to run. Do not invoke the source handoff in
+this task. The checked-in registry now enables both strategies for that release;
+GitHub auto-handoff remains0, and production has not received this revision.
+The prior disabled/unfinished statements below describe earlier checkpoints.
+
+Current source recovers chart entry/partial sessions from an exact positive
+dated KRX day-order fill, bound to account, canonical order and current entry key.
+It never reconstructs an exact first-fill timestamp. The existing owner table
+has one nullable entry_key linking the current holding cycle to the canonical
+BUY; null/old claims are not backfilled from a latest same-code order. Missing
+OrderStore context remains unknown. Startup candidate fallback and synthetic
+quantity-only order completion are legacy-only. A confirmed partial's earliest
+session controls next-session break-even; same-day stops stay unchanged.
+
+The existing release wrapper now supports --prepare-only --prepared-dir and
+--execute-prepared with an expected receipt SHA. Preparation uploads sealed
+inputs without invoking handoff, changing runtime flags or restarting services.
+Final operator execution rechecks artifact identity, source ref and completed
+market session, then uses the existing authenticated, fenced deployment harness.
+Prepared inputs expire when the completed KRX session advances. Actual production
+operation still requires the real handoff/runtime receipt, not these tests.
+
 ## October 15 continuation — dated order-history query correction
 
 The source no longer labels date-unfiltered ka10076 responses with a historical

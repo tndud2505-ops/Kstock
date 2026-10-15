@@ -6,13 +6,34 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from domains.execution.strategy_instance_ledger import CHART, admit, initialize, reconcile, order_key, order_owner
+from domains.execution.strategy_instance_ledger import CHART, admit, initialize, reconcile, order_key, order_owner, holding_entry_keys
 
 ACCOUNT = "1234567890"
 REGISTRY = {"enabled": True, "instances": [{"id": s, "new_buys": True} for s in ("legacy", CHART)]}
 
 
 class StrategyLedgerTests(unittest.TestCase):
+    def test_entry_anchor_survives_fill_restart_and_changes_only_after_flat(self):
+        first = self.intent(CHART, qty=10, suffix="first-entry")
+        self.reserve(first)
+        with closing(self.connect()) as c:
+            c.execute("UPDATE rest_pilot_order_intents SET status='SUBMITTED', broker_order_no='100'")
+            evidence = {"metadata": {"idempotency_key": first.idempotency_key}, "account_no": ACCOUNT,
+                        "code": "005930", "action": "BUY", "order_qty": 10, "filled_qty": 10,
+                        "remaining_qty": 0, "order_no": "100", "broker_mode": "real",
+                        "sync_source": "kt00007", "status": "FILLED", "terminal_reconciled_at": "2026-10-14"}
+            reconcile(c, account=ACCOUNT, holdings=[{"code": "005930", "qty": 10, "avg_price": 100}], orders=[evidence])
+        with closing(self.connect()) as c:
+            self.assertEqual(holding_entry_keys(c, account=ACCOUNT), {"005930": first.idempotency_key})
+            with self.assertRaisesRegex(ValueError, "account mismatch"):
+                holding_entry_keys(c, account="9999999999")
+            reconcile(c, account=ACCOUNT, holdings=[], orders=[])
+            self.assertEqual(holding_entry_keys(c, account=ACCOUNT), {})
+        second = self.intent(CHART, suffix="second-entry")
+        self.reserve(second)
+        with closing(self.connect()) as c:
+            self.assertEqual(holding_entry_keys(c, account=ACCOUNT), {"005930": second.idempotency_key})
+
     def test_order_identity_is_stable_scoped_and_not_a_display_label(self):
         identity = {"code": "000660", "order_no": "123", "order_date": "20261014"}
         key = order_key(CHART, "cancel_sell", identity)
