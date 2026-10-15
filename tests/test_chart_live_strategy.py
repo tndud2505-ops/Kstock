@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -50,6 +51,50 @@ class ChartDecisionTests(unittest.TestCase):
         payload, error = self.load()
         self.assertIsNone(error)
         self.assertEqual(len(strategy.watch_candidates(payload)), 1)
+
+    def test_worker_owner_reuses_live_child_and_excludes_broker_and_preload_environment(self):
+        worker = strategy.ChartDecisionWorker(self.root)
+        first = mock.Mock(pid=101)
+        first.poll.return_value = None
+        second = mock.Mock(pid=102)
+        second.poll.return_value = None
+        with mock.patch.object(strategy.shutil, "which", return_value="/usr/bin/node"), \
+             mock.patch.object(strategy.subprocess, "Popen", side_effect=[first, second]) as launch, \
+             mock.patch.dict(strategy.os.environ, {
+                 "PATH": "/usr/bin", "TZ": "Asia/Seoul",
+                 "KIWOOM_REST_TRADING_APP_SECRET": "fixture-only",
+                 "NODE_OPTIONS": "--require untrusted-preload.js",
+             }, clear=True):
+            self.assertEqual(worker.ensure_running(), {"status": "running", "pid": 101})
+            self.assertEqual(worker.ensure_running()["pid"], 101)
+            self.assertEqual(launch.call_count, 1)
+            kwargs = launch.call_args.kwargs
+            self.assertEqual(kwargs["env"], {"PATH": "/usr/bin", "TZ": "Asia/Seoul"})
+            command = launch.call_args.args[0]
+            self.assertIn(str(self.root / "public-web/public/data"), command)
+            self.assertIn(str(self.root / "cache/strategy-inputs" / strategy.STRATEGY_ID), command)
+            self.assertNotIn("--source-file", command)  # Worker reads immutable image source.
+            first.poll.return_value = 7
+            self.assertEqual(worker.ensure_running()["pid"], 102)
+            self.assertEqual(launch.call_count, 2)
+            first.terminate.assert_not_called()
+            second.wait.side_effect = [subprocess.TimeoutExpired("node", 5), 0]
+            worker.close()
+            second.terminate.assert_called_once()
+            second.kill.assert_called_once()
+            self.assertEqual(worker.ensure_running(), {"status": "closed"})
+            self.assertEqual(launch.call_count, 2)
+
+    def test_worker_launch_failure_does_not_raise_into_protective_engine_cycle(self):
+        worker = strategy.ChartDecisionWorker(self.root)
+        with mock.patch.object(strategy.shutil, "which", return_value=None), \
+             mock.patch.object(strategy.subprocess, "Popen") as launch:
+            self.assertEqual(worker.ensure_running()["reason"], "node_not_found")
+            launch.assert_not_called()
+        with mock.patch.object(strategy.shutil, "which", return_value="/usr/bin/node"), \
+             mock.patch.object(strategy.subprocess, "Popen", side_effect=OSError("fixture launch failure")):
+            self.assertEqual(worker.ensure_running()["status"], "unavailable")
+        worker.close()
 
     def test_unknown_entry_time_does_not_invent_holding_age(self):
         for opened in (None, "invalid", "2026-09-01T09:15:00"):

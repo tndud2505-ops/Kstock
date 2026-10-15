@@ -55,9 +55,14 @@ signal; these workers do not run the complete production selection pipeline.
 
 The production factory can compose the existing registry and planning-capital
 setting into the general adapter, but the checked-in registry remains disabled
-and chart worker/entry-cycle composition is unfinished. The operating cycle now
+and chart entry-cycle composition is unfinished. The operating cycle now
 has optional scoped legacy/chart SELL monitors sharing the existing engine's
-stores, runtime settings and lifecycle writer. Broker pending
+stores, runtime settings and lifecycle writer. When composed, the existing API
+also owns the existing Node decision worker using its read-only market mount.
+It reuses the live child, replaces an exited child and closes it at API shutdown;
+broker secrets and Node preload hooks are not inherited. No additional service,
+timer or mount is required. This source wiring is not a production receipt.
+Broker pending
 order/cancel reconciliation, unknown-submit recovery, real quote ingestion and
 operational activation have not been established by this rehearsal.
 
@@ -68,7 +73,7 @@ journal. Run `tests/test_strategy_paper_engine.py`,
 `tests/test_strategy_instance_ledger.py` and
 `tests/test_kiwoom_rest_execution_factory.py` through the existing pytest harness.
 These tests are part of the existing safety lane and do not replace a real
-deployment receipt or establish production chart worker generation.
+deployment receipt or establish actual production chart worker generation.
 The common engine now owns structural-stop evaluation as well as the 20-session
 exit. The paper adapter only supplies frames and confirmed synthetic fills;
 it no longer overrides stop evaluation or repairs same-day stops afterward.

@@ -1,10 +1,14 @@
-"""Unconnected chart decision prototype. No broker or execution authority."""
+"""Completed-session chart decisions. No broker or execution authority."""
 from __future__ import annotations
 
 import hashlib
 import json
 import math
+import os
 import re
+import shutil
+import subprocess
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,6 +23,68 @@ POLICY_PATHS = (
     "public-web/src/features/chartPatterns/classicPatterns.ts",
     "public-web/src/features/chartPatterns/evidenceRegistry.ts",
 )
+
+
+class ChartDecisionWorker:
+    """Child of the existing private engine, using its read-only market mount.
+
+    The existing Node worker owns calculation and heartbeat renewal. This owner
+    only starts/reaps that process; it adds no service, schedule or live flags.
+    Environment inheritance is restricted so broker keys and Node preload hooks
+    cannot enter the decision process. The sealed loader still admits its output.
+    """
+
+    def __init__(self, root=ROOT):
+        self.root = Path(root)
+        self._process = None
+        self._lock = threading.Lock()
+        self._closed = False
+
+    def ensure_running(self):
+        with self._lock:
+            if self._closed:
+                return {"status": "closed"}
+            if self._process is not None and self._process.poll() is None:
+                return {"status": "running", "pid": self._process.pid}
+            # A dead child may be replaced; a live child must never be duplicated.
+            self._process = None
+            node = shutil.which("node")
+            if not node:
+                return {"status": "unavailable", "reason": "node_not_found"}
+            environment = {key: os.environ[key] for key in (
+                "PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+                "LANG", "LC_ALL", "TZ",
+            ) if key in os.environ}
+            try:
+                self._process = subprocess.Popen(
+                    [node, str(self.root / "scripts/run_chart_strategy_worker.mjs"),
+                     "--market", str(self.root / "public-web/public/data"),
+                     "--output", str(self.root / "cache/strategy-inputs" / STRATEGY_ID)],
+                    cwd=self.root, env=environment,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except OSError as exc:
+                return {"status": "unavailable", "reason": str(exc)}
+            return {"status": "running", "pid": self._process.pid}
+
+    def close(self):
+        # Close also fences an already-running cycle thread from restarting a
+        # child after the API's async runtime task has been cancelled.
+        with self._lock:
+            self._closed = True
+            process = self._process
+            if process is None:
+                return
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+            self._process = None
 
 
 def policy_digest(root=ROOT):

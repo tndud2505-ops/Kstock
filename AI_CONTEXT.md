@@ -1,5 +1,21 @@
 # KIWOM AI Context
 
+## October 15 continuation — decision worker ownership prepared
+
+Scoped SELL-cycle composition is on main at `f9fd9fde5`. Follow-up source now
+lets the existing private API cycle own the existing Node chart decision worker,
+using its already-mounted read-only public data and shared decision output.
+Only an enabled validated registry composes it; per-strategy new_buys=false does
+not remove the inputs needed by existing chart holdings. A live child is reused,
+a dead child can restart, and shutdown closes the exact child and prevents late
+cycle threads from restarting it. Broker credentials and Node preload options
+are excluded from the inherited environment. Start failure does not abort
+protective monitoring; sealed source/policy/session/heartbeat checks still admit
+frames, and missing input retains the stored stop. No new service/timer/mount or
+configuration was added. Tests passed109 with31 subtests. This source connection
+is not a deployment: chart entry-cycle composition and exact first-fill session
+recovery remain unfinished; the checked-in registry is still disabled.
+
 ## October 15 market-open read-back
 
 Read-only AWS verification at 10:01–10:04 KST confirms that the private API and

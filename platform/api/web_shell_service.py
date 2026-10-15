@@ -3574,6 +3574,11 @@ class WebShellService:
                 chart_frame_provider=self._chart_exit_frame if owner == CHART else None,
                 state_writer=self.execution_service._save_state,
             ) for owner in (LEGACY, CHART))
+        self._chart_decision_worker = (
+            chart_live_strategy.ChartDecisionWorker(
+                root=Path(getattr(self.client, "project_root", chart_live_strategy.ROOT)))
+            if self._strategy_sell_services else None
+        )
         self._last_account_overview: dict[str, Any] | None = None
         self._last_account_error: str | None = None
         self._runtime_account_hint: str | None = None
@@ -3745,6 +3750,9 @@ class WebShellService:
         task = self._runtime_task
         self._runtime_task = None
         self._stop_account_bundle_service()
+        worker = getattr(self, "_chart_decision_worker", None)
+        if worker is not None:
+            worker.close()
         if task is None:
             return
         task.cancel()
@@ -12011,6 +12019,10 @@ class WebShellService:
             }
             self._save_state_patch(last_cycle_at=summary["cycle_at"], last_cycle_status="IDLE", last_cycle_summary=summary)
             return summary
+
+        worker = getattr(self, "_chart_decision_worker", None)
+        if worker is not None:
+            self._save_state_patch(chart_decision_worker=worker.ensure_running())
 
         state, pending_weights_apply = self._apply_pending_candidate_weights_at_cycle_boundary(state)
         state, weight_state_remediation = self._sanitize_candidate_weight_state(state)

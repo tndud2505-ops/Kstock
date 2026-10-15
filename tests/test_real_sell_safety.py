@@ -208,6 +208,11 @@ class RealSellSafetyTests(unittest.TestCase):
             shell = WebShellService(client=client, watchlist_store=mock.Mock(),
                 position_service=positions, order_store=orders, state_store=state, broker_client=broker)
             self.assertIsNone(shell.execution_service.strategy_instance_id)
+            self.assertIsNotNone(shell._chart_decision_worker)
+            # Disabled chart BUYs still compose the input producer for exits.
+            with mock.patch.object(shell._chart_decision_worker, "ensure_running") as worker:
+                self.assertFalse(shell.run_autotrade_cycle()["ran"])
+                worker.assert_not_called()
             self.assertEqual([s.strategy_instance_id for s in shell._strategy_sell_services], ["legacy", CHART])
             for scoped in shell._strategy_sell_services:
                 self.assertIs(scoped.config, shell.execution_service.config)
@@ -215,6 +220,14 @@ class RealSellSafetyTests(unittest.TestCase):
                 self.assertIs(scoped.position_service, positions)
                 self.assertIs(scoped.order_store, orders)
             shell.execution_service.set_engine_state("RUNNING")
+            with mock.patch.object(shell._chart_decision_worker, "ensure_running",
+                                   return_value={"status": "running", "pid": 123}) as worker, \
+                 mock.patch.object(shell, "_apply_pending_candidate_weights_at_cycle_boundary",
+                                   side_effect=RuntimeError("test stops before account or order IO")):
+                with self.assertRaisesRegex(RuntimeError, "test stops before account or order IO"):
+                    shell.run_autotrade_cycle()
+                worker.assert_called_once()
+                self.assertEqual(state.load()["chart_decision_worker"]["pid"], 123)
             state.update({"new_buys_paused": True, "new_buys_paused_updated_by": "stale_sell_reprice",
                           "last_live_sync_status": "OK", "last_live_sync_at": now.isoformat()})
             options = dict(current_price_by_code={}, price_source_by_code={},

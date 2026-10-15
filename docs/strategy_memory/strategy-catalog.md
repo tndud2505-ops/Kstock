@@ -9,7 +9,9 @@ and loss/data-readiness brakes. Existing holdings remain legacy-owned. Current
 code connects both strategies through the existing engine only in an isolated
 synthetic paper account. Separate worker containers and one paper executor are
 defined in `deploy/strategy-paper`; the production registry remains disabled
-and chart entry/worker composition is unfinished. This is not an activated second strategy. The paper adapter enters
+and chart entry composition is unfinished. The existing API now owns the chart
+decision worker in source, but this has not been deployed. This is not an
+activated second strategy. The paper adapter enters
 in the first four minutes of the shared risk window, so it is not the earlier
 next-open backtest. See [integration and remaining limits](../strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
 This supersedes the earlier separate-account review request below, not the
@@ -42,8 +44,14 @@ SELL monitors when the registry is enabled, retaining the unscoped BUY service
 and exact preclose identity. Shared runtime settings and the original lifecycle
 writer prevent stale monitor state from replacing the active engine state.
 The chart frame loader reads once per cycle, independently of the new-BUY flag;
-missing input retains the stop. Worker generation, chart entry composition and
-asynchronous fill reconstruction remain unfinished. Account resync preserves a cached
+missing input retains the stop. October15 source connects the existing decision
+worker to the active API cycle without another service/timer/mount. It reads the
+API's existing public-data mount, inherits no broker credentials or Node preload
+hooks, reuses a live child, and closes that child on API shutdown. Launch failure
+does not abort protective monitoring; the loader still validates all frame
+identities and freshness. Production generation remains unobserved. Chart entry
+composition and asynchronous fill reconstruction remain unfinished.
+Account resync preserves a cached
 chart partial session without inferring target_1 from quantity reduction or
 candidate flags. Missing chart entry age remains unknown; an observed flat
 snapshot clears the previous position's state. Broker-confirmed reconstruction,
