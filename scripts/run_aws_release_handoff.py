@@ -542,6 +542,9 @@ print(json.dumps({'snapshot_text':snapshot_text, 'daily_bars':bars, 'previous_pr
         expected_sha256=_sha256_file(local_path), ssh_host=ssh_host, ssh_key=ssh_key)
     return {"remote_path": destination, "profile_fingerprint": sealed["profile_fingerprint"],
             "reference_trading_date": sealed["reference_trading_date"],
+            "preparation_session": (sealed["deployment_review"]["reference_trading_date"]
+                if sealed.get("selection_status") == "operator_retained_after_gpt_review"
+                else sealed["reference_trading_date"]),
             "weights": sealed["weights"], "selection_status": sealed.get("selection_status")}
 
 
@@ -788,8 +791,8 @@ def run_release_handoff(
     }
 
 
-def execute_prepared_handoff(receipt: Path, expected_sha256: str) -> dict[str, Any]:
-    """Explicit operator action; never called by preparation or a scheduler."""
+def validate_prepared_handoff(receipt: Path, expected_sha256: str) -> dict[str, Any]:
+    """Read-only validation shared by preparation review and operator execution."""
     from scripts.market_data_lifecycle import KST, latest_completed_session_date
     receipt = Path(receipt).resolve()
     if not _SHA256.fullmatch(expected_sha256 or "") or _sha256_file(receipt) != expected_sha256:
@@ -802,7 +805,7 @@ def execute_prepared_handoff(receipt: Path, expected_sha256: str) -> dict[str, A
         if path.resolve().parent != receipt.parent or _sha256_file(path) != digest:
             raise ValueError("prepared artifact sha256 mismatch")
     profile = prepared["deployment_profile"]
-    if str(profile["reference_trading_date"]).replace("-", "") != latest_completed_session_date(datetime.now(KST)):
+    if str(profile.get("preparation_session", profile["reference_trading_date"])).replace("-", "") != latest_completed_session_date(datetime.now(KST)):
         raise ValueError("prepared market session expired; prepare again before deployment")
     _validate_connection_values(ssh_host=prepared["ssh_host"],
         remote_project_root=prepared["remote_project_root"], target_ref=prepared["target_ref"])
@@ -811,6 +814,14 @@ def execute_prepared_handoff(receipt: Path, expected_sha256: str) -> dict[str, A
     root = Path(prepared["project_root"])
     if _resolve_target_commit(root, prepared["target_ref"]) != prepared["target_commit"]:
         raise ValueError("prepared source ref changed; prepare again")
+    return prepared
+
+
+def execute_prepared_handoff(receipt: Path, expected_sha256: str) -> dict[str, Any]:
+    """Explicit operator action; never called by preparation or a scheduler."""
+    receipt = Path(receipt).resolve()
+    prepared = validate_prepared_handoff(receipt, expected_sha256)
+    profile = prepared["deployment_profile"]
     claim = receipt.with_name("handoff-execution.json")
     # One durable attempt per receipt. Lost SSH/process output requires runtime
     # reconciliation, not an automatic second deployment of the same command.

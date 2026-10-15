@@ -26,7 +26,8 @@ def test_prepare_and_operator_execution_preserve_identity_and_never_activate_dur
 
     def profile(**kw):
         (kw["workspace"] / "candidate-score-profile.json").write_text("sealed test profile")
-        return {"remote_path": "/tmp/profile.json", "reference_trading_date": session}
+        return {"remote_path": "/tmp/profile.json", "reference_trading_date": "2000-01-01",
+                "preparation_session": session}
 
     def bundle(**kw):
         path = kw["output_root"] / "code.bundle"
@@ -51,7 +52,7 @@ def test_prepare_and_operator_execution_preserve_identity_and_never_activate_dur
     with pytest.raises(ValueError, match="sha256"):
         handoff.execute_prepared_handoff(receipt, "0"*64)
     manifest = json.loads(original)
-    manifest["deployment_profile"]["reference_trading_date"] = "2000-01-01"
+    manifest["deployment_profile"]["preparation_session"] = "2000-01-01"
     receipt.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="expired"):
         handoff.execute_prepared_handoff(receipt, handoff._sha256_file(receipt))
