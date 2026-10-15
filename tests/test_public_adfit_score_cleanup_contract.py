@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from scripts.verify_kstock_public_site_browser import _observe_ad_layout
+from scripts.verify_kstock_public_site_browser import _ad_probe_step, _observe_ad_layout
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +12,22 @@ PUBLIC_WEB = ROOT / "public-web"
 
 
 class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
+    def test_optional_ad_steps_share_budget_without_hiding_browser_failures(self) -> None:
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+        page, action = Mock(), Mock(return_value="observed")
+        with patch("scripts.verify_kstock_public_site_browser.time.monotonic", side_effect=[10, 29, 30]):
+            self.assertEqual(_ad_probe_step(page, 30, action), "observed")
+            _ad_probe_step(page, 30, action, timeout=2000)
+            self.assertEqual(page.set_default_timeout.call_args.args, (1000,))
+            action.assert_called_with(timeout=1000)
+            with self.assertRaises(PlaywrightTimeoutError):
+                _ad_probe_step(page, 30, action)
+            self.assertEqual(action.call_count, 2)
+        action.side_effect = RuntimeError("browser disconnected")
+        with patch("scripts.verify_kstock_public_site_browser.time.monotonic", return_value=10):
+            with self.assertRaisesRegex(RuntimeError, "browser disconnected"):
+                _ad_probe_step(page, 30, action)
+
     def test_optional_ad_geometry_warns_but_browser_errors_propagate(self) -> None:
         page = Mock()
         expected = [["DAN-Uv3alcRAev4IbHur", "728", "90"]]

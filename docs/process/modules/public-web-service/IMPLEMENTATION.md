@@ -1393,6 +1393,11 @@ rounding. None of these changes alters score formulas or trading behavior.
 The Downloads workbook/PDF findings, scoped validation and actual publication
 status are recorded in `docs/daily_history/2026-10-16.md`.
 
+The optional AdFit device/resize matrix shares the existing browser timeout
+across its steps. Exhaustion records a warning before continuing mandatory
+page, score, mobile and private-boundary checks. The sealed artifact/profile
+binding and outer browser-process deadline remain unchanged.
+
 ### Public anomaly reuse must be serveable (2026-09-28)
 
 Before skipping REST anomaly collection, the public pipeline retains all existing
