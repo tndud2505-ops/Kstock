@@ -1,5 +1,23 @@
 # KIWOM AI Context
 
+## October 15 evening — second operator handoff failed before account receipt
+
+The operator's21:02 KST cbf7b299b attempt failed at pre-handoff-account-read:
+the account POST exceeded the harness's60-second deadline. Four previous
+service images are healthy again and host HEAD was independently read back as
+2ee507f9b, but this is not two-strategy deployment success. BUY fences remain
+and the engine is STOPPED. Fresh fenced recovery completed successfully at
+current-recovery.20261015T121917Z under the evening backup: holdings11, working
+orders0, orders submitted0. Recovery markers were archived, not erased; no
+monitoring was started. See today's history for the exact receipt location.
+
+The prepared harness now budgets the sequential REST reads and forced sync
+using at least180 seconds, scaled from the existing broker request timeout.
+It does not retry or skip account checks. Failed local invocations now persist
+invocation_failed/requires_reconciliation while retaining the one-attempt claim.
+The specific source of server slowness is unproven; do not call the timeout
+budget correction a verified production fix until the real handoff succeeds.
+
 ## October 15 latest — operator handoff failed; compatibility fix
 
 The operator executed the prepared f8f9e4767 release at14:35 KST. It failed in

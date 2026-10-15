@@ -1388,8 +1388,17 @@ capture_private_handoff_account_prepare() {
   # is checked by the final runtime audit after the shared pool is active.
   if ! (umask 077; docker exec -i "$container" python - <<'PY' >"$temporary"
 import json
+import math
+import os
 import urllib.request
 
+# REST prepare performs the account bundle and a second position/order sync.
+# Budget the sequential reads plus OAuth/slack from the existing request
+# timeout; a single-read 60s deadline can abort healthy reconciliation.
+rest_timeout = float(os.environ.get("KIWOOM_REST_TRADING_TIMEOUT_SECONDS", "").strip() or "15")
+if not math.isfinite(rest_timeout) or rest_timeout <= 0:
+    raise SystemExit("Private account request timeout is not valid")
+prepare_timeout = max(180.0, 12 * rest_timeout)
 checks = []
 for method, path, name in (
     ("POST", "/api/account/prepare", "account_prepare"),
@@ -1400,7 +1409,7 @@ for method, path, name in (
         data=b"{}" if method == "POST" else None,
         headers={"Content-Type": "application/json"}, method=method,
     )
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with urllib.request.urlopen(request, timeout=prepare_timeout if method == "POST" else 60) as response:
         envelope = json.load(response)
     if not isinstance(envelope, dict) or envelope.get("ok") is not True or not isinstance(envelope.get("data"), dict):
         raise SystemExit("Private account preparation response is not valid")

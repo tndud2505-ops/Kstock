@@ -830,11 +830,20 @@ def execute_prepared_handoff(receipt: Path, expected_sha256: str) -> dict[str, A
                    "prepared_sha256": expected_sha256}, handle)
         handle.flush()
         os.fsync(handle.fileno())
-    invoke_remote_source_handoff(ssh_host=prepared["ssh_host"], ssh_key=Path(prepared["ssh_key"]),
-        remote_project_root=prepared["remote_project_root"], bundle_path=prepared["remote_bundle"],
-        target_ref=prepared["target_ref"], mode=prepared["mode"], target_commit=prepared["target_commit"],
-        extra_options=prepared["extra_options"], deployment_profile_path=profile["remote_path"],
-        handoff_script=prepared["handoff_script"])
+    try:
+        invoke_remote_source_handoff(ssh_host=prepared["ssh_host"], ssh_key=Path(prepared["ssh_key"]),
+            remote_project_root=prepared["remote_project_root"], bundle_path=prepared["remote_bundle"],
+            target_ref=prepared["target_ref"], mode=prepared["mode"], target_commit=prepared["target_commit"],
+            extra_options=prepared["extra_options"], deployment_profile_path=profile["remote_path"],
+            handoff_script=prepared["handoff_script"])
+    except Exception as exc:
+        # An SSH error cannot prove remote failure or completed rollback. Keep
+        # the one-attempt claim and require inspection of the remote receipt.
+        claim.write_text(json.dumps({"ok": False, "status": "invocation_failed",
+            "target_commit": prepared["target_commit"], "prepared_sha256": expected_sha256,
+            "remote_outcome": "requires_reconciliation", "error_type": type(exc).__name__},
+            indent=2) + "\n", encoding="utf-8")
+        raise
     cleanup = {"status": "removed"}
     try:
         remove_remote_git_bundle(prepared["remote_bundle"], ssh_host=prepared["ssh_host"], ssh_key=Path(prepared["ssh_key"]))

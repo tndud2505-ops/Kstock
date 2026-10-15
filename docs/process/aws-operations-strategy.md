@@ -1140,6 +1140,16 @@ boot/reconcile unit does not tear down running containers.
 
 ### Early handoff failure without a pre-receipt
 
+Private handoff account preparation performs sequential REST account reads and
+then a forced positions/orders reconciliation. Its POST deadline is at least
+180 seconds, scaled to twelve times the existing REST request timeout; the
+follow-up auth-status GET remains60 seconds. This is a bounded operational
+budget, not a guarantee for every paginated response. Timeout still fails closed
+without replaying the POST or releasing fences. A local prepared invocation
+exception records `invocation_failed` / `requires_reconciliation`; an SSH error
+alone cannot establish the remote outcome or successful rollback. The one-attempt
+claim remains, so inspect remote receipts before preparing another attempt.
+
 An inactive `ERROR` is not a confirmed stopped engine. Explicit API stop now
 performs the canonical STOPPED transition for ERROR while retaining the cycle
 error; it never submits or cancels broker orders. Ordinary handoff and rollback

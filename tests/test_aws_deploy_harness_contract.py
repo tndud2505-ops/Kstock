@@ -65,7 +65,8 @@ prepare_log="$STALE_ACCOUNT_REPORT"
                      for data in ({"prepare_completed": True, "order_history": [], "open_orders": []},
                                   {"connected": True, "auth_status": "ready"})]
         output = io.StringIO()
-        with patch("urllib.request.urlopen", side_effect=responses) as requests, redirect_stdout(output):
+        with patch.dict(os.environ, {"KIWOOM_REST_TRADING_TIMEOUT_SECONDS": "20"}), \
+                patch("urllib.request.urlopen", side_effect=responses) as requests, redirect_stdout(output):
             exec(compile(source, "transaction-account-capture", "exec"), {})
         report = json.loads(output.getvalue())
         self.assertEqual([row["name"] for row in report["endpoint_checks"]], ["account_prepare", "account_auth_status"])
@@ -73,6 +74,15 @@ prepare_log="$STALE_ACCOUNT_REPORT"
         self.assertEqual([(call.args[0].method, call.args[0].full_url) for call in requests.call_args_list],
                          [("POST", "http://127.0.0.1:8200/api/account/prepare"),
                           ("GET", "http://127.0.0.1:8200/api/account/auth-status")])
+        # A prepare contains several sequential REST reads. Auth status retains
+        # its smaller deadline, and no automatic retry duplicates a timed-out POST.
+        self.assertGreaterEqual(requests.call_args_list[0].kwargs["timeout"], 11 * 20)
+        self.assertLessEqual(requests.call_args_list[0].kwargs["timeout"], 15 * 20)
+        self.assertEqual(requests.call_args_list[1].kwargs["timeout"], 60)
+        with patch("urllib.request.urlopen", side_effect=TimeoutError) as requests, \
+                self.assertRaises(TimeoutError), redirect_stdout(io.StringIO()):
+            exec(compile(source, "transaction-account-capture", "exec"), {})
+        self.assertEqual(requests.call_count, 1)
         with patch("urllib.request.urlopen", return_value=io.StringIO(json.dumps({"ok": False, "data": {}}))), \
                 self.assertRaises(SystemExit), redirect_stdout(io.StringIO()):
             exec(compile(source, "transaction-account-capture", "exec"), {})

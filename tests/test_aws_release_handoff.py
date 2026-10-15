@@ -78,6 +78,34 @@ def test_prepare_and_operator_execution_preserve_identity_and_never_activate_dur
                          "--ssh-host", "different.invalid"]) == 1
 
 
+def test_failed_operator_invocation_records_uncertainty_and_prevents_retry(monkeypatch, tmp_path):
+    receipt = tmp_path / "prepared-handoff.json"
+    prepared = {"target_commit": "a" * 40, "ssh_host": "ubuntu@example.invalid",
+                "ssh_key": "test.pem", "remote_project_root": "/home/ubuntu/Kstock",
+                "remote_bundle": "/tmp/test.bundle", "target_ref": "refs/heads/main",
+                "mode": "full", "extra_options": [], "handoff_script": {},
+                "deployment_profile": {"remote_path": "/tmp/profile.json"}}
+    monkeypatch.setattr(handoff, "validate_prepared_handoff", lambda *a: prepared)
+    attempts = []
+
+    def disconnected(**kwargs):
+        attempts.append(kwargs)
+        raise TimeoutError("transport disconnected; remote outcome unknown")
+
+    monkeypatch.setattr(handoff, "invoke_remote_source_handoff", disconnected)
+    with pytest.raises(TimeoutError):
+        handoff.execute_prepared_handoff(receipt, "b" * 64)
+    state = json.loads((tmp_path / "handoff-execution.json").read_text())
+    assert state["status"] == "invocation_failed"
+    assert state["remote_outcome"] == "requires_reconciliation"
+    assert state["target_commit"] == prepared["target_commit"]
+    assert state["prepared_sha256"] == "b" * 64
+    assert state["error_type"] == "TimeoutError"
+    with pytest.raises(FileExistsError):
+        handoff.execute_prepared_handoff(receipt, "b" * 64)
+    assert len(attempts) == 1
+
+
 def test_source_upload_fixes_permissions_before_publication(tmp_path):
     partial, final = tmp_path / "upload.partial", tmp_path / "target.sh"
     partial.write_bytes(b"#!/bin/sh\nexit 0\n")
