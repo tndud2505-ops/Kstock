@@ -2,7 +2,8 @@
 
 ## October 15 continuation — decision worker ownership prepared
 
-Scoped SELL-cycle composition is on main at `f9fd9fde5`. Follow-up source now
+Scoped SELL-cycle composition is on main at `f9fd9fde5`; decision-worker
+ownership is on main at `521e62022`. This source now
 lets the existing private API cycle own the existing Node chart decision worker,
 using its already-mounted read-only public data and shared decision output.
 Only an enabled validated registry composes it; per-strategy new_buys=false does
@@ -15,6 +16,16 @@ frames, and missing input retains the stored stop. No new service/timer/mount or
 configuration was added. Tests passed109 with31 subtests. This source connection
 is not a deployment: chart entry-cycle composition and exact first-fill session
 recovery remain unfinished; the checked-in registry is still disabled.
+
+The user explicitly prioritizes the final engine over public UI corrections.
+Fresh AWS read-back at 10:21 still found both private services on `2ee507f9b`,
+with no strategy registry in the host checkout. At 10:22:45, the cycle count had
+advanced to 94716, last completed cycle 10:22:05 OK, account sync 10:22:31 OK,
+zero pending orders and 48/48 live quotes. This confirms the existing engine,
+not the new strategy. The API still never passes chart decision frames into its
+BUY candidate path. Broker observation/order times also cannot establish first
+execution session; do not manufacture dates to enable holding-age exits or
+next-session stop promotion. No live deployment or activation was performed.
 
 ## October 15 market-open read-back
 
