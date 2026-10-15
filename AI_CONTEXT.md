@@ -1,5 +1,24 @@
 # KIWOM AI Context
 
+## October 15 late evening — third operator attempt rolled back
+
+The already-started1251b1df0 source handoff (20261015T123741Z) failed before
+account preparation: its fresh control-state GET timed out after15 seconds.
+Runtime rollback and source restoration completed to2ee507f9b. All four saved
+service images are healthy; engine STOPPED, BUY pause true, pending/working0,
+no cycle error. The remaining rollback marker says restored_brakes_retained
+with no failed steps; it is not a retry_required recovery failure.
+
+Private handoff control reads now reuse the existing staged-control90-second
+budget; the drain loop remains bounded by its180-second deadline. No cached
+state substitution, retry or weaker pause/STOPPED/drain check was introduced.
+The cause of the transient API delay remains unproven. The1251 prepared attempt
+is consumed and failed; source correction is not production deployment proof.
+The user requests automatic routine deployment and verification rather than
+repeated terminal commands. Do not generalize the earlier operator-only task
+agreement into a permanent rule for every deployment. This full command also
+starts real execution and releases BUY fences; no new invocation was performed.
+
 ## October 15 evening — second operator handoff failed before account receipt
 
 The operator's21:02 KST cbf7b299b attempt failed at pre-handoff-account-read:

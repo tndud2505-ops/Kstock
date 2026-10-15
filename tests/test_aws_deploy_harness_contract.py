@@ -28,6 +28,28 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_control_capture_allows_delayed_fresh_state_but_propagates_failure(self) -> None:
+        from contextlib import redirect_stdout
+        from scripts.recover_aws_failed_handoff import embedded_python
+        source = embedded_python((ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8"),
+                                 "capture_private_handoff_control_state")
+        state = {"engine_state": "STOPPED", "new_buys_paused": True, "is_engine_active": False}
+
+        def delayed_control(url, *, timeout):
+            self.assertTrue(url.endswith("/api/autotrade/control-state"))
+            if timeout < 35:
+                raise TimeoutError("state response delayed during runtime transition")
+            self.assertLessEqual(timeout, 90)
+            return io.BytesIO(json.dumps({"ok": True, "data": state}).encode())
+
+        output = io.StringIO()
+        with patch("urllib.request.urlopen", side_effect=delayed_control), redirect_stdout(output):
+            exec(compile(source, "control-capture", "exec"), {})
+        self.assertEqual(json.loads(output.getvalue()), state)
+        with patch("urllib.request.urlopen", side_effect=TimeoutError), \
+                self.assertRaises(TimeoutError), redirect_stdout(io.StringIO()):
+            exec(compile(source, "control-capture", "exec"), {})
+
     def test_rejected_account_capture_does_not_read_a_stale_success(self) -> None:
         git = shutil.which("git")
         bash = str(Path(git).parents[1] / "bin/bash.exe") if os.name == "nt" and git else shutil.which("bash")

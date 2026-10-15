@@ -1563,7 +1563,9 @@ import json
 import urllib.request
 
 with urllib.request.urlopen(
-    "http://127.0.0.1:8200/api/autotrade/control-state", timeout=15
+    # Use the existing staged-runtime read budget after a build/recreation.
+    # This remains a fresh API read, never a cached-file substitute for quiescence.
+    "http://127.0.0.1:8200/api/autotrade/control-state", timeout=90
 ) as response:
     envelope = json.loads(response.read().decode("utf-8"))
 state = envelope.get("data", envelope) if isinstance(envelope, dict) else None
@@ -1695,7 +1697,8 @@ baseline_last_cycle_at = (
 deadline = time.monotonic() + 180
 while time.monotonic() < deadline:
     with urllib.request.urlopen(
-        "http://127.0.0.1:8200/api/autotrade/control-state", timeout=15
+        "http://127.0.0.1:8200/api/autotrade/control-state",
+        timeout=min(90, max(1, deadline - time.monotonic())),
     ) as response:
         envelope = json.loads(response.read().decode("utf-8"))
     state = envelope.get("data", envelope) if isinstance(envelope, dict) else {}
@@ -3703,6 +3706,7 @@ if [[ "$private_scope" -eq 1 && "$activate_staged" -eq 0 ]]; then
     exit 1
   fi
   handoff_trading_container_id="$(compose_service_container_id trading-api)"
+  echo "deploy=$MODE scope=$SCOPE phase=pre-handoff-quiesce" >>"$LOG_PATH"
   quiesce_private_runtime_for_handoff "$handoff_trading_container_id" \
     >>"$LOG_PATH" 2>&1
   pre_handoff_prepare_log="$backup_path/private-handoff-pre-prepare.json"
