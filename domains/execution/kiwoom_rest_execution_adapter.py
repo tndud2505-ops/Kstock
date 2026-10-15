@@ -570,12 +570,19 @@ class KiwoomRestExecutionAdapter:
         requested_order_date = _text(order_date)
         if requested_order_date and (len(requested_order_date) != 8 or not requested_order_date.isdigit()):
             raise KiwoomRestExecutionError("order_date must be YYYYMMDD")
+        query_session = self._now().astimezone(KST).strftime("%Y%m%d")
+        if requested_order_date and requested_order_date != query_session:
+            # ka10076 has no date input. Relabeling its current-day response
+            # with a historical date can reconcile a different order cycle.
+            return self.get_order_history_details(account_no=account, order_date=requested_order_date)
         raw_rows = self._collect_list(
             "ka10076",
             ACCOUNT_PATH,
             {"stk_cd": "", "qry_tp": "0", "sell_tp": "0", "ord_no": "", "stex_tp": "1"},
             "cntr",
         )
+        if self._now().astimezone(KST).strftime("%Y%m%d") != query_session:
+            raise KiwoomRestExecutionError("Order history crossed a KST session boundary; retry the dated query")
         return [
             row
             for raw in raw_rows

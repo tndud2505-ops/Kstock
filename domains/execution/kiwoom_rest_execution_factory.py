@@ -1467,12 +1467,19 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
     ) -> list[dict[str, Any]]:
         self._require_intended_account(account_no)
         try:
+            query_session = self._general_now().astimezone(KST).strftime("%Y%m%d")
+            requested_date = _text(order_date) or query_session
             rows = super().get_recent_order_history(
                 account_no=account_no,
                 password=password,
-                order_date=order_date,
+                order_date=requested_date,
             )
-            requested_date = _text(order_date) or self._general_now().astimezone(KST).strftime("%Y%m%d")
+            if requested_date != query_session:
+                # The base adapter already used the date-bound details API;
+                # historical evidence cannot satisfy current-account readiness.
+                return rows
+            if self._general_now().astimezone(KST).strftime("%Y%m%d") != query_session:
+                raise RuntimeError("Order history crossed a KST session boundary; retry the dated query")
             # A partial-fill row does not prove the pending remainder is still
             # working: dated details may contain a later cancellation.
             observed = {_text(row.get("order_no")) for row in rows
@@ -1487,6 +1494,8 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 for row in pending
             ):
                 rows += super().get_order_history_details(account_no=account_no, order_date=requested_date)
+            if self._general_now().astimezone(KST).strftime("%Y%m%d") != query_session:
+                raise RuntimeError("Order history crossed a KST session boundary; retry the dated query")
             self._record_readiness("history")
             return rows
         except Exception as exc:

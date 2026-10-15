@@ -493,6 +493,31 @@ class KiwoomRestExecutionReadTest(unittest.TestCase):
         self.assertEqual(rows[0]["remaining_qty"], 0)
         self.assertEqual(rows[0]["filled_qty_total"], 3)
 
+    def test_historical_query_uses_date_bound_evidence_without_relabeling_current_fills(self) -> None:
+        adapter, session = _adapter([_token_response(), _FakeResponse({"return_code": 0,
+            "acnt_ord_cntr_prps_dtl": [{"ord_no": "0000037", "stk_cd": "005930",
+                "io_tp_nm": "현금매수", "ord_qty": "2", "cntr_qty": "2",
+                "ord_remnq": "0", "cntr_uv": "70000"}]})])
+        rows = adapter.get_recent_order_history(account_no="1234567890", order_date="20260715")
+        self.assertEqual(session.calls[1]["headers"]["api-id"], "kt00007")
+        self.assertEqual(session.calls[1]["json"]["ord_dt"], "20260715")
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(rows[0]["source"], "kt00007")
+        self.assertEqual(rows[0]["order_date"], "20260715")
+        self.assertEqual(rows[0]["filled_qty_total"], 2)
+
+    def test_current_history_cannot_relabel_rows_across_midnight(self) -> None:
+        adapter, session = _adapter([_token_response(), _FakeResponse({"return_code": 0, "cntr": []})])
+        original_post = session.post
+        def cross_midnight(url, **kwargs):
+            response = original_post(url, **kwargs)
+            if kwargs.get("headers", {}).get("api-id") == "ka10076":
+                adapter._now = lambda: datetime(2026, 7, 17, 0, 0, tzinfo=KST)
+            return response
+        session.post = cross_midnight
+        with self.assertRaisesRegex(KiwoomRestExecutionError, "session boundary"):
+            adapter.get_recent_order_history(account_no="1234567890", order_date="20260716")
+
     def test_dated_history_requires_explicit_full_cancel_confirmation(self) -> None:
         from domains.execution.order_store_infra import OrderStore
         from pathlib import Path

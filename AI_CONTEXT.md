@@ -1,5 +1,15 @@
 # KIWOM AI Context
 
+## October 15 continuation — dated order-history query correction
+
+The source no longer labels date-unfiltered ka10076 responses with a historical
+request date. Explicit non-current KST dates use the existing kt00007 dated
+query, and the general client avoids querying those same details twice. A
+current-day response crossing KST midnight is rejected for retry. This fixes
+order-session identity only: order dates/times are still not authoritative
+first-fill timestamps. Fill-session recovery and private deployment remain
+unfinished. The chart entry-cycle source is on main at `24b0c8a5a`.
+
 ## October 15 continuation — chart entry cycle prepared, not deployed
 
 The API source now routes sealed chart candidates into the same existing BUY

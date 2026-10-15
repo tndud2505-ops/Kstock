@@ -423,6 +423,47 @@ def test_general_builder_keeps_live_orders_off_but_exposes_multi_symbol_limits(t
     assert status["capabilities"]["buy_submit"] is False
 
 
+def test_general_historical_pending_query_does_not_repeat_dated_evidence(tmp_path: Path) -> None:
+    session = _QueueSession(
+        _Response({"return_code": 0, "token": "token", "expires_dt": "20260716150000"}),
+        _Response({"return_code": 0, "acnt_ord_cntr_prps_dtl": []}),
+    )
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False), session=session,
+        market_data_client=None, root=tmp_path, runtime_commit_hash=COMMIT,
+        host_id=HOST, now=lambda: NOW,
+    )
+    client._broker_order_store.list_pending = lambda: [{
+        "broker_mode": "real", "account_no": ACCOUNT,
+        "ts": "2026-07-15T10:00:00+09:00", "order_no": "0000037",
+    }]
+    for part in ("accounts", "overview", "holdings", "open_orders"):
+        client._record_readiness(part)
+    assert client.get_recent_order_history(account_no=ACCOUNT, order_date="20260715") == []
+    assert client._financial_snapshot_ready is False
+    assert "history" not in client._readiness_parts
+    assert len(session.calls) == 2
+    assert session.calls[1]["headers"]["api-id"] == "kt00007"
+    assert session.calls[1]["json"]["ord_dt"] == "20260715"
+
+
+def test_general_history_rejects_rollover_after_adapter_returns(tmp_path: Path, monkeypatch) -> None:
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False), session=_QueueSession(),
+        market_data_client=None, root=tmp_path, runtime_commit_hash=COMMIT,
+        host_id=HOST, now=lambda: NOW,
+    )
+    def completed_before_midnight(self, **kwargs):
+        assert kwargs["order_date"] == "20260716"
+        client._general_now = lambda: NOW + timedelta(days=1)
+        return [{"source": "ka10076", "order_date": "20260716"}]
+    monkeypatch.setattr(execution_factory.KiwoomRestExecutionAdapter,
+                        "get_recent_order_history", completed_before_midnight)
+    with pytest.raises(RuntimeError, match="session boundary"):
+        client.get_recent_order_history(account_no=ACCOUNT)
+    assert client._financial_snapshot_ready is False
+
+
 def test_general_builder_exposes_exact_private_allowlist_identity(tmp_path: Path) -> None:
     env = _general_env(tmp_path, live=True)
     client = build_kiwoom_rest_execution_client(
