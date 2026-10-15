@@ -190,6 +190,57 @@ class _FilledMarketSellBroker:
 
 
 class RealSellSafetyTests(unittest.TestCase):
+    def test_web_cycle_composes_scoped_exits_without_replacing_buy_or_state_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            now = datetime(2026, 10, 14, 10, 0, tzinfo=_KST)
+            client = type("Client", (), {"_strategy_registry": {
+                "enabled": True, "instances": [{"id": "legacy"}, {"id": CHART, "new_buys": False}],
+            }, "project_root": root})()
+            positions = PositionService(PositionStore(root / "positions.json"))
+            orders = OrderStore(root / "orders.json")
+            state = AutoTradeStateStore(root / "state.json")
+            state.save({"mode": "real", "engine_state": "STOPPED"})
+            broker = _SubmittedSellBroker()
+            broker.default_hoga = "00"
+            broker.place_sell = mock.Mock(side_effect=lambda **kw: _SubmittedSellBroker.place_sell(
+                broker, code=kw["code"], qty=kw["qty"], price=kw["price"]))
+            shell = WebShellService(client=client, watchlist_store=mock.Mock(),
+                position_service=positions, order_store=orders, state_store=state, broker_client=broker)
+            self.assertIsNone(shell.execution_service.strategy_instance_id)
+            self.assertEqual([s.strategy_instance_id for s in shell._strategy_sell_services], ["legacy", CHART])
+            for scoped in shell._strategy_sell_services:
+                self.assertIs(scoped.config, shell.execution_service.config)
+                self.assertIs(scoped.broker, broker)
+                self.assertIs(scoped.position_service, positions)
+                self.assertIs(scoped.order_store, orders)
+            shell.execution_service.set_engine_state("RUNNING")
+            state.update({"new_buys_paused": True, "new_buys_paused_updated_by": "stale_sell_reprice",
+                          "last_live_sync_status": "OK", "last_live_sync_at": now.isoformat()})
+            options = dict(current_price_by_code={}, price_source_by_code={},
+                require_live_prices=True, enforce_live_sell_window=True, now=now)
+            self.assertEqual(shell._monitor_cycle_sells(**options), [])
+            self.assertEqual(state.load()["engine_state"], "RUNNING")
+            self.assertFalse(state.load()["new_buys_paused"])
+            for code, owner in (("005930", "legacy"), ("000660", CHART)):
+                positions.upsert_buy(code=code, name=code, group_key="", qty=10, price=1000,
+                    stop_loss=950, target_1=1120, target_2=1200, engine_id=owner, scenario_id=owner)
+            options.update(current_price_by_code={"005930": 940, "000660": 940},
+                           price_source_by_code={"005930": "live", "000660": "live"})
+            with mock.patch.object(_WEB_SHELL_SERVICE_MODULE.chart_live_strategy, "load_signals",
+                                   return_value=({"frames": {}}, "worker input unavailable")) as loader:
+                actions = shell._monitor_cycle_sells(**options)
+                self.assertEqual(loader.call_count, 1)
+                self.assertFalse(loader.call_args.kwargs["require_enabled"])
+            self.assertEqual([r["code"] for r in actions], ["005930", "000660"])
+            self.assertEqual(broker.place_sell.call_count, 2)
+            self.assertTrue(broker.place_sell.call_args_list[0].kwargs["idempotency_key"].startswith("strategy/legacy/sell-"))
+            self.assertTrue(broker.place_sell.call_args_list[1].kwargs["idempotency_key"].startswith(f"strategy/{CHART}/sell-"))
+            self.assertTrue(all(r["fill_pending"] for r in actions))
+            self.assertTrue(any(_WEB_SHELL_SERVICE_MODULE._sell_action_blocks_new_buys(r) for r in actions))
+            self.assertEqual([p["qty"] for p in positions.list_positions()], [10, 10])
+            self.assertEqual(state.load()["engine_state"], "RUNNING")
+
     def test_chart_time_exit_uses_shared_sell_guards_and_pending_accounting(self) -> None:
         # Fake transport only: even an accepted order must retain the position
         # until a broker fill is reconciled. The common service owns all gates.

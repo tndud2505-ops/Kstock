@@ -106,11 +106,13 @@ class ExecutionService:
         strategy_instance_id: str | None = None,
         clock: Callable[[], datetime] | None = None,
         chart_frame_provider: Callable[[str, datetime], dict[str, Any] | None] | None = None,
+        state_writer: Callable[..., None] | None = None,
     ) -> None:
         if strategy_instance_id not in {None, "legacy", "chart-no-symmetric-v1"}:
             raise ValueError("unknown strategy instance")
         self._clock = clock or (lambda: datetime.now(_KST))
         self._chart_frame_provider = chart_frame_provider
+        self._state_writer = state_writer
         self.strategy_instance_id = strategy_instance_id
         self.position_service = position_service
         self.risk_service = risk_service
@@ -167,6 +169,9 @@ class ExecutionService:
         return normalized
 
     def _save_state(self, **extra: Any) -> None:
+        if self._state_writer is not None:
+            self._state_writer(**extra)
+            return
         updates = {"engine_state": self._engine_state, "mode": self.broker.mode, **extra}
         update = getattr(self.state_store, "update", None)
         if callable(update):

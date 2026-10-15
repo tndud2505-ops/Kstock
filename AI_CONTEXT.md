@@ -1,5 +1,24 @@
 # KIWOM AI Context
 
+## October 15 market-open read-back
+
+Read-only AWS verification at 10:01–10:04 KST confirms that the private API and
+trading scheduler still run source `2ee507f9b`; the final two-strategy engine has
+not been installed. Local HEAD is `9217a3171`, with further scoped SELL-cycle
+work uncommitted. The registry remains disabled and chart entries/decision
+worker composition are unfinished. Do not describe this as two-track production.
+The existing engine is running: last completed cycle 10:04:19, status OK,
+zero pending orders, 48/48 live context quotes and zero actionable candidates.
+The existing scheduler cleared the data BUY pause at 08:40:30; this audit did not
+change any runtime controls. The account-synchronized local ledger contained two
+SELL fills today at the 10:01 read-back; no independent broker query was made.
+Public automation is now verified: overnight post-close finished 02:41:48 and
+the regular morning run finished 07:55:36. Both production aliases return source
+`69c223b4a` with the same sealed data/asset identities and 1976 accepted stocks,
+7 quarantined. PC production browsing displayed an actual Kakao AdFit banner.
+The public list still reports delayed daily-candle coverage (10/12–10/14).
+Evidence and limitations: `docs/daily_history/2026-10-15.md`.
+
 ## October 14 evening — two-strategy implementation in progress
 
 Local code now records definitely pre-transport failures as `NOT_SENT` in the
@@ -20,11 +39,17 @@ flags; it preserves the cached confirmed partial session and keeps unknown entry
 age unknown. Structural exits also use the common engine, accepting only a
 completed-session frame and a confirmed prior-session partial for break-even.
 Missing/broken frame input retains the existing stop. Confirmed immediate fills
-record the KST partial session without lifting that day's stop. Production frame
-and worker composition and asynchronous broker-fill reconstruction remain
-unfinished. These
+record the KST partial session without lifting that day's stop. When the registry
+is enabled, WebShell composes scoped legacy/chart SELL monitors in the same cycle,
+sharing stores, broker, clock and runtime config while retaining the original BUY
+service and its exact preclose keys. The chart frame loader is cached per cycle;
+missing input retains the stop. State writes delegate to the original engine so
+scoped monitors cannot overwrite its lifecycle. Worker input generation, chart
+entry-cycle composition and asynchronous broker-fill reconstruction remain unfinished. These
 changes have not been deployed. See today's history for validation and runtime
 read-back; do not mistake adapter tests for an operating second strategy.
+The per-instance new_buys flag may be off while existing holdings exit. A disabled
+or absent whole registry still rejects chart orders; owner recovery grants no authority.
 Account sync now restores chart target_1 completion only from positive strict
 broker fill evidence matching the account, owner, scenario and position entry.
 New SELL records retain that cycle identity. Observation timestamps are explicitly

@@ -40,6 +40,7 @@ from domains.execution.broker_client_infra import (
     exact_live_order_identity,
 )
 from domains.execution.execution_service_application import ExecutionService
+from domains.execution.strategy_instance_ledger import CHART, LEGACY
 from domains.execution.preclose_rerank_contract import (
     DEFAULT_MAX_SELECTED,
     DEFAULT_QUOTE_BATCH_SIZE,
@@ -60,6 +61,7 @@ from domains.recommendation.query_service_application import (
     snapshot_metadata,
 )
 from domains.recommendation.recommendation_service_application import RecommendationService
+from domains.recommendation import chart_live_strategy
 from domains.recommendation.scoring_logic_domain import (
     compute_quality_score,
     compute_total_score,
@@ -3555,6 +3557,23 @@ class WebShellService:
             order_store=self.order_store,
             state_store=self.state_store,
         )
+        self._strategy_sell_services: tuple[ExecutionService, ...] = ()
+        self._chart_exit_frame_time: datetime | None = None
+        self._chart_exit_frames: dict[str, Any] = {}
+        registry = getattr(self.client, "_strategy_registry", None)
+        if (execution_service is None and isinstance(registry, dict)
+            and registry.get("enabled") is True
+            and any(row.get("id") == CHART for row in registry.get("instances", []))):
+            # Keep BUY identity unchanged (including exact preclose keys).
+            # Only the sell monitors are scoped; all account/state owners stay shared.
+            self._strategy_sell_services = tuple(ExecutionService(
+                position_service=self.position_service, risk_service=self.risk_service,
+                broker_client=self.broker_client, order_store=self.order_store,
+                state_store=self.state_store, config=self.execution_service.config,
+                clock=self.execution_service._clock, strategy_instance_id=owner,
+                chart_frame_provider=self._chart_exit_frame if owner == CHART else None,
+                state_writer=self.execution_service._save_state,
+            ) for owner in (LEGACY, CHART))
         self._last_account_overview: dict[str, Any] | None = None
         self._last_account_error: str | None = None
         self._runtime_account_hint: str | None = None
@@ -3588,6 +3607,27 @@ class WebShellService:
         # after every process restart even when today's profile is persisted.
         self._runtime_parameter_consumer_policy_id: str | None = None
         self._context_live_price_history: dict[str, deque[dict[str, Any]]] = {}
+
+    def _chart_exit_frame(self, code: str, now: datetime) -> dict[str, Any] | None:
+        if self._chart_exit_frame_time != now:
+            self._chart_exit_frame_time = now
+            self._chart_exit_frames = {}
+            payload, error = chart_live_strategy.load_signals(
+                now, root=Path(getattr(self.client, "project_root", chart_live_strategy.ROOT)),
+                require_enabled=False,  # Existing holdings still need exits when new BUYs are off.
+            )
+            if error is None:
+                self._chart_exit_frames = payload["frames"]
+        return self._chart_exit_frames.get(code)
+
+    def _monitor_cycle_sells(self, **kwargs: Any) -> list[dict[str, Any]]:
+        services = getattr(self, "_strategy_sell_services", ())
+        if not services:
+            return self.execution_service.monitor_and_sell(**kwargs)
+        actions = []
+        for service in services:
+            actions.extend(service.monitor_and_sell(**kwargs))
+        return actions
 
     def _is_engine_active_state(self, state: str | None) -> bool:
         return str(state or "").upper() in _ACTIVE_ENGINE_STATES
@@ -12090,7 +12130,7 @@ class WebShellService:
         elif mode == "real" and not live_sync_ok_for_trading:
             sell_actions = []
         else:
-            sell_actions = self.execution_service.monitor_and_sell(
+            sell_actions = self._monitor_cycle_sells(
                 current_price_by_code=price_map,
                 price_source_by_code=price_sources,
                 require_live_prices=mode == "real",

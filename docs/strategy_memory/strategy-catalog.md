@@ -9,7 +9,7 @@ and loss/data-readiness brakes. Existing holdings remain legacy-owned. Current
 code connects both strategies through the existing engine only in an isolated
 synthetic paper account. Separate worker containers and one paper executor are
 defined in `deploy/strategy-paper`; the production registry remains disabled
-and the decision cycle is unconnected. This is not an activated second strategy. The paper adapter enters
+and chart entry/worker composition is unfinished. This is not an activated second strategy. The paper adapter enters
 in the first four minutes of the shared risk window, so it is not the earlier
 next-open backtest. See [integration and remaining limits](../strategy_reviews/2026-10-13-no-symmetric-validation.md#same-account-preparation).
 This supersedes the earlier separate-account review request below, not the
@@ -37,12 +37,17 @@ the common engine with an optional frame provider: only the latest completed KRX
 session and already-known pivots may raise the stop. Missing, invalid or failed
 frame input preserves the stored stop; confirmed prior-session partials permit
 break-even. Immediate confirmed fills record the KST partial session and preserve
-the same-day stop. Production frame input and asynchronous fill reconstruction
-remain unconnected. Account resync now preserves a cached
+the same-day stop. The existing WebShell cycle now composes scoped legacy/chart
+SELL monitors when the registry is enabled, retaining the unscoped BUY service
+and exact preclose identity. Shared runtime settings and the original lifecycle
+writer prevent stale monitor state from replacing the active engine state.
+The chart frame loader reads once per cycle, independently of the new-BUY flag;
+missing input retains the stop. Worker generation, chart entry composition and
+asynchronous fill reconstruction remain unfinished. Account resync preserves a cached
 chart partial session without inferring target_1 from quantity reduction or
 candidate flags. Missing chart entry age remains unknown; an observed flat
 snapshot clears the previous position's state. Broker-confirmed reconstruction,
-unobserved same-symbol round trips and production worker/cycle composition
+unobserved same-symbol round trips and production worker/entry-cycle composition
 and activation remain unfinished.
 The subsequent recovery slice persists the SELL's scenario and position entry
 identity and records positive strictly matched broker fill evidence in the
