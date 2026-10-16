@@ -1,5 +1,28 @@
 # KIWOM AI Context
 
+## October 16 market open — current runtime verified, fills not proven
+
+Read-only09:34–09:35 KST inspection confirms private services remain healthy on
+3e304c2fe, both strategy BUY flags enabled, real engine active, no BUY/deployment
+brakes, gateway connected and synchronized holdings11/pending0. Cycles95300 to
+95301 advanced with completed RUNNING/OK; PRICE_WARMUP is quote collection, with
+48/48 required live-watch quotes and no quote errors in the observed cycle.
+Legacy candidates356/actionable0; chart worker ready with valid20261015 input
+and no current entry signals. Its opening window is09:15–09:18:59, not09:00.
+Retained records contain no today's orders/actions/fills, but no independent
+broker fill-history query was made; sampled logs cannot prove each opening-window
+cycle. See docs/strategy_reviews/2026-10-16-market-open-runtime-review.md.
+Public publisher source alone was promoted to68dcee925; no private service was
+replaced. The morning server browser smoke failed at trend-score sorting, but
+the exact preserved morning accepted data subsequently passed the full sealed
+browser harness and was published from the clean release worktree. Both
+production aliases independently match68dcee925/data5376568f...176ec/assets
+7a05002f...1662d5. Native production inspection confirms the right160x600 ad,
+10/15 latest daily candle, Korean industry route and equal-industry wording.
+The earlier server timeout's precise cause remains unproven; the next scheduled
+server publication has not yet been verified. Evidence is under
+operational-recovery/2026-10-16/dot-release-68dcee925.
+
 ## October 15 22:17 KST — two-strategy production handoff succeeded
 
 The user's fourth execution completed successfully for
