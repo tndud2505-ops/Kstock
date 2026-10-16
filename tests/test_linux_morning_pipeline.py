@@ -872,14 +872,14 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertEqual(planned.count("public_web_build"), 1)
 
     def test_linux_public_smoke_timeout_is_bounded_and_independent(self) -> None:
-        self.assertEqual(pipeline._resolve_smoke_timeout_seconds({}), 1200)
+        self.assertEqual(pipeline._resolve_smoke_timeout_seconds({}), 1800)
         self.assertEqual(
             pipeline._resolve_smoke_timeout_seconds(
                 {"KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS": "601"}
             ),
             601,
         )
-        for invalid in ("59", "1201", "not-an-int"):
+        for invalid in ("59", "1801", "not-an-int"):
             with self.subTest(invalid=invalid):
                 with self.assertRaises(RuntimeError):
                     pipeline._resolve_smoke_timeout_seconds(

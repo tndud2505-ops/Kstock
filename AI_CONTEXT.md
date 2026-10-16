@@ -12,16 +12,29 @@ and no current entry signals. Its opening window is09:15–09:18:59, not09:00.
 Retained records contain no today's orders/actions/fills, but no independent
 broker fill-history query was made; sampled logs cannot prove each opening-window
 cycle. See docs/strategy_reviews/2026-10-16-market-open-runtime-review.md.
-Public publisher source alone was promoted to68dcee925; no private service was
-replaced. The morning server browser smoke failed at trend-score sorting, but
-the exact preserved morning accepted data subsequently passed the full sealed
-browser harness and was published from the clean release worktree. Both
+Public publisher source alone was promoted todb84e8678 at11:54 KST; no private
+service was replaced. Independent readback confirms the tested browser-script
+hash7ac7d52b... and all four services healthy/restart0. Native browser waits now
+cover initial score readiness, exact sort direction and reload; the old15-second
+predicate timed out even though its failure screenshot already showed numeric
+scores. The focused server parity check passed in155seconds. The subsequent
+full browser and seal checks completed successfully at12:19 KST in about23minutes;
+the optional ad device matrix warned on timeout. The manual outer client had
+already timed out at20minutes, so that bounded invocation did not pass. The
+existing pipeline smoke default/maximum is now30minutes (deployment pending),
+with its process-group timeout cleanup unchanged. No explicit server override
+was set. Six focused timeout/source/publication tests pass.
+The base-image build's existing limit is30minutes after two cold builds exceeded
+20minutes while progressing; no new setting, timer or private behavior changed.
+The morning accepted data previously passed the full sealed browser harness and
+was published from the clean release worktree. Both
 production aliases independently match68dcee925/data5376568f...176ec/assets
 7a05002f...1662d5. Native production inspection confirms the right160x600 ad,
 10/15 latest daily candle, Korean industry route and equal-industry wording.
-The earlier server timeout's precise cause remains unproven; the next scheduled
-server publication has not yet been verified. Evidence is under
-operational-recovery/2026-10-16/dot-release-68dcee925.
+Exact network/CPU delay attribution remains unproven; the next scheduled server
+publication has not yet been verified. Publication evidence is under
+operational-recovery/2026-10-16/dot-release-68dcee925, and the browser/build recovery
+receipts are under operational-recovery/2026-10-16/publisher-sort-recovery.
 
 ## October 15 22:17 KST — two-strategy production handoff succeeded
 

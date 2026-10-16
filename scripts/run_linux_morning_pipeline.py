@@ -502,15 +502,15 @@ def _validate_runtime_environment(
 
 
 def _resolve_smoke_timeout_seconds(environment: Mapping[str, str]) -> int:
-    # Full UI verification can exceed ten minutes on the shared Linux host.
-    # Use the existing bounded budget; do not cut it off before its assertions.
-    raw = str(environment.get("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS") or "1200").strip()
+    # Full browser verification plus seal checks took about 23 minutes on the
+    # shared Linux host. Keep one bounded budget with room for that observed run.
+    raw = str(environment.get("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS") or "1800").strip()
     try:
         timeout_seconds = int(raw)
     except ValueError as exc:
         raise RuntimeError("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS must be an integer") from exc
-    if not 60 <= timeout_seconds <= 1200:
-        raise RuntimeError("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS must be between 60 and 1200")
+    if not 60 <= timeout_seconds <= 1800:
+        raise RuntimeError("KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS must be between 60 and 1800")
     return timeout_seconds
 
 
