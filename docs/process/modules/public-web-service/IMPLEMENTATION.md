@@ -1410,6 +1410,12 @@ after the old initial-readiness predicate had already timed out; retaining a
 second shorter wait there caused another false publication failure. Application
 fetch timeouts and score/integrity comparisons are unchanged.
 
+The public-source handoff's existing base-image build budget is30minutes.
+Two cold builds hit the former20-minute limit after successful dependency
+installation and layer commits; a warm continuation completed. The budget is
+still bounded and introduces no new setting. Identity-image build and browser
+gate budgets, target/seal checks, private preservation and rollback are unchanged.
+
 ### Public anomaly reuse must be serveable (2026-09-28)
 
 Before skipping REST anomaly collection, the public pipeline retains all existing

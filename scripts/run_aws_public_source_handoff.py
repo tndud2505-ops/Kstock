@@ -303,8 +303,11 @@ def execute(args: argparse.Namespace) -> int:
             base_image=f'kstock-public-source:build-{effective}'
             image=f'kstock-public-source:{effective}'
             with (directory/'build.log').open('w',encoding='utf-8') as log:
+                # Cold base-image builds on the shared host were still progressing
+                # at the former 20-minute deadline. Keep one bounded
+                # build budget without making success depend on a warm cache.
                 subprocess.run(['docker','build','--build-arg',f'KSTOCK_SOURCE_COMMIT={effective}',
-                                '-t',base_image,str(prepared['source'])],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=1200)
+                                '-t',base_image,str(prepared['source'])],stdout=log,stderr=subprocess.STDOUT,check=True,timeout=1800)
                 ssh_install='RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*\n' if key else ''
                 dockerfile=f'FROM {base_image}\n{ssh_install}COPY git/ /opt/kstock/public-source.git/\nCOPY public-source.json /opt/kstock/public-source.json\nENV KSTOCK_PUBLIC_SOURCE_GIT_DIR=/opt/kstock/public-source.git\n'
                 subprocess.run(['docker','build','-t',image,'-f','-',str(identity)],input=dockerfile,text=True,
