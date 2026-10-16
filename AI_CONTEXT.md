@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## October16 midday — engine running, no eligible entries observed
+
+At12:56 KST the private3e304c2fe engine continues completed OK cycles, successful
+account sync,48 live quotes, holdings11/pending0 and BUY pausefalse. The latest
+356 candidates all have existing static blockers; the chart worker has0 signals
+and its morning entry window is closed. A suspected stale323280 row was refreshed
+by the existing cycle at12:51:59; its fresh score/setup is ineligible. No persistent
+refresh starvation was established and the proposed local priority change was
+discarded. No live controls, orders, thresholds or source deployment changed.
+See docs/strategy_reviews/2026-10-16-market-open-runtime-review.md for counts and
+the limits of local order evidence. Earlier "handoff pending" catalog statements
+are historical; both strategies were deployed successfully on October15.
+
 ## October 16 market open — current runtime verified, fills not proven
 
 Read-only09:34–09:35 KST inspection confirms private services remain healthy on

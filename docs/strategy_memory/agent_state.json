@@ -1,9 +1,10 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-10-01",
-  "last_run_status": "oct12_operational_recovery_verified_disclosure_followup",
-  "review_run_count": 48,
+  "last_completed_review_date": "2026-10-16",
+  "last_run_status": "oct16_midday_runtime_no_eligible_entries_verified",
+  "review_run_count": 49,
   "current_contract": {
+    "two_strategy_runtime": "Both legacy and chart-no-symmetric-v1 were deployed as3e304c2fe on October15; October16 midday passive verification confirms continued OK cycles. The observed candidates do not meet existing entry conditions; a suspected stale row was refreshed by the existing cycle. No runtime behavior changed. Details and fill-evidence limits: docs/strategy_reviews/2026-10-16-market-open-runtime-review.md.",
     "public_ui_review": "October7 shared geometric chart/trend scores use model candidate-four-factor-v2 and policy chart-comparison-v3,120 completed bars, neutral50 and explicit unavailable totals. Scanner, five settings groups, sort/filter, detail and help use saved comparison evidence; no legacy fixed-type sliders. Browser weights are local-only, while server recommendation/BUY ranking uses the same chart/trend formula and source-bound AI seal. Production47dc and latest docs59db were verified before the current AI-selection repair; current release receipts belong in October7 daily history.",
     "daily_model_rollout": "The four-factor model keeps the source-bound deployed weights and unchanged score threshold55. A missing lead-lag relationship caused by relationship_unconfirmed or insufficient_sample now contributes neutral50 to the total only; confirmed caught_up/departed zero remains zero. Feature tape v3 carries the status through replay, API and browser custom-score paths. This repairs a measurement-availability distortion, not a profitability claim, and RR, setup, freshness, account, risk and broker gates remain unchanged.",
     "universe": "The current sealed AWS calculation, public v3 release, and execution allowlist contain 1,983 symbols with fingerprint 7dbac2a133e19b7e22d8a097a9724e514d91fdd5a4f0b95a5938ec3f4f00ce75. The Sunday partitioned lane evaluates dynamic membership, but its report cannot itself promote, connect to runtime, or authorize orders. Normal broker/risk gates own live authority. PIT membership and physical low-memory Android evidence still limit historical and browser claims.",

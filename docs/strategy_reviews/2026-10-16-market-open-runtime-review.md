@@ -1,5 +1,51 @@
 # October 16 market-open runtime review
 
+## Midday follow-up at12:50–12:56 KST
+
+The engine is advancing without a current execution error. Primary independent
+readback at12:56:45 confirms completed cycle95384 at12:55:39 RUNNING/OK, next
+cycle already in quote collection, account sync12:56:12 OK, BUY pausefalse,
+holdings11/pending0,48 live-watch quotes and no missing required quotes/errors.
+The ordinary BUY window is open and the current regime permits new BUYs; these
+conditions alone do not make a candidate eligible. Both strategies remain on the
+verified3e304c2fe runtime. No start/stop, broker sync, order or deployment was run.
+
+The12:54 cached candidate evidence contains356 candidates, all with existing
+static blockers:263 unsupported setups,52 below score threshold,37 execution
+status blocked and4 below reward/risk threshold. These are mutually exclusive
+first reasons, not a full accounting of every possible downstream blocker.
+The chart worker independently has0 current signals and its opening entry window
+is closed. This explains the observed0 actionable candidates; it does not prove
+there was no eligible entry at every earlier moment today.
+
+An initial stale-row hypothesis was resolved by waiting for the already-running
+refresh. At12:50,323280 was watched live but its analysis row still dated06:39.
+The existing refresh completed and the resulting120-row partial snapshot includes
+that symbol at12:51:59. Its new candidate is chase_forbidden, score48.7, below the
+ordinary55 score threshold. The24-symbol targeted daily-cache subset is not the
+same set as the120-row output; membership in the smaller subset cannot prove
+that a symbol was omitted from the final analysis refresh. The latest cycle sees
+fresh analysis. No persistent starvation was demonstrated.
+
+A proposed local selection-priority change reproduced a synthetic capacity
+case, but its offline replay on the fresh server candidate input changed no
+selected codes. It was discarded after the real refresh evidence contradicted
+the current-failure hypothesis. Source and tests remain unchanged; no strategy
+threshold, entry window, refresh cap or broker permission was relaxed.
+
+The separate read-only order audit at12:53 finds no October16 submitted, rejected
+or filled records in the retained cache/journal. Both sources predate today;
+all83 historical submitted journal references match terminal cached orders.
+No broker history query was made, so this remains absence of local evidence,
+not independent broker confirmation of today's fills or their absence.
+
+Evidence in the existing market-open-review recovery directory:
+`midday-candidate-static-summary.json`, `midday-refresh-selection-input.json`,
+`midday-refresh-selection-replay.json`, `midday-independent-cycle.json`.
+Current source/runtime inspection found no operational repair to apply. Preserve
+the existing strategy conditions; a healthy engine is not a promise of entries
+or profit. The next real accepted order/fill still needs its own receipt.
+
 ## Confirmed at09:34–09:35 KST
 
 - Read-only SSH inspection: private API, trading scheduler and public API remain

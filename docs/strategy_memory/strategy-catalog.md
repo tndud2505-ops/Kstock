@@ -1,5 +1,15 @@
 # KIWOM Strategy Catalog
 
+## October16 verified runtime — both strategies installed
+
+The October15 handoff actually deployed3e304c2fe, including legacy and
+chart-no-symmetric-v1, and October16 passive reads confirm the same private
+runtime continues cycling. This supersedes the pending/not-installed statements
+in the historical checkpoints below. Current runtime health does not prove a
+trade or profitable edge. Midday candidate exclusions, successful refresh and
+order-evidence limits are recorded in
+`docs/strategy_reviews/2026-10-16-market-open-runtime-review.md`.
+
 ## October 15 current source — two-strategy operator handoff pending
 
 Both strategy flags are now enabled in the prepared source, with the shared
