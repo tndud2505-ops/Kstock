@@ -1398,6 +1398,13 @@ across its steps. Exhaustion records a warning before continuing mandatory
 page, score, mobile and private-boundary checks. The sealed artifact/profile
 binding and outer browser-process deadline remain unchanged.
 
+Component-sort smoke checks wait for the requested field, explicit direction
+and numeric cells together using the existing browser page timeout. Reloads
+must restore the ascending data before the next header is clicked. Wrong order,
+missing numeric data and unavailable values interleaved with numeric scores
+remain failures. This removes the separate15-second score wait and prevents
+the second click from being credited while the previous direction is visible.
+
 ### Public anomaly reuse must be serveable (2026-09-28)
 
 Before skipping REST anomaly collection, the public pipeline retains all existing

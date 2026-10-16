@@ -858,6 +858,32 @@ def _verify_ui_fast_surfaces(
     }
 
 
+def _verify_component_sort(page: Any, field: str, label: str, order: str) -> None:
+    # Rows appear before the saved comparison index. Wait within the existing
+    # page timeout for both the requested direction and its numeric cells; a
+    # second click must not accidentally inspect the preceding direction.
+    snapshot = page.wait_for_function(
+        r"""({field, label, order}) => {
+            const params = new URL(location.href).searchParams;
+            if (params.get('sort') !== field || (params.get('order') || 'desc') !== order) return false;
+            const texts = Array.from(document.querySelectorAll('.scanner-data-table td[data-label]'))
+                .filter(cell => cell.dataset.label === label)
+                .map(cell => cell.querySelector('strong')?.textContent || '');
+            return texts.some(text => /[-+]?\d+(?:\.\d+)?/.test(text)) ? texts : false;
+        }""",
+        arg={"field": field, "label": label, "order": order},
+    )
+    try:
+        texts = snapshot.json_value()
+    finally:
+        snapshot.dispose()
+    values = [_number_from_text(text) for text in texts if NUMBER_PATTERN.search(text)]
+    if any(NUMBER_PATTERN.search(text) for text in texts[len(values):]):
+        raise RuntimeError(f"unavailable {label} scores mixed into numeric sort")
+    if values != sorted(values, reverse=order == "desc"):
+        raise RuntimeError(f"visible {label} scores disagree with header sort ({order})")
+
+
 def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, Any]], checks: dict[str, Any], data_root: Path) -> None:
     comparisons = _load_object(data_root / "chart-analysis.json")["rows"]
     eligible = [row for row in rows if row.get("atr_definition") == "wilder_true_range_14_v1"
@@ -933,22 +959,12 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
     for field, label in (("chart_type_score", "차트 점수"), ("trend_structure_score", "추세·가격 위치")):
         header = page.locator(".scanner-data-table thead button", has_text=label)
         component_sorts[field] = []
-        for _ in range(2):
+        for order in ("desc", "asc"):
             header.click()
-            _wait_for(lambda: f"sort={field}" in page.url, detail=f"{label} sorting URL")
-            score_cells = page.locator(f'td[data-label="{label}"] strong')
-            _wait_for(lambda: any(NUMBER_PATTERN.search(text) for text in score_cells.all_text_contents()), detail=f"{label} scores loaded")
-            texts = score_cells.all_text_contents()
-            values = [_number_from_text(text) for text in texts if NUMBER_PATTERN.search(text)]
-            if any(NUMBER_PATTERN.search(text) for text in texts[len(values):]):
-                raise RuntimeError(f"unavailable {label} scores mixed into numeric sort")
-            ascending = "order=asc" in page.url
-            if values != sorted(values, reverse=not ascending):
-                raise RuntimeError(f"visible {label} scores disagree with header sort")
-            component_sorts[field].append("asc" if ascending else "desc")
+            _verify_component_sort(page, field, label, order)
+            component_sorts[field].append(order)
         page.reload(wait_until="domcontentloaded")
-        if f"sort={field}" not in page.url:
-            raise RuntimeError(f"{label} sort was not preserved by reload")
+        _verify_component_sort(page, field, label, "asc")
     page.get_by_role("button", name="기준 설정", exact=True).click()
     page.get_by_role("button", name="기본값 복원", exact=True).click()
     page.locator("#public-parameter-settings-panel").get_by_role("button", name="적용", exact=True).click()
