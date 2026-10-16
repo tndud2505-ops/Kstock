@@ -1396,7 +1396,7 @@ status are recorded in `docs/daily_history/2026-10-16.md`.
 The optional AdFit device/resize matrix shares the existing browser timeout
 across its steps. Exhaustion records a warning before continuing mandatory
 page, score, mobile and private-boundary checks. The sealed artifact/profile
-binding and outer browser-process deadline remain unchanged.
+binding remains enforced; the outer process has the bounded budget below.
 
 Component-sort smoke checks wait for the requested field, explicit direction
 and numeric cells together using the existing browser page timeout. Reloads
@@ -1413,8 +1413,17 @@ fetch timeouts and score/integrity comparisons are unchanged.
 The public-source handoff's existing base-image build budget is30minutes.
 Two cold builds hit the former20-minute limit after successful dependency
 installation and layer commits; a warm continuation completed. The budget is
-still bounded and introduces no new setting. Identity-image build and browser
-gate budgets, target/seal checks, private preservation and rollback are unchanged.
+still bounded and introduces no new setting. The identity-image build budget,
+target/seal checks, private preservation and rollback are unchanged.
+
+The pipeline full-browser stage defaults to30minutes through the existing
+`KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS` (accepted range60–1800seconds). The
+October16 server run completed mandatory browser checks and the final seal in
+about23minutes, after its manual20-minute client had timed out. This successful
+late receipt is not a passing20-minute invocation. The canonical pipeline stage
+owns the deadline and terminates its process group on timeout; do not substitute
+a host-side `timeout docker exec` that can leave the in-container child running.
+No new timer, service, configuration key or relaxed mandatory assertion is added.
 
 ### Public anomaly reuse must be serveable (2026-09-28)
 

@@ -12,7 +12,7 @@ and no current entry signals. Its opening window is09:15–09:18:59, not09:00.
 Retained records contain no today's orders/actions/fills, but no independent
 broker fill-history query was made; sampled logs cannot prove each opening-window
 cycle. See docs/strategy_reviews/2026-10-16-market-open-runtime-review.md.
-Public publisher source alone was promoted todb84e8678 at11:54 KST; no private
+Public publisher source alone was promoted to13e13b3ae at12:44 KST; no private
 service was replaced. Independent readback confirms the tested browser-script
 hash7ac7d52b... and all four services healthy/restart0. Native browser waits now
 cover initial score readiness, exact sort direction and reload; the old15-second
@@ -21,9 +21,14 @@ scores. The focused server parity check passed in155seconds. The subsequent
 full browser and seal checks completed successfully at12:19 KST in about23minutes;
 the optional ad device matrix warned on timeout. The manual outer client had
 already timed out at20minutes, so that bounded invocation did not pass. The
-existing pipeline smoke default/maximum is now30minutes (deployment pending),
+existing pipeline smoke default/maximum is now30minutes, verified installed,
 with its process-group timeout cleanup unchanged. No explicit server override
-was set. Six focused timeout/source/publication tests pass.
+was set. Six focused timeout/source/publication tests pass. Final independent
+readback at12:46 confirms publisherabf0173d..., effective1800seconds, unchanged
+browser/data hashes and all four services healthy/restart0. The full browser
+run was not repeated for the budget-only change; the next scheduled end-to-end
+publication remains unobserved. See smoke-budget-handoff-receipt.json and
+smoke-budget-independent-readback.json in the recovery directory below.
 The base-image build's existing limit is30minutes after two cold builds exceeded
 20minutes while progressing; no new setting, timer or private behavior changed.
 The morning accepted data previously passed the full sealed browser harness and
