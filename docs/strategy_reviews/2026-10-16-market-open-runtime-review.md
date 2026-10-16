@@ -1,5 +1,31 @@
 # October 16 market-open runtime review
 
+## Separate long-term check at13:06 KST
+
+"Two strategies" in the previous deployment review meant legacy short-term plus
+chart-no-symmetric-v1, not proof about the separate long-term engine. The user's
+explicit long-term/short-term question prompted a separate passive check.
+
+The long-term engine state is RUNNING/active, with live execution flags enabled
+in both API and scheduler. The scheduler recorded today's opening execution as
+successful; its result at09:02:55 has submitted0, rejected0, skipped9. Two actions
+were skipped as `price_above_next_session_guard`; the source compares current
+price with reference price times1.03. Seven were `non_actionable`, with the stored
+plan describing watch-only or minimum-holding-period conditions. This is a
+successful decision pass without a submitted order, not a broker rejection.
+
+The previous close-plan allocation says not ready, but today's execution receipt
+explicitly records successful recovery to the current ready allocation and two
+recovered actions before the price guard. Do not interpret the old planning
+allocation as today's unresolved execution blocker. No parameter changed.
+
+Short-term concurrently reports cycle95392 completed13:06:08 OK, sync13:06:36 OK,
+BUY pausefalse,356 candidates/0 actionable, holdings11/pending0. The available
+runtime evidence supports operation as configured and condition-driven no-entry
+at these observations. No broker fill-history call or order test was performed.
+Evidence: `longterm-shortterm-status.json`, `longterm-skip-reasons.json`, and
+`longterm-allocation-status.json` in the same recovery directory as below.
+
 ## Midday follow-up at12:50–12:56 KST
 
 The engine is advancing without a current execution error. Primary independent

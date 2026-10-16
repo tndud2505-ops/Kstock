@@ -2,6 +2,13 @@
 
 ## October16 midday — engine running, no eligible entries observed
 
+Separate13:06 check confirms the long-term engine is active/RUNNING with enabled
+scheduler/live flags. Its09:02 execution submitted0/rejected0/skipped9: two price
+guards and seven non-actionable decisions. Today's allocation recovery passed;
+the old close-plan allocation is historical. "Two strategies" below refers to
+legacy short-term plus chart, not a synonym for long-term/short-term. See the
+same review's separate long-term section and passive receipts.
+
 At12:56 KST the private3e304c2fe engine continues completed OK cycles, successful
 account sync,48 live quotes, holdings11/pending0 and BUY pausefalse. The latest
 356 candidates all have existing static blockers; the chart worker has0 signals
