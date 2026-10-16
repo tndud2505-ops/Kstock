@@ -902,7 +902,7 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
     table_row.wait_for(state="visible")
     quality = table_row.locator('td[data-label="거래 품질"] strong').first
     trend = table_row.locator('td[data-label="추세·가격 위치"] strong').first
-    _wait_for(lambda: bool(NUMBER_PATTERN.search(trend.inner_text())), detail="saved comparison score loaded")
+    trend.filter(has_text=NUMBER_PATTERN).wait_for(state="visible")
     chart = table_row.locator('td[data-label="차트 점수"] strong').first
     if abs(_number_from_text(chart.inner_text()) - float(comparison["chartScore"])) > 0.11:
         raise RuntimeError("scanner chart column differs from saved comparison score")
@@ -926,7 +926,7 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
     if abs(_number_from_text(table_row.locator(".table-emphasis").inner_text()) - initial_total) > 0.11:
         raise RuntimeError("draft outer weights changed the score before Apply")
     panel.get_by_role("button", name="적용", exact=True).click()
-    _wait_for(lambda: "사용자 점수" in page.locator(".scanner-data-table thead").inner_text(), detail="four-factor custom score applied")
+    page.locator(".scanner-data-table thead").filter(has_text="사용자 점수").wait_for(state="visible")
     custom_total = _number_from_text(table_row.locator(".table-emphasis").inner_text())
     if abs(_number_from_text(quality.inner_text()) - initial_quality) > 0.11:
         raise RuntimeError("changing only outer weight changed the quality component")
@@ -934,8 +934,8 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
     page.get_by_role("tab", name="종목정보", exact=True).click()
     rail = page.locator(".stock-full-chart-section-score")
     rail.wait_for(state="visible")
-    _wait_for(lambda: "사용자 비교점수" in rail.inner_text(), detail="detail shared browser settings")
-    _wait_for(lambda: bool(NUMBER_PATTERN.search(rail.locator(".stock-full-chart-score-value").inner_text())), detail="detail score data loaded")
+    rail.filter(has_text="사용자 비교점수").wait_for(state="visible")
+    rail.locator(".stock-full-chart-score-value").filter(has_text=NUMBER_PATTERN).wait_for(state="visible")
     detail_total = _number_from_text(rail.locator(".stock-full-chart-score-value").inner_text())
     if abs(detail_total - custom_total) > 0.11:
         raise RuntimeError("detail and scanner use different effective totals")

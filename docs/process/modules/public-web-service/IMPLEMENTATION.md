@@ -1404,6 +1404,11 @@ must restore the ascending data before the next header is clicked. Wrong order,
 missing numeric data and unavailable values interleaved with numeric scores
 remain failures. This removes the separate15-second score wait and prevents
 the second click from being credited while the previous direction is visible.
+Initial scanner/detail score readiness and custom-score labels use the same
+native page timeout. The server failure screenshot showed valid numeric scores
+after the old initial-readiness predicate had already timed out; retaining a
+second shorter wait there caused another false publication failure. Application
+fetch timeouts and score/integrity comparisons are unchanged.
 
 ### Public anomaly reuse must be serveable (2026-09-28)
 
