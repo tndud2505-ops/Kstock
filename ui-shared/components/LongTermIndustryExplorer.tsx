@@ -983,7 +983,9 @@ export function LongTermIndustryExplorer({
         onClick={() => onSelectIndustry?.(row.groupKey)}
       >
         <span className="longterm-mobile-industry-name"><strong>{row.industry}</strong></span>
-        <span className={`longterm-mobile-industry-state is-${row.trendTone}`}>{`${mobileIndustryFilterForState(row.trendLabel)} · ${formatInteger(row.candidateCount)}종목`}</span>
+        <span className={`longterm-mobile-industry-state is-${row.trendTone}`}>
+          {mobileIndustryFilterForState(row.trendLabel)}<br />{`${formatInteger(row.candidateCount)}종목`}
+        </span>
         <IndustryMobileBars row={row} compact />
         {renderMobileIndustryReturn(row)}
         <span className="longterm-mobile-industry-arrow" aria-hidden="true">›</span>
