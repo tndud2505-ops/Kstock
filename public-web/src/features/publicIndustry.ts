@@ -1,3 +1,4 @@
+import comparisonGroups from "./publicIndustryGroups.json";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 
@@ -11,18 +12,14 @@ export function publicIndustryKey(row: IndustryRow): string {
 export function publicIndustryLabel(key: string | null | undefined): string {
   return key?.startsWith("industry:") ? key.slice(9).trim() : formatPublicIndustryLabel(key);
 }
-const industryAliases = [
-  { key: "insurance", label: "보험", matches: /보험/ },
-  { key: "auto", label: "자동차", matches: /자동차.*(제조업|부품)/ },
-  { key: "shipbuilding", label: "조선", matches: /선박.*건조업/ },
-];
+const industryAliases = comparisonGroups.flatMap(group => group.legacyAliases || []);
 export function verifiedPublicIndustryAlias(key: string): string | undefined {
   return key.startsWith("industry:")
-    ? industryAliases.find(alias => alias.matches.test(publicIndustryLabel(key)))?.key : undefined;
+    ? industryAliases.find(alias => alias.industries.includes(publicIndustryLabel(key)))?.key : undefined;
 }
 export function publicIndustrySearchText(row: IndustryRow): string {
   const key = publicIndustryKey(row), label = publicIndustryLabel(key);
-  return [key, label, ...industryAliases.filter(alias => alias.matches.test(label)).flatMap(alias => [alias.key, alias.label])].join(" ");
+  return [key, label, ...industryAliases.filter(alias => alias.industries.includes(label)).flatMap(alias => [alias.key, alias.label])].join(" ");
 }
 export function matchesPublicIndustry(row: IndustryRow, selected: string): boolean {
   if (!selected) return true;
@@ -33,7 +30,7 @@ export function matchesPublicIndustry(row: IndustryRow, selected: string): boole
   if (selected === "other") return false;
   // Keep old bookmarked broad filters where the official industry verifies the category.
   const alias = industryAliases.find(item => item.key === selected);
-  if (key.startsWith("industry:") && alias) return alias.matches.test(publicIndustryLabel(key));
+  if (key.startsWith("industry:") && alias) return alias.industries.includes(publicIndustryLabel(key));
   // Unmapped old bookmarks retain their saved category membership. New choices use
   // exact industry identities; do not invent mappings for ambiguous industries.
   return String(row.group_key || "") === selected;

@@ -1,6 +1,7 @@
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermIndustry, PublicLongTermTaxonomy } from "@shared/types/publicLongterm";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
-import { publicIndustryKey, publicIndustryLabel, verifiedPublicIndustryAlias } from "./publicIndustry";
+import { publicIndustryKey, verifiedPublicIndustryAlias } from "./publicIndustry";
+import { publicComparisonIndustry } from "./publicComparisonIndustry";
 
 const periods = ["5d", "1m", "3m", "6m", "12m"] as const;
 function finite(value: unknown): number | null {
@@ -37,12 +38,12 @@ export function projectPublicLongTermIndustries(
   // accepted unclassified stocks while omitting quarantined detail links.
   const candidates = (board?.candidates || []).filter(candidate => identities.has(codeKey(candidate.code))).map(candidate => {
     const identity = identities.get(codeKey(candidate.code)) || "";
-    const official = identity.startsWith("industry:") && identity.slice(9).trim();
-    const group = official ? verifiedPublicIndustryAlias(identity) || publicIndustryLabel(identity) : "other";
-    const incompatibleLegacyGroup = ["auto", "insurance", "shipbuilding"].includes(candidate.group_key || "") && candidate.group_key !== group;
-    return { ...candidate, group_key: group, industry: official ? publicIndustryLabel(identity) : "기타/미분류",
+    const parent = publicComparisonIndustry(identity);
+    const group = parent.key;
+    const incompatibleLegacyGroup = ["auto", "insurance", "shipbuilding"].includes(candidate.group_key || "") && candidate.group_key !== verifiedPublicIndustryAlias(identity);
+    return { ...candidate, group_key: group, industry: parent.label,
       linked_themes: incompatibleLegacyGroup ? [] : candidate.linked_themes,
-      recommendation_group: group, sub_industry: "", industry_turnaround_score: null };
+      recommendation_group: group, sub_industry: parent.official, industry_turnaround_score: null };
   });
   const groups = new Map<string, PublicLongTermCandidate[]>();
   for (const candidate of candidates) {
@@ -67,8 +68,9 @@ export function projectPublicLongTermIndustries(
       if ((ownPersistence.score ?? 0) >= 2 && (candidate.industry_excess_return_3m_pct ?? 0) > 0) leaders += 1;
     });
     const profile = persistence(means["3m"], means["6m"], means["12m"]);
-    const industry: PublicLongTermIndustry = { group_key: group, industry: publicIndustryLabel(group), candidate_count: members.length,
-      sub_industries: [], raw_industries: [...new Set(members.map(row => row.industry!).filter(Boolean))], raw_sub_industries: [],
+    const subIndustries = [...new Set(members.map(row => row.sub_industry!).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+    const industry: PublicLongTermIndustry = { group_key: group, industry: members[0].industry!, candidate_count: members.length,
+      sub_industries: subIndustries, raw_industries: subIndustries, raw_sub_industries: subIndustries,
       industry_turnaround_score: null, persistence_3m_score: profile.score, persistence_3m_label: profile.label,
       leader_count: classified ? leaders : null, leader_ratio: classified ? round(leaders / members.length * 100, 1) : null };
     for (const period of periods) {

@@ -23,6 +23,7 @@ const LONGTERM_QUERY_KEYS = {
   sort: "stock_sort",
   direction: "stock_dir",
   page: "stock_page",
+  subIndustry: "sub_industry",
 } as const;
 const LONGTERM_STOCK_COLUMNS: ResizableColumnSpec[] = [
   { key: "stock", initialWidth: 150, minWidth: 112, maxWidth: 300 },
@@ -672,6 +673,7 @@ function renderStockName(candidate: PublicLongTermCandidate, candidateHrefBuilde
     <span className="longterm-stock-meta">
       <strong>{candidate.name || candidate.code}</strong>
       <small>{candidate.code}</small>
+      {candidate.sub_industry ? <small>{candidate.sub_industry}</small> : null}
     </span>
   );
 
@@ -729,6 +731,7 @@ function renderPublicMobileCandidateRow(
       action={href ? <a href={href} aria-label={`${candidate.name || candidate.code} 상세 차트`}>상세 차트 <span aria-hidden="true">→</span></a> : undefined}>
       <p className="mobile-research-section-label">산업 평균 대비 · %p</p>
       <dl className="mobile-research-metrics" aria-label="기간별 산업 평균 대비 수익률 차이">
+        {candidate.sub_industry ? <div><dt>세부 업종</dt><dd>{candidate.sub_industry}</dd></div> : null}
         {COMPARISON_HORIZONS.map(horizon => <div key={horizon.label}><dt>{horizon.label}</dt><dd>{formatSignedPercentPoint(candidate[horizon.excessKey]) ?? "미관측"}</dd></div>)}
         <div><dt>흐름</dt><dd><PublicInfoHint label={judgment.label} detail={judgment.description}>{judgment.label} ⓘ</PublicInfoHint></dd></div>
         <div><dt>안정성</dt><dd><PublicInfoHint label="안정성" detail={<>{stability.keywords.join(" · ")} {stability.detail}</>}>{stability.label || "미관측"} ⓘ</PublicInfoHint></dd></div>
@@ -864,6 +867,7 @@ export function LongTermStockWorkspace({
 }) {
   const [selectedIndustryPageIndex, setSelectedIndustryPageIndex] = useState(readLongTermPageIndex);
   const [candidateSearch, setCandidateSearch] = useState(() => readLongTermSearchParam(LONGTERM_QUERY_KEYS.search));
+  const [selectedSubIndustry, setSelectedSubIndustry] = useState(() => readLongTermSearchParam(LONGTERM_QUERY_KEYS.subIndustry));
   const [selectedStockSort, setSelectedStockSort] = useState<StockSortKey>(readLongTermSort);
   const [selectedStockSortDirection, setSelectedStockSortDirection] = useState<StockSortDirection>(readLongTermSortDirection);
   const [selectedIndustryState, setSelectedIndustryState] = useState<string | null>(() => {
@@ -880,7 +884,7 @@ export function LongTermStockWorkspace({
   if (officialIndustryComparison) normalizedBoard.candidates?.forEach(candidate => { candidate.industry_turnaround_score = null; });
   const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
   const researchScoreDescription = officialIndustryComparison
-    ? "연구 점수는 수집 당시 연구분류로 계산된 값입니다. 업종 수익률 비교는 공개 저장본의 공식 업종을 사용하며, 기존 산업 전환 점수는 이 업종의 값으로 표시하지 않습니다."
+    ? "연구 점수는 수집 당시 연구분류로 계산된 값입니다. 산업군 비교는 공식 세부 업종을 사업 성격별로 묶은 KSTOCK 기준입니다. 세부 업종 필터는 목록만 좁히며 산업군 평균은 유지합니다."
     : "산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.";
   const longTermUpdatedAt = normalizedBoard.updated_at || null;
   const longTermDataAsOf = normalizedBoard.snapshot_scanned_at || longTermUpdatedAt;
@@ -888,7 +892,7 @@ export function LongTermStockWorkspace({
   const hasCandidates = Boolean(normalizedBoard.candidates?.length);
   const candidates = normalizedBoard.candidates || [];
   const mainCandidates = candidates
-    .filter((candidate) => !isClassificationReviewCandidate(candidate))
+    .filter((candidate) => officialIndustryComparison || !isClassificationReviewCandidate(candidate))
     .sort(compareMainCandidates);
   const industryCandidates = useMemo(
     () =>
@@ -898,9 +902,10 @@ export function LongTermStockWorkspace({
     [mainCandidates, selectedIndustry],
   );
   const normalizedCandidateQuery = normalizeCandidateSearch(candidateSearch);
+  const subIndustryOptions = [...new Set(industryCandidates.map(candidate => candidate.sub_industry).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b, "ko"));
   const filteredCandidates = useMemo(
-    () => industryCandidates.filter((candidate) => candidateMatchesSearch(candidate, normalizedCandidateQuery)),
-    [industryCandidates, normalizedCandidateQuery],
+    () => industryCandidates.filter((candidate) => (!selectedSubIndustry || candidate.sub_industry === selectedSubIndustry) && candidateMatchesSearch(candidate, normalizedCandidateQuery)),
+    [industryCandidates, normalizedCandidateQuery, selectedSubIndustry],
   );
   const selectedIndustryRow = selectedIndustry
     ? (normalizedTaxonomy.industries || []).find((row) => normalizeIndustrySelectionKey(row.group_key || row.industry) === selectedIndustry)
@@ -909,7 +914,7 @@ export function LongTermStockWorkspace({
     ? buildIndustryRows(normalizedBoard, normalizedTaxonomy, officialIndustryComparison).find((row) => row.groupKey === selectedIndustry)
     : null;
   const selectedIndustryTrend = buildSelectedIndustryTrend(selectedIndustryRow);
-  const selectedIndustryLabel = selectedIndustry ? formatPublicIndustryLabel(selectedIndustry) : "";
+  const selectedIndustryLabel = selectedIndustry ? selectedIndustryRow?.industry || formatPublicIndustryLabel(selectedIndustry) : "";
   const selectedIndustryIsUnclassified = isUnclassifiedIndustrySelection(selectedIndustry);
   const rsIndustryHref = selectedIndustry ? `/rs?q=${encodeURIComponent(selectedIndustryLabel || selectedIndustry)}` : null;
   const sortedFilteredCandidates = useMemo(
@@ -932,6 +937,7 @@ export function LongTermStockWorkspace({
   function handleIndustrySelection(value: string | null) {
     const nextIndustry = value ? normalizeIndustrySelectionKey(value) : null;
     setSelectedIndustryPageIndex(0);
+    setSelectedSubIndustry("");
     setSelectedIndustryState(nextIndustry);
     if (!showIndustryExplorer || typeof window === "undefined") return;
 
@@ -939,6 +945,7 @@ export function LongTermStockWorkspace({
     url.pathname = nextIndustry ? `/longterm/${encodeURIComponent(nextIndustry)}` : "/longterm";
     url.searchParams.delete("industry");
     url.searchParams.delete(LONGTERM_QUERY_KEYS.page);
+    url.searchParams.delete(LONGTERM_QUERY_KEYS.subIndustry);
     const nextLocation = `${url.pathname}${url.search}${url.hash}`;
     const currentLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextLocation === currentLocation) return;
@@ -968,6 +975,8 @@ export function LongTermStockWorkspace({
     const url = new URL(window.location.href);
     if (candidateSearch.trim()) url.searchParams.set(LONGTERM_QUERY_KEYS.search, candidateSearch.trim());
     else url.searchParams.delete(LONGTERM_QUERY_KEYS.search);
+    if (selectedSubIndustry) url.searchParams.set(LONGTERM_QUERY_KEYS.subIndustry, selectedSubIndustry);
+    else url.searchParams.delete(LONGTERM_QUERY_KEYS.subIndustry);
     if (selectedStockSort !== "judgment") url.searchParams.set(LONGTERM_QUERY_KEYS.sort, selectedStockSort);
     else url.searchParams.delete(LONGTERM_QUERY_KEYS.sort);
     if (selectedStockSortDirection !== "desc") url.searchParams.set(LONGTERM_QUERY_KEYS.direction, selectedStockSortDirection);
@@ -977,12 +986,13 @@ export function LongTermStockWorkspace({
     const nextLocation = `${url.pathname}${url.search}${url.hash}`;
     const currentLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextLocation !== currentLocation) window.history.replaceState(window.history.state, "", nextLocation);
-  }, [candidateSearch, selectedIndustryPageIndex, selectedStockSort, selectedStockSortDirection]);
+  }, [candidateSearch, selectedSubIndustry, selectedIndustryPageIndex, selectedStockSort, selectedStockSortDirection]);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
     const restoreControls = () => {
       setCandidateSearch(readLongTermSearchParam(LONGTERM_QUERY_KEYS.search));
+      setSelectedSubIndustry(readLongTermSearchParam(LONGTERM_QUERY_KEYS.subIndustry));
       setSelectedStockSort(readLongTermSort());
       setSelectedStockSortDirection(readLongTermSortDirection());
       setSelectedIndustryPageIndex(readLongTermPageIndex());
@@ -1019,11 +1029,11 @@ export function LongTermStockWorkspace({
       <div className="longterm-workspace-shell">
         {longTermDataAsOf || !showSnapshotTimestamp ? (
           <PublicPageSummary><p className="workspace-context-stamp">
-            {publicControls ? <span>{selectedIndustry ? `${selectedIndustryLabel} 검색 결과 ${formatInteger(sortedFilteredCandidates.length)}종목 · ` : "산업군 · "}</span> : null}
+            {publicControls ? <span>{selectedIndustry ? `${selectedIndustryLabel} ${formatInteger(sortedFilteredCandidates.length)} / ${formatInteger(industryCandidates.length)}종목 · ` : "산업군 · "}</span> : null}
             {showSnapshotTimestamp && longTermDataAsOf ? `${formatDateTime(longTermDataAsOf)} 기준 · ` : null}
             {publicControls ? (
               <PublicInfoHint label="장기점수 구성" detail={researchScoreDescription}>
-                <span>{officialIndustryComparison ? "연구 스냅샷 점수 · 업종 비교는 공식 업종" : `장기점수 산업 ${LONGTERM_SCORE_WEIGHTS.industryTurnaround} / 종목 ${LONGTERM_SCORE_WEIGHTS.stockRecovery} / 안정성 ${LONGTERM_SCORE_WEIGHTS.liquidityStability}`}</span>
+                <span>{officialIndustryComparison ? "연구 스냅샷 점수 · 비교는 상위 산업군" : `장기점수 산업 ${LONGTERM_SCORE_WEIGHTS.industryTurnaround} / 종목 ${LONGTERM_SCORE_WEIGHTS.stockRecovery} / 안정성 ${LONGTERM_SCORE_WEIGHTS.liquidityStability}`}</span>
               </PublicInfoHint>
             ) : (
               <span>장기점수 산업 {LONGTERM_SCORE_WEIGHTS.industryTurnaround} / 종목 {LONGTERM_SCORE_WEIGHTS.stockRecovery} / 안정성 {LONGTERM_SCORE_WEIGHTS.liquidityStability}</span>
@@ -1082,19 +1092,29 @@ export function LongTermStockWorkspace({
                     </div>
                   ) : null)
                 )}
-                <div className="longterm-stock-mobile-toolbar" role="search">
+                <div className={`longterm-stock-mobile-toolbar${officialIndustryComparison ? " has-subindustry-filter" : ""}`} role="search">
                   <label className="longterm-stock-search-field">
                     <span>종목 검색</span>
                     <input
                       type="search"
                       value={candidateSearch}
-                      placeholder="종목명·코드·테마 검색"
+                      placeholder="종목명·코드·세부 업종 검색"
                       onChange={(event) => {
                         setCandidateSearch(event.target.value);
                         setSelectedIndustryPageIndex(0);
                       }}
                     />
                   </label>
+                  {officialIndustryComparison && subIndustryOptions.length > 0 ? <label className="longterm-subindustry-filter">
+                    <span>세부 업종</span>
+                    <select aria-label="세부 업종" value={selectedSubIndustry} onChange={event => {
+                      setSelectedSubIndustry(event.target.value);
+                      setSelectedIndustryPageIndex(0);
+                    }}>
+                      <option value="">전체 세부 업종 · {industryCandidates.length}종목</option>
+                      {subIndustryOptions.map(industry => <option key={industry} value={industry}>{industry} · {industryCandidates.filter(candidate => candidate.sub_industry === industry).length}종목</option>)}
+                    </select>
+                  </label> : null}
                   <div className="longterm-stock-mobile-sort-controls">
                     <label>
                       <span>정렬</span>

@@ -166,6 +166,7 @@ export type PublicStockIndustryPerformance = {
   stock_name: string;
   group_key: string;
   industry_label: string;
+  sub_industry_label?: string | null;
   candidate_count?: number | null;
   as_of?: string | null;
   periods: PublicStockIndustryPerformancePeriod[];

@@ -1,5 +1,17 @@
 # KIWOM AI Context
 
+## October17 — broader public industry comparisons
+
+The user approved replacing overly fragmented long-term comparison cohorts with
+reviewed KSTOCK parent industries. `public-web/src/features/publicIndustryGroups.json`
+maps exact official labels; official sub-industries remain visible and filterable.
+Filtering changes the visible stock list, never the parent comparison baseline.
+LongTermPage and stock-detail performance use the same projection; input JSON,
+research scores and private trading classifications remain unchanged. Unknown
+official labels remain visible pending mapping; unclassified stocks retain no
+peer comparison. See the public-web implementation notes and October17 history
+for verification/publication status.
+
 ## October16 midday — engine running, no eligible entries observed
 
 Separate13:06 check confirms the long-term engine is active/RUNNING with enabled

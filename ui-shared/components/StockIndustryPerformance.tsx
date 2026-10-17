@@ -15,7 +15,7 @@ const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
 const INDUSTRY_TABLE_HELP: Record<string, string> = {
   period: "수익률을 비교한 기간입니다. 예: 3M은 약 3개월 전 종가와 기준일 종가를 비교합니다.",
   stock: "종목 수익률 = (기준일 종가 - 기간 시작 종가) ÷ 기간 시작 종가 × 100. 예: 10,000원에서 11,000원이면 +10%입니다.",
-  industry: "같은 산업군 종목의 해당 기간 수익률 평균입니다. 예: 두 종목이 +8%, +2%라면 평균은 +5%입니다.",
+  industry: "같은 산업군에서 해당 기간 수익률이 있는 종목의 단순 평균입니다. 결측을 제외하므로 전체 종목 수와 다를 수 있습니다. 예: 두 종목이 +8%, +2%라면 평균은 +5%입니다.",
   excess: "산업군 대비 = 종목 수익률 - 산업군 평균. 예: 종목 +10%, 산업군 +4%면 대비는 +6%p(퍼센트포인트)입니다.",
   market: "장기 연구 대상 전체 후보의 해당 기간 평균입니다. KOSPI·KOSDAQ 지수 수익률은 아닙니다.",
 };
@@ -121,6 +121,7 @@ export function StockIndustryPerformance({
         <div>
           <span>INDUSTRY PERFORMANCE</span>
           <h2>{industryLabel}</h2>
+          <small>{performance.candidate_count ?? "—"}종목{performance.sub_industry_label ? ` · 세부 업종 ${performance.sub_industry_label}` : ""}</small>
         </div>
         {unclassifiedIndustry ? null : <a className="stock-full-chart-industry-link" href={href}>산업군 전체 보기</a>}
       </div>

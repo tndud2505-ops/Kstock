@@ -35,6 +35,8 @@ class PublicUiReleaseTests(unittest.TestCase):
                          "tests/test_public_web_scaffold_contract.py",
                          "tests/test_shared_public_ui_contract.py",
                          "public-web/scripts/check-chart-display.mjs",
+                         "public-web/scripts/generate-route-shells.mjs",
+                         "tests/test_public_route_shell_contract.py",
                          "public-web/scripts/verify-adsense-readiness.mjs",
                          "ui-shared/styles/chartSeries.css"])
 

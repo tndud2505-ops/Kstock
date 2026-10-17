@@ -199,6 +199,8 @@ class PublicRouteShellContractTest(unittest.TestCase):
                 "longterm/steel.html",
                 "longterm/semicon_equipment.html",
                 "longterm/기계_장비.html",
+                "longterm/services.html",
+                "longterm/electronics.html",
                 "longterm/경비,_경호_및_탐정업.html",
                 "longterm/통신_및_방송_장비_제조업.html",
                 "stocks/005930.html",

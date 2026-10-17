@@ -10,6 +10,7 @@ function load(path) {
   path = [path, `${path}.ts`, `${path}.tsx`].find(existsSync);
   if (!path) throw new Error("Missing test module");
   if (cache.has(path)) return cache.get(path).exports;
+  if (path.endsWith(".json")) return { default: JSON.parse(readFileSync(path, "utf8")) };
   const module = { exports: {} }; cache.set(path, module);
   const source = ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   new Function("require", "module", "exports", source)(id => id.startsWith(".") ? load(resolve(dirname(path), id))
@@ -154,12 +155,13 @@ const corrected = projectPublicLongTermIndustries(originalBoard, { industries: [
   { code: "000890", rs_group_key: "industry:알코올음료 제조업" }, { code: "999999", rs_group_key: "unclassified_999999" },
 ]);
 assert.deepEqual(originalBoard, beforeProjection, "Public projection never rewrites private/source groups or scores");
-const insuranceCohort = corrected.taxonomy.industries.find(row => row.group_key === "insurance");
+const insuranceCohort = corrected.taxonomy.industries.find(row => row.group_key === "finance");
 assert.equal(insuranceCohort.candidate_count, 2);
 assert.equal(insuranceCohort.avg_return_6m_pct, 33.59);
 const hyundai = corrected.board.candidates.find(row => row.code === "001450");
-assert.equal(hyundai.group_key, "insurance");
-assert.equal(hyundai.industry, "보험업");
+assert.equal(hyundai.group_key, "finance");
+assert.equal(hyundai.industry, "금융·지주·투자");
+assert.equal(hyundai.sub_industry, "보험업");
 assert.equal(hyundai.industry_excess_return_6m_pct, 23.59);
 assert.equal(hyundai.industry_relative_rank, 1);
 assert.equal(corrected.board.candidates.find(row => row.code === "000810").industry_relative_rank, 2);
@@ -167,13 +169,43 @@ assert.equal(hyundai.industry_turnaround_score, null, "Old automotive turnaround
 assert.equal(hyundai.longterm_score, 64, "Stored research score is not recomputed by a UI classification correction");
 assert.deepEqual(hyundai.linked_themes, [], "Incompatible inherited automotive themes cannot classify an insurer");
 assert.equal(corrected.board.candidates.find(row => row.code === "000270").group_key, "auto");
-assert.equal(corrected.board.candidates.find(row => row.code === "000890").group_key, "알코올음료 제조업");
+assert.equal(corrected.board.candidates.find(row => row.code === "000890").group_key, "food");
 assert.equal(corrected.board.candidates.find(row => row.code === "000890").industry_persistence_3m_label, "1/3 확인");
 assert.equal(corrected.taxonomy.industries.find(row => row.group_key === "other").avg_return_6m_pct, null);
 assert.equal(corrected.board.candidates.find(row => row.code === "999999").industry_excess_return_6m_pct, null);
 const comparison = buildPublicStockIndustryPerformance({ code: "001450", ...corrected });
-assert.equal(comparison.industry_label, "보험");
+assert.equal(comparison.industry_label, "금융·지주·투자");
+assert.equal(comparison.sub_industry_label, "보험업");
 assert.equal(comparison.periods.find(row => row.key === "6m").excess_return_pct, 23.59);
+// Different official sub-industries share one parent comparison, without
+// dropping missing-return stocks or rewriting the published observations.
+const { publicComparisonIndustry, resolveComparisonIndustryRoute } = load(resolve(root, "public-web/src/features/publicComparisonIndustry.ts"));
+const foodBoard = { candidates: [
+  { code: "111111", name: "음료", return_3m_pct: 10, group_key: "shipbuilding" },
+  { code: "222222", name: "식품", return_3m_pct: 30, group_key: "other" },
+  { code: "333333", name: "결측", return_3m_pct: null, risk_flags: ["manual_review_required"] },
+  { code: "444444", name: "격리", return_3m_pct: 1000 },
+] };
+const foodBefore = structuredClone(foodBoard);
+const groupedFood = projectPublicLongTermIndustries(foodBoard, null, [
+  { code: "111111", rs_group_key: "industry:알코올음료 제조업" },
+  { code: "222222", rs_group_key: "industry:기타 식품 제조업" },
+  { code: "333333", rs_group_key: "industry:비알코올음료 및 얼음 제조업" },
+]);
+assert.deepEqual(foodBoard, foodBefore);
+assert.equal(groupedFood.taxonomy.industries.length, 1);
+assert.equal(groupedFood.taxonomy.industries[0].candidate_count, 3);
+assert.equal(groupedFood.taxonomy.industries[0].avg_return_3m_pct, 20);
+assert.equal(groupedFood.board.candidates[0].industry_excess_return_3m_pct, -10);
+assert.equal(groupedFood.board.candidates[2].industry_excess_return_3m_pct, null);
+assert.equal(groupedFood.board.candidates[0].sub_industry, "알코올음료 제조업");
+assert.deepEqual(resolveComparisonIndustryRoute("알코올음료_제조업", groupedFood.taxonomy.industries), { key: "food", subIndustry: "알코올음료 제조업" });
+assert.deepEqual(resolveComparisonIndustryRoute("food", groupedFood.taxonomy.industries), { key: "food", subIndustry: "" });
+assert.equal(resolveComparisonIndustryRoute("unknown", groupedFood.taxonomy.industries), null);
+assert.equal(publicComparisonIndustry("industry:새 공식 업종").key, "새 공식 업종", "New official labels stay visible for review");
+assert.equal(publicComparisonIndustry("auto").key, "other", "Legacy trading identity cannot invent public peers");
+const mappedLabels = load(resolve(root, "public-web/src/features/publicIndustryGroups.json")).default.flatMap(group => group.industries);
+assert.equal(new Set(mappedLabels).size, mappedLabels.length, "Each official industry has one comparison parent");
 const noIdentity = projectPublicLongTermIndustries(originalBoard, null, undefined);
 assert.ok(noIdentity.board.candidates.every(row => row.group_key === "other" && row.industry_excess_return_6m_pct === null), "Missing identities do not revive false legacy peer comparisons");
 const zeroScoreOrder = projectPublicLongTermIndustries({ candidates: [

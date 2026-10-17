@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { LongTermStockWorkspace } from "@shared/components/LongTermStockWorkspace";
 import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 import { projectPublicLongTermIndustries } from "../../features/publicLongTermIndustries";
+import { normalizeComparisonIndustryKey, resolveComparisonIndustryRoute } from "../../features/publicComparisonIndustry";
 // autoSelectFirst={false}
 
 export function LongTermPage() {
@@ -18,11 +19,19 @@ export function LongTermPage() {
   const scannerQuery = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot });
   const comparison = useMemo(() => projectPublicLongTermIndustries(boardQuery.data, taxonomyQuery.data, scannerQuery.data?.rows),
     [boardQuery.data, taxonomyQuery.data, scannerQuery.data?.rows]);
-  const normalizeKey = (value: string) => value.trim().replace(/[\s\/-]+/g, "_").toLowerCase();
+  const resolved = requestedIndustry ? resolveComparisonIndustryRoute(requestedIndustry, comparison.taxonomy.industries || []) : null;
   const selectedIndustry = comparison.taxonomy.industries?.find(industry =>
-    normalizeKey(industry.group_key || industry.industry) === normalizeKey(requestedIndustry));
+    normalizeComparisonIndustryKey(industry.group_key || industry.industry) === normalizeComparisonIndustryKey(resolved?.key || requestedIndustry));
   const industryLabel = requestedIndustry ? selectedIndustry?.industry || formatPublicIndustryLabel(requestedIndustry) : "";
   const isLoading = boardQuery.isLoading || taxonomyQuery.isLoading || scannerQuery.isLoading;
+
+  if (!isLoading && resolved && normalizeComparisonIndustryKey(resolved.key) !== normalizeComparisonIndustryKey(requestedIndustry)) {
+    const nextSearch = new URLSearchParams(searchParams);
+    nextSearch.delete("industry");
+    nextSearch.delete("stock_page");
+    if (resolved.subIndustry) nextSearch.set("sub_industry", resolved.subIndustry);
+    return <Navigate replace to={`/longterm/${encodeURIComponent(normalizeComparisonIndustryKey(resolved.key))}${nextSearch.size ? `?${nextSearch}` : ""}`} />;
+  }
 
   return (
     <div className="page-grid">

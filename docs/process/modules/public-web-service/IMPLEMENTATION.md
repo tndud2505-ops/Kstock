@@ -32,14 +32,24 @@ comparison scoring and live execution are untouched. Rollback is the previous
 sealed UI release; actual publication evidence belongs in October11 history.
 
 `publicLongTermIndustries.ts` also builds a public comparison view from the same
-stored identities and already-published candidate returns. Verified automotive,
-insurance and shipbuilding industries retain their broad link aliases; other
-cohorts use the exact official industry. It rebuilds cohort counts/means,
+stored identities and already-published candidate returns. Since October17, reviewed parent groups in `publicIndustryGroups.json` map exact
+official labels to broader KSTOCK comparison industries. These are product
+comparison categories, not exchange classifications. Exact labels remain in
+`sub_industry` and the detail/filter UI; new unmapped official labels stay visible
+as their own group rather than being assigned from legacy trading identities.
+Official-label bookmarks resolve to the parent with that sub-industry filter;
+verified old aliases resolve through their actual official members. It rebuilds cohort counts/means,
 stock-minus-cohort excess returns, whole-candidate baselines, persistence and
 within-cohort research-score order together. Both LongTermPage and stock-detail
 performance consume that paired view, so an insurer cannot retain automotive
 peer returns. Unclassified candidates keep their stock data but have no peer
 comparison. Input board/taxonomy JSON and return observations are never mutated.
+A sub-industry filter narrows displayed stocks only: all parent members still
+contribute to the comparison mean. Missing period returns are omitted from that
+period mean, while their stocks remain in the membership count. Unclassified
+stocks keep no peer comparison. Existing research-classification flags do not
+remove accepted public comparison stocks; stored flags and scores remain intact.
+The detail panel shows the parent count and the stock's official sub-industry.
 
 Collection-time `longterm_score` remains a separately labelled research score:
 its industry input was calculated under the research snapshot's classification.

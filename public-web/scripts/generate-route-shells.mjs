@@ -48,6 +48,8 @@ const OG_DESCRIPTION_TAG_PATTERN = /\s*<meta\s+[^>]*property=["']og:description[
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const projectDir = resolve(scriptDir, "..");
+const comparisonGroups = await readJson(join(projectDir, "src", "features", "publicIndustryGroups.json"));
+const industryAliases = comparisonGroups.flatMap(group => group.legacyAliases || []);
 
 function resolveDistDir() {
   const flagIndex = process.argv.indexOf("--dist-dir");
@@ -110,17 +112,17 @@ function publicIndustryRouteKey(row) {
   const identity = row?.rs_group_key?.trim();
   if (!identity?.startsWith("industry:") || !identity.slice(9).trim()) return "other";
   const label = identity.slice(9).trim();
-  // Keep these aliases aligned with verifiedPublicIndustryAlias in the reader.
-  if (/보험/.test(label)) return "insurance";
-  if (/자동차.*(제조업|부품)/.test(label)) return "auto";
-  if (/선박.*건조업/.test(label)) return "shipbuilding";
+  const alias = industryAliases.find(item => item.industries.includes(label));
+  if (alias) return alias.key;
   return normalizeIndustryKey(label);
 }
 
 function formatIndustryLabel(value) {
   const normalized = normalizeIndustryKey(value);
   if (!normalized) return "기타/미분류";
-  return INDUSTRY_LABELS[normalized] || value.trim().replace(/[_-]+/g, " ");
+  return comparisonGroups.find(group => group.key === normalized)?.label
+    || industryAliases.find(alias => alias.key === normalized)?.label
+    || INDUSTRY_LABELS[normalized] || value.trim().replace(/[_-]+/g, " ");
 }
 
 function normalizeLastmod(value) {
@@ -267,13 +269,17 @@ async function main() {
     normalizeIndustryKey(row?.group_key || row?.industry),
     formatIndustryLabel(row?.industry || row?.group_key || ""),
   ]));
+  const officialLabels = new Set(scanSnapshot.rows.map(row => row.rs_group_key?.startsWith("industry:") ? row.rs_group_key.slice(9).trim() : ""));
   for (const row of scanSnapshot.rows) {
     const key = publicIndustryRouteKey(row);
     if (key) industryLabels.set(key, INDUSTRY_LABELS[key] || row.rs_group_key?.slice(9).trim() || formatIndustryLabel(key));
   }
+  for (const group of comparisonGroups) {
+    if (group.industries.some(label => officialLabels.has(label))) industryLabels.set(group.key, group.label);
+  }
   const industryKeys = [
     ...new Set(
-      [...taxonomy.industries.map((row) => normalizeIndustryKey(row?.group_key || row?.industry)),
+      [...industryLabels.keys(), ...taxonomy.industries.map((row) => normalizeIndustryKey(row?.group_key || row?.industry)),
         ...scanSnapshot.rows.map(publicIndustryRouteKey)]
         .filter(Boolean),
     ),

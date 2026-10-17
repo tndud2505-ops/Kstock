@@ -70,6 +70,7 @@ export function buildPublicStockIndustryPerformance({
     stock_name: candidate.name,
     group_key: String(industry.group_key || groupKey),
     industry_label: String(industry.industry || industry.group_key || groupKey),
+    sub_industry_label: candidate.sub_industry || null,
     candidate_count: numberValue(industry.candidate_count),
     as_of: taxonomy?.updated_at || board?.updated_at || board?.snapshot_scanned_at || null,
     periods,
