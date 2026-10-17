@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
-import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy } from "../adapters/publicReadModels";
 import type { PublicLongTermBoard, PublicLongTermCandidate, PublicLongTermTaxonomy } from "../types/publicLongterm";
-import type { PublicSignalRow } from "../types/publicSignals";
 import { formatInteger, formatNumber } from "../utils/formatters";
 import {
   LONG_TERM_INDUSTRY_STATE_ORDER,
@@ -828,35 +826,21 @@ export function buildIndustryRows(board: PublicLongTermBoard, taxonomy: PublicLo
 }
 
 export function LongTermIndustryExplorer({
-  board,
-  taxonomy,
-  scannerRows: _scannerRows = [],
-  scannerSnapshotAt: _scannerSnapshotAt = null,
-  candidateHrefBuilder: _candidateHrefBuilder,
+  rows: allRows,
   selectedIndustry,
   onSelectIndustry,
   autoSelectFirst = true,
   publicMobileView = false,
-  officialIndustryComparison = false,
 }: {
-  board: Partial<PublicLongTermBoard> | null | undefined;
-  taxonomy?: Partial<PublicLongTermTaxonomy> | null | undefined;
-  scannerRows?: PublicSignalRow[];
-  scannerSnapshotAt?: string | null;
-  candidateHrefBuilder?: (candidate: PublicLongTermCandidate) => string;
+  rows: IndustryHelperRow[];
   selectedIndustry?: string | null;
   onSelectIndustry?: (industry: string | null) => void;
   autoSelectFirst?: boolean;
   publicMobileView?: boolean;
-  officialIndustryComparison?: boolean;
 }) {
   const [trendFilter, setTrendFilter] = useState<IndustryTrendLabel | null>(null);
   const [mobileTrendFilter, setMobileTrendFilter] = useState<MobileIndustryFilterLabel | null>(null);
   const resizable = useResizableTableColumns(INDUSTRY_TABLE_COLUMNS);
-  const normalizedBoard = normalizePublicLongTermBoard(board);
-  if (officialIndustryComparison) normalizedBoard.candidates?.forEach(candidate => { candidate.industry_turnaround_score = null; });
-  const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
-  const allRows = buildIndustryRows(normalizedBoard, normalizedTaxonomy, officialIndustryComparison);
   const availableTrendFilters = INDUSTRY_TREND_FILTER_ORDER;
   const trendCounts = new Map(availableTrendFilters.map((label) => [label, 0]));
   allRows.forEach((row) => {

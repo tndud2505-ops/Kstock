@@ -413,45 +413,17 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("is-simulation-route", layout_content)
         self.assertNotIn(".public-body.is-simulation-route", global_css)
         self.assertFalse((PUBLIC_WEB / "src" / "pages" / "public" / "SimulationPage.tsx").exists())
-        self.assertIn(".scanner-topic-map:not([open])", global_css)
-        self.assertIn(".scanner-topic-map:not([open]) .scanner-topic-heading", global_css)
-        self.assertIn(".scanner-advanced-panel summary", global_css)
-        self.assertIn(".public-control-shell > .scanner-topic-map > .scanner-topic-heading,", global_css)
-        self.assertIn(".public-control-shell > .scanner-advanced-panel > summary", global_css)
-
         scanner_page = (PUBLIC_WEB / "src" / "pages" / "public" / "ScannerPage.tsx").read_text(encoding="utf-8")
         self.assertIn("fetchScannerSnapshot", scanner_page)
         self.assertNotIn("searchSignals(", scanner_page)
-        for token in (
-            "네이버",
-            "전력기기",
-            "변압기",
-            "금융",
-            "헬스케어",
-            'aria-label="테마 선택"',
-            'aria-label="산업군 선택"',
-            "PUBLIC_INDUSTRY_OVERRIDES_BY_CODE",
-            "formatRowCategoryLabel",
-            "INDUSTRY_COLLAPSED_LIMIT",
-            "전체 ${formatInteger(groupCounts.length)}개 보기",
-            'setQuery("");',
-            'setGroupKey((current) => current === industry ? "" : industry)',
-            "matchedIndustryLabel",
-            "${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다",
-            "formatCategoryLabel(row.group_key)",
-        ):
-            self.assertIn(token, scanner_page)
-        self.assertNotIn("setQuery(industry);", scanner_page)
-        self.assertNotIn("headerOpen=", scanner_page)
-        self.assertIn("open={isCategoryFilterOpen}", scanner_page)
-        self.assertIn('aria-controls="scanner-theme-options"', scanner_page)
-        self.assertIn('aria-controls="scanner-industry-panel"', scanner_page)
+        # Current filter dialogs and reload behavior are checked by the rendered
+        # _verify_compact_scanner_filters smoke, not the retired inline markup.
         self.assertNotIn("scan-route-shortcuts", scanner_page)
         self.assertNotIn("시뮬레이션", scanner_page)
 
         longterm_page = (PUBLIC_WEB / "src" / "pages" / "public" / "LongTermPage.tsx").read_text(encoding="utf-8")
         shared_industry_component = (UI_SHARED / "components" / "LongTermIndustryExplorer.tsx").read_text(encoding="utf-8")
-        for token in ("groupKey", "rawIndustries", "scannerSnapshotAt"):
+        for token in ("groupKey", "rawIndustries"):
             self.assertIn(token, shared_industry_component)
         for token in (
             "LongTermStockWorkspace",

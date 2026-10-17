@@ -473,7 +473,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertIn("buildPersistenceProfile(row.excessReturn3m, row.excessReturn6m, row.excessReturn12m)", shared_industry_component)
         self.assertIn("return5d: row.excessReturn5d", shared_industry_component)
         self.assertIn("return1m: row.excessReturn1m", shared_industry_component)
-        self.assertIn("scannerSnapshotAt", shared_industry_component)
         self.assertIn("groupKey", shared_industry_component)
         self.assertIn("rawIndustries", shared_industry_component)
         self.assertIn("상대 흐름", shared_industry_component)
