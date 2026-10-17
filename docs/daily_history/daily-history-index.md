@@ -1,6 +1,10 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-14
+Last updated: 2026-10-17
+
+- [2026-10-17 — AdFit laptop placement and reporting verification](2026-10-17.md): Right rail from1024px, confirmed report metrics and mobile-report evidence limits.
+- [2026-10-16 — market-open runtime and public publisher recovery](2026-10-16.md): Separate engine observations and sealed publication/browser timeout recovery.
+- [2026-10-15 — two-strategy handoff and public UI](2026-10-15.md): Actual engine handoff, advertising placement and public review fixes.
 
 - [2026-10-14 — server publication autonomy repair](2026-10-14.md): Today's trading observation, collected-but-unpublished public data, installed-source publication and bounded upload recovery; AdFit-only display ad conversion.
 

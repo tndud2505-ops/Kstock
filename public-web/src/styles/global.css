@@ -10359,7 +10359,7 @@ body.is-table-column-resizing {
   --ad-native-width: 728px;
 }
 
-@media (min-width: 1360px) {
+@media (min-width: 1024px) {
   .public-body.has-adfit-rail:has(.public-adfit-banner:not(.is-empty)) {
     grid-template-columns: 4.7rem minmax(0, 1fr) 160px;
   }

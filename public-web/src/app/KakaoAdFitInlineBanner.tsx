@@ -3,7 +3,7 @@ import { getAdFitDevice, HORIZONTAL_AD_UNITS, DESKTOP_RAIL_AD_UNIT } from "./adF
 
 const canFitAd = (width: number) => typeof document !== "undefined" && document.documentElement.clientWidth >= width;
 
-const desktopRailQuery = "(min-width: 1360px)";
+const desktopRailQuery = "(min-width: 1024px)";
 
 export function useDesktopAdFitVisibility() {
   const visible = () => typeof window !== "undefined" && getAdFitDevice() === "desktop" && window.matchMedia(desktopRailQuery).matches;

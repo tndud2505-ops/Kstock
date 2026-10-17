@@ -1092,7 +1092,7 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str, *, timeout_ms:
             for path in ("/", f"/stocks/{code}"):
                 step(page.goto, base_url.rstrip("/") + path, wait_until="domcontentloaded")
                 step(page.locator(".chart-stock-legend" if path != "/" else "#scanner-search-input").wait_for, state="attached")
-                for width in (1440, 800, 727, 390, 319, 1440):
+                for width in (1280, 1024, 1023, 390, 320, 319, 1280):
                     entering_sheet = page.viewport_size["width"] > 900 and width <= 900
                     step(page.set_viewport_size, {"width": width, "height": 1000})
                     if path != "/":
@@ -1104,7 +1104,7 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str, *, timeout_ms:
                         if step(trigger.get_attribute, "aria-expanded") != "true":
                             step(trigger.click)
                     expected = ([mobile] if width >= 320 else []) if is_mobile else (
-                        [rail] if path == "/" and width >= 1360 else [desktop] if width >= 728 else [])
+                        [rail] if path == "/" and width >= 1024 else [desktop] if width >= 728 else [])
                     # ResizeObserver and React commit the selection asynchronously.
                     step(page.wait_for_function, """expected => {
                         const units = [...document.querySelectorAll('ins.kakao_ad_area')].map(el =>
