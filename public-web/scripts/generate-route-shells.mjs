@@ -265,10 +265,8 @@ async function main() {
     }
   }
 
-  const industryLabels = new Map(taxonomy.industries.map(row => [
-    normalizeIndustryKey(row?.group_key || row?.industry),
-    formatIndustryLabel(row?.industry || row?.group_key || ""),
-  ]));
+  // Only identities reachable from the current public reader belong in the sitemap.
+  const industryLabels = new Map();
   const officialLabels = new Set(scanSnapshot.rows.map(row => row.rs_group_key?.startsWith("industry:") ? row.rs_group_key.slice(9).trim() : ""));
   for (const row of scanSnapshot.rows) {
     const key = publicIndustryRouteKey(row);
@@ -277,13 +275,7 @@ async function main() {
   for (const group of comparisonGroups) {
     if (group.industries.some(label => officialLabels.has(label))) industryLabels.set(group.key, group.label);
   }
-  const industryKeys = [
-    ...new Set(
-      [...industryLabels.keys(), ...taxonomy.industries.map((row) => normalizeIndustryKey(row?.group_key || row?.industry)),
-        ...scanSnapshot.rows.map(publicIndustryRouteKey)]
-        .filter(Boolean),
-    ),
-  ].sort();
+  const industryKeys = [...industryLabels.keys()].filter(Boolean).sort();
   const scanCodes = [
     ...new Set(
       scanSnapshot.rows

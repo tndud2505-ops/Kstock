@@ -222,6 +222,7 @@ assert.equal(matchesPublicIndustry({ group_key: "insurance", rs_group_key: "indu
 const kia = { group_key: "shipbuilding", rs_group_key: "industry:자동차용 엔진 및 자동차 제조업" };
 assert.equal(matchesPublicIndustry(kia, "shipbuilding"), false);
 assert.equal(matchesPublicIndustry(kia, "auto"), true);
+assert.equal(matchesPublicIndustry({ group_key: "auto", rs_group_key: "industry:자동차 부품 및 내장품 판매업" }, "auto"), true);
 assert.doesNotMatch(publicIndustrySearchText(kia), /조선|shipbuilding/);
 assert.equal(matchesPublicIndustry({ group_key: "shipbuilding", rs_group_key: "industry:알코올음료 제조업" }, "shipbuilding"), false);
 assert.equal(insurer.group_key, "auto");

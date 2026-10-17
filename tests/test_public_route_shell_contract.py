@@ -196,9 +196,6 @@ class PublicRouteShellContractTest(unittest.TestCase):
                 "privacy.html",
                 "terms.html",
                 "disclaimer.html",
-                "longterm/steel.html",
-                "longterm/semicon_equipment.html",
-                "longterm/기계_장비.html",
                 "longterm/services.html",
                 "longterm/electronics.html",
                 "longterm/경비,_경호_및_탐정업.html",
@@ -208,7 +205,7 @@ class PublicRouteShellContractTest(unittest.TestCase):
             }
             actual_html = {path.relative_to(dist).as_posix() for path in dist.rglob("*.html")}
             self.assertEqual(actual_html, expected_html)
-            self.assertIn("기계/장비 업종 주식 분석", (dist / "longterm/기계_장비.html").read_text(encoding="utf-8"))
+            self.assertFalse((dist / "longterm/steel.html").exists(), "Obsolete research taxonomy is not a public comparison route")
 
             root_shell = (dist / "index.html").read_text(encoding="utf-8")
             self.assertIn('<link rel="canonical" href="https://kstockclock.com/"', root_shell)
@@ -223,11 +220,11 @@ class PublicRouteShellContractTest(unittest.TestCase):
             self.assertIn('href="https://kstockclock.com/anomaly"', anomaly_shell)
             self.assertIn('content="index,follow"', anomaly_shell)
 
-            industry_shell = (dist / "longterm" / "steel.html").read_text(encoding="utf-8")
-            self.assertIn('href="https://kstockclock.com/longterm/steel"', industry_shell)
+            industry_shell = (dist / "longterm" / "electronics.html").read_text(encoding="utf-8")
+            self.assertIn('href="https://kstockclock.com/longterm/electronics"', industry_shell)
             self.assertIn('content="index,follow"', industry_shell)
-            self.assertIn("철강 업종 주식 분석 | K Stock", industry_shell)
-            self.assertIn("철강 업종의 흐름과 종목별 공개 데이터", industry_shell)
+            self.assertIn("전자·통신기기 업종 주식 분석 | K Stock", industry_shell)
+            self.assertIn("전자·통신기기 업종의 흐름과 종목별 공개 데이터", industry_shell)
 
             stock_shell = (dist / "stocks" / "005930.html").read_text(encoding="utf-8")
             self.assertIn('href="https://kstockclock.com/stocks/005930"', stock_shell)

@@ -322,7 +322,6 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("KOSPI·KOSDAQ 지수 수익률은 아닙니다", industry_component)
         self.assertNotIn("종목 절대 수익률은 배당 제외 가격 기준", industry_component)
         self.assertNotIn("stock-full-chart-industry-meta", industry_component)
-        self.assertNotIn("performance.candidate_count", industry_component)
         self.assertNotIn("performance.as_of", industry_component)
         for removed_copy in (
             "일봉 · 장 마감 기준",

@@ -24,7 +24,9 @@ the legacy auto label to 보험업, consistent with
 The same source keeps Kia/Bohae out of the old shipbuilding filter. Old auto,
 insurance and shipbuilding links map only to matching industry descriptions;
 unmapped old category links retain their prior membership for compatibility.
-New options use exact stored industry identities. Missing industry metadata keeps
+New scanner options use exact stored industry identities. Verified broad aliases
+and parent comparison names/routes are read from `publicIndustryGroups.json` by
+both the UI and route generator. Missing industry metadata keeps
 the existing fallback. The public lead/lag page also passes a copied industry
 view so its text search cannot match a discarded legacy automotive classification.
 Legacy shared `group_key`, private group limits, data,
@@ -58,7 +60,8 @@ It suppresses the old `industry_turnaround_score`, and the workspace/explorer's
 explicit `officialIndustryComparison` flag prevents adapter proxy scores from
 reappearing as official-cohort scores. Incompatible inherited auto/insurance/
 shipbuilding theme tags are omitted from this view. The flag defaults off for
-operator callers. This is an existing-data UI read model; backend, export,
+operator callers. Workspace prepares normalized data and industry rows once with
+useMemo; the explorer consumes these same rows without repeating normalization. This is an existing-data UI read model; backend, export,
 static JSON and live order/risk behavior remain untouched.
 
 ## Runtime Shape
@@ -1457,3 +1460,8 @@ snapshot at its96-hour limit. Calling the actual API honors both its collection
 age and market-date limits without duplicating configuration or weakening the
 private readiness policy. A successful probe is eligibility to reuse, not proof
 of a completed export or deployment; normal final validation still applies.
+
+October17 route generation adds populated comparison parents from the shared mapping.
+Raw legacy research-taxonomy keys without a current reader resolution are not
+published as empty industry shells or sitemap links. Verified auto/insurance/ship
+aliases retain their official-member definition, including automotive parts sales.

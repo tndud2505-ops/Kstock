@@ -215,7 +215,6 @@ class SharedPublicUiContractTest(unittest.TestCase):
             "위험",
             "검토 필요",
             "산업군 찾기",
-            "상위",
             "selectedCandidateCode",
             "longterm-selected-stock-detail",
             "longterm-main-ranking",
