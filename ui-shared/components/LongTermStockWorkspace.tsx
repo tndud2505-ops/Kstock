@@ -878,11 +878,18 @@ export function LongTermStockWorkspace({
   });
   const selectedIndustry = selectedIndustryState;
 
-  const normalizedBoard = normalizePublicLongTermBoard(board);
-  // A stored research score is separate from the official-industry comparison.
-  // Do not revive the adapter's proxy turnaround score for reclassified peers.
-  if (officialIndustryComparison) normalizedBoard.candidates?.forEach(candidate => { candidate.industry_turnaround_score = null; });
-  const normalizedTaxonomy = normalizePublicLongTermTaxonomy(taxonomy);
+  const normalizedBoard = useMemo(() => {
+    const normalized = normalizePublicLongTermBoard(board);
+    // Keep stored research scores separate from reclassified peer comparisons.
+    // The explorer consumes prepared rows so normalization cannot revive this score.
+    if (officialIndustryComparison) normalized.candidates?.forEach(candidate => { candidate.industry_turnaround_score = null; });
+    return normalized;
+  }, [board, officialIndustryComparison]);
+  const normalizedTaxonomy = useMemo(() => normalizePublicLongTermTaxonomy(taxonomy), [taxonomy]);
+  const industryRows = useMemo(
+    () => buildIndustryRows(normalizedBoard, normalizedTaxonomy, officialIndustryComparison),
+    [normalizedBoard, normalizedTaxonomy, officialIndustryComparison],
+  );
   const researchScoreDescription = officialIndustryComparison
     ? "연구 점수는 수집 당시 연구분류로 계산된 값입니다. 산업군 비교는 공식 세부 업종을 사업 성격별로 묶은 KSTOCK 기준입니다. 세부 업종 필터는 목록만 좁히며 산업군 평균은 유지합니다."
     : "산업 전환 60%, 종목 회복 25%, 안정성 15%를 합산한 연구용 비교점수입니다. 매수 확정 신호는 아닙니다.";
@@ -890,10 +897,12 @@ export function LongTermStockWorkspace({
   const longTermDataAsOf = normalizedBoard.snapshot_scanned_at || longTermUpdatedAt;
   const longTermIsStale = Boolean(normalizedBoard.freshness_status && normalizedBoard.freshness_status !== "fresh");
   const hasCandidates = Boolean(normalizedBoard.candidates?.length);
-  const candidates = normalizedBoard.candidates || [];
-  const mainCandidates = candidates
-    .filter((candidate) => officialIndustryComparison || !isClassificationReviewCandidate(candidate))
-    .sort(compareMainCandidates);
+  const mainCandidates = useMemo(
+    () => (normalizedBoard.candidates || [])
+      .filter((candidate) => officialIndustryComparison || !isClassificationReviewCandidate(candidate))
+      .sort(compareMainCandidates),
+    [normalizedBoard, officialIndustryComparison],
+  );
   const industryCandidates = useMemo(
     () =>
       selectedIndustry
@@ -911,7 +920,7 @@ export function LongTermStockWorkspace({
     ? (normalizedTaxonomy.industries || []).find((row) => normalizeIndustrySelectionKey(row.group_key || row.industry) === selectedIndustry)
     : null;
   const selectedIndustryFlowRow = selectedIndustry
-    ? buildIndustryRows(normalizedBoard, normalizedTaxonomy, officialIndustryComparison).find((row) => row.groupKey === selectedIndustry)
+    ? industryRows.find((row) => row.groupKey === selectedIndustry)
     : null;
   const selectedIndustryTrend = buildSelectedIndustryTrend(selectedIndustryRow);
   const selectedIndustryLabel = selectedIndustry ? selectedIndustryRow?.industry || formatPublicIndustryLabel(selectedIndustry) : "";
@@ -1048,14 +1057,11 @@ export function LongTermStockWorkspace({
         <div className="longterm-industry-helper">
           {showIndustryExplorer ? (
             <LongTermIndustryExplorer
-              board={normalizedBoard}
-              taxonomy={normalizedTaxonomy}
-              scannerSnapshotAt={scannerSnapshotAt}
+              rows={industryRows}
               selectedIndustry={selectedIndustry}
               onSelectIndustry={handleIndustrySelection}
               autoSelectFirst={autoSelectFirstIndustry}
               publicMobileView={publicControls}
-              officialIndustryComparison={officialIndustryComparison}
             />
           ) : null}
           {selectedIndustry ? (
