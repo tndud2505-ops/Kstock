@@ -7178,11 +7178,18 @@ def _cached_longterm_universe_snapshot_is_current_common_core(payload: Any) -> b
     if str(payload.get("membership_fingerprint") or "") != str(universe_payload.get("membership_fingerprint") or ""):
         return False
     expected_codes = [str(item.get("code") or "") for item in universe_items]
+    expected_metadata = {str(item["code"]): item for item in universe_items}
     actual_codes: list[str] = []
     for item in items:
         if not isinstance(item, dict):
             return False
         actual_codes.append(str(item.get("code") or ""))
+        reference = expected_metadata.get(str(item.get("code") or ""), {})
+        if any(
+            str(item.get(field) or "").strip() != str(reference.get(field) or "").strip()
+            for field in ("industry", "sub_industry", "group_key")
+        ):
+            return False
         if str(item.get("universe_source") or "").strip() != "shared_tradable_core":
             return False
         if str(item.get("taxonomy_resolution_method") or "").strip() != "tradable_core_reference":

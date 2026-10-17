@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -19,6 +20,8 @@ from domains.universe.active_universe import (  # noqa: E402
     DEFAULT_ACTIVE_UNIVERSE_ROOT,
     build_active_universe_candidate,
     materialize_active_universe,
+    load_active_universe,
+    repair_missing_industries,
 )
 from domains.universe.tradable_core import (  # noqa: E402
     TRADABLE_CORE_REFERENCE_PATH,
@@ -31,6 +34,7 @@ DEFAULT_LEGACY_METADATA_REFERENCE = (
 )
 DEFAULT_STATUS_PATH = ROOT / "tmp" / "active_universe_promotion.last.json"
 CONFIRMATION = "PROMOTE_CURRENT_MEMBERSHIP_ONLY"
+REPAIR_CONFIRMATION = "REPAIR_MISSING_INDUSTRIES"
 
 
 def _json(path: Path) -> Any:
@@ -89,17 +93,70 @@ def promote_shadow_universe(
     return result
 
 
+def repair_active_industries(
+    *, active_root: Path, expected_artifact_id: str, approval_id: str,
+    kind_html: Path | None = None, materialize: bool = False,
+) -> dict[str, Any]:
+    from scripts.collect_shadow_universe_sources import (
+        KIND_LIST_URL, _canonical_sha256, _download_kind, parse_kind_company_list,
+    )
+
+    current_path = active_root / "current.json"
+    original = load_active_universe(current_path)
+    if original["artifact_id"] != expected_artifact_id:
+        raise ValueError("active universe changed before industry repair")
+    raw = kind_html.read_bytes() if kind_html is not None else _download_kind()
+    rows = parse_kind_company_list(raw)
+    receipt = {
+        "provider": "krx", "url": KIND_LIST_URL,
+        "raw_sha256": hashlib.sha256(raw).hexdigest(),
+        "normalized_rows_sha256": _canonical_sha256(rows),
+        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "approval_id": approval_id,
+    }
+    candidate = repair_missing_industries(
+        original, official_rows=rows, source_receipt=receipt,
+        expected_artifact_id=expected_artifact_id,
+    )
+    repaired_codes = [
+        old["code"] for old, new in zip(original["rows"], candidate["rows"])
+        if old.get("industry") != new.get("industry")
+    ]
+    missing_codes = [row["code"] for row in candidate["rows"] if not row.get("industry")]
+    result = {
+        "status": "industry_metadata_repair_verified",
+        "previous_artifact_id": original["artifact_id"],
+        "artifact_id": candidate["artifact_id"],
+        "membership_fingerprint": candidate["membership_fingerprint"],
+        "universe_count": candidate["universe_count"],
+        "repaired_codes": repaired_codes, "remaining_missing_codes": missing_codes,
+        "source": receipt, "materialized": False, "orders_authorized": False,
+        "broker_authority_granted": False,
+    }
+    if materialize:
+        # Existing source selection/approval stays historical. This operation
+        # does not promote that old shadow as newly selected membership.
+        if load_active_universe(current_path)["artifact_id"] != expected_artifact_id:
+            raise ValueError("active universe changed during industry repair")
+        result.update(materialize_active_universe(candidate, active_root=active_root))
+        result["materialized"] = True
+    return result
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Promote a sealed current-membership shadow universe to the live universe pointer."
     )
-    parser.add_argument("--shadow", type=Path, required=True)
-    parser.add_argument("--expected-shadow-artifact-fingerprint", required=True)
-    parser.add_argument("--expected-count", type=int, required=True)
+    parser.add_argument("--shadow", type=Path)
+    parser.add_argument("--expected-shadow-artifact-fingerprint")
+    parser.add_argument("--expected-count", type=int)
+    parser.add_argument("--repair-missing-industries", action="store_true")
+    parser.add_argument("--expected-active-artifact-id")
+    parser.add_argument("--kind-html", type=Path)
     parser.add_argument("--approval-id", required=True)
     parser.add_argument("--active-root", type=Path, default=DEFAULT_ACTIVE_UNIVERSE_ROOT)
     parser.add_argument("--status-path", type=Path, default=DEFAULT_STATUS_PATH)
-    parser.add_argument("--confirm", choices=[CONFIRMATION])
+    parser.add_argument("--confirm", choices=[CONFIRMATION, REPAIR_CONFIRMATION])
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -111,21 +168,30 @@ def main(argv: list[str] | None = None) -> int:
         str(os.environ.get("KIWOM_MAXIMUM_SAFE_LIVE_UNIVERSE_ENABLED") or "").strip()
         == "1"
     )
-    if materialize and args.confirm != CONFIRMATION:
-        raise SystemExit(f"--confirm={CONFIRMATION} is required")
+    confirmation = REPAIR_CONFIRMATION if args.repair_missing_industries else CONFIRMATION
+    if materialize and args.confirm != confirmation:
+        raise SystemExit(f"--confirm={confirmation} is required")
     if materialize and not enabled:
         raise SystemExit("KIWOM_MAXIMUM_SAFE_LIVE_UNIVERSE_ENABLED=1 is required")
-    result = promote_shadow_universe(
-        shadow_path=args.shadow.resolve(),
-        expected_shadow_artifact_fingerprint=str(
-            args.expected_shadow_artifact_fingerprint
-        ),
-        expected_count=int(args.expected_count),
-        approval_id=str(args.approval_id),
-        active_root=args.active_root.absolute(),
-        approved_at=datetime.now(timezone.utc),
-        materialize=materialize,
-    )
+    if args.repair_missing_industries:
+        if not args.expected_active_artifact_id or args.shadow or args.expected_count or args.expected_shadow_artifact_fingerprint:
+            raise SystemExit("industry repair requires only the exact active artifact identity")
+        result = repair_active_industries(
+            active_root=args.active_root.absolute(),
+            expected_artifact_id=args.expected_active_artifact_id,
+            approval_id=args.approval_id, kind_html=args.kind_html,
+            materialize=materialize,
+        )
+    else:
+        if not all((args.shadow, args.expected_shadow_artifact_fingerprint, args.expected_count)) or args.kind_html or args.expected_active_artifact_id:
+            raise SystemExit("membership promotion requires shadow, fingerprint and expected count")
+        result = promote_shadow_universe(
+            shadow_path=args.shadow.resolve(),
+            expected_shadow_artifact_fingerprint=str(args.expected_shadow_artifact_fingerprint),
+            expected_count=int(args.expected_count), approval_id=str(args.approval_id),
+            active_root=args.active_root.absolute(), approved_at=datetime.now(timezone.utc),
+            materialize=materialize,
+        )
     result["approved_by_environment"] = enabled
     write_json_atomic(args.status_path, result)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))

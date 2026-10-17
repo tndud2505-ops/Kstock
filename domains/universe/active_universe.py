@@ -160,7 +160,7 @@ def build_active_universe_candidate(
                 "code": code,
                 "name": name,
                 "group_key": group_key,
-                "industry": reference.get("industry"),
+                "industry": reference.get("industry") or source.get("industry"),
                 "sub_industry": reference.get("sub_industry"),
                 "market": market,
                 "is_etf": False,
@@ -192,6 +192,61 @@ def build_active_universe_candidate(
     }
     payload["artifact_id"] = _sha256(payload)
     return verify_active_universe(payload)
+
+
+def repair_missing_industries(
+    payload: Mapping[str, Any],
+    *,
+    official_rows: Sequence[Mapping[str, Any]],
+    source_receipt: Mapping[str, Any],
+    expected_artifact_id: str,
+) -> dict[str, Any]:
+    """Fill missing official metadata without reselecting or reapproving members."""
+    verified = verify_active_universe(payload, expected_artifact_id=expected_artifact_id)
+    if (
+        source_receipt.get("provider") != "krx"
+        or not _SHA256.fullmatch(str(source_receipt.get("raw_sha256") or ""))
+        or source_receipt.get("normalized_rows_sha256") != _sha256(official_rows)
+    ):
+        raise ValueError("industry metadata source receipt is invalid")
+    official_by_code: dict[str, dict[str, Any]] = {}
+    for raw in official_rows:
+        row = dict(raw)
+        code = str(row.get("code") or "")
+        if _CODE.fullmatch(code) is None:
+            raise ValueError("industry metadata source code is invalid")
+        if code in official_by_code and official_by_code[code] != row:
+            raise ValueError(f"industry metadata source conflicts: {code}")
+        official_by_code[code] = row
+    rows = []
+    repaired = False
+    for original in verified["rows"]:
+        row = dict(original)
+        if not str(row.get("industry") or "").strip():
+            official = official_by_code.get(row["code"], {})
+            industry = " ".join(str(official.get("industry") or "").split())
+            if industry:
+                if official.get("market") != row.get("market"):
+                    raise ValueError(f"industry metadata market mismatch: {row['code']}")
+                row["industry"] = industry
+                repaired = True
+        rows.append(row)
+    if not repaired:
+        return verified
+    amended = {
+        **verified,
+        "rows": rows,
+        "source_receipts": {
+            **verified["source_receipts"],
+            "industry_metadata": {
+                **source_receipt,
+                "previous_active_artifact_id": verified["artifact_id"],
+            },
+        },
+    }
+    amended.pop("artifact_id")
+    amended["artifact_id"] = _sha256(amended)
+    return verify_active_universe(amended)
 
 
 def verify_active_universe(

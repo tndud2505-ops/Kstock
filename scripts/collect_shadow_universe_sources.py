@@ -124,6 +124,7 @@ def parse_kind_company_list(raw: bytes) -> list[dict[str, Any]]:
     expected = ["회사명", "시장구분", "종목코드"]
     if len(header) < 3 or header[:3] != expected:
         raise ValueError("KIND company list header is invalid")
+    industry_index = header.index("업종") if "업종" in header else None
     rows_by_code: dict[str, dict[str, Any]] = {}
     for cells in parser.rows[1:]:
         if len(cells) < 3:
@@ -137,6 +138,10 @@ def parse_kind_company_list(raw: bytes) -> list[dict[str, Any]]:
             "name": cells[0].strip() or code,
             "market": market,
         }
+        if industry_index is not None and industry_index < len(cells):
+            industry = " ".join(cells[industry_index].split())
+            if industry:
+                normalized["industry"] = industry
         existing = rows_by_code.get(code)
         if existing is not None and existing != normalized:
             raise ValueError(f"KIND company list contains conflicting code: {code}")

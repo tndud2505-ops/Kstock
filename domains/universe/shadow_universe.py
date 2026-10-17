@@ -474,6 +474,8 @@ def build_shadow_universe(
                 "code": code,
                 "name": str(krx_row.get("name") or kiwoom[code].get("name") or code),
                 "market": market,
+                **({"industry": str(krx_row["industry"]).strip()}
+                   if str(krx_row.get("industry") or "").strip() else {}),
                 "active_anchor": code in active,
                 "classification_source": classification_source,
                 "average_trading_value_20d": _finite_nonnegative(

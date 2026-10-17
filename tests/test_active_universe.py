@@ -13,6 +13,7 @@ from domains.universe.active_universe import (
     load_active_universe,
     materialize_active_universe,
     verify_active_universe,
+    repair_missing_industries,
 )
 from domains.universe.shadow_universe import (
     EXCLUSION_FLAGS,
@@ -44,7 +45,7 @@ def _source(provider: str, rows: list[dict], *, as_of: str) -> dict:
     }
 
 
-def _shadow(count: int = 1_900, *, session: str = "20260811") -> tuple[dict, list[dict]]:
+def _shadow(count: int = 1_900, *, session: str = "20260811", industry: str | None = None) -> tuple[dict, list[dict]]:
     kiwoom: list[dict] = []
     krx: list[dict] = []
     history: list[dict] = []
@@ -59,6 +60,7 @@ def _shadow(count: int = 1_900, *, session: str = "20260811") -> tuple[dict, lis
                 "name": f"stock-{index}",
                 "market": market,
                 "security_type": "common_stock",
+                **({"industry": industry} if industry else {}),
                 **{field: False for field in EXCLUSION_FLAGS},
             }
         )
@@ -97,13 +99,13 @@ def _shadow(count: int = 1_900, *, session: str = "20260811") -> tuple[dict, lis
     return report, metadata
 
 
-def _candidate() -> dict:
-    shadow, metadata = _shadow()
+def _candidate(count: int = 1_900) -> dict:
+    shadow, metadata = _shadow(count)
     return build_active_universe_candidate(
         shadow,
         metadata_references=[metadata],
         expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
-        expected_count=1_900,
+        expected_count=count,
         approval_id="user-approved-live-1985-20260812",
         approved_at=datetime(2026, 8, 12, 3, 0, tzinfo=timezone.utc),
     )
@@ -172,3 +174,68 @@ def test_active_universe_rejects_stale_or_unsealed_source() -> None:
     current["orders_authorized"] = True
     with pytest.raises(ValueError, match="identity|authority"):
         verify_active_universe(current)
+
+
+def test_official_industry_survives_shadow_selection_and_missing_reference() -> None:
+    shadow, metadata = _shadow(3, industry="전자부품 제조업")
+    candidate = build_active_universe_candidate(
+        shadow, metadata_references=[metadata[1:]],
+        expected_shadow_artifact_fingerprint=shadow["artifact_fingerprint"],
+        expected_count=3, approval_id="test",
+        approved_at=datetime(2026, 8, 12, tzinfo=timezone.utc),
+    )
+    assert candidate["rows"][0]["industry"] == "전자부품 제조업"
+    assert candidate["rows"][0]["group_key"] == "unclassified_000001"
+    assert candidate["rows"][1]["industry"] == "test"
+
+
+def _missing_industry_candidate() -> dict:
+    candidate = _candidate(3)
+    candidate["rows"][0]["industry"] = None
+    candidate["rows"][2]["industry"] = None
+    candidate.pop("artifact_id")
+    candidate["artifact_id"] = hashlib.sha256(_canonical(candidate)).hexdigest()
+    return candidate
+
+
+def test_industry_repair_preserves_membership_authority_and_existing_metadata(tmp_path: Path) -> None:
+    original = _missing_industry_candidate()
+    official = [
+        {"code": "000001", "market": "KOSPI", "industry": "전자부품 제조업"},
+        {"code": "000002", "market": "KOSDAQ", "industry": "must not overwrite"},
+    ]
+    receipt = _source("krx", official, as_of="20261018")
+    amended = repair_missing_industries(
+        original, official_rows=official, source_receipt=receipt,
+        expected_artifact_id=original["artifact_id"],
+    )
+    assert original["rows"][0]["industry"] is None
+    assert amended["rows"][0] == {**original["rows"][0], "industry": "전자부품 제조업"}
+    assert amended["rows"][1:] == original["rows"][1:]
+    assert {k:v for k,v in amended.items() if k not in {"rows", "source_receipts", "artifact_id"}} == {
+        k:v for k,v in original.items() if k not in {"rows", "source_receipts", "artifact_id"}
+    }
+    materialize_active_universe(original, active_root=tmp_path)
+    materialize_active_universe(amended, active_root=tmp_path)
+    assert load_active_universe(tmp_path / "current.json")["artifact_id"] == amended["artifact_id"]
+    assert (tmp_path / "releases" / (original["artifact_id"] + ".json")).is_file()
+    assert repair_missing_industries(
+        amended, official_rows=official, source_receipt=receipt,
+        expected_artifact_id=amended["artifact_id"],
+    ) == amended
+
+
+def test_industry_repair_rejects_wrong_target_market_or_source_binding() -> None:
+    original = _missing_industry_candidate()
+    official = [{"code": "000001", "market": "KOSDAQ", "industry": "전자부품 제조업"}]
+    receipt = _source("krx", official, as_of="20261018")
+    with pytest.raises(ValueError, match="market mismatch"):
+        repair_missing_industries(original, official_rows=official, source_receipt=receipt,
+                                 expected_artifact_id=original["artifact_id"])
+    with pytest.raises(ValueError, match="expected artifact"):
+        repair_missing_industries(original, official_rows=official, source_receipt=receipt,
+                                 expected_artifact_id="0" * 64)
+    receipt["normalized_rows_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="source receipt"):
+        repair_missing_industries(original, official_rows=official, source_receipt=receipt,
+                                 expected_artifact_id=original["artifact_id"])

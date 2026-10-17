@@ -305,7 +305,8 @@ class LongTermApiContractTest(unittest.TestCase):
         self.assertEqual(getattr(ctx.exception, "error", None), "LEGACY_LONGTERM_BATCH_EXPORT_REMOVED")
 
     def test_longterm_issue_queue_response_omits_phase1500_legacy_fields(self) -> None:
-        payload = api_server._longterm_issue_queue_response({"items": []}, api_server._build_longterm_issue_classifier())
+        with mock.patch.object(api_server, "_longterm_universe_meta_by_code", return_value={}):
+            payload = api_server._longterm_issue_queue_response({"items": []}, api_server._build_longterm_issue_classifier())
 
         for token in (
             "last_mapping_apply_impact",
@@ -394,6 +395,17 @@ class LongTermApiContractTest(unittest.TestCase):
         self.assertEqual(payload["items"][0]["taxonomy_resolution_method"], "tradable_core_reference")
         self.assertNotIn("expansion_count", payload)
         self.assertNotIn("current_universe_count", payload)
+
+    def test_metadata_repair_invalidates_same_membership_universe_cache(self) -> None:
+        row = {"code": "059100", "group_key": "unclassified_059100", "industry": None,
+               "universe_source": "shared_tradable_core", "taxonomy_resolution_method": "tradable_core_reference"}
+        payload = {"universe_id": api_server.TRADABLE_CORE_ID, "common_universe_count": 1,
+                   "item_count": 1, "membership_fingerprint": "same", "items": [row]}
+        source = {"membership_fingerprint": "same", "items": [dict(row)]}
+        with mock.patch.object(api_server, "_load_longterm_universe_source_payload", return_value=source):
+            self.assertTrue(api_server._cached_longterm_universe_snapshot_is_current_common_core(payload))
+            source["items"][0]["industry"] = "전자부품 제조업"
+            self.assertFalse(api_server._cached_longterm_universe_snapshot_is_current_common_core(payload))
 
     def test_longterm_snapshot_fails_closed_when_common_core_snapshot_is_absent(self) -> None:
         with TemporaryDirectory() as tmp:

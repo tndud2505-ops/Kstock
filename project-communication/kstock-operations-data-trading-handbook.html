@@ -670,7 +670,7 @@
           <h2>장기 점수의 현재 기본값은 산업 전환 60%, 종목 회복 25%, 유동성·위험 15%다</h2>
           <div class="formula"><code>longterm_score = industry_turnaround × 0.60 + stock_recovery × 0.25 + liquidity_risk × 0.15 - integrated anomaly deduction</code></div>
           <div class="grid-3">
-            <div class="panel"><h3>산업 전환</h3><p>사이트와 같은 큰 산업군으로 3·6·12개월 흐름·가속·종목 확산도를 계산합니다. 공식 세부 업종은 유지하고 미분류끼리는 비교하지 않습니다.</p></div>
+          <div class="panel"><h3>산업 전환</h3><p>사이트와 같은 큰 산업군으로 흐름·가속·종목 확산도를 계산합니다. 빈 업종은 KRX 공식 자료로 보완하고 다시 계산합니다. 세부 업종은 유지하며, 업종 보완만으로 매수가 확정되지는 않습니다.</p></div>
             <div class="panel"><h3>종목 회복</h3><p>3·6·12개월 회복, MA120 상회, early turn 보너스, 과열 momentum 패널티를 반영합니다.</p></div>
             <div class="panel"><h3>유동성·위험</h3><p>거래량 비율, ATR, 20일 거래대금을 사용합니다. 변동성·낙폭은 별도 risk flag로도 작동합니다.</p></div>
           </div>

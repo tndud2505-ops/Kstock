@@ -1,5 +1,24 @@
 # KIWOM AI Context
 
+## October18 — official industry metadata repair
+
+The user approved repairing missing official metadata before considering any
+sub-industry trading rule. KIND industry values now survive collection, shadow
+selection and active-universe construction. The existing promotion owner has a
+metadata-only repair mode: exact current artifact, code and market are checked;
+membership, prior approval and existing populated metadata are preserved. The
+existing immutable release and atomic pointer provide rollback. API snapshots
+also invalidate when metadata changes without membership changing.
+
+Matched frozen inputs repaired189 missing industries with unchanged1,983 members:
+BUY0→2, SELL0, all seven holdings retained. An offline sub-industry experiment
+produced10 BUYs, five in singleton cohorts; it is not promoted or profitability
+evidence. Weights, entry thresholds and parent-industry caps are unchanged.
+Official metadata also changes189 common RS peer identities, so deployment must
+include the normal full scan, public publication and close-plan refresh. The
+comparison held numeric RS inputs fixed and does not prove that rescan's outcome.
+See October18 history for actual deployment receipts and recovery status.
+
 ## October17 — shared public and live long-term industry definition
 
 The user approved using the public parent industries for long-term trading,

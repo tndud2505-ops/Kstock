@@ -50,6 +50,14 @@ def test_kiwoom_normalizer_excludes_non_stock_markets() -> None:
     assert audit["000001"]["last_price"] == 2_000.0
 
 
+def test_kind_parser_retains_the_official_industry_by_header() -> None:
+    raw = """<table>
+    <tr><th>회사명</th><th>시장구분</th><th>종목코드</th><th>업종</th></tr>
+    <tr><td>회사</td><td>코스닥</td><td>059100</td><td>전자부품  제조업</td></tr>
+    </table>""".encode("euc-kr")
+    assert collector.parse_kind_company_list(raw)[0]["industry"] == "전자부품 제조업"
+
+
 def test_kiwoom_industry_metadata_survives_research_source_normalization() -> None:
     rows, _ = collector.normalize_kiwoom_master_rows([
         {"code": "000001", "name": "sample", "marketName": "거래소", "upName": "  official   industry  "},

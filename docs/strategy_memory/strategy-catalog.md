@@ -1,5 +1,16 @@
 # KIWOM Strategy Catalog
 
+## October18 official metadata repair — thresholds unchanged
+
+The approved follow-up fills only missing official industries from KRX/KIND and
+preserves the single parent-industry definition. Frozen-input comparison changes
+BUY0→2 with SELL0 and all seven holdings retained. Sub-industry sensitivity gives
+10 BUYs, five from singleton cohorts; this experimental rule is not deployed.
+Common RS peer identities also change, requiring normal full scan regeneration
+before activation. Numeric RS was held fixed in the matched long-term comparison;
+neither more BUYs nor this single snapshot proves better returns. Evidence,
+rollback and actual rollout status: October18 industry-buy review and history.
+
 ## October17 shared industry basis — deployed and plan activated
 
 The user approved the existing public parent-industry definition for long-term
