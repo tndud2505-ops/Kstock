@@ -15,6 +15,11 @@ from another source require the existing close-cycle replan before execution.
 The board, anomaly overlay and trading policy share the existing current sealed
 profile loader; a previous-day active-profile cache must not create a different
 fallback identity after deployment. Source, date and fingerprint checks remain.
+Final AWS source `a941b969e` and the23:33 KST close plan were verified together:
+all four services healthy, automatic long-term execution enabled, seven holdings
+retained and no current BUY/SELL actions. A source handoff must finish with the
+existing close-refresh and an actual matching plan receipt, not deployment exit
+status alone. Preserve the execution ledger when recovering or replanning.
 
 ## October17 — broader public industry comparisons
 

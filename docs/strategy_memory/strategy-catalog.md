@@ -1,6 +1,6 @@
 # KIWOM Strategy Catalog
 
-## October17 shared industry basis — implementation verified, deployment pending
+## October17 shared industry basis — deployed and plan activated
 
 The user approved the existing public parent-industry definition for long-term
 trading and automatic deployment after matched-input validation. One shared
@@ -12,6 +12,13 @@ The frozen October17 comparison of1,983 stocks changes BUY6 to0 and SELL0 to0;
 the seven current long-term holdings retain quantities. This is current-input
 behavioral validation, not a profitable-edge claim. Deployment receipts and
 rollback instructions belong in October17 daily history.
+The final full AWS release is `a941b969e`; all four services are healthy on that
+source. At23:33 KST the existing close cycle generated the October16 plan
+`ltp_d9d318a6e9519412cc06291d`, with matching current policy and source identity.
+It is READY_FOR_NEXT_SESSION with seven HOLD_NO_ADD actions and no BUY/SELL.
+The existing scheduler/live flags remain enabled; no test order was submitted.
+The sealed profile loader is shared across trading and long-term consumers so
+a previous-day active cache cannot create a false identity mismatch after deploy.
 
 ## October16 verified runtime — both strategies installed
 
