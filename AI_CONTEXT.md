@@ -12,6 +12,9 @@ and review conditions remain per stock. The current-input comparison is not a
 profitability backtest. See October17 history for validation and deployment status.
 Cached boards are checked against current input classifications; stored plans
 from another source require the existing close-cycle replan before execution.
+The board, anomaly overlay and trading policy share the existing current sealed
+profile loader; a previous-day active-profile cache must not create a different
+fallback identity after deployment. Source, date and fingerprint checks remain.
 
 ## October17 — broader public industry comparisons
 

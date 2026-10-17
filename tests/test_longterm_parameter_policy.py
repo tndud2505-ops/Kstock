@@ -793,7 +793,7 @@ def test_api_builder_loads_current_session_longterm_lane() -> None:
 
     with patch.object(
         api_server,
-        "load_runtime_profile",
+        "load_current_runtime_profile",
         side_effect=fake_load_runtime_profile,
     ), patch.object(
         api_server,
@@ -802,7 +802,7 @@ def test_api_builder_loads_current_session_longterm_lane() -> None:
     ):
         service = api_server._build_longterm_service()
 
-    assert captured["expected_session_date"] == api_server.datetime.now(
+    assert captured["now"].date() == api_server.datetime.now(
         api_server._KST
     ).date()
     assert service.score_profile.percentage_weights()[
@@ -870,7 +870,7 @@ def test_api_builder_applies_only_current_daily_longterm_entry_thresholds() -> N
 
     with patch.object(
         api_server,
-        "load_runtime_profile",
+        "load_current_runtime_profile",
         return_value=runtime,
     ), patch.object(
         api_server,
@@ -949,7 +949,7 @@ def test_api_builder_falls_back_when_longterm_lane_values_are_invalid() -> None:
 
     with patch.object(
         api_server,
-        "load_runtime_profile",
+        "load_current_runtime_profile",
         return_value=runtime,
     ), patch.object(
         api_server,

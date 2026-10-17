@@ -493,6 +493,8 @@ Likely code:
 
 For long-term industry turnaround UI/API work, inspect:
 
+- `config/industry_groups.json` and `domains/longterm/industry_groups.py` for
+  the parent cohorts shared by the public comparison and long-term trading.
 - `domains/longterm/research_service_application.py`
 - `domains/longterm/taxonomy_audit.py`
 - `config/longterm_industry_taxonomy.json`

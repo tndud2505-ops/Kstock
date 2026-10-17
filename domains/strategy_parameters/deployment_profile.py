@@ -10,10 +10,13 @@ from typing import Any
 
 from domains.risk.premarket_parameter_policy import load_premarket_parameter_config
 from domains.strategy_parameters.runtime_profile import (
+    DEFAULT_ACTIVE_PROFILE_PATH,
     build_checked_in_runtime_profile,
     build_shared_promotion_metadata,
     config_fingerprint,
     profile_fingerprint,
+    load_runtime_profile,
+    validate_runtime_profile,
 )
 
 
@@ -255,6 +258,31 @@ def build_deployment_runtime_profile(
         },
     })
     return runtime
+
+
+def load_current_runtime_profile(
+    *,
+    now: datetime | None = None,
+    sealed_profile_path: str | Path = DEFAULT_SEALED_PROFILE_PATH,
+    active_profile_path: str | Path = DEFAULT_ACTIVE_PROFILE_PATH,
+) -> dict[str, Any]:
+    """Resolve the same current deployment for trading and research consumers."""
+    current = (now or datetime.now(KST)).astimezone(KST)
+    try:
+        sealed = load_deployment_score_profile(
+            sealed_profile_path, expected_source_commit=current_source_commit(),
+        )
+        return validate_runtime_profile(
+            build_deployment_runtime_profile(
+                sealed, session_date=current.date(), generated_at=current,
+            ),
+            expected_session_date=current.date(),
+        )
+    except (OSError, TypeError, ValueError):
+        pass
+    return load_runtime_profile(
+        path=active_profile_path, expected_session_date=current.date(),
+    )
 
 
 def write_sealed_deployment_score_profile(payload: dict[str, Any], path: str | Path = DEFAULT_SEALED_PROFILE_PATH) -> Path:

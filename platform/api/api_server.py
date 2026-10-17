@@ -90,8 +90,8 @@ from domains.anomaly.scoring_policy import (
 from domains.strategy_parameters.runtime_profile import (
     build_checked_in_runtime_profile,
     lane_profile,
-    load_runtime_profile,
 )
+from domains.strategy_parameters.deployment_profile import load_current_runtime_profile
 from domains.universe.tradable_core import (
     TRADABLE_CORE_ID,
     load_tradable_core_reference_rows,
@@ -1658,8 +1658,8 @@ def _longterm_profile_with_current_daily_entry_overlay(
 def _build_longterm_service() -> LongTermResearchService:
     session_date = datetime.now(_KST).date()
     try:
-        runtime_profile = load_runtime_profile(
-            expected_session_date=session_date,
+        runtime_profile = load_current_runtime_profile(
+            now=datetime.now(_KST),
         )
         longterm_profile = lane_profile(runtime_profile, "longterm")
         longterm_score_profile_from_parameters(longterm_profile)
@@ -7413,8 +7413,8 @@ def _longterm_rows_from_latest_snapshot(*, force_refresh: bool = False) -> tuple
     ]
     expected_codes = [str(raw.get("code") or "").strip() for raw in source_rows]
     try:
-        runtime_profile = load_runtime_profile(
-            expected_session_date=datetime.now(_KST).date(),
+        runtime_profile = load_current_runtime_profile(
+            now=datetime.now(_KST),
         )
         longterm_profile = lane_profile(runtime_profile, "longterm")
     except (OSError, TypeError, ValueError, OverflowError):

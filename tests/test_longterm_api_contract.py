@@ -92,7 +92,7 @@ class LongTermApiContractTest(unittest.TestCase):
             ) as risk_loader,
             mock.patch.object(
                 api_server,
-                "load_runtime_profile",
+                "load_current_runtime_profile",
                 return_value={"lanes": {"longterm": {"profile": {
                     "profile_id": "long-anomaly-candidate",
                     "max_penalty": 7,

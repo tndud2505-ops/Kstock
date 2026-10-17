@@ -1,7 +1,10 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
+from functools import partial
+import importlib.util
 import json
+from pathlib import Path
 
 import pytest
 from tests.chart_factor_fixtures import factor_fields
@@ -9,6 +12,7 @@ from tests.chart_factor_fixtures import factor_fields
 from domains.risk.premarket_parameter_policy import build_premarket_parameter_policy
 from domains.strategy_parameters.deployment_profile import (
     build_deployment_runtime_profile,
+    load_current_runtime_profile,
     seal_deployment_score_profile,
     validate_deployment_score_profile,
 )
@@ -151,6 +155,69 @@ def test_deployment_profile_rejects_source_commit_mismatch() -> None:
             _sealed(),
             expected_source_commit="b" * 40,
         )
+
+
+def test_current_seal_unifies_longterm_board_after_stale_active_profile(tmp_path, monkeypatch) -> None:
+    from domains.strategy_parameters.runtime_profile import load_runtime_profile
+
+    target = Path(__file__).resolve().parents[1] / "platform/api/api_server.py"
+    spec = importlib.util.spec_from_file_location("longterm_current_seal_api", target)
+    api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api)
+    now = datetime.now(api._KST)
+    yesterday = now - timedelta(days=1)
+    sealed_path = tmp_path / "sealed.json"
+    active_path = tmp_path / "active.json"
+    sealed_path.write_text(json.dumps(_sealed()), encoding="utf-8")
+    active_path.write_text(json.dumps(build_deployment_runtime_profile(
+        _sealed(), session_date=yesterday.date(), generated_at=yesterday,
+    )), encoding="utf-8")
+    monkeypatch.setenv("KSTOCK_SOURCE_COMMIT", SOURCE_COMMIT)
+    stale = load_runtime_profile(path=active_path, expected_session_date=now.date())
+    assert stale["fallback_used"] is True
+
+    current_loader = partial(load_current_runtime_profile,
+        sealed_profile_path=sealed_path, active_profile_path=active_path)
+    runtime = current_loader(now=now)
+    lane = runtime["lanes"]["longterm"]
+    assert runtime["fallback_used"] is False
+    assert runtime["session_date"] == now.date().isoformat()
+    assert lane["profile_id"] != stale["lanes"]["longterm"]["profile_id"]
+    monkeypatch.setattr(api, "load_current_runtime_profile", current_loader)
+    monkeypatch.setattr(api, "_research_only_api_mode", lambda: False)
+    monkeypatch.setattr(api, "_longterm_engine_allocation_policy", lambda: {
+        "policy_id": "current-daily-policy",
+        "longterm_profile_id": lane["profile_id"],
+        "runtime_profile_fingerprint": runtime["profile_fingerprint"],
+        "daily_longterm_entry_parameters": {
+            "minimum_score": 57.5, "watch_score": 57.5,
+            "core_score": 71.5, "add_score": 67.5,
+        },
+    })
+    service = api._build_longterm_service()
+    assert service.runtime_profile_metadata["profile_id"] == lane["profile_id"]
+    assert service.runtime_profile_metadata["profile_fingerprint"] == lane["profile_fingerprint"]
+    assert service.runtime_profile_metadata["daily_entry_overlay"]["applied"] is True
+    assert service.portfolio_profile.watch_score == 57.5
+    assert service.portfolio_profile.hold_score == 55
+    monkeypatch.setattr(api, "_research_only_api_mode", lambda: True)
+    research = api._build_longterm_service()
+    assert research.runtime_profile_metadata["profile_id"] == lane["profile_id"]
+    assert research.runtime_profile_metadata["daily_entry_overlay"]["applied"] is False
+
+
+@pytest.mark.parametrize("invalid", ["source", "fingerprint"])
+def test_current_loader_rejects_invalid_deployment_seal(tmp_path, monkeypatch, invalid) -> None:
+    sealed = _sealed()
+    monkeypatch.setenv("KSTOCK_SOURCE_COMMIT", "b" * 40 if invalid == "source" else SOURCE_COMMIT)
+    if invalid == "fingerprint":
+        sealed["weights"] = {"lead_lag": 40, "chart_type": 15, "trend_structure": 30, "quality": 15}
+    path = tmp_path / "sealed.json"
+    path.write_text(json.dumps(sealed), encoding="utf-8")
+    runtime = load_current_runtime_profile(now=GENERATED_AT,
+        sealed_profile_path=path, active_profile_path=tmp_path / "missing-active.json")
+    assert runtime["fallback_used"] is True
+    assert runtime["lanes"]["longterm"]["source"] == "checked_in_default"
 
 
 def test_deployment_profile_never_accepts_account_or_order_authority() -> None:

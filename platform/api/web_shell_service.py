@@ -80,13 +80,13 @@ from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.scan_service_application import ScanService
 from domains.strategy_parameters.runtime_profile import (
     lane_profile,
-    load_runtime_profile,
     validate_runtime_profile,
 )
 from domains.strategy_parameters.deployment_profile import (
     build_deployment_runtime_profile,
     current_source_commit,
     load_deployment_score_profile,
+    load_current_runtime_profile,
 )
 from domains.strategy_parameters.profile_search import build_default_shortterm_profile
 from domains.watchlist.watchlist_store_infra import WatchlistStore
@@ -471,25 +471,10 @@ def _load_current_runtime_parameter_profile(
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    current = (now or _now_kst()).astimezone(_KST)
-    try:
-        sealed = load_deployment_score_profile(
-            _DEPLOYMENT_SCORE_PROFILE_PATH,
-            expected_source_commit=current_source_commit(),
-        )
-        return validate_runtime_profile(
-            build_deployment_runtime_profile(
-                sealed,
-                session_date=current.date(),
-                generated_at=current,
-            ),
-            expected_session_date=current.date(),
-        )
-    except (OSError, TypeError, ValueError):
-        pass
-    return load_runtime_profile(
-        path=_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH,
-        expected_session_date=current.date(),
+    return load_current_runtime_profile(
+        now=now or _now_kst(),
+        sealed_profile_path=_DEPLOYMENT_SCORE_PROFILE_PATH,
+        active_profile_path=_ACTIVE_RUNTIME_PARAMETER_PROFILE_PATH,
     )
 
 
