@@ -1,8 +1,13 @@
 # Strategy Review Index
 
-Updated at: 2026-10-12 KST
+Updated at: 2026-10-18 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
+
+October18 [long-term industry BUY6→0 review](2026-10-18-longterm-industry-buy-review.md)
+separates four missing-classification self-peers from two diluted game signals.
+This was an offline comparison, not six cancelled orders. Runtime is ready;
+post-release market execution and the changed cohorts' profitability remain unverified.
 
 October 12 [three-month chart-entry simulation](2026-10-12-chart-regime-three-month-simulation.md) is complete: 1,983 current-universe codes, 60 sessions. Basic-cost uniform reference -5.55% vs structural exits -3.96%, with worse drawdown for the candidate. All accepted entries were breakouts; pullback/reversal profitability remains untested. Research only, no live promotion.
 

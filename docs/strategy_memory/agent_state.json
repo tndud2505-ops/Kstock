@@ -1,9 +1,10 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-10-16",
-  "last_run_status": "oct16_midday_runtime_no_eligible_entries_verified",
-  "review_run_count": 49,
+  "last_completed_review_date": "2026-10-18",
+  "last_run_status": "oct18_longterm_industry_buy_reduction_attributed_runtime_ready",
+  "review_run_count": 50,
   "current_contract": {
+    "longterm_industry_review": "October18 Astra review: BUY6 to0 is the matched-input offline comparison, not six cancelled live orders. Four old candidates were missing-official-classification self-peer artifacts; two game names lost recovery confirmation under the software parent average, with Webzen also below add score. Parent data affects both the60% industry score and state eligibility, so unchanged numeric thresholds do not imply unchanged selectivity. Repair missing official metadata and evaluate subgroup dilution offline before changing live rules; profitability is unproven. All four a941b969e services and the next-session plan were verified ready, but no post-release market execution has occurred. Details: docs/strategy_reviews/2026-10-18-longterm-industry-buy-review.md.",
     "two_strategy_runtime": "Both legacy and chart-no-symmetric-v1 were deployed as3e304c2fe on October15; October16 midday passive verification confirms continued OK cycles. The observed candidates do not meet existing entry conditions; a suspected stale row was refreshed by the existing cycle. No runtime behavior changed. Details and fill-evidence limits: docs/strategy_reviews/2026-10-16-market-open-runtime-review.md.",
     "public_ui_review": "October7 shared geometric chart/trend scores use model candidate-four-factor-v2 and policy chart-comparison-v3,120 completed bars, neutral50 and explicit unavailable totals. Scanner, five settings groups, sort/filter, detail and help use saved comparison evidence; no legacy fixed-type sliders. Browser weights are local-only, while server recommendation/BUY ranking uses the same chart/trend formula and source-bound AI seal. Production47dc and latest docs59db were verified before the current AI-selection repair; current release receipts belong in October7 daily history.",
     "daily_model_rollout": "The four-factor model keeps the source-bound deployed weights and unchanged score threshold55. A missing lead-lag relationship caused by relationship_unconfirmed or insufficient_sample now contributes neutral50 to the total only; confirmed caught_up/departed zero remains zero. Feature tape v3 carries the status through replay, API and browser custom-score paths. This repairs a measurement-availability distortion, not a profitability claim, and RR, setup, freshness, account, risk and broker gates remain unchanged.",
