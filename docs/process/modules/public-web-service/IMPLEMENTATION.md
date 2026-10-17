@@ -1,5 +1,16 @@
 # Public Web Service Implementation Notes
 
+## October17 shared long-term industry definition
+
+`config/industry_groups.json` is shared by the public reader, route generator and
+long-term research/trading board. Official labels resolve at the long-term board
+boundary; global/short-term group keys are unchanged. Industry scores/states and
+sector allocation caps use those same parents. The public comparison remains a
+read-only projection; its accepted subset can be smaller than the private input,
+so identical group definitions do not guarantee identical displayed counts or
+averages. Missing official classifications never form a trading peer group.
+See October17 history for matched-input evidence and actual deployment status.
+
 ## October11 report corrections: public presentation only
 
 Pattern overlays and checkbox state are keyed by the saved event ID, not just
@@ -25,7 +36,7 @@ The same source keeps Kia/Bohae out of the old shipbuilding filter. Old auto,
 insurance and shipbuilding links map only to matching industry descriptions;
 unmapped old category links retain their prior membership for compatibility.
 New scanner options use exact stored industry identities. Verified broad aliases
-and parent comparison names/routes are read from `publicIndustryGroups.json` by
+and parent comparison names/routes are read from `config/industry_groups.json` by
 both the UI and route generator. Missing industry metadata keeps
 the existing fallback. The public lead/lag page also passes a copied industry
 view so its text search cannot match a discarded legacy automotive classification.
@@ -34,7 +45,7 @@ comparison scoring and live execution are untouched. Rollback is the previous
 sealed UI release; actual publication evidence belongs in October11 history.
 
 `publicLongTermIndustries.ts` also builds a public comparison view from the same
-stored identities and already-published candidate returns. Since October17, reviewed parent groups in `publicIndustryGroups.json` map exact
+stored identities and already-published candidate returns. Since October17, reviewed parent groups in `config/industry_groups.json` map exact
 official labels to broader KSTOCK comparison industries. These are product
 comparison categories, not exchange classifications. Exact labels remain in
 `sub_industry` and the detail/filter UI; new unmapped official labels stay visible

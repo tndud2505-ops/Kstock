@@ -1,8 +1,8 @@
-import groups from "./publicIndustryGroups.json";
+import groups from "../../../config/industry_groups.json";
 import { verifiedPublicIndustryAlias } from "./publicIndustry";
 import type { PublicLongTermIndustry } from "@shared/types/publicLongterm";
 
-// KSTOCK comparison parents, not an exchange classification or a trading group.
+// KSTOCK parents shared with long-term trading; official labels stay available.
 export function publicComparisonIndustry(identity: string) {
   const official = identity.startsWith("industry:") ? identity.slice(9).trim() : "";
   if (!official) return { key: "other", label: "기타/미분류", official: "" };

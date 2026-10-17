@@ -1851,24 +1851,26 @@ def _longterm_board_matches_current_universe(board: dict[str, Any] | None, rows:
     return input_rows == len(row_codes)
 
 
-def _longterm_board_respects_manual_group_contract(board: dict[str, Any] | None) -> bool:
+def _longterm_board_respects_industry_groups(board: dict[str, Any] | None, rows: list[Any]) -> bool:
+    from domains.longterm.industry_groups import comparison_industry
+
     if not isinstance(board, dict):
         return False
     candidates = board.get("candidates")
     if not isinstance(candidates, list):
         return False
+    expected = {str(row.code): comparison_industry(row) for row in rows}
     for item in candidates:
         if not isinstance(item, dict):
             continue
-        group_key = str(item.get("group_key") or "").strip()
-        if not group_key or group_key.upper() == "UNSET":
-            continue
-        sector = str(item.get("sector") or "").strip()
-        if sector and sector != group_key:
+        group = expected.get(str(item.get("code") or ""))
+        if group is None:
             return False
+        key, label, official = group
         classification = item.get("classification") if isinstance(item.get("classification"), dict) else {}
-        classification_sector = str(classification.get("sector") or "").strip()
-        if classification_sector and classification_sector != group_key:
+        if any(item.get(field) != key for field in ("group_key", "sector")) or classification.get("sector") != key:
+            return False
+        if item.get("industry") != label or item.get("sub_industry", "") != official:
             return False
     return True
 
@@ -1896,7 +1898,7 @@ def _load_or_build_longterm_board(service: LongTermResearchService, *, force_ref
             snapshot_scanned_at=scanned_at,
         )
         return _attach_longterm_review_delta(board, service)
-    if isinstance(cached, dict) and not _longterm_board_respects_manual_group_contract(cached):
+    if isinstance(cached, dict) and not _longterm_board_respects_industry_groups(cached, rows):
         board = service.refresh_board(rows=rows, evidence_items=evidence_items, snapshot_scanned_at=scanned_at)
         return _attach_longterm_review_delta(board, service)
     if isinstance(cached, dict) and _longterm_board_matches_current_universe(cached, rows):

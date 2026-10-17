@@ -48,7 +48,7 @@ const OG_DESCRIPTION_TAG_PATTERN = /\s*<meta\s+[^>]*property=["']og:description[
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const projectDir = resolve(scriptDir, "..");
-const comparisonGroups = await readJson(join(projectDir, "src", "features", "publicIndustryGroups.json"));
+const comparisonGroups = await readJson(join(projectDir, "..", "config", "industry_groups.json"));
 const industryAliases = comparisonGroups.flatMap(group => group.legacyAliases || []);
 
 function resolveDistDir() {

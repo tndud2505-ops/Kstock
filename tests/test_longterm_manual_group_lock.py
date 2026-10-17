@@ -10,7 +10,7 @@ from shared.models.recommendation import RecommendationRowData
 
 
 class LongTermManualGroupLockTest(unittest.TestCase):
-    def test_manual_group_key_wins_over_keyword_based_reclassification(self) -> None:
+    def test_official_parent_replaces_only_longterm_cohort_not_input_or_research_metadata(self) -> None:
         taxonomy = {
             "schema_version": 2,
             "industries": [],
@@ -61,9 +61,32 @@ class LongTermManualGroupLockTest(unittest.TestCase):
 
             classification = service._classification_for_row(row)
 
-        self.assertEqual(classification["sector"], "semiconductor")
-        self.assertEqual(classification["industry"], "semiconductor")
+        self.assertEqual(classification["sector"], "electronics")
+        self.assertEqual(classification["industry"], "전자·통신기기")
+        self.assertEqual(classification["sub_industry"], row.industry)
+        self.assertEqual(row.group_key, "semiconductor")
+        self.assertEqual(classification["raw_sector"], "semiconductor")
+        self.assertEqual(classification["theme_tags"], ["memory"])
         self.assertEqual(classification["source"], "manual_alias")
+
+    def test_official_identity_overrides_legacy_group_and_missing_industry_has_no_peers(self) -> None:
+        from types import SimpleNamespace
+        from domains.longterm.industry_groups import comparison_industry
+
+        row = SimpleNamespace(group_key="auto", industry="자동차용 엔진 및 자동차 제조업", rs_group_key="industry: 보험업")
+        self.assertEqual(comparison_industry(row), ("finance", "금융·지주·투자", "보험업"))
+        row = SimpleNamespace(group_key="auto", industry=None)
+        self.assertEqual(comparison_industry(row), ("other", "기타/미분류", ""))
+        row.industry = "새로 확인된 업종"
+        self.assertEqual(comparison_industry(row), (row.industry, row.industry, row.industry))
+
+    def test_unclassified_display_bucket_does_not_form_a_trading_peer_group(self) -> None:
+        from types import SimpleNamespace
+
+        service = LongTermResearchService(taxonomy_path=None)
+        rows = [SimpleNamespace(code="000001"), SimpleNamespace(code="000002")]
+        classifications = {row.code: {"sector": "other"} for row in rows}
+        self.assertEqual(service._build_sectors(rows, {}, [], classifications), [])
 
 
 if __name__ == "__main__":

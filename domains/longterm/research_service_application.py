@@ -18,6 +18,7 @@ from .research_models import ResearchEvidence
 from .research_policy_domain import is_score_eligible, normalize_source_tier, normalize_theme_type, strict_bool, theme_risk
 from .research_store_infra import LongTermResearchStore, LongTermReviewJournal
 from .execution_policy_domain import current_holding_qty, is_longterm_owned
+from .industry_groups import comparison_industry
 from .rebalance_logic_domain import holding_sessions_for_position
 from .scoring_policy import (
     DEFAULT_LONGTERM_PORTFOLIO_PROFILE,
@@ -57,7 +58,7 @@ DEFAULT_INDUSTRY_TAXONOMY_PATH = Path("config/longterm_industry_taxonomy.json")
 DEFAULT_THEME_TAXONOMY_PATH = Path("config/longterm_theme_taxonomy.json")
 DEFAULT_NEWS_TOPIC_TAXONOMY_PATH = Path("config/longterm_news_topic_taxonomy.json")
 DEFAULT_ISSUE_CLASSIFICATION_POLICY_PATH = Path("config/longterm_issue_classification_policy.json")
-UNCLASSIFIED_SECTORS = {"", "unset", "none", "null", "nan"}
+UNCLASSIFIED_SECTORS = {"", "unset", "none", "null", "nan", "other"}
 DATA_CHECK_SCORE_CAP = 39.9
 MIN_CLASSIFICATION_CONFIDENCE = 0.70
 LONGTERM_SCENARIO_HARD_RISK_FLAGS = frozenset(
@@ -737,13 +738,37 @@ class LongTermResearchService:
         return {}
 
     def _classification_for_row(self, row: RecommendationRowData) -> dict[str, Any]:
+        # Keep per-stock research metadata and its review requirements. Only the
+        # comparison/cohort identity comes from the definition shared with the UI.
+        classification = self._research_classification_for_row(row)
+        key, label, official = comparison_industry(row)
+        return self._classification_record(
+            sector=key,
+            raw_sector=classification.get("raw_sector"),
+            industry_group=key,
+            theme_tags=classification.get("theme_tags") or [],
+            source=classification["source"],
+            confidence=classification["confidence"],
+            industry=label,
+            sub_industry=official,
+            value_chain=classification.get("value_chain") or "",
+            v2_enforced=classification.get("v2_enforced", False),
+            manual_review_requested=(
+                strict_bool(getattr(row, "taxonomy_resolution_review_required", False))
+                or classification.get("review_reason") == "manual_review_required"
+            ),
+        )
+
+    def _research_classification_for_row(self, row: RecommendationRowData) -> dict[str, Any]:
         code = _normalize_code(row.code)
         raw_sector = str(row.group_key or "").strip()
         snapshot_review_required = strict_bool(getattr(row, "taxonomy_resolution_review_required", False))
         code_overrides = self.taxonomy.get("code_overrides") if isinstance(self.taxonomy, dict) else {}
         industry_keyword_overrides = self.taxonomy.get("industry_keyword_overrides") if isinstance(self.taxonomy, dict) else {}
         sector_aliases = self.taxonomy.get("sector_aliases") if isinstance(self.taxonomy, dict) else {}
-        manual_sector_locked = not _is_unclassified_sector(raw_sector)
+        # Preserve the original metadata rules for the legacy "other" key;
+        # the canonical wrapper separately marks missing official industries.
+        manual_sector_locked = _sector_key(raw_sector) == "other" or not _is_unclassified_sector(raw_sector)
         override = code_overrides.get(code) if isinstance(code_overrides, dict) else None
         if isinstance(override, dict):
             sector = str(raw_sector if manual_sector_locked else (override.get("sector") or raw_sector or "UNSET")).strip() or "UNSET"
@@ -809,7 +834,7 @@ class LongTermResearchService:
                 manual_review_requested=snapshot_review_required,
             )
 
-        if _is_unclassified_sector(raw_sector):
+        if _sector_key(raw_sector) != "other" and _is_unclassified_sector(raw_sector):
             return self._classification_record(
                 sector="UNSET",
                 raw_sector=raw_sector or None,
@@ -4262,8 +4287,12 @@ class LongTermResearchService:
     ) -> list[dict[str, Any]]:
         grouped: dict[str, list[RecommendationRowData]] = {}
         for row in rows:
-            manual_group_key = str(row.group_key or "UNSET").strip() or "UNSET"
-            grouped.setdefault(manual_group_key, []).append(row)
+            sector = classification_by_code[_normalize_code(row.code)]["sector"]
+            # Missing classifications share a display bucket, not a peer group.
+            # Unrelated companies must not create an industry BUY/SELL signal.
+            if _is_unclassified_sector(sector):
+                continue
+            grouped.setdefault(sector, []).append(row)
 
         results: list[dict[str, Any]] = []
         for sector, sector_rows in grouped.items():
@@ -4380,10 +4409,10 @@ class LongTermResearchService:
         candidates: list[dict[str, Any]] = []
         for row in rows:
             classification = classification_by_code.get(_normalize_code(row.code), {})
-            manual_group_key = str(row.group_key or "UNSET").strip() or "UNSET"
-            research_sector = str(classification.get("sector") or manual_group_key or "UNSET").strip() or "UNSET"
+            group_key = str(classification.get("sector") or "other")
+            research_sector = group_key
             metrics = metrics_by_code.get(row.code, {})
-            sector_metrics = sector_lookup.get(manual_group_key, {})
+            sector_metrics = sector_lookup.get(group_key, {})
             sector_score = float(sector_metrics.get("sector_rotation_score") or 0.0)
             trend_score = self._stock_trend_score(row, metrics)
             recovery_score = self._stock_recovery_score(row, metrics)
@@ -4536,9 +4565,9 @@ class LongTermResearchService:
                     "rank": 0,
                     "code": row.code,
                     "name": row.name,
-                    "group_key": manual_group_key,
-                    "sector": manual_group_key,
-                    "industry": str(classification.get("industry") or manual_group_key),
+                    "group_key": group_key,
+                    "sector": group_key,
+                    "industry": str(classification.get("industry") or group_key),
                     "sub_industry": str(classification.get("sub_industry") or ""),
                     "value_chain": str(classification.get("value_chain") or ""),
                     "score_state": score_state,

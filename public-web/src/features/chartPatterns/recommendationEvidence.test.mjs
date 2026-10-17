@@ -204,7 +204,7 @@ assert.deepEqual(resolveComparisonIndustryRoute("food", groupedFood.taxonomy.ind
 assert.equal(resolveComparisonIndustryRoute("unknown", groupedFood.taxonomy.industries), null);
 assert.equal(publicComparisonIndustry("industry:새 공식 업종").key, "새 공식 업종", "New official labels stay visible for review");
 assert.equal(publicComparisonIndustry("auto").key, "other", "Legacy trading identity cannot invent public peers");
-const mappedLabels = load(resolve(root, "public-web/src/features/publicIndustryGroups.json")).default.flatMap(group => group.industries);
+const mappedLabels = load(resolve(root, "config/industry_groups.json")).default.flatMap(group => group.industries);
 assert.equal(new Set(mappedLabels).size, mappedLabels.length, "Each official industry has one comparison parent");
 const noIdentity = projectPublicLongTermIndustries(originalBoard, null, undefined);
 assert.ok(noIdentity.board.candidates.every(row => row.group_key === "other" && row.industry_excess_return_6m_pct === null), "Missing identities do not revive false legacy peer comparisons");

@@ -190,6 +190,7 @@ def test_outer_weight_mutation_changes_pure_score_and_research_consumer() -> Non
     }
     classification = {
         "is_classified": True,
+        "sector": row.group_key,
         "confidence": 0.9,
         "industry": "semiconductor",
         "sub_industry": "memory",

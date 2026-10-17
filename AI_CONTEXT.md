@@ -1,13 +1,27 @@
 # KIWOM AI Context
 
+## October17 — shared public and live long-term industry definition
+
+The user approved using the public parent industries for long-term trading,
+matched-input before/after plan comparison, and automatic operational deployment
+after validation. `config/industry_groups.json` is now the single definition;
+the public readers and long-term board resolve the same official labels. Global
+and short-term group keys, score weights, budgets and SELL conditions stay intact.
+Missing classifications form no trading peer group. Existing research metadata
+and review conditions remain per stock. The current-input comparison is not a
+profitability backtest. See October17 history for validation and deployment status.
+Cached boards are checked against current input classifications; stored plans
+from another source require the existing close-cycle replan before execution.
+
 ## October17 — broader public industry comparisons
 
 The user approved replacing overly fragmented long-term comparison cohorts with
-reviewed KSTOCK parent industries. `public-web/src/features/publicIndustryGroups.json`
+reviewed KSTOCK parent industries. `config/industry_groups.json`
 maps exact official labels; official sub-industries remain visible and filterable.
 Filtering changes the visible stock list, never the parent comparison baseline.
 LongTermPage and stock-detail performance use the same projection; input JSON,
-research scores and private trading classifications remain unchanged. Unknown
+research scores and private trading classifications remained unchanged in that
+initial public-only release, superseded by the approved integration above. Unknown
 official labels remain visible pending mapping; unclassified stocks retain no
 peer comparison. See the public-web implementation notes and October17 history
 for verification/publication status.

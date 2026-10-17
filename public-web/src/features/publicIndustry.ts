@@ -1,4 +1,4 @@
-import comparisonGroups from "./publicIndustryGroups.json";
+import comparisonGroups from "../../../config/industry_groups.json";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 

@@ -17,6 +17,22 @@ from domains.longterm.engine_service_application import (
 
 
 class LongTermEngineContractTests(unittest.TestCase):
+    def test_source_change_requires_new_plan_before_any_buy_or_sell(self) -> None:
+        submitted = []
+        service = self._build_service(live_execution_enabled=True, submitter=lambda action: submitted.append(action))
+        state = service._load_state()
+        ledger = {"prior-action": {"status": "FILLED"}}
+        service._save_state({**state, "is_active": True, "engine_state": "RUNNING",
+            "action_execution_ledger": ledger,
+            "last_rebalance_plan": {"runtime_commit": "old-source", "source_session_date": "2026-06-30",
+                "actions": [{"code": "005930", "action": "SELL", "qty": 2}]}})
+        result = service.run_next_session_orders()
+        self.assertFalse(result["ran"])
+        self.assertEqual(result["reason"], "longterm_source_changed_since_plan")
+        self.assertTrue(result["last_profile_guard"]["new_close_plan_required"])
+        self.assertEqual(service._load_state()["action_execution_ledger"], ledger)
+        self.assertEqual(submitted, [])
+
     def test_generated_timestamp_cannot_replace_actual_price_session(self) -> None:
         self.assertIsNone(LongTermEngineService._source_session_date({"generated_at": "2026-10-12T18:05:00+09:00"}))
         board = {"generated_at": "2026-10-12T18:05:00+09:00", "freshness_status": "fresh",

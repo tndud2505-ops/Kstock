@@ -1,5 +1,18 @@
 # KIWOM Strategy Catalog
 
+## October17 shared industry basis — implementation verified, deployment pending
+
+The user approved the existing public parent-industry definition for long-term
+trading and automatic deployment after matched-input validation. One shared
+`config/industry_groups.json` defines cohorts; only the long-term board boundary
+changes. Short-term groups, weights, budgets and sell protections remain intact.
+Officially unclassified stocks have no peer statistics or industry-driven
+BUY/SELL signal. New source requires a new close plan, preserving the order ledger.
+The frozen October17 comparison of1,983 stocks changes BUY6 to0 and SELL0 to0;
+the seven current long-term holdings retain quantities. This is current-input
+behavioral validation, not a profitable-edge claim. Deployment receipts and
+rollback instructions belong in October17 daily history.
+
 ## October16 verified runtime — both strategies installed
 
 The October15 handoff actually deployed3e304c2fe, including legacy and

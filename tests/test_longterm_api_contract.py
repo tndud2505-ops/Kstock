@@ -207,23 +207,10 @@ class LongTermApiContractTest(unittest.TestCase):
         self.assertEqual(service.refresh_calls, 1)
         self.assertEqual(payload["candidates"][0]["classification"]["sector"], "semiconductor")
 
-    def test_manual_group_contract_rejects_stale_longterm_cache(self) -> None:
+    def test_industry_group_contract_rejects_internally_consistent_old_group_cache(self) -> None:
+        rows = [type("Row", (), {"code": "005930", "industry": "반도체 제조업"})()]
         self.assertFalse(
-            api_server._longterm_board_respects_manual_group_contract(
-                {
-                    "candidates": [
-                        {
-                            "code": "005930",
-                            "group_key": "semiconductor",
-                            "sector": "semiconductor",
-                            "classification": {"sector": "broadcast_equipment"},
-                        }
-                    ]
-                }
-            )
-        )
-        self.assertTrue(
-            api_server._longterm_board_respects_manual_group_contract(
+            api_server._longterm_board_respects_industry_groups(
                 {
                     "candidates": [
                         {
@@ -231,9 +218,26 @@ class LongTermApiContractTest(unittest.TestCase):
                             "group_key": "semiconductor",
                             "sector": "semiconductor",
                             "classification": {"sector": "semiconductor"},
+                            "industry": "old label",
                         }
                     ]
-                }
+                }, rows
+            )
+        )
+        self.assertTrue(
+            api_server._longterm_board_respects_industry_groups(
+                {
+                    "candidates": [
+                        {
+                            "code": "005930",
+                            "group_key": "semiconductor",
+                            "sector": "semiconductor",
+                            "classification": {"sector": "semiconductor"},
+                            "industry": "반도체",
+                            "sub_industry": "반도체 제조업",
+                        }
+                    ]
+                }, rows
             )
         )
 

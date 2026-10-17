@@ -1009,6 +1009,18 @@ class LongTermEngineService:
         plan = state.get("last_rebalance_plan") if isinstance(state.get("last_rebalance_plan"), dict) else None
         if not isinstance(plan, dict):
             return {**self.get_state(), "ran": False, "reason": "missing_rebalance_plan"}
+        if plan.get("runtime_commit") != self._runtime_commit_hash:
+            profile_guard = {
+                "planned_runtime_commit": plan.get("runtime_commit"),
+                "current_runtime_commit": self._runtime_commit_hash,
+                "orders_submitted": False,
+                "new_close_plan_required": True,
+            }
+            saved = self._save_state({
+                **state, "engine_state": "RUNNING", "is_active": True,
+                "last_cycle_error": None, "last_profile_guard": profile_guard,
+            })
+            return {**saved, "ran": False, "reason": "longterm_source_changed_since_plan", "profile_guard": profile_guard}
         if not self._next_session_reached(plan):
             return {**self.get_state(), "ran": False, "reason": "next_session_not_reached"}
         self._save_state({**state, "engine_state": "SUBMITTING_REBALANCE", "is_active": True})
