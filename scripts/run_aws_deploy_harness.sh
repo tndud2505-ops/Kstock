@@ -1009,7 +1009,7 @@ claim_stage_only_pause() {
     fi
     return 0
   fi
-  token="kstock-stage-only-pause-v1:${deployed_commit}:${STAMP}"
+  token="${1:-kstock-stage-only-pause-v1:${deployed_commit}:${STAMP}}"
   token_path="$PROJECT_ROOT/tmp/.stage-only-pause-token.${STAMP}"
   printf '%s\n' "$token" >"$token_path"
   chmod 600 "$token_path"
@@ -2908,10 +2908,12 @@ start_staged_guarded_position_monitoring() {
   local stop_afterhours="${1:-0}"
   local start_status=0 reclaim_status=0 restart_status=0 release_result
   local scheduler_id="" scheduler_was_running=0 trading_id="" window_status=""
+  local original_pause_token=""
   if ! pause_owned_by_stage_only; then
     echo "refusing guarded staged start without a stage-owned scheduler pause" >&2
     return 1
   fi
+  original_pause_token="$(cat "$pause_path")" || return 1
 
   scheduler_id="$(docker compose ps -q trading-scheduler)"
   if [[ -n "$scheduler_id" \
@@ -2945,7 +2947,9 @@ start_staged_guarded_position_monitoring() {
       fi
     fi
   fi
-  if ! claim_stage_only_pause || ! pause_owned_by_stage_only; then
+  # Keep the original handoff identity across this temporary guarded release.
+  # A failed activation must remain recoverable by the existing owned-restage lane.
+  if ! claim_stage_only_pause "$original_pause_token" || ! pause_owned_by_stage_only; then
     reclaim_status=1
   fi
   if [[ "$scheduler_was_running" -eq 1 ]]; then

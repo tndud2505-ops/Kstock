@@ -25,7 +25,11 @@ before Docker health was ready (healthy7seconds later). The existing restart
 boundary now waits for health without recreating the container or weakening
 pool/BUY checks;94 harness tests passed. Retained stage brakes require the normal
 owned-restage route to deliver this harness-only fix, then guarded activation and
-close refresh. Heartbeat `kstock-2` follows completion; do not repeat collection.
+close refresh. Guarded start also now preserves the original stage token: the
+failed activation had replaced its stamp, preventing exact owned restage. Restore
+the verified original handoff token behind continuous BUY fences and existing
+operation locks before a fresh sealed attempt. Heartbeat `kstock-2` follows
+completion; do not repeat collection.
 
 ## October17 — shared public and live long-term industry definition
 

@@ -41,7 +41,7 @@ class AwsDeployHarnessContractTests(unittest.TestCase):
 pause_owned_by_stage_only() { return 0; }
 release_stage_owned_pause() { echo scheduler_pause=stage-only-released; }
 ensure_guarded_position_monitoring() { return 0; }
-claim_stage_only_pause() { touch pause-restored; }
+claim_stage_only_pause() { printf '%s\n' "$1" > pause-restored; }
 engage_file_brake() { touch pause-restored; }
 docker() {
   case "$*" in
@@ -61,14 +61,17 @@ docker() {
 '''
         for health_exit, replaced, expected_exit in ((0, 0, 0), (1, 0, 1), (0, 1, 1)):
             with self.subTest(health_exit=health_exit, replaced=replaced), TemporaryDirectory() as directory:
+                original_token = "kstock-stage-only-pause-v1:" + "a" * 40 + ":20261017T154823Z"
+                (Path(directory) / "original-pause").write_text(original_token + "\n", encoding="ascii")
                 result = subprocess.run(
                     [bash, "--noprofile", "--norc", "-s"],
                     input=fixture + function + "\nstart_staged_guarded_position_monitoring\n",
-                    env=dict(os.environ, HEALTH_EXIT=str(health_exit), REPLACE_CONTAINER=str(replaced)),
+                    env=dict(os.environ, HEALTH_EXIT=str(health_exit), REPLACE_CONTAINER=str(replaced), pause_path="original-pause"),
                     cwd=directory, text=True, capture_output=True,
                 )
                 self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
                 self.assertTrue((Path(directory) / "pause-restored").exists())
+                self.assertEqual((Path(directory) / "pause-restored").read_text().strip(), original_token)
                 self.assertTrue((Path(directory) / "health-completed").exists())
 
     def test_control_capture_allows_delayed_fresh_state_but_propagates_failure(self) -> None:
