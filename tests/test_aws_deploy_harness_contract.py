@@ -28,6 +28,49 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsDeployHarnessContractTests(unittest.TestCase):
+    def test_guarded_scheduler_restart_waits_for_health_and_preserves_pause_on_failure(self) -> None:
+        git = shutil.which("git")
+        bash = str(Path(git).parents[1] / "bin/bash.exe") if os.name == "nt" and git else shutil.which("bash")
+        if not bash or not Path(bash).is_file():
+            self.skipTest("Bash is required for scheduler restart fault injection")
+        content = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        function = "start_staged_guarded_position_monitoring() {" + content.split(
+            "start_staged_guarded_position_monitoring() {", 1
+        )[1].split("\n}\n\nstaged_runtime_has_live_work()", 1)[0] + "\n}\n"
+        fixture = r'''
+pause_owned_by_stage_only() { return 0; }
+release_stage_owned_pause() { echo scheduler_pause=stage-only-released; }
+ensure_guarded_position_monitoring() { return 0; }
+claim_stage_only_pause() { touch pause-restored; }
+engage_file_brake() { touch pause-restored; }
+docker() {
+  case "$*" in
+    "compose ps -q trading-scheduler")
+      if [[ -f health-completed && "$REPLACE_CONTAINER" == 1 ]]; then echo wrong-id; else echo same-id; fi ;;
+    "inspect --format {{.State.Running}} same-id") echo true ;;
+    "stop --time 30 same-id") return 0 ;;
+    "compose up "*)
+      [[ "$*" == *"--no-recreate"* && "$*" == *"--wait --wait-timeout "* ]] || return 8
+      [[ -f pause-restored ]] || return 9
+      touch health-completed
+      return "$HEALTH_EXIT" ;;
+    "start same-id") return 0 ;;
+    *) return 7 ;;
+  esac
+}
+'''
+        for health_exit, replaced, expected_exit in ((0, 0, 0), (1, 0, 1), (0, 1, 1)):
+            with self.subTest(health_exit=health_exit, replaced=replaced), TemporaryDirectory() as directory:
+                result = subprocess.run(
+                    [bash, "--noprofile", "--norc", "-s"],
+                    input=fixture + function + "\nstart_staged_guarded_position_monitoring\n",
+                    env=dict(os.environ, HEALTH_EXIT=str(health_exit), REPLACE_CONTAINER=str(replaced)),
+                    cwd=directory, text=True, capture_output=True,
+                )
+                self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
+                self.assertTrue((Path(directory) / "pause-restored").exists())
+                self.assertTrue((Path(directory) / "health-completed").exists())
+
     def test_control_capture_allows_delayed_fresh_state_but_propagates_failure(self) -> None:
         from contextlib import redirect_stdout
         from scripts.recover_aws_failed_handoff import embedded_python
@@ -2362,7 +2405,7 @@ exit 137
         self.assertIn("ensure_guarded_position_monitoring", guarded_start)
         self.assertIn("claim_stage_only_pause", guarded_start)
         self.assertIn("docker stop --time 30", guarded_start)
-        self.assertIn('docker start "$scheduler_id"', guarded_start)
+        self.assertIn('docker compose up -d --no-build --no-recreate --no-deps', guarded_start)
         self.assertIn("'{{.State.Running}}'", guarded_start)
         self.assertNotIn("deadline=$((SECONDS + 120))", guarded_start)
         self.assertNotIn("wait_for_restarted_scheduler_heartbeat", guarded_start)
@@ -2380,7 +2423,7 @@ exit 137
         )
         self.assertLess(
             guarded_start.index("claim_stage_only_pause"),
-            guarded_start.index('docker start "$scheduler_id"'),
+            guarded_start.index('docker compose up -d --no-build --no-recreate --no-deps'),
         )
 
         stop_engine = content.split("stop_current_autotrade_engine() {", 1)[1].split(

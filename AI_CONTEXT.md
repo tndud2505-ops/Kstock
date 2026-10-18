@@ -18,6 +18,14 @@ Official metadata also changes189 common RS peer identities, so deployment must
 include the normal full scan, public publication and close-plan refresh. The
 comparison held numeric RS inputs fixed and does not prove that rescan's outcome.
 See October18 history for actual deployment receipts and recovery status.
+Source98e02363e is staged on all four AWS services with repaired metadata; the
+normal full collection/publication finished02:41 KST and all three public markers
+match. The12:17 activation failed because the restarted scheduler was checked
+before Docker health was ready (healthy7seconds later). The existing restart
+boundary now waits for health without recreating the container or weakening
+pool/BUY checks;94 harness tests passed. Retained stage brakes require the normal
+owned-restage route to deliver this harness-only fix, then guarded activation and
+close refresh. Heartbeat `kstock-2` follows completion; do not repeat collection.
 
 ## October17 — shared public and live long-term industry definition
 

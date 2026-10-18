@@ -2949,9 +2949,13 @@ start_staged_guarded_position_monitoring() {
     reclaim_status=1
   fi
   if [[ "$scheduler_was_running" -eq 1 ]]; then
-    if ! docker start "$scheduler_id" >/dev/null; then
+    # Running precedes the first successful Docker healthcheck after restart.
+    # Keep the existing container and BUY fences while waiting for that check;
+    # the memory-pool readback below must still require actual healthy status.
+    if ! docker compose up -d --no-build --no-recreate --no-deps \
+        --wait --wait-timeout 120 trading-scheduler >/dev/null; then
       restart_status=1
-    elif [[ "$(docker inspect --format '{{.State.Running}}' "$scheduler_id")" != "true" ]]; then
+    elif [[ "$(docker compose ps -q trading-scheduler)" != "$scheduler_id" ]]; then
       restart_status=1
     fi
   fi
