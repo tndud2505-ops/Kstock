@@ -18,18 +18,19 @@ Official metadata also changes189 common RS peer identities, so deployment must
 include the normal full scan, public publication and close-plan refresh. The
 comparison held numeric RS inputs fixed and does not prove that rescan's outcome.
 See October18 history for actual deployment receipts and recovery status.
-Source98e02363e is staged on all four AWS services with repaired metadata; the
-normal full collection/publication finished02:41 KST and all three public markers
-match. The12:17 activation failed because the restarted scheduler was checked
-before Docker health was ready (healthy7seconds later). The existing restart
-boundary now waits for health without recreating the container or weakening
-pool/BUY checks;94 harness tests passed. Retained stage brakes require the normal
-owned-restage route to deliver this harness-only fix, then guarded activation and
-close refresh. Guarded start also now preserves the original stage token: the
-failed activation had replaced its stamp, preventing exact owned restage. Restore
-the verified original handoff token behind continuous BUY fences and existing
-operation locks before a fresh sealed attempt. Heartbeat `kstock-2` follows
-completion; do not repeat collection.
+Completed October18: full collection/RS scan/public publication finished02:41 KST
+on source98e02363e; all three production markers match. Runtime sourceb1e318151
+is healthy on all four AWS services, with actual activated receipt and no BUY or
+scheduler deployment brakes. Two small existing-harness fixes wait for scheduler
+health and preserve the original stage token across guarded starts;94 tests and
+61 subtests passed (four platform skips). No new service or deployment lane.
+The12:42:05 close plan `ltp_4746c9c7dcfe192f3f792c27` matches the new runtime and
+current sealed profile, using October16 data: BUY2/SELL0/HOLD_NO_ADD7. All1,983
+official classifications and24 parent groups match, missing0; holdings, orders
+and83 execution-ledger entries are unchanged. Automatic long-term flags are on,
+next open October19 09:01. These are plan/readiness facts, not new orders or fills.
+Public source remains98e because later changes affect only the deployment harness,
+tests and documentation. Final receipts and rollback paths are in October18 history.
 
 ## October17 — shared public and live long-term industry definition
 

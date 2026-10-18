@@ -11,6 +11,13 @@ before activation. Numeric RS was held fixed in the matched long-term comparison
 neither more BUYs nor this single snapshot proves better returns. Evidence,
 rollback and actual rollout status: October18 industry-buy review and history.
 
+Actual rollout completed October18: public full-scan release98e02363e and private
+runtimeb1e318151 are verified; later differences are deploy-harness fixes only.
+The12:42 close plan matches source/current profile and October16 session:
+BUY2/SELL0/HOLD_NO_ADD7, with24 shared groups and no missing official industry.
+Automatic long-term execution is enabled; holdings/orders/ledger are preserved.
+This is next-session readiness, not evidence of post-change orders or fills.
+
 ## October17 shared industry basis — deployed and plan activated
 
 The user approved the existing public parent-industry definition for long-term
