@@ -1,5 +1,22 @@
 # KIWOM AI Context
 
+## October19 — market-open runtime diagnosis
+
+Read-only verification at09:22 KST confirms the first post-repair long-term
+order: Rayence228850 BUY95 at8,350, broker-confirmed FILLED95/remaining0.
+445680 was skipped by the unchanged103% next-session price guard; seven HOLDs
+were non-actionable. The short-term engine is advancing, but all four current
+chart signals lose their existing group because the chart path looks up metadata
+only in the legacy bullish-filtered candidate list. This is a confirmed lookup
+defect, not proof that four orders would otherwise pass every entry condition.
+Partial-fill open-order counting also misclassifies Korean status `체결` before
+checking positive remaining quantity. The observed order is now fully filled.
+Morning public publication succeeded07:24 onb1e318151. The site's delay warning
+comes from two delisted symbols retained in the active universe, not a failed
+morning job. No trading/source/deployment changes were made in this review.
+See `docs/strategy_reviews/2026-10-19-market-open-runtime-review.md` for evidence,
+limited repair recommendations and distinctions from the older observations.
+
 ## October18 — official industry metadata repair
 
 The user approved repairing missing official metadata before considering any
