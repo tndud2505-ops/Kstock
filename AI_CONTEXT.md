@@ -1,6 +1,37 @@
 # KIWOM AI Context
 
-## October19 — market-open runtime diagnosis
+## October19 — runtime repairs deployed and engines restored
+
+The user approved fixing chart metadata lookup, Korean partial-fill counting,
+official delisting removal and the public delay label, while retaining trading
+conditions and weights45/10/30/15. Astra independently reviewed the changes and
+supervised the existing operational commands; no service or timer was added.
+Source8dff40c3f is healthy on all four AWS services and the public site.
+The existing full startup completed12:13:53; quick private activated12:19:34
+with matching account/pending receipts and all deployment BUY brakes released.
+At12:37 the short-term cycle is OK, chart worker running, required context14/14
+live,48 live prices and no price/sync errors. Its elapsed chart opening window
+remains closed. Automatic long-term scheduling/live flags are enabled.
+
+The12:21:53 close plan `ltp_ffe84c4588ca808ddda0471a` matches the new source,
+current sealed profile and October16 completed session. BUY1/SELL0/HOLD8:
+Rayence's previously planned BUY95 became HOLD95 after today's confirmed fill;
+the other eight actions are unchanged. READY_FOR_NEXT_SESSION is the normal
+post-close-refresh active state, not a stopped engine. All84 execution-ledger
+entries and832 orders are preserved. Holdings12 retain quantities/ownership;
+only current valuations and sync timestamps changed during normal operation.
+
+Only officially delisted005030/005110 were removed: active107d20c81c and its
+matching source shadow contain1,981 unchanged surviving metadata rows.
+The12:36:34 cached public publication is a6b23ca5; deployment/www/apex markers
+match source8dff, data85af3dad and asset89627b78. Browser shows1,974 stocks and
+October16 daily data without the previous delay warning. Seven insufficient
+history artifacts remain explicitly quarantined; their raw scan rows remain
+accounted for by the manifest and are excluded by the public accepted reader.
+See October19 history for receipts and the separate source/metadata rollback.
+The temporary completion heartbeat kstock-2 is PAUSED after success.
+
+## October19 — original market-open diagnosis
 
 Read-only verification at09:22 KST confirms the first post-repair long-term
 order: Rayence228850 BUY95 at8,350, broker-confirmed FILLED95/remaining0.
