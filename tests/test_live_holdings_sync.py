@@ -894,7 +894,9 @@ class LiveHoldingsSyncTests(unittest.TestCase):
                 {
                     "code": "000660",
                     "order_no": "100002",
-                    "order_status": "접수",
+                    "order_status": "체결",
+                    "order_qty": 95,
+                    "filled_qty_total": 93,
                     "remaining_qty": 2,
                 },
             ]

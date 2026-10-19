@@ -249,6 +249,81 @@ def repair_missing_industries(
     return verify_active_universe(amended)
 
 
+def remove_approved_members(
+    payload: Mapping[str, Any], *, codes: Sequence[str],
+    source_receipt: Mapping[str, Any], expected_artifact_id: str,
+    source_shadow: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Remove an explicitly approved subset without reselecting other members."""
+    verified = verify_active_universe(payload, expected_artifact_id=expected_artifact_id)
+    removed = _validated_codes(sorted(codes))
+    if not set(removed) < set(verified["codes"]):
+        raise ValueError("membership removal must be a non-empty proper subset of current codes")
+    if (source_receipt.get("codes") != removed
+            or not str(source_receipt.get("approval_id") or "").strip()):
+        raise ValueError("membership removal source receipt does not bind the approved codes")
+    shadow = verify_shadow_universe(source_shadow)
+    if (source_shadow.get("artifact_fingerprint") != verified["source_shadow_artifact_fingerprint"]
+            or shadow["codes"] != verified["codes"]
+            or shadow["membership_fingerprint"] != verified["membership_fingerprint"]):
+        raise ValueError("membership removal source shadow does not match current membership")
+    remaining = [code for code in verified["codes"] if code not in removed]
+    rows = [dict(row) for row in verified["rows"] if row["code"] not in removed]
+    # Keep the source/active equality required by existing feature-tape owners.
+    # This is an approved subtraction, never a new ranking or source collection.
+    removed_shadow_rows = [row for row in shadow["rows"] if row["code"] in removed]
+    shadow_rows = [row for row in shadow["rows"] if row["code"] not in removed]
+    ranks = {row["code"]: rank for rank, row in enumerate(
+        sorted(shadow_rows, key=lambda row: row["selection_rank"]), 1)}
+    shadow["rows"] = [{**row, "selection_rank": ranks[row["code"]]} for row in shadow_rows]
+    shadow["codes"] = remaining
+    shadow["membership_fingerprint"] = _membership_fingerprint(remaining)
+    shadow["actual_count"] = len(remaining)
+    shadow["target_reached"] = len(remaining) == shadow["target_count"]
+    shadow["target_shortfall"] = shadow["target_count"] - len(remaining)
+    shadow["shadow_universe_id"] = f"shadow_common_equity_{len(remaining)}_of_{shadow['target_count']}_v1"
+    shadow["counts"]["selected"] = len(remaining)
+    shadow["counts"]["eligible"] -= len(removed)
+    removed_anchors = sum(bool(row["active_anchor"]) for row in removed_shadow_rows)
+    shadow["counts"]["active_retained"] -= removed_anchors
+    shadow["counts"]["active_removed"] += removed_anchors
+    shadow["counts"]["selected_additions"] -= len(removed) - removed_anchors
+    for row in removed_shadow_rows:
+        shadow["classification_source_counts"][row["classification_source"]] -= 1
+    reason = "operator_approved_delisting"
+    shadow["excluded_rows"] = sorted(
+        shadow["excluded_rows"] + [{"code": code, "reason": reason} for code in removed],
+        key=lambda row: (row["code"], row["reason"]))
+    shadow["excluded_counts"][reason] = shadow["excluded_counts"].get(reason, 0) + len(removed)
+    shadow["excluded_rows_fingerprint"] = _sha256(shadow["excluded_rows"])
+    if shadow["target_shortfall"] and "target_count_not_reached" not in shadow["blockers"]:
+        shadow["blockers"].append("target_count_not_reached")
+    shadow["sources"]["membership_removal"] = {
+        **source_receipt, "previous_shadow_artifact_fingerprint": source_shadow["artifact_fingerprint"]}
+    shadow["artifact_fingerprint"] = _sha256(shadow)
+    verify_shadow_universe(shadow)
+    unclassified = [row["code"] for row in rows
+                    if row["group_key"] == f"unclassified_{row['code']}"]
+    amended = {
+        **verified, "codes": remaining, "rows": rows, "universe_count": len(remaining),
+        "membership_fingerprint": _membership_fingerprint(remaining),
+        "source_shadow_artifact_fingerprint": shadow["artifact_fingerprint"],
+        "source_shadow_membership_fingerprint": shadow["membership_fingerprint"],
+        "classified_metadata_count": len(remaining) - len(unclassified),
+        "unclassified_metadata_count": len(unclassified),
+        "unclassified_codes_sha256": _sha256(unclassified),
+        "source_receipts": {
+            **verified["source_receipts"],
+            "membership_removal": {**source_receipt, "previous_active_artifact_id": verified["artifact_id"]},
+        },
+    }
+    # The original selection and its approval remain historical. The removal
+    # receipt records this narrower authority; immutable releases retain both.
+    amended.pop("artifact_id")
+    amended["artifact_id"] = _sha256(amended)
+    return verify_active_universe(amended), shadow
+
+
 def verify_active_universe(
     payload: Mapping[str, Any],
     *,
@@ -448,6 +523,7 @@ __all__ = [
     "configured_active_universe_path",
     "load_active_universe",
     "materialize_active_universe",
+    "remove_approved_members",
     "resolve_active_source_shadow_path",
     "verify_active_universe",
 ]

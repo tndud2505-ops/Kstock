@@ -840,7 +840,12 @@ def _is_working_open_order(row: Any) -> bool:
     normalized_status = status.upper()
     if normalized_status in {"FILLED", "CANCELLED", "CANCELED", "REJECTED", "EXPIRED", "DONE"}:
         return False
-    if status in {"체결", "취소", "취소완료", "거부", "만료"}:
+    if status == "체결":
+        # Kiwoom also labels partial fills as 체결. Do not infer a remainder
+        # from the original order quantity; malformed evidence stays unresolved.
+        remaining_qty, error = _strict_open_order_remaining_qty(row)
+        return error is not None or remaining_qty > 0
+    if status in {"취소", "취소완료", "거부", "만료"}:
         return False
     remaining_qty = _safe_int(
         row.get("remaining_qty", row.get("unfilled_qty", row.get("qty_remaining", row.get("qty", 0))))
@@ -877,8 +882,10 @@ def _open_order_status_kind(row: dict[str, Any]) -> str:
         if not status:
             continue
         normalized = status.upper().replace(" ", "_").replace("-", "_")
-        if normalized in terminal_statuses or status in {
-            "체결",
+        if status == "체결":
+            remaining_qty, error = _strict_open_order_remaining_qty(row)
+            kinds.add("unknown" if error else "working" if remaining_qty > 0 else "terminal")
+        elif normalized in terminal_statuses or status in {
             "취소",
             "취소완료",
             "거부",
@@ -3642,11 +3649,21 @@ class WebShellService:
             return [], error
         references = {row.get("code"): row for row in reference_candidates}
         rows = chart_live_strategy.watch_candidates(payload)
+        if not rows:
+            return [], None
+        # Chart signals are independent of the legacy bullish filter. Read
+        # shared metadata from the existing complete/partial scan owner.
+        snapshot_path = self._active_runtime_snapshot_path(now=now)
+        snapshot = (_load_runtime_partial_snapshot(snapshot_path)
+                    if self._snapshot_source_kind(snapshot_path) == "runtime_partial"
+                    else load_snapshot_json(snapshot_path))
+        metadata = {item.code: item for item in getattr(snapshot, "items", [])}
         for row in rows:
             reference = references.get(row["code"], {})
-            row["group_key"] = str(reference.get("group_key") or "").strip()
+            item = metadata.get(row["code"])
+            row["group_key"] = str(reference.get("group_key") or getattr(item, "group_key", "") or "").strip()
             for key in ("market_risk_off_score", "group_breadth_weakness_score", "context_weakening_score"):
-                row[key] = reference.get(key)
+                row[key] = reference.get(key) if reference.get(key) is not None else getattr(item, key, None)
             # Completed-session validity comes from the sealed loader; freshness
             # here is the actual worker heartbeat, never a fabricated scan time.
             row["snapshot_scanned_at"] = payload["heartbeat_at"]

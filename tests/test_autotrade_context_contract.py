@@ -764,6 +764,35 @@ class AutoTradeContextContractTests(unittest.TestCase):
         self.assertEqual(trace["working_buy_reservations_krw"], 0.0)
         self.assertEqual(trace["working_buy_count"], 0)
 
+    def test_korean_fill_status_reserves_only_explicit_remainder_and_dedupes_local_order(self) -> None:
+        account_no = "0000000000"
+        for status, remainder, ready, count in (
+            ("체결", 1, True, 1), ("체결", 0, True, 0),
+            ("체결", "bad", False, 0), ("체결", None, False, 0),
+            ("취소", 1, True, 0), ("거부", 1, True, 0), ("FILLED", 0, True, 0),
+        ):
+            with self.subTest(status=status, remainder=remainder):
+                row = {"account_no": account_no, "code": "228850", "action": "BUY",
+                       "order_no": "100001", "status": status, "order_qty": 95,
+                       "filled_qty_total": 94, "remaining_qty": remainder, "submitted_price": 8350}
+                service = object.__new__(WebShellService)
+                service._gateway_buy_reservation_error = None
+                service._refresh_account_for_loop = lambda force=False: {
+                    "resolved_account_no": account_no, "orderable_cash": 10_000_000,
+                    "holdings": [], "open_orders": [row]}
+                service.position_service = SimpleNamespace(list_positions=lambda: [])
+                service.order_store = _DummyOrderStore(pending_orders=[
+                    {**row, "status": "PARTIAL", "fill_pending": True}
+                ] if count else [])
+                trace = service.current_strategy_capital_policy(force_account_refresh=True)
+                self.assertEqual(trace["ready"], ready)
+                if ready:
+                    self.assertEqual(trace["working_buy_count"], count)
+                    self.assertEqual(trace["working_buy_reservations_krw"], 8350 * count)
+                else:
+                    self.assertFalse(trace["new_buys_allowed"])
+                    self.assertTrue(any("invalid quantity" in error for error in trace["errors"]))
+
     def test_fixed_strategy_capital_combines_short_and_long_holdings_and_buy_reservations(self) -> None:
         with patch.dict(
             os.environ,

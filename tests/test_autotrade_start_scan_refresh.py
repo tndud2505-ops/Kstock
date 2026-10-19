@@ -3074,6 +3074,38 @@ class ChartCycleCompositionTests(unittest.TestCase):
         loader = patch.object(web_shell_service.chart_live_strategy, "load_signals", return_value=(self.payload, None))
         self.loader = loader.start()
         self.addCleanup(loader.stop)
+        s._active_runtime_snapshot_path = lambda **kw: web_shell_service.DEFAULT_SNAPSHOT_PATH
+        snapshot_loader = patch.object(web_shell_service, "load_snapshot_json", return_value=None)
+        self.snapshot_loader = snapshot_loader.start()
+        self.addCleanup(snapshot_loader.stop)
+
+    def test_chart_signal_outside_legacy_candidates_uses_full_scan_metadata(self):
+        self.references[:] = [row for row in self.references if row["code"] != "000660"]
+        self.snapshot_loader.return_value = SimpleNamespace(items=[SimpleNamespace(
+            code="000660", signal_state="NEUTRAL", group_key="chips",
+            market_risk_off_score=12, group_breadth_weakness_score=8, context_weakening_score=4)])
+        watched, error = self.service._chart_entry_watch(self.references)
+        self.assertIsNone(error)
+        self.assertEqual(watched[0]["group_key"], "chips")
+        self.assertEqual(watched[0]["market_risk_off_score"], 12)
+        self.assertEqual(watched[0]["group_breadth_weakness_score"], 8)
+        self.assertEqual(watched[0]["context_weakening_score"], 4)
+        self.service.run_autotrade_cycle()
+        self.assertIn("000660", self.watched_codes)
+        self.assertEqual([owner for owner, _ in self.calls], [web_shell_service.CHART, None])
+
+    def test_chart_metadata_uses_existing_partial_merge_and_preserves_reference_context(self):
+        self.service._active_runtime_snapshot_path = lambda **kw: web_shell_service._RUNTIME_PARTIAL_SNAPSHOT_PATH
+        self.references[1]["market_risk_off_score"] = 0
+        snapshot = SimpleNamespace(items=[SimpleNamespace(
+            code="000660", group_key="chips", market_risk_off_score=60,
+            group_breadth_weakness_score=8, context_weakening_score=4)])
+        with patch.object(web_shell_service, "_load_runtime_partial_snapshot", return_value=snapshot) as merge:
+            watched, error = self.service._chart_entry_watch(self.references)
+        self.assertIsNone(error)
+        self.assertEqual(watched[0]["market_risk_off_score"], 0)
+        self.assertEqual(watched[0]["group_breadth_weakness_score"], 8)
+        merge.assert_called_once_with(web_shell_service._RUNTIME_PARTIAL_SNAPSHOT_PATH)
 
     def test_cycle_routes_both_owners_through_shared_cash_without_changing_legacy_identity(self):
         result = self.service.run_autotrade_cycle()

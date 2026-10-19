@@ -14,11 +14,14 @@ from domains.universe.active_universe import (
     materialize_active_universe,
     verify_active_universe,
     repair_missing_industries,
+    remove_approved_members,
+    resolve_active_source_shadow_path,
 )
 from domains.universe.shadow_universe import (
     EXCLUSION_FLAGS,
     OFFICIAL_SOURCE_RECEIPT_SCHEMA_VERSION,
     build_shadow_universe,
+    verify_shadow_universe,
 )
 from domains.universe.tradable_core import load_tradable_core_reference_codes
 
@@ -196,6 +199,67 @@ def _missing_industry_candidate() -> dict:
     candidate.pop("artifact_id")
     candidate["artifact_id"] = hashlib.sha256(_canonical(candidate)).hexdigest()
     return candidate
+
+
+def test_approved_member_removal_preserves_survivors_and_recovery(tmp_path: Path) -> None:
+    from scripts.promote_shadow_universe_live import remove_active_delisted_members
+
+    original = _candidate(4)
+    source_shadow, _ = _shadow(4)
+    materialize_active_universe(original, active_root=tmp_path, source_shadow=source_shadow)
+    codes = ["000001", "000003"]
+    evidence = tmp_path / "delistings.json"
+    evidence.write_text(json.dumps([
+        {"code": code, "delisting_date": "2026-10-12", "url": "https://kind.krx.co.kr/fixture"}
+        for code in codes
+    ]), encoding="utf-8")
+    args = dict(active_root=tmp_path, expected_artifact_id=original["artifact_id"],
+                approval_id="user-approved-delisted-removal", codes=codes, evidence_path=evidence)
+    preview = remove_active_delisted_members(**args)
+    assert preview["materialized"] is False
+    assert load_active_universe(tmp_path / "current.json") == original
+    result = remove_active_delisted_members(**args, materialize=True)
+    amended = load_active_universe(tmp_path / "current.json")
+    assert result["materialized"] is True
+    assert amended["rows"] == [original["rows"][1], original["rows"][3]]
+    assert amended["codes"] == ["000002", "000004"]
+    assert amended["universe_count"] == amended["classified_metadata_count"] == 2
+    assert amended["membership_fingerprint"] != original["membership_fingerprint"]
+    for key in ("approval_id", "approved_at", "source_selection_session",
+                "orders_authorized", "broker_authority_granted"):
+        assert amended[key] == original[key]
+    assert amended["source_receipts"]["membership_removal"]["previous_active_artifact_id"] == original["artifact_id"]
+    shadow_path = resolve_active_source_shadow_path(amended, active_path=tmp_path / "current.json")
+    shadow_payload = json.loads(shadow_path.read_text(encoding="utf-8"))
+    shadow = verify_shadow_universe(shadow_payload)
+    assert shadow_payload["artifact_fingerprint"] == amended["source_shadow_artifact_fingerprint"]
+    assert shadow["membership_fingerprint"] == amended["membership_fingerprint"]
+    assert shadow["codes"] == amended["codes"]
+    assert shadow["selection_session"] == source_shadow["selection_session"]
+    assert [row["code"] for row in sorted(shadow["rows"], key=lambda row: row["selection_rank"])] == [
+        row["code"] for row in sorted(source_shadow["rows"], key=lambda row: row["selection_rank"])
+        if row["code"] not in codes]
+    materialize_active_universe(load_active_universe(tmp_path / "releases" / f"{original['artifact_id']}.json"),
+                                active_root=tmp_path)
+    assert load_active_universe(tmp_path / "current.json") == original
+
+
+def test_member_removal_rejects_wrong_identity_or_unapproved_members() -> None:
+    original = _candidate(3)
+    source_shadow, _ = _shadow(3)
+    for codes in ([], ["999999"], ["000001", "000001"], original["codes"]):
+        with pytest.raises(ValueError):
+            remove_approved_members(original, codes=codes,
+                                    source_receipt={"codes": sorted(codes), "approval_id": "test"},
+                                    expected_artifact_id=original["artifact_id"], source_shadow=source_shadow)
+    for expected, receipt in (
+        ("0" * 64, {"codes": ["000001"], "approval_id": "test"}),
+        (original["artifact_id"], {"codes": ["000002"], "approval_id": "test"}),
+        (original["artifact_id"], {"codes": ["000001"]}),
+    ):
+        with pytest.raises(ValueError):
+            remove_approved_members(original, codes=["000001"], source_receipt=receipt,
+                                    expected_artifact_id=expected, source_shadow=source_shadow)
 
 
 def test_industry_repair_preserves_membership_authority_and_existing_metadata(tmp_path: Path) -> None:

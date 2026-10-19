@@ -22,6 +22,8 @@ from domains.universe.active_universe import (  # noqa: E402
     materialize_active_universe,
     load_active_universe,
     repair_missing_industries,
+    remove_approved_members,
+    resolve_active_source_shadow_path,
 )
 from domains.universe.tradable_core import (  # noqa: E402
     TRADABLE_CORE_REFERENCE_PATH,
@@ -35,6 +37,7 @@ DEFAULT_LEGACY_METADATA_REFERENCE = (
 DEFAULT_STATUS_PATH = ROOT / "tmp" / "active_universe_promotion.last.json"
 CONFIRMATION = "PROMOTE_CURRENT_MEMBERSHIP_ONLY"
 REPAIR_CONFIRMATION = "REPAIR_MISSING_INDUSTRIES"
+REMOVE_CONFIRMATION = "REMOVE_APPROVED_DELISTED_MEMBERS"
 
 
 def _json(path: Path) -> Any:
@@ -143,6 +146,46 @@ def repair_active_industries(
     return result
 
 
+def remove_active_delisted_members(
+    *, active_root: Path, expected_artifact_id: str, approval_id: str,
+    codes: list[str], evidence_path: Path, materialize: bool = False,
+) -> dict[str, Any]:
+    current_path = active_root / "current.json"
+    original = load_active_universe(current_path)
+    evidence = _json(evidence_path)
+    today = datetime.now(timezone.utc).date()
+    if (not isinstance(evidence, list) or not evidence
+            or any(not isinstance(row, dict) for row in evidence)
+            or sorted(row.get("code", "") for row in evidence) != sorted(codes)):
+        raise ValueError("delisting evidence must match the exact removal codes")
+    for row in evidence:
+        if (not str(row.get("url") or "").startswith("https://kind.krx.co.kr/")
+                or datetime.strptime(str(row.get("delisting_date") or ""), "%Y-%m-%d").date() > today):
+            raise ValueError("delisting requires effective official KIND evidence")
+    receipt = {
+        "provider": "krx", "reason": "official_delisting", "codes": sorted(codes),
+        "approval_id": approval_id, "observed_at": datetime.now(timezone.utc).isoformat(),
+        "evidence": evidence, "raw_sha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest(),
+    }
+    source_shadow = _json(resolve_active_source_shadow_path(original, active_path=current_path))
+    candidate, amended_shadow = remove_approved_members(
+        original, codes=codes, source_receipt=receipt, expected_artifact_id=expected_artifact_id,
+        source_shadow=source_shadow)
+    result = {
+        "status": "delisted_members_removal_verified", "previous_artifact_id": original["artifact_id"],
+        "artifact_id": candidate["artifact_id"], "universe_count": candidate["universe_count"],
+        "membership_fingerprint": candidate["membership_fingerprint"], "removed_codes": sorted(codes),
+        "source": receipt, "materialized": False, "orders_authorized": False,
+        "broker_authority_granted": False,
+    }
+    if materialize:
+        if load_active_universe(current_path)["artifact_id"] != expected_artifact_id:
+            raise ValueError("active universe changed during membership removal")
+        result.update(materialize_active_universe(candidate, active_root=active_root, source_shadow=amended_shadow))
+        result["materialized"] = True
+    return result
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Promote a sealed current-membership shadow universe to the live universe pointer."
@@ -150,13 +193,16 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--shadow", type=Path)
     parser.add_argument("--expected-shadow-artifact-fingerprint")
     parser.add_argument("--expected-count", type=int)
-    parser.add_argument("--repair-missing-industries", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--repair-missing-industries", action="store_true")
+    mode.add_argument("--remove-codes", nargs="+")
+    parser.add_argument("--removal-evidence", type=Path)
     parser.add_argument("--expected-active-artifact-id")
     parser.add_argument("--kind-html", type=Path)
     parser.add_argument("--approval-id", required=True)
     parser.add_argument("--active-root", type=Path, default=DEFAULT_ACTIVE_UNIVERSE_ROOT)
     parser.add_argument("--status-path", type=Path, default=DEFAULT_STATUS_PATH)
-    parser.add_argument("--confirm", choices=[CONFIRMATION, REPAIR_CONFIRMATION])
+    parser.add_argument("--confirm", choices=[CONFIRMATION, REPAIR_CONFIRMATION, REMOVE_CONFIRMATION])
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -168,12 +214,23 @@ def main(argv: list[str] | None = None) -> int:
         str(os.environ.get("KIWOM_MAXIMUM_SAFE_LIVE_UNIVERSE_ENABLED") or "").strip()
         == "1"
     )
-    confirmation = REPAIR_CONFIRMATION if args.repair_missing_industries else CONFIRMATION
+    confirmation = (REMOVE_CONFIRMATION if args.remove_codes else
+                    REPAIR_CONFIRMATION if args.repair_missing_industries else CONFIRMATION)
     if materialize and args.confirm != confirmation:
         raise SystemExit(f"--confirm={confirmation} is required")
     if materialize and not enabled:
         raise SystemExit("KIWOM_MAXIMUM_SAFE_LIVE_UNIVERSE_ENABLED=1 is required")
-    if args.repair_missing_industries:
+    if args.remove_codes:
+        if (not args.expected_active_artifact_id or not args.removal_evidence
+                or args.shadow or args.expected_count or args.expected_shadow_artifact_fingerprint or args.kind_html):
+            raise SystemExit("membership removal requires exact active identity, codes and delisting evidence")
+        result = remove_active_delisted_members(
+            active_root=args.active_root.absolute(), expected_artifact_id=args.expected_active_artifact_id,
+            approval_id=args.approval_id, codes=args.remove_codes,
+            evidence_path=args.removal_evidence.resolve(), materialize=materialize)
+    elif args.removal_evidence:
+        raise SystemExit("--removal-evidence requires --remove-codes")
+    elif args.repair_missing_industries:
         if not args.expected_active_artifact_id or args.shadow or args.expected_count or args.expected_shadow_artifact_fingerprint:
             raise SystemExit("industry repair requires only the exact active artifact identity")
         result = repair_active_industries(

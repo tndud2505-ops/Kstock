@@ -199,7 +199,7 @@ export function PatternProgress({ scan, updatedAt, historyMissing = 0 }: { scan:
   const status = scan.running ? "불러오는 중" : !scan.ready || scan.message ? "자료 확인 필요"
     : scan.future > 0 ? "기준일 확인 필요"
     : !dateRange || !scan.expectedSession || scan.latestLag === null ? "최신성 확인 필요"
-    : scan.stale > 0 ? "자료 지연"
+    : scan.stale > 0 ? `${scan.stale.toLocaleString()}종목 자료 지연`
     : scan.invalid > 0 || scan.insufficient > 0 || scan.errors > 0 || historyMissing > 0 ? "일부 자료 누락" : "";
   const details = <div className="pattern-data-details">
     <p>종목별 마지막 일봉 {scan.firstDate ? firstDate : "확인 불가"}{scan.lastDate && scan.lastDate !== scan.firstDate ? ` ~ ${lastDate}` : ""}. 실시간 시세가 아닙니다.</p>
