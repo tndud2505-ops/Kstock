@@ -27,6 +27,57 @@ from scripts.market_data_lifecycle import latest_completed_session_date
 KST = timezone(timedelta(hours=9))
 
 
+def test_guarded_recovery_rebuilds_local_file_limit_rejection_but_not_uncertain_upload(tmp_path, monkeypatch):
+    from scripts import recover_linux_publication as recovery
+    from scripts.run_linux_morning_pipeline import _is_preupload_file_limit_rejection
+
+    temporary = tmp_path / "tmp"
+    temporary.mkdir()
+    path = temporary / "linux_pipeline_post_close.last.json"
+    output = (
+        "wrangler 4.111.0\n\x1b[31m[ERROR]\x1b[0m Error: Pages only supports up to "
+        "20,000 files in a deployment for your current plan. Ensure you have specified "
+        "your build output directory correctly."
+    )
+    prior = {
+        "event": "post_close", "started_at": datetime.now(KST).isoformat(),
+        "status": "failed", "ok": False, "failed_stage": "public_deploy_verification",
+        "stages": {name: {"exit_code": 0} for name in
+                   ("rest_daily_core", "rest_anomaly_core", "rest_scan_core", "longterm_research")},
+    }
+    prior["stages"]["public_deploy"] = {"exit_code": 1, "stdout_tail": output}
+    path.write_text(json.dumps(prior), encoding="utf-8")
+    assert _is_preupload_file_limit_rejection(prior)
+    assert scheduler_module._can_resume_publication(prior, "post_close")
+    calls = []
+    monkeypatch.setattr(recovery, "_production_preflight_error", lambda *args: None)
+    monkeypatch.setattr(recovery, "_run_pipeline", lambda **kwargs: (calls.append(kwargs) is None, {}))
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, "fences"):
+        recovery.recover(tmp_path)
+    for name in ("linux_autotrade.paused", "live_new_buys.paused"):
+        (temporary / name).touch()
+    assert recovery.recover(tmp_path)
+    assert len(calls) == 1
+    assert calls[0]["event"] == "post_close" and calls[0]["status_path"] == path
+    assert not calls[0].get("force_fresh_collection", False)
+
+    variants = [
+        {"public_deployment_receipt": {"status": "verified"}},
+        {"started_at": (datetime.now(KST) - timedelta(hours=13)).isoformat()},
+        {"stages": {**prior["stages"], "rest_daily_core": {"exit_code": 1}}},
+        {"stages": {**prior["stages"], "public_deploy": {"exit_code": 1, "stdout_tail": "connection reset"}}},
+        {"stages": {**prior["stages"], "public_deploy": {"exit_code": 0, "stdout_tail": output}}},
+        {"stages": {**prior["stages"], "public_deploy": {
+            "exit_code": 1, "stdout_tail": output + "\nhttps://accepted.example.pages.dev"}}},
+    ]
+    for override in variants:
+        rejected = {**prior, **override}
+        assert not scheduler_module._can_resume_publication(rejected, "post_close")
+        path.write_text(json.dumps(rejected), encoding="utf-8")
+        assert recovery.recover(tmp_path)
+    assert len(calls) == 1  # An uncertain upload never dispatches a second publication.
+
+
 def test_guarded_deploy_publication_recovery_uses_only_bounded_completed_collection(tmp_path, monkeypatch):
     from scripts import recover_linux_publication as recovery
     temporary = tmp_path / "tmp"
