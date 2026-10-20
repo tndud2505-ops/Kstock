@@ -90,8 +90,11 @@ PUBLIC_SITE_FAILURE_STAGES = frozenset(
         "public_web_build",
         "public_bundle_quality",
         "public_release_receipt_dist_verify",
+        "public_dist_quarantine",
+        "public_dist_seal",
         "public_smoke",
         "public_deploy",
+        "public_deploy_verification",
     }
 )
 

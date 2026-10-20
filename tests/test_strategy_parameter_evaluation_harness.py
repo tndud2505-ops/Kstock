@@ -2587,6 +2587,9 @@ def test_longterm_harness_consumes_inner_parameters_and_price_sell_evidence() ->
             {
                 **row,
                 "price_exit_confirmed": True,
+                "trade_decision": "exit", "base_close": 100,
+                "price_as_of_date": "2026-01-31", "feature_as_of_date": "2026-01-31",
+                "return_5d_pct": -2, "return_1m_pct": -3, "return_3m_pct": 1,
                 "industry_turnaround_score": 0,
                 "stock_recovery_score": 0,
                 "liquidity_stability_score": 0,

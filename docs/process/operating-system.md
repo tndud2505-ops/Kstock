@@ -527,6 +527,43 @@ is still needed for active execution.
 
 ## Verification Rule
 
+### Git-managed strategy and operational truth
+
+The October20 user instruction keeps code, strategy decisions and harness
+instructions separately readable in this same repository. Do not create another
+repository, parallel registry, status service or approval checklist.
+
+- Code/config describes what executes. `docs/strategy_memory/strategy-catalog.md`
+  routes each strategy to its BUY/SELL rules, producers, planner/submitter,
+  meaningful tests and known gaps. Keep rule definitions in their existing owner
+  documents rather than copying thresholds into every entry page.
+- `docs/decision_history/` records why behavior was approved or superseded.
+  Preserve the decision date and conversation/reference when available. A code
+  commit or an assistant's assertion is not evidence of user approval. Mark
+  approval provenance as unverified when it cannot be recovered.
+- `docs/process/aws-operations-strategy.md` owns deployment/recovery harness
+  selection; `docs/strategy_memory/trading-operations-strategy.md` owns trading
+  clocks. Each points to the existing executable owner, completion receipt and
+  rollback. Do not copy commands into a competing runbook.
+- Today's daily history links changed rules/code, checks and actual deployment
+  receipts. Raw account/order/log evidence remains outside Git in KIWOM_Data;
+  commit only useful, non-secret conclusions and evidence paths.
+
+Before reporting a rule absent or asking the user to specify it again, compare
+the current producer-to-order path with prior decisions, `git log -S`/`git blame`
+and the relevant earlier conversation. Distinguish approved intent, implemented
+behavior, deployed behavior and observed execution. A healthy scheduler or a
+unit test alone cannot prove that BUY and SELL both work. Record a missing
+producer/connection explicitly instead of silently calling the whole engine
+normal, treating an old rule as new, or restoring it without checking whether a
+later approved decision superseded it.
+
+Update the affected authoritative paragraph with its code change and commit
+reviewed files explicitly. Record deployment results afterward. During an active
+exact-source handoff, retain its sealed target: a documentation-only commit may
+wait locally until that owner permits main to advance. Documentation-only changes
+do not trigger another production deployment or a new regression suite.
+
 Verification is a support function, not the goal.
 
 Use lightweight checks for docs-only structure changes:

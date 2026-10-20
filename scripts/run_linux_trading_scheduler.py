@@ -3950,7 +3950,7 @@ class LinuxTradingScheduler:
                 expected = self._current_deployment_runtime_profile(now)
                 plan = (base._json_load(self.root / "cache/longterm_engine_state.json") or {}).get("last_rebalance_plan") or {}
                 expected_lane = expected["lanes"]["longterm"]["profile_id"]
-                if (plan.get("identity_version") == 2 and plan.get("plan_id")
+                if (plan.get("identity_version") in {2, 3} and plan.get("plan_id")
                     and plan.get("runtime_commit") == current_source_commit()
                     and (plan.get("runtime_parameter_profile") or {}).get("profile_id") == expected_lane):
                     return

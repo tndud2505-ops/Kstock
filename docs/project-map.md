@@ -7,6 +7,11 @@ type, read the listed docs, then inspect only the relevant code paths.
 
 ## Root Entry Points
 
+For code / strategy / harness history, start with
+`docs/strategy_memory/strategy-memory-guide.md`. The same-repository Git workflow
+and intent/implementation/deployment evidence distinction are defined once in
+`docs/process/operating-system.md#git-managed-strategy-and-operational-truth`.
+
 - `README.md`: human bootstrap and new-machine setup entrypoint. Use it for
   Windows workstation reproduction, launcher map, env-template handoff, and
   docs/workbench onboarding after clone.

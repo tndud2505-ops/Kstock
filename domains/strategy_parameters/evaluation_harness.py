@@ -1659,6 +1659,7 @@ def evaluate_longterm_profile(
     *,
     account_replay_evidence: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    from domains.longterm.state_cycle_domain import PRICE_SELL_POLICY, price_sell_confirmation
     weights = _normalized_weights(
         profile.get("outer_weights"),
         ("industry_turnaround", "stock_recovery", "liquidity_stability"),
@@ -1753,8 +1754,12 @@ def evaluate_longterm_profile(
                 0,
                 int(_number(row.get("holding_sessions"), 0)),
             )
-            price_exit_confirmed = bool(row.get("price_exit_confirmed"))
-            price_trim_confirmed = bool(row.get("price_trim_confirmed"))
+            price_confirmation = price_sell_confirmation(
+                {**row, "close": row.get("close") or row.get("base_close")},
+                source_session_date=session,
+            )
+            price_exit_confirmed = price_confirmation["price_exit_confirmed"]
+            price_trim_confirmed = price_confirmation["price_trim_confirmed"]
             action = "WATCH"
             include = False
             if held:
@@ -1762,15 +1767,12 @@ def evaluate_longterm_profile(
                 action = "HOLD"
                 if (
                     price_exit_confirmed
-                    and holding_sessions >= minimum_holding_sessions
-                    and score < exit_score
                 ):
                     include = False
                     action = "EXIT"
                 elif (
                     price_trim_confirmed
                     and holding_sessions >= minimum_holding_sessions
-                    and score < trim_score
                 ):
                     action = "TRIM"
                 elif score < hold_score:
@@ -1985,6 +1987,8 @@ def evaluate_longterm_profile(
             account_objective_status = "blocked_incomplete_evidence"
     return {
         "profile_id": str(profile.get("profile_id") or "unnamed"),
+        "sell_decision_policy": PRICE_SELL_POLICY,
+        "daily_exit_execution_replayed": False,
         "objective": objective,
         "average_net_return_pct": net_by_horizon,
         "average_benchmark_excess_return_pct": excess_by_horizon,

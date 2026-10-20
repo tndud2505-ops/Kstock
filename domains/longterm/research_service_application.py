@@ -31,6 +31,7 @@ from .scoring_policy import (
     compute_stock_recovery_score,
 )
 from .state_cycle_domain import (
+    price_sell_confirmation,
     TRADE_DECISION_BUY_OR_ADD,
     TRADE_DECISION_BUY_OR_HOLD,
     TRADE_DECISION_SMALL_NEW_BUY,
@@ -2367,6 +2368,9 @@ class LongTermResearchService:
             for candidate in candidates
             if (value := _parse_datetime(str(candidate.get("price_as_of_date") or ""))) is not None
         ]
+        source_session = max(price_sessions) if price_sessions else ""
+        for candidate in candidates:
+            candidate.update(price_sell_confirmation(candidate, source_session_date=source_session))
         point_in_time_provenance = self._board_point_in_time_provenance(
             rows=rows,
             candidates=candidates,

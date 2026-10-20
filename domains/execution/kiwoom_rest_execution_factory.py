@@ -1864,7 +1864,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         ):
             return False
         raw_actions = list(plan.get("actions") or [])
-        if plan.get("identity_version") not in {None, 2}:
+        if plan.get("identity_version") not in {None, 2, 3} or plan.get("rebalance_due") is False:
             return False
         identity_payload = longterm_plan_identity(plan)
         expected_plan_id = self._stable_longterm_id(identity_payload, prefix="ltp")
@@ -1945,7 +1945,8 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         """Bind a canonical next-session sizing proof to the unchanged close plan."""
         from domains.longterm.state_cycle_domain import trade_decision_allows_new_buy
 
-        if (plan.get("identity_version") != 2
+        if (plan.get("identity_version") not in {2, 3}
+            or plan.get("rebalance_due") is False
             or int(action.get("qty") or 0) != 0
             or _text(action.get("action_id")) != source_action_id
             or not trade_decision_allows_new_buy(action.get("trade_decision"))

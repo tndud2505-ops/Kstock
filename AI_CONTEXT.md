@@ -1,16 +1,85 @@
 # KIWOM AI Context
 
-## October20 — engine verification; public recovery in progress
+## October20 late evening — retained export checkpoints blocked upload
 
-Both short-term strategies are enabled; live cycles advance without sync/price
-errors or BUY fences. Today's no-trade result is consistent with existing gates.
+The retry completed export, quality, build and sealed browser smoke, but actual
+Wrangler upload failed23:07:56:23,992 files exceed its20,000-file allowance.
+Two retained public/.data-staging-* trees contributed13,886 copied files;
+accepted dist/data itself has7,902 files. No new deployment URL or receipt exists.
+The failed dist and source checkpoints remain preserved. See engine-health/
+post-close-upload-file-inventory.json and today's history.
+
+The build now excludes only top-level exporter staging/backup/failed directories
+from public-file copying, preserving all source recovery data and normal assets.
+An actual Vite fixture build and TypeScript check passed. This change supersedes
+the prepared5c90 receipt: do not execute it. Prepare the new exact source, use
+the existing degraded-public admission only after checking the idle failed owner,
+and retain account preparation/reconciliation and all existing order fences.
+The health review found no defect to patch: live-position sync is not a complete
+financial snapshot. Full handoff must establish fresh account readiness.
+Deployment, close-plan refresh and October21 actual open checks remain pending.
+
+## October20 evening — post-close export OOM; activation still pending
+
+Morning recovery actually published3d1 at15:47 and all three release markers
+matched; the existing publisher restart consumed that successful receipt.
+The scheduled post-close collected October20 daily/scan/research and valid
+October19 anomaly data, completing all four stages18:38. Its exporter was
+killed by the shared kstock.slice memory limit19:57, after all stock files were
+generated. The existing scheduler resumed19:58 without recollecting those stages.
+At21:22 the retry is live, with no second OOM. Private8dff cycles advance, but
+intermittent broker/API health failures and a public-data BUY pause are observed.
+Do not report complete activation or silently duplicate the retry.
+
+The reviewed4a9 session20 handoff was prepared but never executed. A small
+public calculation repair now uses a disk-backed JSON handoff to release the
+Python payload before Node parses it; formulas and payload bytes are unchanged.
+This reduces one known memory peak, not proof that every OOM cause is resolved.
+Reprepare the new exact source before deployment; the4a9 receipt is historical.
+No resource limits, cohosted application, trading rules or job were changed by
+this repair. Evidence and rollback notes are in today's history.
+
+## October20 — approved industry-state long-term exits implemented locally
+
+The user explicitly requested implementing the existing shared-industry/trend
+strategy. Classification, entry scores/weights and allocation limits remain.
+`price_sell_confirmation` confirms stock weakness from two negative returns among
+5d/1m/3m, requiring all three finite and both price/feature dates matching the
+completed session. State `exit` can liquidate before the minimum holding period;
+`trim_hold` retains that minimum and one original half-position target per
+weakening episode. Fresh buy-eligible recovery or a new holding ends the episode;
+missing data does not. Daily close reviews exits while BUY retains its cadence.
+The existing state file/ledger own targets, partial fills, reconciliation and
+exact historical-order lookup. Code/tests/docs are local, not activated.
+277 related checks passed, including final planner cleanup. Frozen October19
+inputs: rebalance BUY3 unchanged, SELL0→1 (238200,9shares); daily review BUY0/SELL1.
+This is plan parity, not a new order or profitability evidence. The horizon
+evaluator shares the price decision but does not replay daily exits/fills.
+Morning public3d1 recovery completed; the separate evening work is described above.
+Private8dff remains unchanged. User-requested heartbeat kstock-2 was deleted.
+See today's history and strategy catalog for limitations and rollback.
+
+## October20 morning — historical engine verification and recovery diagnosis
+
+The user requested one Git-managed record for code, strategy and harness
+instructions. Start at `docs/strategy_memory/strategy-memory-guide.md`; ownership
+and the no-duplicate-document workflow live in the operating system. Historical
+review corrects the claim that long-term sell rules never existed: July code
+had state/allocation SELL paths; August1 commit706031fbc added the currently
+unsatisfied price-confirmation gate. Approval provenance is still under review.
+See the long-term strategy-catalog entry before proposing new rules or reporting
+complete engine health. No trading rule is changed by this documentation work.
+
+At that morning inspection both short-term strategies were enabled and live cycles
+advanced without sync/price errors or BUY fences. Later health and pause findings
+are recorded in the evening section above. No-trade evidence matched existing gates.
 Long-term scheduling is active and its20-session cadence correctly retains the
 prior plan. This does not imply continuous long-term intraday exit protection;
 see October20 history for the existing sell-evidence limitation.
 Morning trading data is fresh, but public export exceeded its3-hour bound after
 generating the manifest. Public-only changes remove repeated ATR-prefix work
 and a regenerated-timestamp checkpoint mismatch. Targeted tests and real-data
-output parity passed; source promotion/publication is not yet confirmed.
+output parity passed; publication subsequently completed as recorded above.
 Evidence is under `KIWOM_Data/operational-recovery/2026-10-20/engine-health`.
 
 ## October19 — runtime repairs deployed and engines restored

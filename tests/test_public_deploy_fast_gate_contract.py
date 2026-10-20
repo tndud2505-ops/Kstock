@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import subprocess
 import socket
@@ -31,6 +32,41 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertIn("generate-route-shells", scripts["build:release"])
         self.assertIn("verify-adsense-readiness", scripts["build:release"])
         self.assertEqual(scripts["build"], "npm run build:release")
+
+    def test_vite_build_preserves_assets_without_publishing_recovery_copies(self) -> None:
+        node = shutil.which("node")
+        vite = ROOT / "public-web/node_modules/vite/bin/vite.js"
+        if not node or not vite.is_file():
+            self.skipTest("Node and public-web Vite dependencies are required")
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / "index.html").write_text("<html><body>fixture</body></html>", encoding="utf-8")
+            public = root / "public"
+            assets = {
+                "data/stocks/000001.json": '{"code":"000001"}',
+                ".well-known/example.txt": "keep",
+                "_headers": "headers",
+                ".data-staging-old/stocks/000001.json": "checkpoint",
+                ".data-backup-old/manifest.json": "backup",
+                ".data-failed-old/manifest.json": "failed",
+            }
+            for name, content in assets.items():
+                path = public / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            result = subprocess.run(
+                [node, str(vite), "build", str(root), "--config", str(ROOT / "public-web/vite.config.ts")],
+                cwd=ROOT / "public-web", capture_output=True, text=True, encoding="utf-8", timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for name, content in assets.items():
+                self.assertEqual((public / name).read_text(encoding="utf-8"), content)
+                published = root / "dist" / name
+                if name.startswith((".data-staging-", ".data-backup-", ".data-failed-")):
+                    self.assertFalse(published.exists())
+                else:
+                    self.assertEqual(published.read_text(encoding="utf-8"), content)
+            self.assertTrue((root / "dist/index.html").is_file())
 
     def test_build_runs_one_profile_and_seals_the_dist(self) -> None:
         build = self._read("scripts/build_public_pages_bundle.ps1")

@@ -4,6 +4,43 @@ import math
 from typing import Any
 
 
+PRICE_SELL_POLICY = "industry-state-price-weakness-v1"
+
+
+def price_sell_confirmation(candidate: dict[str, Any], *, source_session_date: str) -> dict[str, Any]:
+    """Confirm stock weakness, never industry/score weakness alone.
+
+    All three completed-session horizons must be present. In particular a
+    missing return is not zero, and an old cached confirmation is not authority.
+    """
+    returns = {}
+    for key in ("return_5d_pct", "return_1m_pct", "return_3m_pct"):
+        raw = candidate.get(key)
+        try:
+            value = float(raw) if raw is not None and not isinstance(raw, bool) else float("nan")
+        except (TypeError, ValueError):
+            value = float("nan")
+        returns[key] = value if math.isfinite(value) else None
+    try:
+        close = float(candidate.get("close") or 0)
+    except (TypeError, ValueError):
+        close = 0.0
+    price_date = str(candidate.get("price_as_of_date") or "")[:10]
+    feature_date = str(candidate.get("feature_as_of_date") or "")[:10]
+    ready = bool(source_session_date and price_date == source_session_date
+                 and feature_date == source_session_date
+                 and math.isfinite(close) and close > 0
+                 and all(value is not None for value in returns.values()))
+    negative = sum(value is not None and value < 0 for value in returns.values())
+    decision = str(candidate.get("trade_decision") or "")
+    evidence = {"policy_version": PRICE_SELL_POLICY, "source_session_date": source_session_date,
+                "price_as_of_date": price_date, "feature_as_of_date": feature_date, "returns": returns,
+                "negative_windows": negative, "data_ready": ready,
+                "stock_weakness_confirmed": ready and negative >= 2}
+    return {"price_sell_evidence": evidence,
+            "price_exit_confirmed": ready and negative >= 2 and decision == "exit",
+            "price_trim_confirmed": ready and negative >= 2 and decision == "trim_hold"}
+
 INDUSTRY_STATE_UPTREND = "uptrend"
 INDUSTRY_STATE_TURNAROUND = "turnaround"
 INDUSTRY_STATE_RECOVERY = "recovery"
