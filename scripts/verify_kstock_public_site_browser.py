@@ -1147,6 +1147,8 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
         page.goto(url, wait_until="domcontentloaded")
+        if width <= 900:
+            page.locator(".mobile-research-row").filter(has_text=code).first.locator(":scope > summary").click()
         detail_link = page.locator(f'a[href*="/stocks/{code}"]:visible').first
         detail_link.wait_for(state="visible")
         if token not in parse_qs(urlsplit(detail_link.get_attribute("href") or "").query).get("rule", []):
@@ -1162,7 +1164,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
             raise RuntimeError(f"RSI search/chart mismatch for {code}: exported={value}, chart={text}")
         trigger = pane.get_by_text("읽는 방법 ⓘ", exact=True)
         trigger.click()
-        page.get_by_text("RSI는 종가의 상승폭과 하락폭", exact=False).first.wait_for(state="visible")
+        page.get_by_text("RSI는 종가의 상승폭과 하락폭", exact=False).filter(visible=True).first.wait_for(state="visible")
         page.keyboard.press("Escape")
         if width <= 900:
             page.get_by_role("button", name=re.compile(r"^검색결과 ·")).click()
