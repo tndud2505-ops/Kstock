@@ -1,5 +1,24 @@
 # KIWOM AI Context
 
+## October20 late evening — retained export checkpoints blocked upload
+
+The retry completed export, quality, build and sealed browser smoke, but actual
+Wrangler upload failed23:07:56:23,992 files exceed its20,000-file allowance.
+Two retained public/.data-staging-* trees contributed13,886 copied files;
+accepted dist/data itself has7,902 files. No new deployment URL or receipt exists.
+The failed dist and source checkpoints remain preserved. See engine-health/
+post-close-upload-file-inventory.json and today's history.
+
+The build now excludes only top-level exporter staging/backup/failed directories
+from public-file copying, preserving all source recovery data and normal assets.
+An actual Vite fixture build and TypeScript check passed. This change supersedes
+the prepared5c90 receipt: do not execute it. Prepare the new exact source, use
+the existing degraded-public admission only after checking the idle failed owner,
+and retain account preparation/reconciliation and all existing order fences.
+The health review found no defect to patch: live-position sync is not a complete
+financial snapshot. Full handoff must establish fresh account readiness.
+Deployment, close-plan refresh and October21 actual open checks remain pending.
+
 ## October20 evening — post-close export OOM; activation still pending
 
 Morning recovery actually published3d1 at15:47 and all three release markers
