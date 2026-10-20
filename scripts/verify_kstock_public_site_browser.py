@@ -1142,11 +1142,16 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
     code, history = sample
     value = history["columns"]["rsi14"][-1]
     token = "rsi14:>=:0:metric:::20::2"
-    url = urljoin(base_url.rstrip("/") + "/", f"stocks/{code}?{urlencode({'rule': token})}")
+    url = base_url.rstrip("/") + "/?" + urlencode({"q": code, "rule": token})
     results = []
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
         page.goto(url, wait_until="domcontentloaded")
+        detail_link = page.locator(f'a[href*="/stocks/{code}"]:visible').first
+        detail_link.wait_for(state="visible")
+        if token not in parse_qs(urlsplit(detail_link.get_attribute("href") or "").query).get("rule", []):
+            raise RuntimeError("RSI scanner-to-detail navigation lost its search condition")
+        detail_link.click()
         pane = page.locator(".chart-indicator-pane")
         pane.wait_for(state="visible")
         reading = pane.locator(".chart-indicator-reading")
