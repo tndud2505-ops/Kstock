@@ -52,6 +52,10 @@ Split only when one of these becomes true:
 
 These are the current operator-facing communication entrypoints:
 
+- `kstock-chart-reading.html`
+  - audience: public-site user / reviewer
+  - role: pattern candidate, confirmation and termination dates, failure
+    conditions, actual score inclusion, and RSI search/chart/help reading
 - `kstock-operations-data-trading-handbook.html`
   - audience: operator / reviewer / future maintainer
   - role: canonical whole-system handbook for server lifecycle, data

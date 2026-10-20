@@ -102,6 +102,11 @@ useful code and document set.
 
 ## UI Review Triggering
 
+For requested public search/chart feature implementation, use the project-local
+`kstock-feature-delivery` skill. It owns numeric/date evidence, contextual-help
+placement and search-to-detail verification; daily competitive research remains
+in `kstock-feature-evolution`.
+
 When the user asks in Korean or English to review the KIWOM UI from the real
 operator point of view, treat that as a forced UI-workflow request, not a
 generic code review.

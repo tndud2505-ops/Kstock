@@ -110,6 +110,7 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
                ROOT / "shared/analysis/chart_setups.py", ROOT / "shared/analysis/price_features.py", ROOT / "scripts/public_search_history.py", Path(__file__)]
     identity = hashlib.sha256()
     sources.extend(ROOT / name for name in SOURCE_PATHS)
+    sources.extend(ROOT / name for name in ("ui-shared/components/rsiSearchHistory.ts", "ui-shared/components/chartIndicators.ts"))
     for path in sources:
         identity.update(path.read_bytes())
     node = shutil.which("node")

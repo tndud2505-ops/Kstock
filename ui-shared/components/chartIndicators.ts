@@ -8,6 +8,12 @@ export type IndicatorValues = { upper: number | null; middle: number | null; low
 export const INDICATOR_NAMES: Record<IndicatorKind, string> = { volume: "거래량", bb: "볼린저 밴드", rsi: "RSI", macd: "MACD", bbw: "밴드 폭(BBW)" };
 export const INDICATOR_KINDS: IndicatorKind[] = ["volume", "bb", "rsi", "macd", "bbw"];
 export const INDICATOR_STORAGE_KEY = "kstock.chart.indicators.v1";
+export const rsiHelp = (period = 14) => `RSI는 종가의 상승폭과 하락폭을 비교한 0~100 지표입니다. ${period}거래일 Wilder 평균을 사용하며 첫 값에는 ${period + 1}개 종가가 필요합니다. 30 미만은 과매도, 70 초과는 과매수 참고 구간이며 추세가 강하면 오래 머물 수 있습니다. 매수·매도 지시나 상승확률이 아닙니다. 검색은 RSI(14)로 고정되며 차트에서 기간을 바꿔도 검색 조건은 바뀌지 않습니다.`;
+export const RSI_HELP = rsiHelp();
+export function rsiReading(value: number | null | undefined) {
+  return value == null || !Number.isFinite(value) ? "자료 부족"
+    : value < 30 ? "과매도 참고 구간" : value > 70 ? "과매수 참고 구간" : "30~70 사이";
+}
 export function defaultIndicatorSettings(): IndicatorSettings {
   const base = { added: false, visible: true, period: 20, deviation: 2, fast: 12, slow: 26, signal: 9 };
   return { volume: { added: true, visible: true }, bb: { ...base, color: "#6476ba" }, rsi: { ...base, period: 14, color: "#7c4bd1" }, macd: { ...base, color: "#286fd9" }, bbw: { ...base, color: "#16825f" } };

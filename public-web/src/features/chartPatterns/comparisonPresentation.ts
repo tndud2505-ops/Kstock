@@ -56,8 +56,11 @@ export function evidenceState(e: ComparisonEvidence): string {
     if (e.phase === "reacted") return `${role}${switched ? " 전환" : ""} · ${reaction} 확인`;
     return `${role}${switched ? " 전환 후보" : "대"} · ${e.raw.touchDate ? `${reaction} 미확인` : "재접촉 대기"}`;
   }
-  if (e.phase === "forming") return e.direction === 0 ? "돌파 전 · 방향 미정" : e.direction > 0 ? "상방 형성 후보" : "하방 형성 후보";
-  if (e.phase === "confirmed") return e.direction > 0 ? "상방 돌파 확인" : "하방 이탈 확인";
+  if (e.phase === "forming") return e.direction === 0 ? "후보 · 돌파 전 · 방향 미정" : e.direction > 0 ? "상방 후보 · 돌파 전" : "하방 후보 · 돌파 전";
+  if (e.phase === "confirmed") {
+    if (e.breakoutDate && e.breakoutDate < e.knownAt) return e.direction > 0 ? "상방 돌파 후 인식" : "하방 이탈 후 인식";
+    return e.direction > 0 ? "상방 돌파 확인" : "하방 이탈 확인";
+  }
   return ({ returned: "돌파선 회귀 · 구조 유지", failed: "구조 실패 · 종료", reached: "목표 도달 · 종료", expired: "만료 · 종료",
     unavailable: "판정 불가", maintained: e.direction > 0 ? "상승 구조 유지" : "하락 구조 유지", near: "접촉 뒤 반응 미확인", reacted: e.direction > 0 ? "지지 반등 확인" : "저항 반락 확인" })[e.phase];
 }
@@ -107,7 +110,7 @@ export function comparisonAnalysis(c?: ChartComparison): PatternAnalysis {
     const end = typeof e.raw.terminalAt === "string" ? e.raw.terminalAt : e.signalDate;
     const stage = e.bucket !== "pattern" && !["failed", "expired"].includes(e.phase) ? "structure" : e.phase === "maintained" || e.phase === "near" || e.phase === "reacted" ? "structure" : e.phase;
     return [{ ...shape, id: e.id, kind: e.kind as PatternKind, stage, comparisonState: evidenceState(e),
-      scoreContribution: e.selected ? e.contribution ?? 0 : 0,
+      comparisonEvidence: e, scoreContribution: e.selected ? e.contribution ?? 0 : 0,
       direction: e.direction > 0 ? "up" : e.direction < 0 ? "down" : "neutral", asOf: c.asOf!,
       startDate: shape.trace[0]?.date ?? e.knownAt, knownAt: e.knownAt, eventDate: end > e.knownAt ? end : e.knownAt,
       barsAgo: Number(e.raw.eventAge ?? e.raw.signalAge ?? 0), breakoutDate: e.breakoutDate, volumeRatio: e.volumeRatio,

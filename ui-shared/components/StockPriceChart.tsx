@@ -352,6 +352,7 @@ export function StockPriceChart({
   toolbarActions,
   toolbarStart,
   plotLegend,
+  requestedRsi,
 }: {
   chart: PublicStockChart | null | undefined;
   disclosureDates?: string[];
@@ -373,6 +374,7 @@ export function StockPriceChart({
   toolbarActions?: ReactNode;
   toolbarStart?: ReactNode;
   plotLegend?: ReactNode;
+  requestedRsi?: { date?: string };
 }) {
   const overlayClipId = `pattern-clip-${useId().replace(/:/g, "")}`;
   const [hoveredMark, setHoveredMark] = useState<string | null>(null);
@@ -414,6 +416,16 @@ export function StockPriceChart({
   );
   useEffect(() => { onLineColorsChange?.(lineColors); }, [lineColors, onLineColorsChange]);
   const [selectedCandleDate, setSelectedCandleDate] = useState<string | null>(null);
+  useEffect(() => {
+    if (!requestedRsi) return;
+    setTechnicalSettings(current => ({ ...current, rsi: { ...current.rsi, added: true, visible: true, period: 14 } }));
+    setActiveOscillator("rsi");
+    if (requestedRsi.date) {
+      const key = requestedRsi.date.replace(/-/g, "").slice(0, 8);
+      const actualDate = candles.find(bar => bar.date.replace(/-/g, "").slice(0, 8) === key)?.date;
+      if (actualDate) setSelectedCandleDate(actualDate);
+    }
+  }, [requestedRsi]);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("navigate");
   const [annotations, setAnnotations] = useState<ChartAnnotation[]>(() => (
     annotationsEnabled && stockCode ? readChartAnnotations(stockCode) : []

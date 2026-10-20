@@ -1129,6 +1129,67 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str, *, timeout_ms:
     return results
 
 
+def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> dict[str, Any]:
+    """Exercise saved search value → detail pane → contextual help at both widths."""
+    import base64
+    import gzip
+    index = _load_object(data_root / "chart-analysis.json")
+    histories = json.loads(gzip.decompress(base64.b64decode(index.get("search_history_payload", ""))))
+    sample = next(((code, history) for code, history in histories.items()
+                   if history.get("dates") and _finite(history.get("columns", {}).get("rsi14", [None])[-1]) is not None), None)
+    if sample is None:
+        return {"status": "unavailable", "reason": "No observed RSI in this data generation; do not claim RSI search validation."}
+    code, history = sample
+    value = history["columns"]["rsi14"][-1]
+    token = "rsi14:>=:0:metric:::20::2"
+    url = base_url.rstrip("/") + "/?" + urlencode({"q": code, "rule": token})
+    results = []
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
+        page.goto(url, wait_until="domcontentloaded")
+        if width <= 900:
+            page.locator(".mobile-research-row").filter(has_text=code).first.locator(":scope > summary").click()
+        detail_link = page.locator(f'a[href*="/stocks/{code}"]:visible').first
+        detail_link.wait_for(state="visible")
+        if token not in parse_qs(urlsplit(detail_link.get_attribute("href") or "").query).get("rule", []):
+            raise RuntimeError("RSI scanner-to-detail navigation lost its search condition")
+        detail_link.click()
+        pane = page.locator(".chart-indicator-pane")
+        pane.wait_for(state="visible")
+        reading = pane.locator(".chart-indicator-reading")
+        reading.wait_for(state="visible")
+        text = reading.inner_text()
+        numeric = _finite(float(text.split("·")[1].strip())) if "·" in text else None
+        if numeric is None or abs(numeric - value) > 0.02:
+            raise RuntimeError(f"RSI search/chart mismatch for {code}: exported={value}, chart={text}")
+        trigger = pane.get_by_text("읽는 방법 ⓘ", exact=True)
+        trigger.click()
+        page.get_by_text("RSI는 종가의 상승폭과 하락폭", exact=False).filter(visible=True).first.wait_for(state="visible")
+        page.keyboard.press("Escape")
+        if width <= 900:
+            page.get_by_role("button", name=re.compile(r"^검색결과 ·")).click()
+        page.get_by_role("tab", name="검색결과", exact=True).click()
+        result_row = page.locator(f'[data-condition-id="metric:{token}"]')
+        disclosure = result_row.locator(".search-result-disclosure")
+        if disclosure.get_attribute("open") is None:
+            disclosure.locator(":scope > summary").click()
+        select = result_row.locator(".search-result-date select")
+        choices = select.locator("option").evaluate_all("(nodes) => nodes.map(n => n.value)")
+        if len(choices) > 1:
+            past = choices[-1]
+            select.select_option(past)
+            if width <= 900:
+                page.get_by_role("button", name="정보 패널 접기", exact=True).click()
+            expected = history["columns"]["rsi14"][history["dates"].index(past)]
+            page.wait_for_function("""({day,value}) => {
+              const text=document.querySelector('.chart-indicator-reading')?.textContent || '';
+              return text.replaceAll('-','').includes(day) && Math.abs(Number(text.split('·')[1]?.trim())-value)<.02;
+            }""", arg={"day": past, "value": expected})
+        results.append({"width": width, "reading": text, "help_opened": True, "historical_date_selected": choices[-1] if len(choices) > 1 else None})
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    return {"status": "verified", "code": code, "date": history["dates"][-1], "rsi14": value, "viewports": results}
+
+
 def verify_site(
     *,
     base_url: str,
@@ -1286,6 +1347,7 @@ def verify_site(
                 rows=rows,
                 checks=checks,
             )
+            checks["feature_explanations"] = verify_feature_explanations(page, base_url, data_root)
             _verify_central_anomaly_route_propagation(
                 page=page,
                 base_url=base_url,

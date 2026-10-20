@@ -13,7 +13,7 @@ export function chartCharacteristics(analysis: PatternAnalysis<PatternObservatio
     { label: "추세·위치", kinds: ["uptrend", "downtrend", "support", "resistance"] as PatternKind[] },
   ].map((group) => ({ label: group.label, items: matches.filter(({ match }) => group.kinds.includes(match.kind)).map(({ match, selected }) => ({
     key: match.id, label: PATTERN_LABELS[match.kind] as string, selected,
-    detail: `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인${match.scoreContribution ? " · 점수 반영" : ""}`,
+    detail: `${patternStageLabel(match)} · ${displayPatternDate(match.knownAt)} 인식${match.breakoutDate ? ` · ${displayPatternDate(match.breakoutDate)} 돌파` : ""}${match.scoreContribution ? " · 점수 반영" : ""}`,
   })) }));
   groups.push({ label: "검색 조합", items: Object.entries(SETUP_LABELS).flatMap(([key, label]) =>
     facts?.status === "ok" && facts.setups.includes(key)

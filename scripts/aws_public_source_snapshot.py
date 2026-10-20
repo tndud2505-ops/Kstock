@@ -11,6 +11,8 @@ import tarfile
 PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/', 'wiki/')
 PUBLIC_FILES = frozenset({
     'AI_CONTEXT.md', 'ui-shared/components/StockPriceChart.tsx',
+    'ui-shared/components/ChartIndicatorPane.tsx',
+    'ui-shared/components/chartIndicators.ts', 'ui-shared/components/rsiSearchHistory.ts',
     'ui-shared/components/StockIndustryPerformance.tsx',
     'scripts/run_test_suite.py', 'config/wiki_code_rag_scenarios.json',
     'scripts/export_public_pages_static_snapshots.py',

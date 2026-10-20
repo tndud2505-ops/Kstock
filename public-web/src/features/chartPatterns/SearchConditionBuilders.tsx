@@ -36,8 +36,8 @@ function MetricParameters({ field, onChange }: { field: NumericField; onChange: 
     {["extreme", "regression", "range"].includes(p.family) && periodSelect("계산 기간", [5, 20, 60], "period")}
     {["boxDistance", "boxWidth"].includes(p.family) && periodSelect("박스 계산 기간", [20, 40, 60], "period")}
     {p.family === "volume" && <label className="field-block"><span>평균 기간 비교</span><select aria-label="평균 거래량 기간" value={`${p.period}/${p.second}`} onChange={(e) => { const [period, second] = e.target.value.split("/").map(Number); parameter({ period, second }); }}><option value="5/20">5일 / 20일</option><option value="5/60">5일 / 60일</option><option value="20/60">20일 / 60일</option></select></label>}
-    {p.family === "atr" && <div className="field-block search-rule-fixed-setting"><span>계산 기간</span><strong>14거래일 고정</strong></div>}
-    <span className="search-inline-word">{{ price: "현재가", gap: "거리", spread: "간격", maChange: "전 대비", extreme: "기준", regression: "종가 회귀선 기울기", volume: "평균 거래량 비율", boxDistance: "박스 상단 거리", boxWidth: "박스 폭", range: "최고·최저 종가 차이", atr: "ATR" }[p.family]}</span>
+    {["atr", "rsi"].includes(p.family) && <div className="field-block search-rule-fixed-setting"><span>계산 기간</span><strong>14거래일 고정</strong></div>}
+    <span className="search-inline-word">{{ price: "현재가", gap: "거리", spread: "간격", maChange: "전 대비", extreme: "기준", regression: "종가 회귀선 기울기", volume: "평균 거래량 비율", boxDistance: "박스 상단 거리", boxWidth: "박스 폭", range: "최고·최저 종가 차이", atr: "ATR", rsi: "RSI · 0~100" }[p.family]}</span>
   </>;
 }
 
@@ -45,14 +45,14 @@ type Threshold = Pick<NumericSearchRule, "field" | "operator" | "value" | "upper
 function ThresholdInputs({ value, onChange }: { value: Threshold; onChange: (patch: Partial<Threshold>) => void }) {
   const config = NUMERIC_FIELD_CONFIG[value.field];
   return <>
-    <label className="field-block"><span>{value.operator === "between" ? `하한 (${config.unit})` : `기준값 (${config.unit})`}</span>
+    <label className="field-block"><span>{value.operator === "between" ? "하한" : "기준값"}{config.unit ? ` (${config.unit})` : ""}</span>
       <input type="number" aria-label="기준값" step={config.inputStep} value={Number.isFinite(value.value) ? value.value : ""} onChange={(e) => onChange({ value: e.target.value === "" ? NaN : Number(e.target.value) })} />
     </label>
     {value.operator === "between" && <span className="search-inline-word" aria-hidden="true">~</span>}
-    {value.operator === "between" && <label className="field-block"><span>상한 ({config.unit})</span>
+    {value.operator === "between" && <label className="field-block"><span>상한{config.unit ? ` (${config.unit})` : ""}</span>
       <input type="number" aria-label="상한" step={config.inputStep} value={Number.isFinite(value.upper) ? value.upper : ""} onChange={(e) => onChange({ upper: e.target.value === "" ? undefined : Number(e.target.value) })} />
     </label>}
-    <span className="search-inline-word">{config.unit}</span>
+    {config.unit && <span className="search-inline-word">{config.unit}</span>}
   </>;
 }
 
