@@ -2521,7 +2521,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             def http(method, url, **kwargs):
                 calls.append(method)
                 if method == "GET": return {"data": {"is_active": True}}
-                plan.update(runtime_commit="new-source", runtime_parameter_profile={"profile_id": "new-profile"})
+                plan.update(identity_version=3, runtime_commit="new-source", runtime_parameter_profile={"profile_id": "new-profile"})
                 state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
                 return {"data": {"ran": True, "engine_state": "READY_FOR_NEXT_SESSION"}}
             with mock.patch.object(scheduler, "_current_deployment_runtime_profile", return_value={"lanes": {"longterm": {"profile_id": "new-profile"}}}), mock.patch.object(scheduler_module, "current_source_commit", return_value="new-source"), mock.patch.object(scheduler_module.base, "_http_json", side_effect=http):
