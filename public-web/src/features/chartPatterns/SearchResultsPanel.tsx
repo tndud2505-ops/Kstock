@@ -3,9 +3,10 @@ import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidenc
 import { SearchEvidenceRow } from "./SearchEvidenceRow";
 import "./searchResults.css";
 
-export function SearchResultsPanel({ items, hidden, onChange, onSelectDate, asOf, saved, loading, error = false, onRetry, otherConditions = [] }: {
+export function SearchResultsPanel({ items, hidden, onChange, onSelectDate, onShowOnly, asOf, saved, loading, error = false, onRetry, otherConditions = [] }: {
   items: SearchChartEvidence[]; hidden: Set<string>; onChange: (hidden: Set<string>) => void;
   onSelectDate: (id: string, date: string) => void; asOf: string; saved: boolean; loading: boolean;
+  onShowOnly: (id: string) => void;
   otherConditions?: string[];
   error?: boolean; onRetry?: () => void;
 }) {
@@ -31,6 +32,7 @@ export function SearchResultsPanel({ items, hidden, onChange, onSelectDate, asOf
       return <section key={group.key} className="search-results-group" data-result-group={group.key} aria-label={`${group.label} 검색결과`}>
         <h2>{group.key === "general" ? "적용한 검색 조건" : `${group.label} 조건`}<span>요약 {entries.length + (group.key === "general" ? otherConditions.length : 0)}항목</span></h2>
         {entries.map(item => <SearchEvidenceRow key={item.id} item={item} checked={!hidden.has(item.id)} asOf={asOf} onSelectDate={onSelectDate}
+          onShowOnly={() => onShowOnly(item.id)}
           onToggle={visible => { const next = new Set(hidden); if (visible) next.delete(item.id); else next.add(item.id); onChange(next); }} />)}
         {group.key === "general" && otherConditions.length > 0 && <ul className="search-result-list-filters">{otherConditions.map((condition, i) => <li key={i}>{condition}</li>)}</ul>}
       </section>;

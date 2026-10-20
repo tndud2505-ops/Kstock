@@ -35,7 +35,7 @@ import { ChartAnalysisPanel } from "../../features/chartPatterns/ChartAnalysisPa
 import { PATTERN_EXPLANATIONS } from "../../features/chartPatterns/patternExplanations";
 import { observedPatternOverlay, patternEvidence } from "../../features/chartPatterns/patternOverlay";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
-import { buildSearchChartEvidence, hasPriceGeometry, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
+import { buildSearchChartEvidence, groupCurrentPriceEvidence, hasPriceGeometry, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
 import { SearchResultsPanel } from "../../features/chartPatterns/SearchResultsPanel";
 import { remainingSearchConditions } from "../../features/chartPatterns/searchConditionSummary";
 import { NUMERIC_FIELD_CONFIG } from "../../features/chartPatterns/searchConditionDefinitions";
@@ -232,6 +232,7 @@ export function PublicStockFullChartView({
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
   const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
+  const [focusedOverlay, setFocusedOverlay] = useState<string | null>(null);
   const [evidenceLineColors, setEvidenceLineColors] = useState<Record<string, string>>({});
   const [parameterSettings, setParameterSettings] = useState(
     () => readPublicParameterSettings(defaultParameterSettings, profileFingerprint),
@@ -282,10 +283,10 @@ export function PublicStockFullChartView({
   const searchHistory = scannerMatch?.history || publishedPattern.searchHistory;
   const rawSearchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores ? scores.totalScore : null, chart_type_score: scores ? scores.chartTypeScore : null, trend_structure_score: scores ? scores.trendStructureScore : null, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
     [chart, publishedPattern.facts, searchHistory, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.trendStructureScore, scores?.leadLagScore, scannerMatch?.metricValues]);
-  const searchEvidence = useMemo(() => ({ ...rawSearchEvidence, items: groupRecommendationSearchEvidence(rawSearchEvidence.items,
+  const searchEvidence = useMemo(() => ({ ...rawSearchEvidence, items: groupCurrentPriceEvidence(groupRecommendationSearchEvidence(rawSearchEvidence.items,
     chart, publishedPattern.facts, patternAnalysis,
     !scannerMatch || scannerMatch.snapshotAsOf === publishedPattern.scannerAsOf ? recommendationRow : undefined,
-    originalOptions.lookback, originalSearch) }),
+    originalOptions.lookback, originalSearch)) }),
     [rawSearchEvidence, chart, publishedPattern.facts, publishedPattern.scannerAsOf, patternAnalysis, recommendationRow, scannerMatch, originalOptions.lookback, originalSearch]);
   const otherConditions = remainingSearchConditions(originalOptions, originalSearch, searchEvidence.items, scannerMatch?.conditions,
     recommendationSnapshot.data?.rows.find(row => row.code === code));
@@ -299,22 +300,29 @@ export function PublicStockFullChartView({
   // Search and analysis share a saved event only when its actual identity matches.
   const overlayKey = (id: string) => [...searchEvidence.items, ...analysisItems].find(item => item.id === id)?.overlay?.id || id;
   const defaultOverlayVisible = (id: string) => !isMobileChart && (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!fromSearch && overlayKey(analysisItems.find(hasPriceGeometry)?.id || "") === overlayKey(id)));
-  const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? defaultOverlayVisible(id);
+  const isOverlayVisible = (id: string) => focusedOverlay ? overlayKey(id) === focusedOverlay : overlayVisibility[overlayKey(id)] ?? defaultOverlayVisible(id);
   const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
-  const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => {
-    const next = { ...previous };
-    for (const item of items) {
-      const key = overlayKey(item.id), visible = !hidden.has(item.id);
-      // Only remember used controls; untouched hidden conditions do not fill the legend.
-      if (visible !== (previous[key] ?? defaultOverlayVisible(item.id))) next[key] = visible;
-    }
-    return next;
-  });
+  const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => {
+    setFocusedOverlay(null);
+    setOverlayVisibility((previous) => {
+      const next = { ...previous };
+      for (const item of items) {
+        const key = overlayKey(item.id), visible = !hidden.has(item.id);
+        // Only remember used controls; untouched hidden conditions do not fill the legend.
+        if (visible !== (previous[key] ?? defaultOverlayVisible(item.id))) next[key] = visible;
+      }
+      return next;
+    });
+  };
   const overlayLegendItems = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => overlayKey(search.id) === overlayKey(item.id)))]
     .flatMap((item) => item.overlay && hasPriceGeometry(item) && (isOverlayVisible(item.id) || Object.prototype.hasOwnProperty.call(overlayVisibility, overlayKey(item.id)))
       ? [{ ...item.overlay, id: overlayKey(item.id), legendLabel: item.overlay.legendLabel || item.label, readouts: undefined, visible: isOverlayVisible(item.id) }] : []);
   const searchOverlays = overlayLegendItems.filter(item => item.visible);
-  const toggleOverlay = (id: string) => setOverlayVisibility(previous => ({ ...previous, [overlayKey(id)]: !(previous[overlayKey(id)] ?? defaultOverlayVisible(id)) }));
+  const toggleOverlay = (id: string) => {
+    const visible = isOverlayVisible(id);
+    setFocusedOverlay(null);
+    setOverlayVisibility(previous => ({ ...previous, [overlayKey(id)]: !visible }));
+  };
   const score = scores?.totalScore ?? null;
   const weights = normalizeWeightMap(parameterSettings.mainWeights);
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
@@ -548,6 +556,7 @@ export function PublicStockFullChartView({
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
                 <div id="stock-full-chart-results-panel" role="tabpanel" aria-labelledby="stock-full-chart-results-tab" hidden={infoTab !== "results"}>
                   <SearchResultsPanel items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => showConditions(searchEvidence.items, hidden)}
+                    onShowOnly={(id) => setFocusedOverlay(overlayKey(id))}
                     onSelectDate={(id, date) => setSearchMatchDates((previous) => ({ ...previous, [id]: date }))}
                     asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} saved={Boolean(scannerMatch)} loading={evidenceLoading} error={chartError || patternAnalysis.status === "invalid"} onRetry={() => { if (chartError) onChartRetry(); else publishedPattern.retry(); }} otherConditions={otherConditions} />
                 </div>

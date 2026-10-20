@@ -5,13 +5,33 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const compiled = buildSync({ entryPoints: [resolve(here, "searchChartEvidence.ts")], bundle: true, write: false, platform: "node", format: "esm" });
-const { buildSearchChartEvidence: build } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`);
+const { buildSearchChartEvidence: build, groupCurrentPriceEvidence } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`);
 const summaryCompiled = buildSync({ entryPoints: [resolve(here, "searchConditionSummary.ts")], bundle: true, write: false, platform: "node", format: "esm", alias: { "@shared": resolve(here, "../../../../ui-shared") } });
 const { remainingSearchConditions } = await import(`data:text/javascript;base64,${Buffer.from(summaryCompiled.outputFiles[0].text).toString("base64")}`);
 const candles = Array.from({length: 20}, (_, i) => ({ date: `202609${String(i + 1).padStart(2, "0")}`, close: 100 + i, open: 100+i, high: 102+i, low: 99+i, volume: 100, ma20: 100, ma60: 90 }));
 const facts = { status: "ok", setups: [], source: { current_price: 119, ma20: 100, ma60: 90, rebound20: 19, pullback20: 0, gap20: 19, box_upper: 125, box_lower: 80 } };
 const analysis = { status: "ok", asOf: "20260920", matches: [] };
 const options = { kind: "", facts: [], setups: [], lookback: 120, recent: 10, stage: "active", volume: false };
+
+test("price range presentation preserves both criteria and never merges historical or mismatched observations", () => {
+  const params = new URLSearchParams();
+  params.append("rule", "current_price:>=:100"); params.append("rule", "current_price:<=:130");
+  const items = build({ candles }, facts, analysis, options, params).items;
+  const original = JSON.stringify(items);
+  const grouped = groupCurrentPriceEvidence(items);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].overlay.marks.length, 1);
+  assert.deepEqual(grouped[0].representedLabels, items.map(item => item.label));
+  assert.match(grouped[0].label, /100~130/);
+  assert.equal(JSON.stringify(items), original);
+  assert.equal(params.getAll("rule").length, 2);
+  const dated = items.map(item => ({ ...item, id: `${item.id}:metric:::5::2` }));
+  assert.equal(groupCurrentPriceEvidence(dated).length, 2);
+  const mismatch = items.map((item, i) => ({ ...item, selectedDate: `202609${19 + i}` }));
+  assert.equal(groupCurrentPriceEvidence(mismatch).length, 2);
+  const missing = items.map((item, i) => i ? { ...item, overlay: null } : item);
+  assert.equal(groupCurrentPriceEvidence(missing).length, 2);
+});
 
 test("list and detail count one shape, one fact and one industry with or without saved labels", () => {
   const selected = { ...options, kind: "double_bottom", facts: ["support"] };

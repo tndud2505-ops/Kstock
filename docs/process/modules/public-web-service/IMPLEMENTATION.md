@@ -1,5 +1,17 @@
 # Public Web Service Implementation Notes
 
+## October20 downloaded UI review
+
+Period-box line and measurement labels include their 20/40/60-session period.
+Latest inclusive price bounds share one presentation only when both verified
+marks have the same date and close; source search rules, historical events and
+missing evidence remain separate. Search-result disclosures offer a single-
+condition view, with the existing all-visible control restoring the full view.
+Recommendation explanations reuse saved setup proof alongside the selected
+preset; classifiers, thresholds and scores are unchanged. Mobile detail uses
+two toolbar rows so all three information-panel entry points remain visible.
+See October20 daily history for validation and publication status.
+
 ## October17 shared long-term industry definition
 
 `config/industry_groups.json` is shared by the public reader, route generator and

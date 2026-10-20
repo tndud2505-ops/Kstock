@@ -1,6 +1,8 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-17
+Last updated: 2026-10-20
+
+- [2026-10-20 — public recovery and downloaded UI corrections](2026-10-20.md): Engine observations, separate exporter recovery, period labels, price-range presentation, mobile controls and recommendation evidence; publication status recorded separately.
 
 - [2026-10-17 — AdFit laptop placement and reporting verification](2026-10-17.md): Right rail from1024px, confirmed report metrics and mobile-report evidence limits.
 - [2026-10-16 — market-open runtime and public publisher recovery](2026-10-16.md): Separate engine observations and sealed publication/browser timeout recovery.

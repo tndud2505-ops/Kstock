@@ -12,6 +12,35 @@ import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
 export type SearchChartEvidence = { id: string; patternKind?: PatternOptions["kind"]; group?: "general" | "events" | "scores"; label: string; caution?: boolean; explanation: string; compactSummary?: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string;
   observations?: { label: string; value: string }[]; representedLabels?: string[]; overlay: StockChartOverlay | null };
 export const hasPriceGeometry = (item: SearchChartEvidence) => Boolean(item.overlay && (item.overlay.paths.some((path) => path.points.length) || item.overlay.marks.length || item.overlay.measurements?.length || item.overlay.bands?.length));
+
+/** Combine only verified latest-price bounds for display; preserve the original search rules. */
+export function groupCurrentPriceEvidence(items: SearchChartEvidence[]): SearchChartEvidence[] {
+  const bounds = items.flatMap(item => {
+    if (!item.id.startsWith("metric:current_price:")) return [];
+    const tokens = item.id.slice("metric:".length).split(":"), timing = tokenTiming(tokens, true);
+    if (timing.recentDays || timing.requireCurrent || ![">=", "<="].includes(tokens[1]) || !hasPriceGeometry(item)) return [];
+    return [{ item, operator: tokens[1], value: Number(tokens[2]) }];
+  });
+  const lower = bounds.filter(bound => bound.operator === ">="), upper = bounds.filter(bound => bound.operator === "<=");
+  if (lower.length !== 1 || upper.length !== 1) return items;
+  const a = lower[0], b = upper[0];
+  const firstMark = a.item.overlay?.marks[0], secondMark = b.item.overlay?.marks[0];
+  if (!Number.isFinite(a.value) || !Number.isFinite(b.value) || a.value > b.value
+    || a.item.selectedDate !== b.item.selectedDate || !firstMark || !secondMark
+    || firstMark.date !== secondMark.date || firstMark.price !== secondMark.price
+    || firstMark.price < a.value || firstMark.price > b.value) return items;
+  const label = `현재가 ${a.value.toLocaleString("ko-KR")}~${b.value.toLocaleString("ko-KR")}원`;
+  const id = `price-range:${a.item.id}|${b.item.id}`;
+  const explanation = `${displayPatternDate(firstMark.date)} · 종가 ${firstMark.price.toLocaleString("ko-KR")}원 · 범위 충족`;
+  const grouped: SearchChartEvidence = { ...a.item, id, label, matchedDates: undefined,
+    representedLabels: [a.item.label, b.item.label],
+    explanation, compactSummary: explanation,
+    observations: undefined,
+    details: `${a.item.label}\n${b.item.label}`,
+    overlay: { ...a.item.overlay!, id, label, legendLabel: label } };
+  const first = Math.min(items.indexOf(a.item), items.indexOf(b.item));
+  return items.flatMap((item, index) => index === first ? [grouped] : item === a.item || item === b.item ? [] : [item]);
+}
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const positive = (value: unknown): value is number => number(value) && value > 0;
 const price = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
@@ -98,9 +127,10 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       if (!positive(upper) || !positive(lower)) return null;
       const width = parameters.family === "boxWidth";
       actual = width ? (upper - lower) / lower * 100 : (upper - close) / upper * 100;
-      explanation = `박스 상단 ${price(upper)}원 · 하단 ${price(lower)}원 · ${NUMERIC_FIELD_CONFIG[field as NumericField].label} ${pct(actual)} (${width ? "하단" : "상단"} 기준)`;
-      paths = [upper, ...(width ? [lower] : [])].map((level) => ({ boundary: true, color: "#a16207", endLabel: level === upper ? "박스 상단" : "박스 하단", points: [point(candles[Math.max(0, candles.length - parameters.period)], level, ""), current(level, "")] }));
-      measurements = [{ from: current(width ? lower : close, ""), to: current(upper, ""), label: width ? `박스 상·하단 폭 ${pct(actual)}` : `현재가: 상단보다 ${pct(Math.abs(actual))} ${actual < 0 ? "위" : "아래"}`, color: "#a16207" }];
+      const boxLabel = `${parameters.period}일 박스`;
+      explanation = `${boxLabel} 상단 ${price(upper)}원 · 하단 ${price(lower)}원 · ${NUMERIC_FIELD_CONFIG[field as NumericField].label} ${pct(actual)} (${width ? "하단" : "상단"} 기준)`;
+      paths = [upper, ...(width ? [lower] : [])].map((level) => ({ boundary: true, color: "#a16207", endLabel: `${boxLabel} ${level === upper ? "상단" : "하단"}`, points: [point(candles[Math.max(0, candles.length - parameters.period)], level, ""), current(level, "")] }));
+      measurements = [{ from: current(width ? lower : close, ""), to: current(upper, ""), label: width ? `${boxLabel} 폭 ${pct(actual)}` : `현재가: ${boxLabel} 상단보다 ${pct(Math.abs(actual))} ${actual < 0 ? "위" : "아래"}`, color: "#a16207" }];
     } else if (parameters.family === "range") {
       const period = parameters.period, bars = candles.slice(-period);
       if (bars.length < period || bars.some((bar) => !positive(bar.close))) return null;
