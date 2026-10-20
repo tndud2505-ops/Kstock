@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## October20 — engine verification; public recovery in progress
+
+Both short-term strategies are enabled; live cycles advance without sync/price
+errors or BUY fences. Today's no-trade result is consistent with existing gates.
+Long-term scheduling is active and its20-session cadence correctly retains the
+prior plan. This does not imply continuous long-term intraday exit protection;
+see October20 history for the existing sell-evidence limitation.
+Morning trading data is fresh, but public export exceeded its3-hour bound after
+generating the manifest. Public-only changes remove repeated ATR-prefix work
+and a regenerated-timestamp checkpoint mismatch. Targeted tests and real-data
+output parity passed; source promotion/publication is not yet confirmed.
+Evidence is under `KIWOM_Data/operational-recovery/2026-10-20/engine-health`.
+
 ## October19 — runtime repairs deployed and engines restored
 
 The user approved fixing chart metadata lookup, Korean partial-fill counting,
