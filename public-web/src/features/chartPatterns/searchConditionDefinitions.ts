@@ -1,7 +1,9 @@
 import { CHART_SCORE_HELP, TREND_SCORE_HELP, TOTAL_SCORE_HELP, LEAD_LAG_SCORE_HELP, QUALITY_SCORE_HELP } from "@shared/utils/publicChartScoreHelp";
 import { formatNumber } from "@shared/utils/formatters";
+import { RSI_HELP } from "@shared/components/chartIndicators";
 
 export type NumericField =
+  | "rsi14"
   | `gap${number}` | `pullback${number}` | `rebound${number}` | `slope${number}`
   | `ma${number}_change_${number}` | `ma${number}_ma${number}_gap_pct`
   | `box${number}_distance` | `box${number}_width` | `range${number}` | `volume${number}_${number}`
@@ -38,7 +40,7 @@ export type RuleOperator = ">=" | ">" | "<=" | "<" | "between";
 export type NumericFieldOption = {
   value: NumericField;
   label: string;
-  unit: "점" | "%" | "%/일" | "배" | "원";
+  unit: "점" | "%" | "%/일" | "배" | "원" | "";
   defaultOperator: RuleOperator;
   defaultValue: number;
   inputStep: number;
@@ -201,6 +203,8 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
 ];
 
 export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
+  { value: "rsi14", label: "RSI(14) · 상승·하락 강도", unit: "", defaultOperator: "<",
+    defaultValue: 30, inputStep: 0.1, detail: RSI_HELP },
   {
     value: "vol_ratio",
     label: "5일·20일 평균 거래량 비율",
@@ -293,8 +297,9 @@ export const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
 export const MA_PERIODS = [5, 20, 60, 120] as const;
 export const RECENT_PERIODS = [3, 5, 10, 20] as const;
 export const HISTORICAL_PRICE_HELP = "최근 기간은 최신 일봉을 포함합니다. 과거 검색의 현재가는 검사하는 해당 거래일의 종가입니다. 여러 조건은 서로 다른 날짜에 충족해도 포함됩니다.";
-export type MetricFamily = "price" | "gap" | "extreme" | "boxDistance" | "spread" | "maChange" | "regression" | "volume" | "atr" | "boxWidth" | "range";
+export type MetricFamily = "price" | "gap" | "extreme" | "boxDistance" | "spread" | "maChange" | "regression" | "volume" | "atr" | "boxWidth" | "range" | "rsi";
 export const METRIC_FAMILIES: Array<{ value: MetricFamily; label: string; group: string; defaultField: NumericField }> = [
+  { value: "rsi", label: "RSI(14) · 상승·하락 강도", group: "추세·변화", defaultField: "rsi14" },
   { value: "price", label: "현재가", group: "가격·위치", defaultField: "current_price" },
   { value: "gap", label: "현재가와 이평선 거리", group: "가격·위치", defaultField: "gap20" },
   { value: "extreme", label: "고점·저점 대비 현재 위치", group: "가격·위치", defaultField: "pullback20" },
@@ -314,12 +319,13 @@ export function metricParameters(field: NumericField): { family: MetricFamily; p
     : field === "box_width_pct" || /^box\d+_width/.test(field) ? "boxWidth"
     : field.includes("_gap_pct") ? "spread" : /_(slope|change_)/.test(field) ? "maChange"
     : field.startsWith("slope") ? "regression" : field === "vol_ratio" || field.startsWith("volume") ? "volume"
-    : field.startsWith("range") || field.startsWith("recent_large_drop") ? "range" : field === "atr" ? "atr" : "price";
+    : field.startsWith("range") || field.startsWith("recent_large_drop") ? "range" : field === "atr" ? "atr" : field === "rsi14" ? "rsi" : "price";
   return { family, period: numbers[0] ?? (family.startsWith("box") ? 40 : family === "volume" ? 5 : 20), second: numbers[1] ?? (family === "volume" ? 20 : 60), lag: numbers[1] ?? 1, extreme: field.startsWith("rebound") ? "rebound" : "pullback" };
 }
 export function metricField(p: ReturnType<typeof metricParameters>): NumericField {
   const { family, period: n, second: b, lag, extreme } = p;
   switch (family) {
+    case "rsi": return "rsi14";
     case "price": return "current_price";
     case "gap": return `gap${n}`;
     case "extreme": return `${extreme}${n}`;

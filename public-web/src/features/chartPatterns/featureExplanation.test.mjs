@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildSync } from "esbuild";
+import { fileURLToPath } from "node:url";
+const load = async path => {
+  const result = buildSync({ entryPoints: [fileURLToPath(new URL(path, import.meta.url))], bundle: true, write: false, platform: "node", format: "esm" });
+  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
+};
+const { evidenceLifecycle } = await load("./evidenceLifecycle.ts");
+const { comparisonAnalysis, evidenceState } = await load("./comparisonPresentation.ts");
+const { patternEvidence, observedPatternOverlay } = await load("./patternOverlay.ts");
+const { rsiSearchColumn } = await load("../../../../ui-shared/components/rsiSearchHistory.ts");
+const { evaluateHistory, numericRuleToken } = await load("./searchRuleHistory.ts");
+const { buildSearchChartEvidence } = await load("./searchChartEvidence.ts");
+const { DEFAULT_PATTERN_OPTIONS } = await load("./classicPatterns.ts");
+const { metricParameters, metricField } = await load("./searchConditionDefinitions.ts");
+const { evaluateEventHistory, parseEventRule, eventRuleToken } = await load("./searchEvents.ts");
+const w = {
+  id: "w", kind: "double_bottom", label: "쌍바닥 W", bucket: "pattern", direction: 1,
+  phase: "forming", knownAt: "20260928", signalDate: "20260928", breakoutDate: null,
+  raw: {}, components: {}, selected: false, contribution: 5.2, quality: .56, freshness: .46,
+  stagePoints: 20, volumeBonus: 0, volumeRatio: null, score: 55.2,
+  breakoutLevel: null, failureLevel: null, target: null,
+  geometry: {
+    points: [{ date: "20260821", price: 9770, label: "1차 바닥" }, { date: "20260902", price: 10500, label: "목선" }, { date: "20260921", price: 9890, label: "2차 바닥" }],
+    trace: [], breakout: null,
+    guides: [{ label: "저항선", from: { date: "20260821", price: 10500 }, to: { date: "20261019", price: 10500 } },
+      { label: "지지선", from: { date: "20260821", price: 9770 }, to: { date: "20261019", price: 9770 } }],
+  },
+};
+test("forming W explains second-bottom failure, recognition, no breakout and excluded score", () => {
+  const original = JSON.stringify(w);
+  const comparison = { status: "ok", asOf: "20261019", evidence: [w] };
+  const match = comparisonAnalysis(comparison).matches[0];
+  const text = patternEvidence(match).observations.map(r => `${r.label}: ${r.value}`).join("\n");
+  assert.match(text, /후보 실패 조건: 종가 9,890원 미만/);
+  assert.match(text, /돌파 확인 조건: 종가 10,500원 초과/);
+  assert.match(text, /현재 점수 반영: 제외/);
+  assert.doesNotMatch(text, /종가 돌파 확인:/);
+  assert.doesNotMatch(patternEvidence(match).summary, /09.28.*확인/);
+  assert.match(observedPatternOverlay(match).paths.map(p => p.endLabel).join(" "), /외곽선 9,770원/);
+  assert.equal(JSON.stringify(w), original);
+});
+test("neutral families do not invent prebreak failure; descending confirmed triangles use actual direction", () => {
+  for (const kind of ["symmetrical_triangle", "range"]) {
+    const rows = evidenceLifecycle({ ...w, kind, direction: 0, geometry: { ...w.geometry, points: [] } }, "20261019");
+    assert.ok(!rows.some(r => r.label.includes("실패")));
+  }
+  const rows = evidenceLifecycle({ ...w, kind: "symmetrical_triangle", direction: 1, phase: "confirmed", breakoutDate: "20261013", failureLevel: 9890 }, "20261019");
+  assert.match(rows.find(r => r.label === "구조 실패 조건").value, /9,890원 미만/);
+});
+test("ended and zero-contribution evidence do not claim a stronger substitute", () => {
+  for (const [phase, contribution] of [["failed", 0], ["forming", 0]]) {
+    assert.doesNotMatch(evidenceLifecycle({ ...w, phase, contribution }, "20261019").slice(-1)[0].value, /더 강한/);
+  }
+});
+test("wrong first break and pre-recognition crossing are not labelled pattern confirmation", () => {
+  const wrong = evidenceLifecycle({ ...w, kind: "bull_pennant", phase: "failed", direction: -1,
+    breakoutDate: "20261001", failureLevel: 10500, target: 9500 }, "20261019");
+  assert.ok(wrong.some(row => row.label === "종료 사유"));
+  assert.ok(!wrong.some(row => ["종가 돌파 확인", "구조 실패 조건", "구조상 목표"].includes(row.label)));
+  const early = evidenceLifecycle({ ...w, breakoutDate: "20260925", phase: "reached", target: 11000 }, "20261019");
+  assert.ok(early.some(row => row.label === "인식 전 경계 통과"));
+  assert.match(evidenceState({ ...w, breakoutDate: "20260925", phase: "confirmed" }), /돌파 후 인식/);
+  const expired = evidenceLifecycle({ ...w, phase: "expired" }, "20261019");
+  assert.match(expired.find(row => row.label === "만료 기준").value, /인식일·돌파일 중 늦은 날부터 20거래일/);
+});
+const chartFor = closes => ({ candles: closes.map((close, i) => ({ date: `202609${String(i + 1).padStart(2, "0")}`, close })) });
+test("exported RSI uses chart Wilder seed and completed-day/null semantics", () => {
+  const closes = [44.34,44.09,44.15,43.61,44.33,44.83,45.10,45.42,45.84,46.08,45.89,46.03,45.61,46.28,46.28,46.00];
+  const chart = chartFor(closes), dates = chart.candles.map(b => b.date);
+  const column = rsiSearchColumn(chart, dates, "20260916");
+  assert.equal(column[13], null); assert.equal(column[14], 70.46); assert.equal(column[15], 66.25);
+  assert.equal(rsiSearchColumn(chart, dates, "20260915")[15], null);
+  assert.ok(rsiSearchColumn(chart, dates, null).every(v => v === null));
+  for (const [values, expected] of [[Array(16).fill(50), 50], [Array.from({length:16},(_,i)=>100+i),100], [Array.from({length:16},(_,i)=>100-i),0]]) {
+    const c = chartFor(values);
+    assert.equal(rsiSearchColumn(c,c.candles.map(b=>b.date),"20260916")[15],expected);
+  }
+  const gap = chartFor([...closes, null, ...closes]);
+  assert.ok(rsiSearchColumn(gap, gap.candles.map(b=>b.date), "20261031").slice(16,31).every(v=>v===null));
+});
+test("RSI threshold search carries dated values and help without using the price axis", () => {
+  const chart = chartFor([100, 101, 99]);
+  const history = { dates: chart.candles.map(b=>b.date), columns: { rsi14: [29, 45, 55] } };
+  const rule = { field:"rsi14",operator:"<",value:30,recentDays:3,version:2 };
+  assert.equal(evaluateHistory(history,rule).included,true);
+  assert.equal(evaluateHistory(history,{...rule,requireCurrent:true}).included,false);
+  assert.equal(evaluateHistory({...history,columns:{rsi14:[null,null,null]}},rule).included,false);
+  assert.equal(metricField(metricParameters("rsi14")),"rsi14");
+  const params = new URLSearchParams(); params.append("rule", numericRuleToken(rule));
+  const item = buildSearchChartEvidence(chart, { source: {} }, { status:"ok", asOf:"20260903", matches:[] }, DEFAULT_PATTERN_OPTIONS, params, { history }).items[0];
+  assert.equal(item.selectedDate, "20260901");
+  assert.equal(item.observations[0].value, "29");
+  assert.match(item.help, /상승폭과 하락폭/);
+  assert.equal(item.overlay.paths.length, 0);
+  assert.equal(item.overlay.marks.length, 0);
+  assert.notEqual(item.group, "scores");
+  assert.equal(evaluateHistory({ dates:history.dates, columns:{} },rule).included,false);
+  const event = { kind:"numeric", field:"rsi14", operator:">=", value:30, transition:"enter", window:3 };
+  assert.equal(parseEventRule(eventRuleToken(event)).field,"rsi14");
+  assert.equal(evaluateEventHistory(history,event).matches[0].date,"20260902");
+});

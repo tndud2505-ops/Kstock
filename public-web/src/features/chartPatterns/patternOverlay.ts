@@ -2,6 +2,7 @@ import type { StockChartOverlay } from "@shared/components/StockPriceChart";
 import type { PublicStockChart } from "@shared/types/publicStocks";
 import { PATTERN_LABELS, displayPatternDate, candleDateKey, isStructureKind, patternStageLabel, patternColor, type PatternMatch } from "./patternPresentation";
 import { oppositeBreakoutFailure } from "./comparisonPresentation";
+import { evidenceLifecycle } from "./evidenceLifecycle";
 
 /** Explain the saved anchors; this does not detect or change a search match. */
 export function patternEvidence(match: PatternMatch, chart: PublicStockChart | null | undefined) {
@@ -22,7 +23,7 @@ export function patternEvidence(match: PatternMatch, chart: PublicStockChart | n
   ] : match.points.map(point => ({ label: inputLabel(point.label), value: value(point) }));
   if (match.breakout) observations.push({ label: match.direction === "up" ? "상방 통과 종가" : "하방 통과 종가", value: value(match.breakout) });
   const termination = oppositeBreakoutFailure({ kind: match.kind, phase: match.stage, direction: match.direction === "up" ? 1 : match.direction === "down" ? -1 : 0 });
-  if (termination) observations.push({ label: "종료 사유", value: termination });
+  if (termination && !match.comparisonEvidence) observations.push({ label: "종료 사유", value: termination });
   let summary = `${patternStageLabel(match)} · ${displayPatternDate(match.eventDate)} 확인`;
   let compactSummary = summary;
   if (match.kind === "resistance" || match.kind === "support") {
@@ -47,6 +48,11 @@ export function patternEvidence(match: PatternMatch, chart: PublicStockChart | n
   } else if ((match.kind === "uptrend" || match.kind === "downtrend") && highs.length && lows.length) {
     summary = `고가 ${highs.map(point => price(point.price)).join(" → ")} · 저가 ${lows.map(point => price(point.price)).join(" → ")}`;
     compactSummary = `고가 ${highs.length}개·저가 ${lows.length}개 연속 ${match.kind === "uptrend" ? "상승" : "하락"}`;
+  }
+  if (match.comparisonEvidence) {
+    observations.unshift(...evidenceLifecycle(match.comparisonEvidence, match.asOf));
+    summary = `${patternStageLabel(match)} · ${displayPatternDate(match.asOf)} 기준`;
+    compactSummary = summary;
   }
   return { summary, compactSummary, observations };
 }
@@ -74,7 +80,9 @@ export function observedPatternOverlay(match: PatternMatch | null, chart?: Publi
         const levelRole = match.kind === "support" ? "지지" : "저항";
         const levelCaption = match.comparisonState?.includes("전환 후보") ? `${levelRole} 전환 후보`
           : match.comparisonState?.includes("전환") ? `${levelRole} 전환 확인` : `${levelRole}대`;
-        const role = match.kind === "support" || match.kind === "resistance" ? levelCaption
+        const reversalOuter = match.comparisonEvidence && ((match.kind === "double_bottom" && guide.label === "지지선") || (match.kind === "double_top" && guide.label === "저항선"));
+        const role = reversalOuter ? `${match.kind === "double_bottom" ? "W 저점" : "M 고점"} 외곽선`
+          : match.kind === "support" || match.kind === "resistance" ? levelCaption
           : `${match.kind === "double_bottom" ? "W" : match.kind === "double_top" ? "M" : PATTERN_LABELS[match.kind]} ${guide.label}`;
         // Caption saved horizontal levels once; the chart places labels with leaders.
         const endLabel = guide.from.price === guide.to.price

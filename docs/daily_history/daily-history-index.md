@@ -1,6 +1,8 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-17
+Last updated: 2026-10-21
+
+- [2026-10-21 — chart lifecycle explanations and RSI search](2026-10-21.md): Common state/score explanations, dated RSI search and chart readouts, contextual help and reusable feature-delivery checks.
 
 - [2026-10-17 — AdFit laptop placement and reporting verification](2026-10-17.md): Right rail from1024px, confirmed report metrics and mobile-report evidence limits.
 - [2026-10-16 — market-open runtime and public publisher recovery](2026-10-16.md): Separate engine observations and sealed publication/browser timeout recovery.

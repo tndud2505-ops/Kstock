@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KSTOCK 차트와 RSI 읽는 방법</title>
+<style>
+body{margin:0;background:#f8fafc;color:#172536;font:17px/1.75 system-ui,sans-serif}
+main{max-width:850px;margin:auto;padding:48px 24px}h1{font-size:32px;line-height:1.35}h2{margin-top:40px;font-size:23px}
+small{color:#526277}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:12px 8px;border-bottom:1px solid #cbd5e1}
+th{font-size:15px}th:first-child,td:first-child{width:27%;word-break:keep-all}h1,h2{word-break:keep-all}strong{font-weight:650}a{color:#175cb5}code{font-size:.9em}details{margin-top:24px;border-top:1px solid #cbd5e1;padding-top:14px}summary{cursor:pointer;font-weight:650}
+@media(max-width:600px){main{padding:24px 16px}h1{font-size:26px}body{font-size:15px}th,td{padding:8px 4px}}
+</style>
+<main>
+<small>KSTOCK 사용 안내 · 2026-10-21 · 기능 변경 설명</small>
+<h1>모양이 보이는 것과<br>돌파가 확인된 것은 다릅니다.</h1>
+<p>차트분석에서 먼저 <strong>후보·돌파 확인·종료</strong> 상태를 읽으세요. 후보 인식일은 모양을 알아볼 수 있게 된 날입니다. 돌파 확인일은 종가가 해당 경계를 실제로 통과한 날입니다.</p>
+<table><thead><tr><th>화면에서 볼 것</th><th>읽는 방법</th></tr></thead><tbody>
+<tr><td>후보 · 돌파 전</td><td>모양의 조건은 관측했지만 종가 돌파는 아직 확인되지 않았습니다.</td></tr>
+<tr><td>실패 조건</td><td>모양마다 다릅니다. W는 두 번째 바닥, 머리어깨는 오른쪽 어깨, 추세는 마지막 반대 극점 등이 기준입니다.</td></tr>
+<tr><td>돌파선 회귀</td><td>종가가 돌파선으로 돌아왔지만 구조 실패 조건은 아직 충족하지 않은 상태입니다.</td></tr>
+<tr><td>현재 점수 반영</td><td>그림을 켰는지와 관계없이 실제 선택된 근거만 표시합니다. 후보도 기존 점수 규칙상 반영될 수 있으며, 같은 방향의 더 강한 근거가 있으면 제외됩니다.</td></tr>
+<tr><td>실패·목표 도달·만료</td><td>그 사건의 점수 기여가 종료됩니다. 구조상 목표는 수익이나 도달을 보장하지 않습니다.</td></tr>
+</tbody></table>
+<p><strong>환인제약의 10월 19일 자료 예:</strong> W의 외곽 저점은 9,770원이지만 후보 실패 기준은 두 번째 바닥인 9,890원입니다. 돌파 조건은 종가 10,500원 초과입니다. 이 사례의 W는 다른 상승 근거보다 약해 실제 점수에는 추가 반영되지 않았습니다. 이 숫자는 당시 자료의 예시입니다.</p>
+<h2>RSI는 최근 상승·하락의 강도입니다.</h2>
+<p>검색에서 <strong>RSI(14)</strong>를 선택하면 0~100 범위의 값으로 종목을 찾습니다. 예를 들어 ‘30 미만’은 낮은 RSI 구간을, ‘30~70 사이’는 그 범위에 있는 종목을 찾습니다. 사건 검색에서는 해당 구간에 진입하거나 벗어난 날짜도 찾을 수 있습니다.</p>
+<p>상세차트 아래 RSI 선과 함께 날짜·값·참고 구간을 읽으세요. 과거에 검색 조건을 충족한 날짜를 선택하면 차트도 그 날짜를 가리킵니다. ‘최근 공개 RSI’는 최신 공개 자료의 값이므로 저장된 검색 당시 값과 날짜가 다를 수 있습니다.</p>
+<p>30 미만과 70 초과는 과매도·과매수 <strong>참고 구간</strong>입니다. 강한 추세에서는 오래 머물 수 있어 매수·매도 신호로 단정하지 않습니다. RSI 추가로 추천 점수나 자동매매 규칙이 바뀌지는 않습니다.</p>
+<details><summary>값이 없거나 다른 화면과 다르게 보일 때</summary>
+<p>RSI(14)의 첫 값에는 15개 종가가 필요합니다. 부족하거나 누락된 자료는 0으로 채우지 않습니다. 검색은 14일로 고정되지만 차트의 기간은 조절할 수 있으므로 기간과 날짜부터 비교하세요. 최신 공개 데이터와 저장한 검색의 기준일도 확인하세요.</p>
+</details>
+<h2>새 기능의 도움말은 어디에 놓나요?</h2>
+<p>조건을 정할 때 필요한 설명은 입력 옆, 수치를 읽을 때 필요한 설명은 해당 차트 옆에 둡니다. 종목이 검색된 이유는 검색결과 행에, 모양의 단계·실패 조건·점수 반영은 차트분석 행에 둡니다. 개념 그림은 접을 수 있는 설명 안에 넣고 현재 종목의 실제 진행 상태와 구별합니다.</p>
+<p>새 기능은 같은 날짜·수치로 검색에서 상세차트까지 연결되는지, 자료 부족을 오해 없이 표시하는지, 모바일에서도 도움말을 열고 닫을 수 있는지 기존 사이트 하네스로 확인합니다.</p>
+</main></html>
