@@ -1754,8 +1754,11 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 "public_web_build",
                 "public_bundle_quality",
                 "public_release_receipt_dist_verify",
+                "public_dist_quarantine",
+                "public_dist_seal",
                 "public_smoke",
                 "public_deploy",
+                "public_deploy_verification",
             ):
                 with self.subTest(failed_stage=failed_stage):
                     status = json.loads(json.dumps(baseline_status))
@@ -1975,19 +1978,25 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             status.update(ok=False, status="running", current_stage="public_web_build")
             status.pop("finished_at")
             status["stages"]["longterm_research"]["finished_at"] = (now - timedelta(minutes=2)).isoformat()
-            path.write_text(json.dumps(status), encoding="utf-8")
-            ready, reason, selected = scheduler_module._trading_data_success(
-                path, root / "cache" / "latest_scan.json", now=now, max_age_minutes=240
-            )
-            self.assertTrue(ready, reason)
-            self.assertEqual(selected["status"], "running")
-            self.assertNotIn("finished_at", selected)
-            self.assertFalse(scheduler_module._pipeline_success(
-                path, root / "cache" / "latest_scan.json", now=now, max_age_minutes=240
-            )[0])
+            for public_stage in (
+                "public_web_build", "public_dist_quarantine", "public_dist_seal",
+                "public_deploy_verification",
+            ):
+                with self.subTest(public_stage=public_stage):
+                    status["current_stage"] = public_stage
+                    path.write_text(json.dumps(status), encoding="utf-8")
+                    ready, reason, selected = scheduler_module._trading_data_success(
+                        path, root / "cache" / "latest_scan.json", now=now, max_age_minutes=240
+                    )
+                    self.assertTrue(ready, reason)
+                    self.assertEqual(selected["status"], "running")
+                    self.assertNotIn("finished_at", selected)
+                    self.assertFalse(scheduler_module._pipeline_success(
+                        path, root / "cache" / "latest_scan.json", now=now, max_age_minutes=240
+                    )[0])
             for stage, finish, exit_code in (
                 ("rest_anomaly_core", now.isoformat(), 0),
-                ("public_web_build", None, 0),
+                ("public_dist_seal", None, 0),
                 ("public_web_build", (now + timedelta(minutes=5)).isoformat(), 0),
                 ("public_web_build", (now - timedelta(days=1)).isoformat(), 0),
                 ("public_web_build", now.isoformat(), 1),

@@ -20,6 +20,13 @@ implementation belongs in
 
 ## Canonical Trading Clock
 
+October20 local implementation: the existing long-term close event reviews
+state-confirmed SELL every session while BUY retains the rebalance cadence.
+The next-session owner executes both through the existing account/order guards.
+Price confirmation, one-time trim targets, evidence limits and activation status
+are in [the strategy catalog](strategy-catalog.md#october20-industry-state-exit-implementation--not-yet-deployed).
+No new timer or intraday long-term price monitor is added.
+
 | KST | Event | Order meaning |
 |---|---|---|
 | 08:20 | Runtime parameter profile | Automatically prepares or reuses the dated short/long runtime profile, activates it while stopped or stages it for the next cycle while running; missing/stale/corrupt/non-promotable input becomes the complete checked-in fallback. No manual parameter approval and no order authority |

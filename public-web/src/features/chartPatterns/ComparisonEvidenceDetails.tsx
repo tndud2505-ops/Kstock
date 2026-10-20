@@ -1,6 +1,7 @@
 import type { ChartComparison, ComparisonEvidence } from "@shared/types/chartComparison";
 import { comparisonSummary, evidenceReason, evidenceState, evidenceContributionSteps, evidenceTiming, trendContributionSteps, levelRoleHistory, oppositeBreakoutFailure } from "./comparisonPresentation";
 import { displayPatternDate } from "./patternPresentation";
+import { evidenceLifecycle } from "./evidenceLifecycle";
 const num = (n: number | null) => n === null ? "—" : n.toFixed(1);
 const componentLabels: Record<string, string> = {
   similarity: "두 극점 유사성", timeBalance: "좌우 기간 균형", priorEfficiency: "선행 움직임 일관성",
@@ -20,14 +21,13 @@ export function ComparisonEvidenceDetails({ comparison }: { comparison?: ChartCo
     const steps = e.bucket === "pattern" ? evidenceContributionSteps(e) : trendContributionSteps(e);
     return <div className="comparison-evidence-row" key={e.id}>
       <strong>{e.label} · {evidenceState(e)}</strong>
-      {steps.length ? <dl className="comparison-contribution-steps">
-        {steps.map(row => <div key={row.label}>
-          <dt>{row.label === "현재 기여" && e.selected ? "현재 반영" : row.label}</dt><dd>{row.value}</dd>
-        </div>)}
-      </dl> : <span>{evidenceReason(e)}</span>}
-      {!e.selected && !!e.contribution && <span>추가 반영 없음 · 같은 방향의 더 강한 근거를 반영했습니다.</span>}
+      <dl className="comparison-contribution-steps">{evidenceLifecycle(e, comparison.asOf ?? "").map(row =>
+        <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
       <details className="comparison-evidence-calculation">
         <summary>계산 기준·관측일</summary>
+        {steps.length ? <dl className="comparison-contribution-steps">
+          {steps.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
+        </dl> : <p>{evidenceReason(e)}</p>}
         {e.bucket === "pattern" && <>
           <p>시간 감소 전 기여 = 방향 × 구조 적합도 × (단계 배점 + 거래량 보강). 최초 돌파 당시 점수가 아니라 현재 단계에서 시간 감소만 제외한 값입니다.</p>
           <p>{Object.entries(e.components).map(([key, value]) => `${componentLabels[key] ?? key} ${num(value * 100)}%`).join(" · ")}</p>

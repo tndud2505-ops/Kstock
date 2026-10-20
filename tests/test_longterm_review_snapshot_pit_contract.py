@@ -427,7 +427,7 @@ def test_engine_last_rebalance_session_derives_zero_without_treating_none_as_zer
     )
 
 
-def test_held_candidate_preserves_position_and_engine_price_trigger_context(
+def test_held_candidate_uses_current_price_confirmation_over_old_plan_flag(
     tmp_path: Path,
 ) -> None:
     service, board = _build_board(tmp_path)
@@ -465,7 +465,7 @@ def test_held_candidate_preserves_position_and_engine_price_trigger_context(
     candidate = entry["candidates"][0]
     assert candidate["held"] is True
     assert candidate["holding_sessions"] == 12
-    assert candidate["price_exit_confirmed"] is True
+    assert candidate["price_exit_confirmed"] is False
     assert candidate["price_trim_confirmed"] is False
     assert candidate["rebalance_due"] is True
     assert candidate["sessions_since_rebalance"] == 20

@@ -15,6 +15,29 @@ from shared.analysis.chart_setups import evaluate_chart_setups
 from scripts.public_search_history import build_search_history
 
 
+def test_dated_atr_matches_every_canonical_prefix():
+    import math
+    import pandas as pd
+    from scripts.public_search_history import _dated_atr
+    from shared.analysis.price_features import _wilder_atr_pct
+
+    rng = random.Random(20420)
+    rows = [{"date": str(day.date()).replace("-", ""),
+             "high": 105 + rng.random() * 20, "low": 85 + rng.random() * 10,
+             "close": 100 + rng.random() * 10}
+            for day in pd.bdate_range("2025-01-01", periods=160)]
+    rows[17]["high"] = None
+    rows[34]["low"] *= -1
+    rows[48]["close"] = 0
+    rows[49]["high"] = None
+    full = pd.DataFrame(rows)
+    actual = _dated_atr(full)
+    for end in range(1, len(full) + 1):
+        expected = _wilder_atr_pct(full.iloc[:end])
+        observed = actual[full.iloc[end - 1]["date"]]
+        assert math.isnan(observed) if math.isnan(expected) else observed == expected
+
+
 def test_search_history_uses_dated_prefixes_and_canonical_atr(tmp_path):
     import pandas as pd
     from shared.analysis.price_features import compute_feature_bundle

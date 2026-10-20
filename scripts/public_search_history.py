@@ -4,8 +4,35 @@ from __future__ import annotations
 import math
 from pathlib import Path
 import pandas as pd
-from shared.analysis.price_features import ATR_DEFINITION, compute_box_levels, _linreg_slope_pct, _wilder_atr_pct
+from shared.analysis.price_features import ATR_DEFINITION, compute_box_levels, _linreg_slope_pct
 from scripts.market_data_lifecycle import assess_daily_frame
+
+
+def _dated_atr(full: pd.DataFrame) -> dict[str, float]:
+    """Advance the canonical Wilder recurrence once, instead of replaying 22 prefixes.
+
+    The caller supplies the sorted, unique canonical cache. Match the scalar
+    helper's abs/dropna, first-14 seed and arithmetic before public rounding.
+    """
+    bars = full[["high", "low", "close"]].apply(pd.to_numeric, errors="coerce").abs().dropna()
+    previous = bars["close"].shift(1)
+    ranges = pd.concat([bars["high"] - bars["low"],
+                        (bars["high"] - previous).abs(),
+                        (bars["low"] - previous).abs()], axis=1).max(axis=1)
+    observations = {}
+    atr = float(ranges.iloc[:14].mean())
+    for offset in range(13, len(bars)):
+        if offset > 13:
+            atr = (13 * atr + float(ranges.iloc[offset])) / 14
+        index = bars.index[offset]
+        close = float(bars["close"].iloc[offset])
+        observations[index] = atr / close * 100.0 if close > 0 else float("nan")
+    result = {}
+    latest = float("nan")
+    for index, day in full["date"].items():
+        latest = observations.get(index, latest)
+        result[str(day)] = latest
+    return result
 
 
 def build_search_history(chart: dict, source: dict, *, daily_cache: Path | None = None, scanner_date: str | None = None) -> dict:
@@ -54,6 +81,7 @@ def build_search_history(chart: dict, source: dict, *, daily_cache: Path | None 
     close = df["close"].where(df["close"] > 0)
     ma = {n: close.rolling(n, min_periods=n).mean() for n in (5, 20, 60, 120)}
     volumes = {n: df["volume"].where(df["volume"] >= 0).rolling(n, min_periods=n).mean() for n in (5, 20, 60)}
+    atr_by_date = _dated_atr(full.reset_index(drop=True)) if full is not None else {}
     dates, rows = [], []
     def clean(v, key):
         digits = 4 if key == "atr" or key.startswith("slope") or "_slope" in key or "_change_" in key else 3 if key == "vol_ratio" or key.startswith("volume") else 6 if "_gap_pct" in key else 2
@@ -93,7 +121,7 @@ def build_search_history(chart: dict, source: dict, *, daily_cache: Path | None 
         for a, b in ((5, 20), (5, 60), (20, 60)):
             va, vb = volumes[a].iloc[i], volumes[b].iloc[i]
             r["vol_ratio" if (a, b) == (5, 20) else f"volume{a}_{b}"] = va/vb if pd.notna(va) and pd.notna(vb) and vb > 0 else None
-        r["atr"] = _wilder_atr_pct(full[full["date"] <= day]) if full is not None else None
+        r["atr"] = atr_by_date.get(day)
         aligned = source.get("current_price") == cur and all(source.get(f"ma{n}") is None or source.get(f"ma{n}") == r[f"ma{n}"] for n in (5, 20, 60, 120))
         if i == len(df)-1 and aligned:
             # Preserve existing latest scanner values/rounding, including canonical ATR.

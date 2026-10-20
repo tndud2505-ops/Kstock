@@ -1662,6 +1662,42 @@ def test_python_export_reuses_only_exact_failed_stock_checkpoint(tmp_path: Path)
     ) is None
 
 
+def test_checkpoint_reuses_old_receipt_without_ignoring_input_changes(tmp_path: Path) -> None:
+    from scripts import export_public_pages_static_snapshots as module
+    import copy
+
+    old = tmp_path / ".data-staging-old"
+    current = tmp_path / ".data-staging-current"
+    current.mkdir()
+    scan = {"snapshot": {"scanned_at": "2026-10-20T07:00:00+09:00",
+                          "score_profile_applied_at": "first", "score_profile_id": "profile"},
+            "rows": [{"code": "005930", "total_score": 51}]}
+    _write_json(old / "scan-snapshot.json", scan)
+    _write_json(old / "longterm-summary.json", {"research_updated_at": "same"})
+    _write_json(old / "stocks/005930.json", {"code": "005930"})
+    inputs = dict(longterm_summary_path=old / "longterm-summary.json", chart_period=120)
+    legacy = module._stock_export_checkpoint_fingerprint(scan=scan, **inputs, legacy_application_time=True)
+    _write_json(old / module._STOCK_EXPORT_CHECKPOINT_NAME,
+                {"version": module._STOCK_EXPORT_CHECKPOINT_VERSION, "fingerprint": legacy})
+    resumed = copy.deepcopy(scan)
+    resumed["snapshot"]["score_profile_applied_at"] = "second"
+    identity = module._stock_export_checkpoint_fingerprint(scan=resumed, **inputs)
+    load = lambda fingerprint: module._load_matching_stock_checkpoint(
+        public_root=tmp_path, current_staging=current, fingerprint=fingerprint, chart_period=120)
+    assert load(identity) == old
+    assert scan["snapshot"]["score_profile_applied_at"] == "first"
+    for section, key, value in [("snapshot", "scanned_at", "next-session"),
+                                ("snapshot", "score_profile_id", "changed")]:
+        changed = copy.deepcopy(resumed)
+        changed[section][key] = value
+        assert load(module._stock_export_checkpoint_fingerprint(scan=changed, **inputs)) is None
+    resumed["rows"][0]["total_score"] = 52
+    assert load(module._stock_export_checkpoint_fingerprint(scan=resumed, **inputs)) is None
+    _write_json(old / module._STOCK_EXPORT_CHECKPOINT_NAME,
+                {"version": module._STOCK_EXPORT_CHECKPOINT_VERSION, "fingerprint": "0" * 64})
+    assert load(identity) is None
+
+
 def test_validator_blocks_non_rest_anomaly_source(tmp_path: Path) -> None:
     data_root = tmp_path / "data"
     _write_static_fixture(data_root)

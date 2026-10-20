@@ -156,7 +156,13 @@ def _stock_export_checkpoint_fingerprint(
     scan: dict[str, Any],
     longterm_summary_path: Path,
     chart_period: int,
+    legacy_application_time: bool = False,
 ) -> str:
+    if not legacy_application_time:
+        # Application time is regenerated on every retry, while the sealed scan
+        # and profile still identify the same stock inputs.
+        scan = {**scan, "snapshot": dict(scan.get("snapshot") or {})}
+        scan["snapshot"].pop("score_profile_applied_at", None)
     identity = {
         "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
         "stock_export_contract": _STOCK_EXPORT_CONTRACT_VERSION,
@@ -176,6 +182,7 @@ def _load_matching_stock_checkpoint(
     public_root: Path,
     current_staging: Path,
     fingerprint: str,
+    chart_period: int = 120,
 ) -> Path | None:
     matches: list[tuple[int, Path]] = []
     for candidate in public_root.glob(".data-staging-*"):
@@ -186,11 +193,24 @@ def _load_matching_stock_checkpoint(
             payload = json.loads(marker.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError):
             continue
-        if payload != {
+        expected = {
             "version": _STOCK_EXPORT_CHECKPOINT_VERSION,
             "fingerprint": fingerprint,
-        }:
-            continue
+        }
+        if payload != expected:
+            # Recover an existing pre-fix checkpoint only after verifying its
+            # original identity, then compare all semantic inputs again.
+            try:
+                saved_scan = json.loads((candidate / "scan-snapshot.json").read_text(encoding="utf-8"))
+                inputs = dict(scan=saved_scan, longterm_summary_path=candidate / "longterm-summary.json",
+                              chart_period=chart_period)
+                legacy = _stock_export_checkpoint_fingerprint(**inputs, legacy_application_time=True)
+                if payload != {"version": _STOCK_EXPORT_CHECKPOINT_VERSION, "fingerprint": legacy}:
+                    continue
+                if _stock_export_checkpoint_fingerprint(**inputs) != fingerprint:
+                    continue
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
         stocks = candidate / "stocks"
         if stocks.is_symlink() or not stocks.is_dir():
             continue
@@ -636,6 +656,7 @@ def export_bundle(
             public_root=data_root.parent,
             current_staging=staging,
             fingerprint=checkpoint_fingerprint,
+            chart_period=chart_period,
         )
         if checkpoint_source is not None:
             print(

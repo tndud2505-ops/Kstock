@@ -1,4 +1,5 @@
-import { INDICATOR_NAMES, indicatorPath, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
+import { INDICATOR_NAMES, indicatorPath, rsiHelp, rsiReading, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
+import { PublicInfoHint } from "./PublicInfoHint";
 import { formatNumber } from "../utils/formatters";
 import { useEffect, useRef, useState } from "react";
 
@@ -113,7 +114,8 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
         {kinds.map((key) => <option key={key} value={key}>{INDICATOR_NAMES[key]}</option>)}
       </select>
       <span>{kind === "macd" ? `${config.fast}, ${config.slow}, ${config.signal}` : `${config.period}${kind === "bbw" ? `, ${config.deviation}` : ""}`}</span>
-      <span className="chart-indicator-reading" aria-live="off">{focus?.date} · {text(focus?.values?.[kind])}{kind === "bbw" ? "%" : ""}{kind === "macd" ? ` / 신호 ${text(focus?.values?.signal)} / 차이 ${text(focus?.values?.histogram)}` : ""}</span>
+      <span className="chart-indicator-reading" aria-live="off">{cursor ? "선택일" : "표시 구간 마지막"} {focus?.date} · {text(focus?.values?.[kind])}{kind === "bbw" ? "%" : ""}{kind === "macd" ? ` / 신호 ${text(focus?.values?.signal)} / 차이 ${text(focus?.values?.histogram)}` : ""}{kind === "rsi" ? ` · ${rsiReading(focus?.values?.rsi)}` : ""}</span>
+      {kind === "rsi" && <PublicInfoHint label="RSI 읽는 방법" detail={rsiHelp(config.period)}><span>읽는 방법 ⓘ</span></PublicInfoHint>}
     </div>
     <svg ref={svgRef} className="chart-indicator-svg" viewBox={`0 0 ${width} ${svgHeight}`} preserveAspectRatio="none" role="img" tabIndex={0} aria-label={`${INDICATOR_NAMES[kind]} 보조 차트. 좌우 방향키로 날짜 선택`} onKeyDown={(event) => {
       const current = Math.max(0, points.findIndex((point) => point.date === focus?.date));

@@ -18,6 +18,24 @@ Use the smallest authoritative file for the question:
 
 Code and executable configuration win when a document drifts. Correct the
 document; do not silently reinterpret runtime behavior from history files.
+This establishes current behavior, not approval or intended completeness. Check
+the dated decision and previous code before declaring a missing path intentional.
+
+## Code, strategy and harness entry map
+
+These are separate responsibilities in one Git repository, not separate copies
+of the strategy. Use the existing owner and follow its links.
+
+| Question | Authoritative starting point |
+|---|---|
+| What should each strategy buy, hold or sell; what is actually connected? | [Strategy catalog](strategy-catalog.md), then its domain code and tests |
+| Why was a rule changed, and was that decision approved? | [Decision history](../decision_history/) and the dated conversation/reference; Git history proves code changes, not approval |
+| When does it run and what can submit an order? | [Trading operations](trading-operations-strategy.md) and the private scheduler |
+| How is code deployed, checked and restored? | [AWS operations](../process/aws-operations-strategy.md) and its existing harness |
+| What actually completed on a particular day? | [Daily history](../daily_history/) with source and deployment/runtime receipts |
+
+Follow the [Git-managed truth workflow](../process/operating-system.md#git-managed-strategy-and-operational-truth).
+No new status registry or manually synchronized rule copy is required.
 
 ## Core Files
 

@@ -17,6 +17,141 @@ from domains.longterm.engine_service_application import (
 
 
 class LongTermEngineContractTests(unittest.TestCase):
+    def _state_sell_fixture(self, decision="trim_hold", qty=11):
+        candidate = {"code": "005930", "close": 75_000, "trade_decision": decision,
+                     "return_5d_pct": -2.0, "return_1m_pct": -3.0, "return_3m_pct": 1.0,
+                     "price_as_of_date": "2026-06-30", "feature_as_of_date": "2026-06-30"}
+        board = {"generated_at": "2026-06-30T18:05:00+09:00", "source_session_date": "2026-06-30",
+                 "freshness_status": "fresh", "candidates": [candidate],
+                 "scenario_review": {"scenarios": [{"scenario_id": "quality_core_monthly", "allocations": []}]}}
+        position = {"code": "005930", "qty": qty, "current_price": 75_000,
+                    "holding_sessions": 25, "opened_at": "2026-05-01T09:01:00+09:00", "strategy_scope": "longterm"}
+        return board, candidate, position
+
+    def test_daily_trim_keeps_original_target_across_partial_cancel_restart_and_new_plan(self):
+        board, candidate, position = self._state_sell_fixture()
+        orders, submitted = [], []
+        service = self._build_service(board=board, positions=[position], live_execution_enabled=True,
+            submitter=lambda a: submitted.append(dict(a)) or {"ok": True, "status": "SUBMITTED", "qty": a["qty"]})
+        service._orders_provider = lambda: orders
+        service.start()
+        plan = service.run_close_cycle()["rebalance_plan"]
+        self.assertEqual((plan["actions"][0]["qty"], plan["actions"][0]["target_qty"]), (6, 5))
+        service.run_next_session_orders()
+        action_id = submitted[0]["action_id"]
+        orders.append({"code": "005930", "action": "SELL", "status": "체결", "remaining_qty": 4,
+                       "filled_qty": 2, "qty": 6, "metadata": {"idempotency_key": action_id}})
+        position["qty"] = 9
+        board.update(generated_at="2026-07-01T18:05:00+09:00", source_session_date="2026-07-01")
+        candidate.update(price_as_of_date="2026-07-01", feature_as_of_date="2026-07-01")
+        service._now_provider = lambda: datetime(2026, 7, 1, 18, 5, tzinfo=timezone(timedelta(hours=9)))
+        second = service.run_close_cycle()
+        self.assertFalse(second["rebalance_plan"]["rebalance_due"])
+        self.assertEqual(second["last_rebalance_session_date"], "2026-06-30")
+        self.assertEqual(second["rebalance_plan"]["actions"][0]["qty"], 4)
+        # Reconstruct the service using the persisted state, as on a restart.
+        restarted = self._build_service(board=board, positions=[position], live_execution_enabled=True,
+            now=datetime(2026, 7, 2, 9, 1, tzinfo=timezone(timedelta(hours=9))),
+            submitter=lambda a: submitted.append(dict(a)) or {"ok": True, "status": "SUBMITTED", "qty": a["qty"]})
+        restarted._state_path = service._state_path
+        restarted._orders_provider = lambda: orders
+        self.assertEqual(restarted.run_next_session_orders()["submitted_count"], 0)
+        orders[0].update(status="CANCELLED", remaining_qty=0)
+        position["qty"] = 11  # Broker fill not yet reflected in local holdings.
+        self.assertEqual(restarted.run_next_session_orders()["submitted_count"], 0)
+        position["qty"] = 9
+        self.assertEqual(restarted.run_next_session_orders()["submitted_count"], 1)
+        self.assertEqual(submitted[-1]["qty"], 4)
+        position["qty"] = 5
+        candidate.update(price_as_of_date="2026-07-02", feature_as_of_date="2026-07-02")
+        board.update(generated_at="2026-07-02T18:05:00+09:00", source_session_date="2026-07-02")
+        restarted._now_provider = lambda: datetime(2026, 7, 2, 18, 5, tzinfo=timezone(timedelta(hours=9)))
+        final = restarted.run_close_cycle()
+        self.assertEqual(final["rebalance_plan"]["actions"][0]["qty"], 0)
+        self.assertEqual(final["sell_episodes"]["005930"]["target_qty"], 5)
+        self.assertEqual(final["last_rebalance_session_date"], "2026-06-30")
+
+    def test_fresh_state_exit_runs_before_minimum_holding_but_not_from_price_alone(self):
+        board, candidate, position = self._state_sell_fixture("exit", qty=9)
+        position["holding_sessions"] = 1
+        service = self._build_service(board=board, positions=[position], live_execution_enabled=True)
+        service.start()
+        plan = service.run_close_cycle()["rebalance_plan"]
+        self.assertEqual(plan["actions"][0]["qty"], 9)
+        self.assertTrue(plan["actions"][0]["sell_guard"]["minimum_holding_exempt"])
+        self.assertEqual(service.run_next_session_orders()["submitted_count"], 1)
+        for decision in ("watch_only", "small_new_buy", "buy_or_add"):
+            candidate["trade_decision"] = decision
+            candidate["above_ma120"] = False
+            # Rising recovery inputs must not create an immediate MA-based exit.
+            if decision != "watch_only":
+                candidate.update(return_5d_pct=2.0, return_1m_pct=3.0)
+            result = service.run_close_cycle()["rebalance_plan"]
+            self.assertFalse(any(row["action"] == "SELL" for row in result["actions"]))
+
+    def test_sell_confirmation_rejects_stale_incomplete_and_nonfinite_features(self):
+        from domains.longterm.state_cycle_domain import price_sell_confirmation
+        board, candidate, _position = self._state_sell_fixture("exit")
+        for field, value in (("feature_as_of_date", "2026-06-29"), ("price_as_of_date", "2026-06-29"),
+                             ("return_3m_pct", None), ("return_1m_pct", float("nan")),
+                             ("return_5d_pct", float("inf")), ("return_5d_pct", False)):
+            with self.subTest(field=field, value=value):
+                result = price_sell_confirmation({**candidate, field: value, "price_exit_confirmed": True},
+                                                 source_session_date=board["source_session_date"])
+                self.assertFalse(result["price_exit_confirmed"])
+        for returns, expected in (((0, 0, 0), False), ((-1, 0, 1), False), ((-1, -1, 0), True), ((-1, -1, -1), True)):
+            row = dict(candidate, **dict(zip(("return_5d_pct", "return_1m_pct", "return_3m_pct"), returns)))
+            self.assertEqual(price_sell_confirmation(row, source_session_date=board["source_session_date"])["price_exit_confirmed"], expected)
+
+    def test_trim_episode_survives_missing_evidence_and_resets_only_after_confirmed_recovery(self):
+        board, candidate, position = self._state_sell_fixture()
+        service = self._build_service(board=board, positions=[position])
+        service.start()
+        service.run_close_cycle()
+        position["qty"] = 5
+        candidate["feature_as_of_date"] = "2026-06-29"
+        service.run_close_cycle()
+        self.assertEqual(service._load_state()["sell_episodes"]["005930"]["target_qty"], 5)
+        candidate.update(feature_as_of_date="2026-06-30", trade_decision="buy_or_add", return_5d_pct=2, return_1m_pct=3)
+        service.run_close_cycle()
+        self.assertEqual(service._load_state()["sell_episodes"], {})
+
+    def test_sell_plan_seal_covers_evidence_and_original_target(self):
+        board, candidate, position = self._state_sell_fixture()
+        service = self._build_service(board=board, positions=[position], live_execution_enabled=True)
+        service.start()
+        service.run_close_cycle()
+        state = service._load_state()
+        state["last_rebalance_plan"]["actions"][0]["target_qty"] = 0
+        service._save_state(state)
+        self.assertEqual(service.run_next_session_orders()["reason"], "longterm_plan_identity_mismatch")
+
+    def test_old_submitted_order_is_reconciled_by_exact_lookup_outside_recent_window(self):
+        board, candidate, position = self._state_sell_fixture("exit")
+        service = self._build_service(board=board, positions=[position], live_execution_enabled=True)
+        service.start()
+        state = service._load_state()
+        state["action_execution_ledger"] = {"old-buy": {"code": "005930", "action": "BUY", "status": "SUBMITTED"}}
+        service._save_state(state)
+        looked_up = []
+        service._order_lookup_provider = lambda key: looked_up.append(key) or {
+            "code": "005930", "action": "BUY", "status": "FILLED", "qty": 11, "remaining_qty": 0,
+            "metadata": {"idempotency_key": key}}
+        service.run_close_cycle()
+        self.assertEqual(service.run_next_session_orders()["submitted_count"], 1)
+        self.assertEqual(looked_up, ["old-buy"])
+        self.assertTrue(service._load_state()["action_execution_ledger"]["old-buy"]["position_reconciled"])
+
+    def test_failed_unsubmitted_orders_do_not_block_but_ambiguous_or_partial_orders_do(self):
+        from domains.longterm.engine_service_application import _has_outstanding_order, _unresolved_symbol_order
+        for status in ("PREVIEW_BLOCKED", "ERROR", "FAILED"):
+            self.assertFalse(_has_outstanding_order({"status": status, "qty": 4, "submitted": False}))
+        self.assertFalse(_has_outstanding_order({"status": "CANCELED", "remaining_qty": 4}))
+        for status in ("체결", "FILLED"):
+            self.assertTrue(_has_outstanding_order({"status": status, "remaining_qty": 2}))
+        ledger = {"old": {"code": "005930", "action": "SELL", "status": "RECONCILIATION_REQUIRED"}}
+        self.assertTrue(_unresolved_symbol_order("005930", ledger, [], {"qty": 11}))
+
     def test_source_change_requires_new_plan_before_any_buy_or_sell(self) -> None:
         submitted = []
         service = self._build_service(live_execution_enabled=True, submitter=lambda action: submitted.append(action))
@@ -66,8 +201,8 @@ class LongTermEngineContractTests(unittest.TestCase):
             {"code": "999999", "action": "SELL", "qty": 2, "current_qty": 2},
         ]}, board=board)["actions"]
         self.assertEqual(guarded[0]["action"], "HOLD_NO_ADD")
-        self.assertEqual(guarded[1]["action"], "SELL")
-        self.assertEqual(guarded[1]["qty"], 2)
+        self.assertEqual(guarded[1]["action"], "HOLD_NO_ADD")
+        self.assertEqual(guarded[1]["qty"], 0)
 
     def test_next_session_rejects_holiday_and_expired_plan(self) -> None:
         service = self._build_service(now=datetime(2026, 10, 9, 9, 1, tzinfo=timezone(timedelta(hours=9))))
@@ -988,11 +1123,9 @@ class LongTermEngineContractTests(unittest.TestCase):
         service._now_provider = lambda: datetime(2026, 7, 1, 18, 30, tzinfo=timezone(timedelta(hours=9)))
         deferred = service.run_close_cycle()
 
-        self.assertFalse(deferred["ran"])
-        self.assertEqual(
-            deferred["reason"],
-            "rebalance_interval_not_reached",
-        )
+        self.assertTrue(deferred["ran"])
+        self.assertFalse(deferred["rebalance_plan"]["rebalance_due"])
+        self.assertEqual(deferred["last_rebalance_session_date"], "2026-06-30")
         self.assertEqual(
             deferred["rebalance_cadence"]["sessions_since_rebalance"],
             1,
@@ -1001,7 +1134,7 @@ class LongTermEngineContractTests(unittest.TestCase):
         self.assertTrue(
             deferred["rebalance_cadence"]["cadence_evidence_ready"]
         )
-        self.assertEqual(
+        self.assertNotEqual(
             deferred["last_rebalance_plan"]["plan_id"],
             first_plan_id,
         )
@@ -1042,8 +1175,10 @@ class LongTermEngineContractTests(unittest.TestCase):
                 {
                     "code": "005930",
                     "close": 75_000,
-                    "trade_decision": "exit",
-                    "price_exit_confirmed": True,
+                    "trade_decision": "trim_hold",
+                    "price_trim_confirmed": True,
+                    "return_5d_pct": -2.0, "return_1m_pct": -3.0, "return_3m_pct": 1.0,
+                    "price_as_of_date": "2026-06-30", "feature_as_of_date": "2026-06-30",
                 }
             ],
             "scenario_review": {
@@ -1376,6 +1511,8 @@ class LongTermEngineContractTests(unittest.TestCase):
                     "close": 75_000,
                     "trade_decision": "exit",
                     "price_exit_confirmed": True,
+                    "return_5d_pct": -2.0, "return_1m_pct": -3.0, "return_3m_pct": 1.0,
+                    "price_as_of_date": "2026-06-30", "feature_as_of_date": "2026-06-30",
                 }
             ],
             "scenario_review": {

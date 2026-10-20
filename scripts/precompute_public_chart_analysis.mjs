@@ -7,6 +7,7 @@ import { analyzeClassicPatterns, CLASSIC_PATTERN_VERSION } from "../public-web/s
 
 import { computeChartComparison } from "../public-web/src/features/chartPatterns/comparisonScoring.ts";
 import { withoutComparisonGeometry } from "../public-web/src/features/chartPatterns/comparisonPresentation.ts";
+import { rsiSearchColumn } from "../ui-shared/components/rsiSearchHistory.ts";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (path) => JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
@@ -92,6 +93,9 @@ for (const code of codes) {
       index.receipt.computed += 1;
     }
     detail = { ...detail, facts, search_history: input.histories?.[code], scanner_as_of: index.scanner_as_of };
+    if (detail.search_history?.dates?.length) {
+      detail.search_history.columns.rsi14 = rsiSearchColumn(chart, detail.search_history.dates, input.comparison_as_of);
+    }
     // Immutable, content-addressed details prevent mixing two publication generations.
     const detailHash = hash(JSON.stringify(detail));
     const publicPath = `data/chart-analysis/${code}-${detailHash}.json`;

@@ -1,4 +1,5 @@
 import type { PublicStockCandle } from "@shared/types/publicStocks";
+import type { ComparisonEvidence } from "@shared/types/chartComparison";
 
 /** Read-only educational chart geometry, independent of trading and scoring. */
 export const CLASSIC_PATTERN_VERSION = "daily-geometry-v1";
@@ -57,6 +58,7 @@ export function writePatternOptions(params: URLSearchParams, options: PatternOpt
 export type PatternPoint = { date: string; price: number; label: string };
 export type PatternGuide = { label: string; from: PatternPoint; to: PatternPoint };
 export type PatternMatch = {
+  comparisonEvidence?: ComparisonEvidence;
   comparisonState?: string;
   scoreContribution?: number;
   id: string; kind: PatternKind; stage: PatternStage; direction: "up" | "down" | "neutral";
