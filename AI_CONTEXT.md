@@ -2,6 +2,15 @@
 
 ## October20 — engine verification; public recovery in progress
 
+The user requested one Git-managed record for code, strategy and harness
+instructions. Start at `docs/strategy_memory/strategy-memory-guide.md`; ownership
+and the no-duplicate-document workflow live in the operating system. Historical
+review corrects the claim that long-term sell rules never existed: July code
+had state/allocation SELL paths; August1 commit706031fbc added the currently
+unsatisfied price-confirmation gate. Approval provenance is still under review.
+See the long-term strategy-catalog entry before proposing new rules or reporting
+complete engine health. No trading rule is changed by this documentation work.
+
 Both short-term strategies are enabled; live cycles advance without sync/price
 errors or BUY fences. Today's no-trade result is consistent with existing gates.
 Long-term scheduling is active and its20-session cadence correctly retains the

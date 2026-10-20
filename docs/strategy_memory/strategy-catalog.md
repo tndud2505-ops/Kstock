@@ -471,7 +471,29 @@ need post-market review evidence.
 
 ## Strategy: Long-Term Industry Cycle Engine
 
-- Status: local REST routing fix verified; AWS automatic order continuity is not yet proven
+- Status: AWS next-session BUY execution observed October19; automatic SELL
+  remains blocked by missing price-confirmation production. Scheduling health
+  does not establish complete BUY/SELL operation.
+- Historical distinction, verified October20:
+  - `646b3af97` (July7) connected state-based long-term exits. Before
+    `706031fbc`, target-quantity reductions created SELL deltas; non-target
+    holdings used `watch_only` HOLD, `trim_hold` partial SELL, and `exit` full
+    SELL (other non-target holdings also defaulted to SELL).
+  - `706031fbc` (August1; work recorded in July31 daily history) required
+    explicit price confirmation and minimum-holding evidence, changing absent
+    evidence to `HOLD_NO_ADD`. The documented rationale was to prevent rank,
+    allocation or anomaly changes alone from liquidating positions.
+  - Therefore "long-term sell rules never existed" is incorrect. Current
+    `price_trim_confirmed` / `price_exit_confirmed` consumption does not prove
+    a production producer exists. The original approval provenance of the
+    later restriction is still under historical review; neither removing the
+    guard nor inventing a new trigger is authorized by this factual correction.
+  - Verify `state_cycle_domain.py` -> `rebalance_logic_domain.py`
+    (`_sell_guard_snapshot`) -> `engine_service_application.py` close-plan /
+    next-session submission, all under `domains/longterm/`. The short-term sell
+    monitor excludes long-term positions and is not a substitute exit owner.
+    See [July31 record](../daily_history/2026-07-31.md) and
+    [October20 evidence](../daily_history/2026-10-20.md).
 - Purpose: Rank industries first, then build stock-level rebalance actions
   from the selected long-term scenario at the daily close and submit approved
   orders only in the next session.
