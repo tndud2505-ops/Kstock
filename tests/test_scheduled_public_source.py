@@ -104,6 +104,10 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             baseline = git('rev-parse', 'HEAD')
             public.write_text('new public\n')
             private.write_text('new private\n')
+            chart_parts = ('ChartIndicatorPane.tsx', 'chartIndicators.ts', 'rsiSearchHistory.ts')
+            (repo/'ui-shared/components').mkdir(parents=True)
+            for name in chart_parts:
+                (repo/'ui-shared/components'/name).write_text('public RSI delivery\n')
             git('add', '.')
             git('commit', '-m', 'main updates')
             target = git('rev-parse', 'HEAD')
@@ -120,6 +124,8 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             source = Path(prepared['source'])
             self.assertEqual((source/'domains/engine.py').read_bytes(), private.read_bytes())
             self.assertEqual((source/'public-web/page.txt').read_text(), 'new public\n')
+            for name in chart_parts:
+                self.assertEqual((source/'ui-shared/components'/name).read_text(), 'public RSI delivery\n')
             owned = snapshot.prepare_identity(Path(prepared['git_dir']), source, effective, baseline,
                                                work, str(repo), prepared['changed_paths'])
             embedded = owned/'source-commit'
