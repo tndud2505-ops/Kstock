@@ -898,6 +898,10 @@ def build_longterm_point_in_time_evidence(
                     or 0.0,
                     "held": candidate["held"],
                     "holding_sessions": int(holding_sessions_value),
+                    **{field: candidate.get(field) for field in (
+                        "trade_decision", "base_close", "price_as_of_date", "feature_as_of_date",
+                        "return_5d_pct", "return_1m_pct", "return_3m_pct",
+                    )},
                     "price_exit_confirmed": candidate[
                         "price_exit_confirmed"
                     ],

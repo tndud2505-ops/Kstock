@@ -17,6 +17,8 @@ from .execution_policy_domain import (
     price_or_none,
 )
 from .state_cycle_domain import (
+    PRICE_SELL_POLICY,
+    price_sell_confirmation,
     TRADE_DECISION_EXIT,
     TRADE_DECISION_TRIM_HOLD,
     TRADE_DECISION_WATCH_ONLY,
@@ -33,7 +35,8 @@ def _candidate_lookup(board: dict[str, Any]) -> dict[str, dict[str, Any]]:
             continue
         code = str(item.get("code") or "").strip().upper()
         if code:
-            mapped[code] = item
+            mapped[code] = {**item, **price_sell_confirmation(
+                item, source_session_date=str(board.get("source_session_date") or "")[:10])}
     return mapped
 
 
@@ -118,47 +121,39 @@ def _sell_guard_snapshot(
         else "price_exit_confirmed"
     )
     price_trigger_confirmed = bool(candidate.get(price_trigger_key) is True)
+    price_evidence = candidate.get("price_sell_evidence") or {}
+    confirmed_exit = bool(trade_decision == TRADE_DECISION_EXIT and price_trigger_confirmed
+                          and price_evidence.get("policy_version") == PRICE_SELL_POLICY
+                          and price_evidence.get("data_ready") is True)
     return {
         "explicit_trim_or_exit": explicit_state,
         "trade_decision": trade_decision,
         "holding_sessions": held_sessions,
         "minimum_holding_sessions": minimum_holding_sessions,
         "minimum_holding_period_met": holding_period_met,
+        "minimum_holding_exempt": confirmed_exit,
         "plan_state_price": state_price,
         "plan_holding_price": holding_price,
         "plan_price_confirmed": price_confirmed,
         "plan_price_trigger_key": price_trigger_key,
         "plan_price_trigger_confirmed": price_trigger_confirmed,
+        "price_sell_evidence": price_evidence,
         "score_only_sell_allowed": False,
         "eligible": bool(
             explicit_state
-            and holding_period_met
+            and (holding_period_met or confirmed_exit)
             and price_confirmed
             and price_trigger_confirmed
         ),
     }
 
 
-def _state_sell_guard(
-    *,
-    position: dict[str, Any],
-    candidate: dict[str, Any],
-    trade_decision: str,
-    minimum_holding_sessions: int,
-    as_of: Any,
-) -> tuple[bool, str]:
-    guard = _sell_guard_snapshot(
-        position=position,
-        candidate=candidate,
-        trade_decision=trade_decision,
-        minimum_holding_sessions=minimum_holding_sessions,
-        as_of=as_of,
-    )
+def _state_sell_guard(guard: dict[str, Any]) -> tuple[bool, str]:
     if not guard["explicit_trim_or_exit"]:
         return False, "score_or_target_change_cannot_sell"
-    if guard["holding_sessions"] is None:
+    if guard["holding_sessions"] is None and not guard["minimum_holding_exempt"]:
         return False, "minimum_holding_evidence_missing"
-    if not guard["minimum_holding_period_met"]:
+    if not guard["minimum_holding_period_met"] and not guard["minimum_holding_exempt"]:
         return False, "minimum_holding_period_not_met"
     if not guard["plan_price_trigger_confirmed"]:
         return False, f"{guard['plan_price_trigger_key']}_not_confirmed"
@@ -166,7 +161,7 @@ def _state_sell_guard(
         return False, "price_confirmed_state_missing"
     return True, (
         "state_trim_reduce"
-        if trade_decision == TRADE_DECISION_TRIM_HOLD
+        if guard["trade_decision"] == TRADE_DECISION_TRIM_HOLD
         else "state_exit"
     )
 
@@ -179,6 +174,8 @@ def build_rebalance_plan(
     available_cash_krw: float,
     engine_budget_ratio: float | None = None,
     minimum_holding_sessions: int | None = None,
+    rebalance_due: bool = True,
+    sell_episodes: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     scenario = _primary_scenario(board)
     candidate_by_code = _candidate_lookup(board)
@@ -196,6 +193,8 @@ def build_rebalance_plan(
         and current_holding_qty(row) > 0
     }
     allocations = [item for item in list(scenario.get("allocations") or []) if isinstance(item, dict)]
+    if not rebalance_due:
+        allocations = []
     max_single_weight_pct = float(scenario.get("max_single_weight_pct") or 10.0)
     resolved_budget_ratio = max(
         0.0,
@@ -291,13 +290,7 @@ def build_rebalance_plan(
             or candidate.get("portfolio_score_action")
             or ""
         ).strip().lower()
-        sell_guard = _sell_guard_snapshot(
-            position=held_row,
-            candidate=candidate,
-            trade_decision=trade_decision,
-            minimum_holding_sessions=resolved_minimum_holding_sessions,
-            as_of=board.get("generated_at"),
-        )
+        sell_guard = {}
         delta_qty = desired_qty - current_qty
         action = "HOLD"
         qty = 0
@@ -306,31 +299,17 @@ def build_rebalance_plan(
             action = "SKIP" if current_qty <= 0 else "HOLD_NO_ADD"
             desired_qty = current_qty
             reason = "portfolio_score_blocks_new_buy"
-        elif delta_qty > 0 and current_qty <= 0 and trade_decision and not trade_decision_allows_new_buy(trade_decision):
-            action = "SKIP"
+        elif delta_qty > 0 and trade_decision and not trade_decision_allows_new_buy(trade_decision):
+            action = "SKIP" if current_qty <= 0 else "HOLD_NO_ADD"
+            desired_qty = current_qty
             reason = "state_blocks_new_buy"
         elif delta_qty > 0:
             action = "BUY"
             qty = delta_qty
         elif delta_qty < 0:
-            sell_allowed, sell_reason = _state_sell_guard(
-                position=held_row,
-                candidate=candidate,
-                trade_decision=trade_decision,
-                minimum_holding_sessions=resolved_minimum_holding_sessions,
-                as_of=board.get("generated_at"),
-            )
-            if sell_allowed:
-                action = "SELL"
-                qty = abs(delta_qty)
-                if trade_decision == TRADE_DECISION_TRIM_HOLD:
-                    qty = min(qty, trim_sell_qty(current_qty))
-                reason = sell_reason
-            else:
-                action = "HOLD_NO_ADD"
-                qty = 0
-                desired_qty = current_qty
-                reason = sell_reason
+            action = "HOLD_NO_ADD"
+            desired_qty = current_qty
+            reason = "score_or_target_change_cannot_sell"
         actions.append(
             {
                 "action": action,
@@ -369,38 +348,13 @@ def build_rebalance_plan(
         portfolio_score_action = str(
             (candidate or {}).get("portfolio_score_action") or ""
         ).strip().lower()
-        sell_guard = _sell_guard_snapshot(
-            position=held_row,
-            candidate=candidate or {},
-            trade_decision=trade_decision,
-            minimum_holding_sessions=resolved_minimum_holding_sessions,
-            as_of=board.get("generated_at"),
-        )
+        sell_guard = {}
         action = "HOLD_NO_ADD"
         sell_qty = 0
         reason = "not_in_target_allocations_hold_no_add"
         if trade_decision == TRADE_DECISION_WATCH_ONLY:
             action = "HOLD_NO_ADD"
             reason = "watch_only_state"
-        elif trade_decision in {
-            TRADE_DECISION_TRIM_HOLD,
-            TRADE_DECISION_EXIT,
-        }:
-            sell_allowed, sell_reason = _state_sell_guard(
-                position=held_row,
-                candidate=candidate or {},
-                trade_decision=trade_decision,
-                minimum_holding_sessions=resolved_minimum_holding_sessions,
-                as_of=board.get("generated_at"),
-            )
-            if sell_allowed:
-                action = "SELL"
-                sell_qty = (
-                    trim_sell_qty(qty)
-                    if trade_decision == TRADE_DECISION_TRIM_HOLD
-                    else int(qty)
-                )
-            reason = sell_reason
         actions.append(
             {
                 "action": action,
@@ -410,7 +364,7 @@ def build_rebalance_plan(
                 "reference_price": price_or_none(held_row.get("current_price")) or price_or_none(held_row.get("avg_price")) or 0.0,
                 "qty": int(sell_qty),
                 "current_qty": int(qty),
-                "target_qty": 0 if action == "SELL" else int(qty),
+                "target_qty": int(qty) - int(sell_qty),
                 "target_weight_pct": 0.0,
                 "target_value_krw": 0.0,
                 "strategy_scope": LONGTERM_STRATEGY_SCOPE,
@@ -428,12 +382,61 @@ def build_rebalance_plan(
             }
         )
 
+    # State exits apply to every owned holding, including a stale allocation
+    # which still contains it. Rank/target changes alone never sell.
+    episodes = {code: dict(row) for code, row in (sell_episodes or {}).items()
+                if code in owned_by_code and current_holding_qty(owned_by_code[code]) > 0}
+    action_by_code = {row["code"]: row for row in actions}
+    for code, position in owned_by_code.items():
+        current_qty = current_holding_qty(position)
+        if current_qty <= 0 or code not in action_by_code:
+            continue
+        candidate = candidate_by_code.get(code, {})
+        evidence = candidate.get("price_sell_evidence") or {}
+        decision = normalize_trade_decision(candidate.get("trade_decision"))
+        opened_at = str(position.get("opened_at") or "")
+        previous_episode = episodes.get(code) or {}
+        if opened_at and previous_episode.get("position_opened_at") and opened_at != previous_episode["position_opened_at"]:
+            episodes.pop(code, None)
+        if (evidence.get("data_ready") is True
+                and evidence.get("stock_weakness_confirmed") is False
+                and trade_decision_allows_new_buy(decision)):
+            episodes.pop(code, None)
+        if decision not in {TRADE_DECISION_EXIT, TRADE_DECISION_TRIM_HOLD}:
+            continue
+        action = action_by_code[code]
+        guard = _sell_guard_snapshot(position=position, candidate=candidate,
+            trade_decision=decision, minimum_holding_sessions=resolved_minimum_holding_sessions,
+            as_of=board.get("generated_at"))
+        allowed, reason = _state_sell_guard(guard)
+        target_qty = current_qty
+        if allowed:
+            target_qty = 0
+            if decision == TRADE_DECISION_TRIM_HOLD:
+                episode = episodes.get(code)
+                if episode is None:
+                    episode = {"started_session": str(board.get("source_session_date") or ""),
+                               "position_opened_at": opened_at,
+                               "initial_qty": current_qty, "target_qty": current_qty - trim_sell_qty(current_qty)}
+                    episodes[code] = episode
+                target_qty = min(current_qty, max(0, int(episode["target_qty"])))
+                action["sell_episode"] = dict(episode)
+                if target_qty == current_qty:
+                    reason = "state_trim_target_already_reached"
+        action.update(action="SELL" if target_qty < current_qty else "HOLD_NO_ADD",
+                      qty=current_qty - target_qty, current_qty=current_qty, target_qty=target_qty,
+                      trade_decision=decision, reason=reason, sell_guard=guard,
+                      position_opened_at=opened_at,
+                      minimum_holding_sessions=resolved_minimum_holding_sessions)
     actionable = [
         item for item in actions
         if str(item.get("action") or "").upper() in {"BUY", "SELL"} and int(item.get("qty") or 0) > 0
     ]
     return {
         "generated_at": board.get("generated_at"),
+        "rebalance_due": rebalance_due,
+        "sell_policy_version": PRICE_SELL_POLICY,
+        "sell_episodes": episodes,
         "strategy_scope": LONGTERM_STRATEGY_SCOPE,
         "engine_budget_pct": round(engine_budget_pct, 4),
         "engine_budget_ratio": round(resolved_budget_ratio, 6),

@@ -1,5 +1,25 @@
 # KIWOM AI Context
 
+## October20 — approved industry-state long-term exits implemented locally
+
+The user explicitly requested implementing the existing shared-industry/trend
+strategy. Classification, entry scores/weights and allocation limits remain.
+`price_sell_confirmation` confirms stock weakness from two negative returns among
+5d/1m/3m, requiring all three finite and both price/feature dates matching the
+completed session. State `exit` can liquidate before the minimum holding period;
+`trim_hold` retains that minimum and one original half-position target per
+weakening episode. Fresh buy-eligible recovery or a new holding ends the episode;
+missing data does not. Daily close reviews exits while BUY retains its cadence.
+The existing state file/ledger own targets, partial fills, reconciliation and
+exact historical-order lookup. Code/tests/docs are local, not activated.
+277 related checks passed, including final planner cleanup. Frozen October19
+inputs: rebalance BUY3 unchanged, SELL0→1 (238200,9shares); daily review BUY0/SELL1.
+This is plan parity, not a new order or profitability evidence. The horizon
+evaluator shares the price decision but does not replay daily exits/fills.
+Active public3d1 recovery must finish before changing its main target;
+private8dff remains unchanged. User-requested heartbeat kstock-2 was deleted.
+See today's history and strategy catalog for limitations and rollback.
+
 ## October20 — engine verification; public recovery in progress
 
 The user requested one Git-managed record for code, strategy and harness

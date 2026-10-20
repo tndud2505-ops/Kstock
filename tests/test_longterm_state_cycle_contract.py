@@ -264,6 +264,7 @@ class LongTermStateCycleContractTests(unittest.TestCase):
     def test_rebalance_plan_holds_existing_mixed_state_position_instead_of_forcing_exit(self) -> None:
         board = {
             "generated_at": "2026-06-30T18:20:00+09:00",
+            "source_session_date": "2026-06-30",
             "candidates": [
                 {
                     "code": "444444",
@@ -312,6 +313,7 @@ class LongTermStateCycleContractTests(unittest.TestCase):
     def test_rebalance_plan_trims_existing_cooling_state_position_without_allowing_new_buy(self) -> None:
         board = {
             "generated_at": "2026-06-30T18:20:00+09:00",
+            "source_session_date": "2026-06-30",
             "candidates": [
                 {
                     "code": "555555",
@@ -319,6 +321,8 @@ class LongTermStateCycleContractTests(unittest.TestCase):
                     "sector": "battery",
                     "trade_decision": "trim_hold",
                     "price_trim_confirmed": True,
+                    "return_5d_pct": -2.0, "return_1m_pct": -3.0, "return_3m_pct": 1.0,
+                    "price_as_of_date": "2026-06-30", "feature_as_of_date": "2026-06-30",
                     "industry_state": "cooling",
                     "stock_state": "cooling_weakness",
                     "close": 25000,
@@ -363,6 +367,7 @@ class LongTermStateCycleContractTests(unittest.TestCase):
     def test_rebalance_plan_exits_existing_weak_state_position(self) -> None:
         board = {
             "generated_at": "2026-06-30T18:20:00+09:00",
+            "source_session_date": "2026-06-30",
             "candidates": [
                 {
                     "code": "666666",
@@ -370,6 +375,8 @@ class LongTermStateCycleContractTests(unittest.TestCase):
                     "sector": "auto",
                     "trade_decision": "exit",
                     "price_exit_confirmed": True,
+                    "return_5d_pct": -2.0, "return_1m_pct": -3.0, "return_3m_pct": 1.0,
+                    "price_as_of_date": "2026-06-30", "feature_as_of_date": "2026-06-30",
                     "industry_state": "weak",
                     "stock_state": "weak",
                     "close": 18000,

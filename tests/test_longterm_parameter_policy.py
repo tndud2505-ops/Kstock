@@ -46,6 +46,7 @@ def _board_without_target_allocation(
     )
     return {
         "generated_at": "2026-07-31T18:05:00+09:00",
+        "source_session_date": "2026-07-31",
         "candidates": [
             {
                 "code": code,
@@ -55,6 +56,9 @@ def _board_without_target_allocation(
                 "risk_flags": risk_flags,
                 "close": 80_000,
                 price_trigger_key: price_trigger_confirmed,
+                "price_as_of_date": "2026-07-31", "feature_as_of_date": "2026-07-31",
+                "return_5d_pct": -2 if price_trigger_confirmed else 2,
+                "return_1m_pct": -3 if price_trigger_confirmed else 3, "return_3m_pct": 1,
             }
         ],
         "scenario_review": {
@@ -615,7 +619,7 @@ def test_target_weight_or_score_change_cannot_sell_without_explicit_state() -> N
 def test_minimum_holding_and_price_evidence_gate_explicit_state_sell() -> None:
     board = _board_without_target_allocation(
         code="005930",
-        trade_decision="exit",
+        trade_decision="trim_hold",
         risk_flags=[],
         price_trigger_confirmed=True,
     )

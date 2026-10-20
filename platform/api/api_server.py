@@ -673,6 +673,7 @@ def _get_longterm_engine_service() -> LongTermEngineService:
         orders_provider=lambda: _get_web_shell_service().order_store.list_recent(500),
         account_context_provider=_longterm_engine_account_context,
         order_submitter=_submit_longterm_engine_order,
+        order_lookup_provider=lambda key: _get_web_shell_service().order_store.find_by_intent_idempotency_key(key),
         state_path=Path("cache/longterm_engine_state.json"),
         current_price_provider=_longterm_engine_current_prices,
         allocation_policy_provider=_longterm_engine_allocation_policy,

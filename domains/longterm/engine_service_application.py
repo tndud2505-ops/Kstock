@@ -9,6 +9,7 @@ from typing import Any, Callable
 from common.json_store_utils import load_json_dict, save_json_dict
 from scripts.market_data_lifecycle import latest_completed_session_date
 from domains.execution.longterm_plan_identity import longterm_plan_identity
+from domains.execution.gateway_order_safety import _is_working_order
 from domains.risk.daily_buy_budget_policy import (
     cap_buy_qty_to_remaining_budget,
     shared_buy_budget_limits,
@@ -28,6 +29,8 @@ from .rebalance_logic_domain import (
     holding_sessions_for_position,
 )
 from .state_cycle_domain import (
+    PRICE_SELL_POLICY,
+    price_sell_confirmation,
     normalize_trade_decision,
     trade_decision_allows_new_buy,
 )
@@ -75,6 +78,62 @@ def _retryable_pre_submission_route_block(ledger_row: Any) -> bool:
 
 _DAILY_BUY_BUDGET_POLICY_VERSION = "shared-buy-budget-v2"
 _REGULAR_SESSION_CLOSE_MINUTE = (15 * 60) + 30
+
+
+def _has_outstanding_order(row: dict) -> bool:
+    status = str(row.get("status") or row.get("order_status") or "").upper()
+    if status in {"CANCELLED", "CANCELED", "REJECTED", "EXPIRED", "DONE", "취소", "거부"}:
+        return False
+    payload = (row.get("metadata") or {}).get("gateway_payload") or {}
+    if status in {"PREVIEW_BLOCKED", "ERROR", "FAILED"} and (
+            row.get("submitted") is False or payload.get("submitted") is False):
+        return False
+    try:
+        remaining = float(row.get("remaining_qty", row.get("unfilled_qty", 0)) or 0)
+    except (TypeError, ValueError):
+        return True
+    return bool(remaining > 0 or row.get("fill_pending") is True
+                or status in _WORKING_ORDER_STATES | {"SUBMITTING", "RECONCILIATION_REQUIRED", "ERROR", "FAILED", "PREVIEW_BLOCKED"}
+                or _is_working_order(row))
+
+
+def _matches_order_key(row: dict, key: str) -> bool:
+    return any(str((row.get(field) or {}).get("idempotency_key") or "") == key
+               for field in ("metadata", "sync_metadata", "cancel_metadata"))
+
+
+def _unresolved_symbol_order(code: str, ledger: dict, orders: list[dict], position: dict | None) -> bool:
+    """A new daily action ID must not bypass an old ambiguous submission."""
+    for action_id, entry in ledger.items():
+        if not isinstance(entry, dict) or str(entry.get("code") or "").upper() != code:
+            continue
+        status = str(entry.get("status") or "").upper()
+        if entry.get("position_reconciled") is True:
+            continue
+        if status in _REJECTED_ORDER_STATES | {"PREVIEW_BLOCKED", "EXPIRED", "DONE"}:
+            if (entry.get("result") or {}).get("submitted") is not True:
+                continue
+        matches = [row for row in orders if _matches_order_key(row, action_id)
+                   and str(row.get("code") or "").upper() == code
+                   and str(row.get("action") or row.get("side") or "").upper() == str(entry.get("action") or "").upper()]
+        if status != "FILLED" and (not matches or any(_has_outstanding_order(row) for row in matches)):
+            return True
+        terminal = {"FILLED", "CANCELLED", "CANCELED", "REJECTED", "EXPIRED", "DONE", "체결", "취소", "거부"}
+        if any(str(row.get("status") or "").upper() not in terminal or _has_outstanding_order(row) for row in matches):
+            return True
+        if entry.get("action") == "SELL" and "current_qty" in entry:
+            filled = int(entry.get("qty") or 0) if status == "FILLED" else max(
+                (int(row.get("filled_qty") or (row.get("order_qty") or row.get("qty") or 0)
+                     if str(row.get("status") or "").upper() in {"FILLED", "체결"}
+                     else row.get("filled_qty") or 0) for row in matches), default=0)
+            expected = max(0, int(entry["current_qty"]) - filled)
+            opened_at = str((position or {}).get("opened_at") or "")
+            new_entry = bool(opened_at and entry.get("position_opened_at")
+                             and opened_at != entry["position_opened_at"])
+            if not new_entry and current_holding_qty(position) > expected:
+                return True
+        entry["position_reconciled"] = True
+    return False
 
 
 def _position_mark_value(position: dict[str, Any] | None) -> float:
@@ -142,10 +201,12 @@ class LongTermEngineService:
         allocation_policy_provider: (
             Callable[[], dict[str, Any] | None] | None
         ) = None,
+        order_lookup_provider: Callable[[str], dict[str, Any] | None] | None = None,
     ) -> None:
         self._board_loader = board_loader
         self._positions_provider = positions_provider
         self._orders_provider = orders_provider
+        self._order_lookup_provider = order_lookup_provider
         self._account_context_provider = account_context_provider
         self._order_submitter = order_submitter
         self._state_path = Path(state_path)
@@ -346,6 +407,7 @@ class LongTermEngineService:
             "last_rebalance_plan": None,
             "last_execution_result": None,
             "action_execution_ledger": {},
+            "sell_episodes": {},
             "runtime_parameter_profile": None,
             "portfolio_parameters": {},
             "allocation_profile": None,
@@ -426,14 +488,14 @@ class LongTermEngineService:
             candidate = candidates.get(str(action.get("code") or "").strip(), {})
             price_date = str(candidate.get("price_as_of_date") or "")[:10]
             action["price_as_of_date"] = price_date or None
-            if action.get("action") in {"BUY", "HOLD"} and price_date != source_session_date:
+            if action.get("action") in {"BUY", "HOLD", "SELL"} and price_date != source_session_date:
                 action.update(action="HOLD_NO_ADD" if int(action.get("current_qty") or 0) else "SKIP",
                               qty=0, target_qty=int(action.get("current_qty") or 0),
                               reason="source_session_price_evidence_missing")
             guarded_actions.append(action)
         identified["actions"] = guarded_actions
         identified["actionable_count"] = sum(1 for action in guarded_actions if action.get("action") in {"BUY", "SELL"} and int(action.get("qty") or 0) > 0)
-        identified.update(identity_version=2, runtime_commit=self._runtime_commit_hash or None,
+        identified.update(identity_version=3, runtime_commit=self._runtime_commit_hash or None,
                           source_session_date=source_session_date)
         identity_payload = longterm_plan_identity(identified)
         plan_id = self._stable_id(identity_payload, prefix="ltp")
@@ -496,6 +558,9 @@ class LongTermEngineService:
             "recovered_action_count": 0,
             "recovered_codes": [],
         }
+        if plan.get("rebalance_due") is False:
+            recovery["reason"] = "daily_exit_review_only"
+            return plan, recovery
         if planned_allocation.get("orders_ready") is True:
             recovery["reason"] = "close_plan_allocation_was_ready"
             return plan, recovery
@@ -890,43 +955,10 @@ class LongTermEngineService:
             "profile_change_replan_required": profile_change_replan_required,
             "target_or_score_change_forced_sell": False,
         }
-        if (
-            sessions_since_rebalance is not None
-            and sessions_since_rebalance < rebalance_sessions
-            and not profile_change_replan_required
-        ):
-            saved = self._save_state(
-                {
-                    **self._load_state(),
-                    "engine_state": "RUNNING",
-                    "is_active": True,
-                    "last_close_cycle_at": self._now_iso(),
-                    "last_cycle_error": None,
-                    "runtime_parameter_profile": board.get(
-                        "runtime_parameter_profile"
-                    ),
-                    "portfolio_parameters": portfolio_parameters,
-                    "allocation_profile": allocation_profile,
-                    "last_cycle_summary": {
-                        "generated_at": self._now_iso(),
-                        "board_generated_at": board.get("generated_at"),
-                        "freshness_status": board.get("freshness_status"),
-                        "rebalance_deferred": True,
-                        "rebalance_cadence": rebalance_cadence,
-                        "allocation_profile": allocation_profile,
-                        "runtime_parameter_profile": board.get(
-                            "runtime_parameter_profile"
-                        ),
-                    },
-                }
-            )
-            return {
-                **saved,
-                "ran": False,
-                "reason": "rebalance_interval_not_reached",
-                "rebalance_cadence": rebalance_cadence,
-                "readiness": readiness,
-            }
+        # Re-running the same close must retain that session's BUY plan. On
+        # subsequent sessions only exits run until the ordinary rebalance date.
+        rebalance_due = bool(rebalance_cadence["rebalance_due"]
+                             or previous_rebalance_session == source_session_date)
         unidentified_plan = build_rebalance_plan(
                 board=board,
                 positions=self._positions_provider(),
@@ -939,6 +971,8 @@ class LongTermEngineService:
                     portfolio_parameters.get("minimum_holding_sessions")
                     or 20
                 ),
+                rebalance_due=rebalance_due,
+                sell_episodes=state.get("sell_episodes") or {},
         )
         unidentified_plan.update(allocation_profile=allocation_profile,
                                  runtime_parameter_profile=board.get("runtime_parameter_profile"))
@@ -951,6 +985,7 @@ class LongTermEngineService:
             "scenario_id": plan.get("scenario_id"),
             "rebalance_sessions": rebalance_sessions,
             "rebalance_cadence": rebalance_cadence,
+            "rebalance_deferred": not rebalance_due,
             "freshness_status": board.get("freshness_status"),
             "allocation_profile": allocation_profile,
             "runtime_parameter_profile": board.get(
@@ -963,7 +998,8 @@ class LongTermEngineService:
                 "engine_state": "READY_FOR_NEXT_SESSION",
                 "is_active": True,
                 "last_close_cycle_at": self._now_iso(),
-                "last_rebalance_session_date": source_session_date,
+                "last_rebalance_session_date": source_session_date if rebalance_due else previous_rebalance_session,
+                "sell_episodes": plan.pop("sell_episodes", {}),
                 "last_cycle_error": None,
                 "last_cycle_summary": summary,
                 "last_rebalance_plan": plan,
@@ -1023,11 +1059,15 @@ class LongTermEngineService:
             return {**saved, "ran": False, "reason": "longterm_source_changed_since_plan", "profile_guard": profile_guard}
         if not self._next_session_reached(plan):
             return {**self.get_state(), "ran": False, "reason": "next_session_not_reached"}
+        if self._stable_id(longterm_plan_identity(plan), prefix="ltp") != plan.get("plan_id"):
+            return {**self.get_state(), "ran": False, "reason": "longterm_plan_identity_mismatch"}
         self._save_state({**state, "engine_state": "SUBMITTING_REBALANCE", "is_active": True})
         submitted: list[dict[str, Any]] = []
         rejected: list[dict[str, Any]] = []
         skipped: list[dict[str, Any]] = []
         ledger = dict(state.get("action_execution_ledger") or {})
+        # This provider refreshes the account; read holdings/orders afterwards.
+        current_account_context = self._account_context_provider() or {}
         current_positions = {
             str(row.get("code") or "").strip().upper(): row
             for row in self._positions_provider()
@@ -1038,18 +1078,28 @@ class LongTermEngineService:
             for row in self._orders_provider()
             if isinstance(row, dict)
         ]
+        if self._order_lookup_provider is not None:
+            planned_codes = {str(row.get("code") or "").upper() for row in plan.get("actions") or []
+                             if row.get("action") in {"BUY", "SELL"} or (
+                                 row.get("action") == "HOLD" and plan.get("rebalance_due") is not False
+                                 and trade_decision_allows_new_buy(row.get("trade_decision")))}
+            for key, entry in ledger.items():
+                if (str(entry.get("code") or "").upper() in planned_codes
+                        and not entry.get("position_reconciled")
+                        and not any(_matches_order_key(row, key) for row in order_rows)):
+                    found = self._order_lookup_provider(key)
+                    if isinstance(found, dict):
+                        order_rows.append(found)
         working_orders = [
             row
             for row in order_rows
-            if str(row.get("status") or "").strip().upper()
-            in _WORKING_ORDER_STATES
+            if _has_outstanding_order(row)
         ]
         planned_allocation_profile = (
             dict(plan.get("allocation_profile"))
             if isinstance(plan.get("allocation_profile"), dict)
             else None
         )
-        current_account_context = self._account_context_provider() or {}
         allocation_profile = self._longterm_allocation(
             total_equity_krw=float(
                 current_account_context.get("total_equity_krw") or 0.0
@@ -1228,6 +1278,9 @@ class LongTermEngineService:
                 skipped.append({"code": code, "action_id": action_id, "reason": "action_already_processed"})
                 continue
             submit_action = dict(action)
+            if _unresolved_symbol_order(code, ledger, order_rows, current_positions.get(code)):
+                skipped.append({"code": code, "action_id": action_id, "reason": "prior_order_reconciliation_required"})
+                continue
             if side == "BUY":
                 if allocation_profile.get("orders_ready") is not True:
                     skipped.append(
@@ -1295,6 +1348,13 @@ class LongTermEngineService:
                 trade_decision = str(
                     action.get("trade_decision") or ""
                 ).strip().lower()
+                evidence = sell_guard.get("price_sell_evidence") or {}
+                confirmation = price_sell_confirmation({
+                    **(evidence.get("returns") or {}), "close": action.get("reference_price"),
+                    "price_as_of_date": evidence.get("price_as_of_date"),
+                    "feature_as_of_date": evidence.get("feature_as_of_date"),
+                    "trade_decision": trade_decision,
+                }, source_session_date=str(plan.get("source_session_date") or ""))
                 if (
                     trade_decision not in {"trim_hold", "exit"}
                     or str(action.get("reason") or "")
@@ -1302,6 +1362,8 @@ class LongTermEngineService:
                     or sell_guard.get("eligible") is not True
                     or sell_guard.get("plan_price_confirmed") is not True
                     or sell_guard.get("plan_price_trigger_confirmed") is not True
+                    or plan.get("sell_policy_version") != PRICE_SELL_POLICY
+                    or confirmation.get("price_exit_confirmed" if trade_decision == "exit" else "price_trim_confirmed") is not True
                 ):
                     skipped.append(
                         {
@@ -1321,6 +1383,16 @@ class LongTermEngineService:
                         }
                     )
                     continue
+                if action.get("position_opened_at") and action["position_opened_at"] != (current_position or {}).get("opened_at"):
+                    skipped.append({"code": code, "reason": "sell_position_entry_changed"})
+                    continue
+                # Preserve the original episode target across partial fills and
+                # newly dated plans; never sell another half of the remainder.
+                qty = min(qty, max(0, current_holding_qty(current_position) - int(action.get("target_qty") or 0)))
+                if qty <= 0:
+                    skipped.append({"code": code, "reason": "sell_target_already_reached"})
+                    continue
+                submit_action["qty"] = qty
                 if _sellable_holding_qty(current_position) < qty:
                     skipped.append(
                         {
@@ -1342,7 +1414,8 @@ class LongTermEngineService:
                     current_position or {},
                     as_of=self._now_iso(),
                 )
-                if live_holding_sessions is None:
+                confirmed_exit = trade_decision == "exit" and confirmation["price_exit_confirmed"] is True
+                if live_holding_sessions is None and not confirmed_exit:
                     skipped.append(
                         {
                             "code": code,
@@ -1351,7 +1424,7 @@ class LongTermEngineService:
                         }
                     )
                     continue
-                if live_holding_sessions < minimum_holding_sessions:
+                if not confirmed_exit and live_holding_sessions < minimum_holding_sessions:
                     skipped.append(
                         {
                             "code": code,
@@ -1378,13 +1451,13 @@ class LongTermEngineService:
                     "live_price_confirmed": True,
                     "holding_sessions": live_holding_sessions,
                     "minimum_holding_sessions": minimum_holding_sessions,
+                    "minimum_holding_exempt": confirmed_exit,
                     "longterm_ownership_confirmed": True,
                     "sellable_qty_confirmed": True,
                     "score_only_sell_allowed": False,
                 }
             if any(
                 str(row.get("code") or "").strip().upper() == code
-                and str(row.get("action") or row.get("side") or "").strip().upper() == side
                 for row in working_orders
             ):
                 skipped.append({"code": code, "action_id": action_id, "reason": "working_order_exists"})
@@ -1414,6 +1487,10 @@ class LongTermEngineService:
                 "action": side,
                 "qty": qty,
                 "planned_qty": max(0, int(action.get("qty") or 0)),
+                "current_qty": current_holding_qty(current_positions.get(code)),
+                "position_opened_at": (current_positions.get(code) or {}).get("opened_at"),
+                "target_qty": action.get("target_qty"),
+                "sell_episode": action.get("sell_episode"),
                 "daily_buy_budget_capped": bool(
                     submit_action.get("daily_buy_budget_capped")
                 ),

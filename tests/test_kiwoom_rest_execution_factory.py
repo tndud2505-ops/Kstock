@@ -1154,7 +1154,32 @@ def test_longterm_scan_readiness_requires_current_profile_account_and_submitting
     assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is False
 
 
-def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4):
+def test_daily_exit_plan_cannot_authorize_buy_but_v3_rebalance_plan_can(tmp_path: Path) -> None:
+    from domains.execution.longterm_plan_identity import longterm_plan_identity
+    old_id, state_path = _write_submitting_longterm_plan(tmp_path)
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    plan = state["last_rebalance_plan"]
+    plan.update(identity_version=3, rebalance_due=True, sell_policy_version="industry-state-price-weakness-v1")
+    plan_id = KiwoomRestLiveGeneralClient._stable_longterm_id(longterm_plan_identity(plan), prefix="ltp")
+    action = plan["actions"][0]
+    action_id = KiwoomRestLiveGeneralClient._stable_longterm_id(
+        {"plan_id": plan_id, "action": "BUY", "code": action["code"], "qty": action["qty"]}, prefix="lta")
+    action.update(plan_id=plan_id, action_id=action_id)
+    plan["plan_id"] = plan_id
+    state["action_execution_ledger"][action_id] = state["action_execution_ledger"].pop(old_id)
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False),
+        session=_QueueSession(), root=tmp_path, runtime_commit_hash=COMMIT, host_id=HOST,
+        now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
+    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=OTHER_SYMBOL, side="buy", qty=2,
+        price=51_500, hoga="00", order_no="", idempotency_key=action_id)
+    assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is True
+    plan["rebalance_due"] = False
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is False
+
+
+def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4, version=3):
     from domains.longterm.engine_service_application import LongTermEngineService
     from domains.execution.longterm_plan_identity import longterm_plan_identity
     _, path = _write_submitting_longterm_plan(tmp_path)
@@ -1162,7 +1187,7 @@ def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4):
     plan = state["last_rebalance_plan"]
     original = plan["actions"][0]
     original.update(action="HOLD", qty=0, trade_decision="buy_or_add", portfolio_score_action="add")
-    plan.update(identity_version=2, allocation_profile={"orders_ready": False})
+    plan.update(identity_version=version, rebalance_due=True, allocation_profile={"orders_ready": False})
     identity = longterm_plan_identity(plan)
     plan_id = KiwoomRestLiveGeneralClient._stable_longterm_id(identity, prefix="ltp")
     original.update(plan_id=plan_id, action_id=KiwoomRestLiveGeneralClient._stable_longterm_id(
@@ -1194,9 +1219,10 @@ def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4):
     return intent, path
 
 
-def test_exact_deferred_close_buy_has_final_authority_without_mutating_close_plan(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", [2, 3])
+def test_exact_deferred_close_buy_has_final_authority_without_mutating_close_plan(tmp_path: Path, version: int) -> None:
     from dataclasses import replace
-    intent, path = _write_deferred_longterm_plan(tmp_path)
+    intent, path = _write_deferred_longterm_plan(tmp_path, version=version)
     client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False), session=_QueueSession(), root=tmp_path,
         runtime_commit_hash=COMMIT, host_id=HOST, now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
     client.get_account_holdings = lambda **kwargs: []
