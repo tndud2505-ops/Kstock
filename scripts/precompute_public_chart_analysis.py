@@ -12,6 +12,7 @@ import math
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import datetime
 from itertools import chain
 from pathlib import Path
@@ -151,11 +152,17 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
                "accepted_codes": accepted_codes, "logic_sha256": identity.hexdigest(),
                "facts": facts, "histories": histories, "comparisons": comparisons,
                "comparison_as_of": completed, "market_calendar": public_market_calendar(datetime.now(KST))}
-    result = subprocess.run(
-        [node, "--experimental-strip-types", str(ROOT / "scripts/precompute_public_chart_analysis.mjs")],
-        input=json.dumps(payload, allow_nan=False), text=True, encoding="utf-8",
-        capture_output=True, timeout=180, cwd=ROOT, check=False,
-    )
+    # Avoid keeping the Python graph, a complete JSON string, encoded pipe input
+    # and Node's parsed copy alive together under the shared service memory cap.
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as handoff:
+        json.dump(payload, handoff, allow_nan=False)
+        handoff.seek(0)
+        del payload, facts, histories, comparisons
+        result = subprocess.run(
+            [node, "--experimental-strip-types", str(ROOT / "scripts/precompute_public_chart_analysis.mjs")],
+            stdin=handoff, text=True, encoding="utf-8",
+            capture_output=True, timeout=180, cwd=ROOT, check=False,
+        )
     if result.returncode:
         raise RuntimeError(f"Chart analysis failed (exit {result.returncode}): {result.stderr[-3000:]}")
     return json.loads(result.stdout)
