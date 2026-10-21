@@ -14,14 +14,18 @@ proven to occur before asset upload/deployment creation. It retains the12-hour
 collection bound, sealed-input checks and deployment fences; generic upload
 failures remain blocked. No trading criteria, resources or timeout changed.
 
-Another authorized RSI chat currently applies a public-only projection of
-a787806f (effective42fb9fe7), holding the deployment locks. Do not overlap it,
-replace its source or discard its newly advanced main. Await its actual receipt
-and Pages publication before integrating the local repair into current main.
-Read the existing operator callback and today's history. Then review a new
-exact-source preparation using the existing owned-full-brake recovery path;
-old4db57 preparation is consumed, not reusable. Deployment, LT refresh and actual
-October21 morning events remain unverified.
+RSI public projection42fb9fe7 was promoted01:24 and Pagesa787 was published01:29
+(deployment861bf6ea), with the other chat's full browser/marker receipts.
+Primary fetched the actual projected commit, verified all51 changed paths against
+approved main and merged its history normally, preserving the full source tree.
+The RSI docs-only main710da686 was also merged. No ancestry gate was removed.
+
+At the user's09:10 continuation, production must be observed afresh. The old
+Oct20 19:58 collection resume has exceeded12 hours; never resume it or silently
+recollect. Check the current morning owner before selecting the existing full
+recovery path. The consumed prepared claims remain immutable. Private activation,
+LT plan refresh and actual morning events are still unverified; retained BUY
+brakes mean healthy processes alone do not establish trading readiness.
 
 ## October21 midnight — ordinary full handoff preparation (history)
 
