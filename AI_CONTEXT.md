@@ -1,5 +1,56 @@
 # KIWOM AI Context
 
+## October21 15:31 — actual terminal failure and preclose audit boundary repair
+
+The15:12 execute ended15:20:41 exit1, claim invocation_failed. Primary read remote
+source-handoff.20261021T061306Z/result.log and the15:17:21 audit: the sole critical
+failure was preclose_snapshot_not_fresh at paused-live-audit, before readiness
+release. Public morning remained successful. Backup deploy-20261021T061314Z
+restored8dff/private and42fb/publisher with brakes retained. Primary passive
+capture confirms four healthy services, retained fences and the old Oct16 LT plan.
+No normal-operation success is claimed. The prior supervisor callback did not
+produce timely primary continuation; the user correctly challenged that gap.
+All five app alarms remain deleted; no replacement timer is authorized.
+
+Code evidence: actual preclose_rerank_contract submission ends exclusively15:15,
+while audit required its snapshot through15:20. Audit now uses the existing
+14:40-inclusive/15:15-exclusive execution window. It still fails on missing fresh
+preclose data during actual submission. No order window, BUY permission, account,
+profile, freshness threshold or45-second scheduler gate changed. Four focused
+audit tests pass, including six time-boundary subtests against the execution
+contract; diff check passes. User normalization instruction authorizes continuing
+this diagnosed repair through the standard sealed full handoff, without another
+routine confirmation or replaying missed orders. Previous claims are preserved.
+
+## October21 15:09 — preparation verified; existing alarms removed
+
+The fresh e6fbb6d preparation completed with exit0 at15:08:46. Primary validated
+all five sealed file hashes, the current strict deployment profile and decision
+context, fresh GPT selection for the Oct20 session, and compatibility with the
+published577 weights/config/calculation/snapshot. Prepared receipt SHA256 is
+8406203e9de0de3d248b6ac6e8837629ba1654b530e938a3bd30e64b127e45f5.
+Primary independently read the exact launch and actual handoff-execution claim:
+one execute started at15:12:37 KST, child150332/session11616, claim invocation_started.
+The single operator supervises this same job; terminal outcome is still pending.
+No repeated prepare or blind retry.
+
+The user subsequently directed removal of all existing alarms. All five app
+automations (emotown-20, kstock, kstock-2, train-gallery-19, used-pick) were deleted
+and the local automation inventory was confirmed empty. Do not recreate an alarm
+from older standing follow-up instructions. Recovery itself remains authorized.
+
+## October21 15:07 — user directed normalization; recovery preparation started
+
+The user's direct instruction to normalize autotrading supersedes the prior
+additional-attempt question. Primary read the fresh preflight, confirmed exact
+owned brakes, completed rollback and no held deployment locks/jobs, checked the
+other project chat and unchanged remote refs, then atomically pushed e6fbb6d to
+main and the work branch without force. The single operator launched prepare-only
+at15:06:57, child44732/session61467, with AI selection and existing full safeguards.
+No execute yet. Fresh artifact hashes, AI profile and published577 compatibility
+will be independently verified before one exact execute-prepared invocation.
+The sealed target stays e6fbb6d; this ongoing note does not change its source ref.
+
 ## October21 14:25 — bounded failure-log preservation ready locally
 
 The readiness failure branch now collects the exact activation scheduler's last

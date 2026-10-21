@@ -945,7 +945,10 @@ def build_report(
     kst_clock = current.timetz().replace(tzinfo=None)
     preclose_required_now = bool(
         current.weekday() < 5
-        and time(14, 40) <= kst_clock <= time(15, 20)
+        # Match preclose_rerank_contract's exclusive submission deadline.
+        # A missed preclose snapshot cannot authorize an order after 15:15
+        # and must not prevent protective runtime recovery after that deadline.
+        and time(14, 40) <= kst_clock < time(15, 15)
     )
     preclose_scanned_at = autotrade.get("candidate_snapshot_scanned_at") or autotrade.get("snapshot_scanned_at")
     preclose_age_minutes = (

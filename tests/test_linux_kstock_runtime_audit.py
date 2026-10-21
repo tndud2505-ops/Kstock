@@ -147,6 +147,41 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         (root / "public-web" / "public" / "data").mkdir(parents=True)
         return temporary, root
 
+    def test_preclose_freshness_requirement_ends_at_execution_deadline(self) -> None:
+        from domains.execution.preclose_rerank_contract import build_preclose_rerank_decision
+
+        temporary, root = self._root()
+        self.addCleanup(temporary.cleanup)
+
+        def fetch(url: str, timeout: int):
+            del timeout
+            if url.endswith("/api/strategy/health"):
+                return {"ok": True, "data": {
+                    "engine_state": "RUNNING", "mode": "real",
+                    "snapshot_source_kind": "morning",
+                    "candidate_snapshot_scanned_at": "2026-10-21T07:00:00+09:00",
+                }}
+            return {"ok": True, "data": {}}
+
+        for hour, minute, required in ((14, 39, False), (14, 40, True),
+                                       (15, 14, True), (15, 15, False),
+                                       (15, 17, False), (15, 20, False)):
+            with self.subTest(hour=hour, minute=minute):
+                now = datetime(2026, 10, 21, hour, minute, tzinfo=KST)
+                _, report = build_report(
+                    project_root=root, public_api_base="http://public",
+                    trading_api_base="http://trading", public_origin="https://site",
+                    max_public_age_hours=96, require_live_orders=True,
+                    fetch=fetch, now=now,
+                )
+                self.assertEqual(report["strategy_runtime"]["preclose"]["required_now"], required)
+                self.assertEqual("preclose_snapshot_not_fresh" in report["critical_failures"], required)
+                decision = build_preclose_rerank_decision(
+                    candidates=[], snapshot_scanned_at=now.isoformat(), now=now,
+                    weights={}, scoring_version="test", runtime_commit="test",
+                )
+                self.assertEqual("outside_preclose_submit_window" in decision["blockers"], not required)
+
     def _write_trading_scheduler(
         self,
         root: Path,
