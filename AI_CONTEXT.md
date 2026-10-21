@@ -1,5 +1,32 @@
 # KIWOM AI Context
 
+## Final UI and duplicate publisher recovery — October21 23:12 KST
+
+Latest requested UI (multiple industries with OR/no duplicate rows; RSI value on
+the right axis following hover/click, without extra date controls) is included in
+main5837057 and actually published at cf075c8c. Primary verified www/apex source583,
+data68bef4be and assets8fd00be7. Full sealed PC/mobile checks passed. The corrected
+static upload took about89seconds; it did not collect data or restart trading.
+
+Old publisher70ca completed its19:43 post_close at22:53, then optional history,
+then incorrectly forced another post_close at22:58. Primary verified exact PID/
+container/process group and stopped only its redundant temporary scan group at
+23:07. The ordinary owner recorded genuine failed/rest_scan_core/exit1 and released
+locks; latest_scan SHA stayed identical. No private process, order, marker or brake
+was edited. Original successful receipt and the interrupted duplicate remain
+separate evidence in E and remote operational-recovery-20261020-public.
+
+Prepared583 public-only handoff was NOT invoked. Primary additionally fixed the
+240minute age-expiry edge: a successful same-day collection begun after regular
+close, with scan timestamp inside that completed run, remains reusable by the
+public post-close scheduler until midnight. All stage, membership, anomaly hash,
+same-day and future-time checks remain; morning/trading freshness is unchanged.
+94 scheduler tests/65subtests pass. This joins the prior canonical receipt adoption
+and late-reconciliation fix in the next exact target. Promote only publisher via
+the reviewed isolated tools/public projection; private3/shared checkout stay70ca.
+No new collection, full private deploy, LT refresh, static upload or alarm is needed.
+Final publisher activation and independent runtime verification are outstanding.
+
 ## Final main integration — October21 22:16 KST
 
 UI owner finished actual release2b7e2f9b297393fec9d515e9d4363b92634db3b7 at22:13,

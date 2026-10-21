@@ -3211,6 +3211,35 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
                 self.assertTrue(scheduler._pipeline_due("post_close", now))
                 self.assertFalse(scheduler_module._marker_path(root, "post_close", now).exists())
 
+    def test_completed_close_does_not_recollect_when_intraday_age_expires(self) -> None:
+        for variant in ("valid", "morning", "previous_day", "before_close", "failed", "tampered", "missing_stage"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp_dir:
+                root = Path(temp_dir)
+                now = datetime(2026, 7, 20, 23, 0, tzinfo=KST)
+                collected = now.replace(hour=17)
+                if variant == "previous_day":
+                    collected -= timedelta(days=1)
+                if variant == "before_close":
+                    collected = now.replace(hour=14)
+                event = "morning" if variant == "morning" else "post_close"
+                _write_ready_pipeline(root, collected, event=event)
+                scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+                path = scheduler._event_status_path(event)
+                status = json.loads(path.read_text(encoding="utf-8"))
+                status.update(event=event, started_at=collected.isoformat())
+                if variant == "failed":
+                    status.update(status="failed", ok=False)
+                if variant == "missing_stage":
+                    status["stages"].pop("rest_daily_core")
+                path.write_text(json.dumps(status), encoding="utf-8")
+                if variant == "tampered":
+                    (root / "cache/anomaly_scoring_latest.json").write_text("{}", encoding="utf-8")
+                self.assertEqual(scheduler._pipeline_due(event, now), variant != "valid")
+                # No caller outside the public close scheduler gains this reuse.
+                ready, _, _ = scheduler_module._pipeline_success(
+                    path, root / "cache/latest_scan.json", now=now, max_age_minutes=240)
+                self.assertFalse(ready)
+
     def test_scheduled_marker_retries_when_pipeline_or_scan_is_stale(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

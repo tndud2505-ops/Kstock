@@ -375,12 +375,24 @@ def _pipeline_artifacts_ready(
     return True, "fresh pipeline artifacts are ready", status
 
 
-def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_age_minutes: float) -> tuple[bool, str, dict[str, Any]]:
+def _pipeline_success(status_path: Path, scan_path: Path, *, now: datetime, max_age_minutes: float,
+                      reuse_completed_close: bool = False) -> tuple[bool, str, dict[str, Any]]:
     status = _json_load(status_path)
     if not status:
         return False, f"pipeline status is missing: {status_path}", {}
     if str(status.get("status") or "") != "ok" or status.get("ok") is not True:
         return False, f"pipeline did not finish successfully: {status.get('status') or 'unknown'}", status
+    # A completed close is daily data, not an intraday refresh obligation.
+    # Only the public post-close scheduling decision may reuse it until midnight;
+    # trading readiness and morning callers retain their existing freshness rules.
+    if reuse_completed_close and status.get("event") == "post_close":
+        started = _parse_timestamp(status.get("started_at"))
+        finished = _parse_timestamp(status.get("finished_at"))
+        scanned = _parse_timestamp((_json_load(scan_path) or {}).get("scanned_at"))
+        close = _kst_clock(now, os.environ.get("KIWOM_LINUX_REGULAR_CLOSE_AT", "15:30"))
+        if (started is not None and finished is not None and scanned is not None
+            and close <= started <= scanned <= finished <= now):
+            max_age_minutes = max(max_age_minutes, (now - started).total_seconds() / 60.0)
     ready, reason, status = _pipeline_artifacts_ready(
         status,
         status_path,
@@ -1127,6 +1139,7 @@ class LinuxAutotradeScheduler:
             self.root / "cache" / "latest_scan.json",
             now=now,
             max_age_minutes=float(self.args.pipeline_max_age_minutes),
+            reuse_completed_close=event == "post_close",
         )
         if ready:
             if not marker.is_file():
