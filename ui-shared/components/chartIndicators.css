@@ -39,6 +39,12 @@
 .chart-stage.rich-chart { display: flex; flex-direction: column; }
 .chart-price-surface { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
 .stock-price-chart-workspace .chart-price-surface .chart-indicator-active-legend { position: static; flex: 0 0 auto; padding: 0.25rem 1rem; }
+.stock-price-chart-workspace .chart-indicator-active-legend button { min-height: 28px; }
+.stock-price-chart-workspace .chart-indicator-active-legend button[aria-pressed=false] { color: #66758a; text-decoration: line-through; }
+@media (max-width: 600px) {
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-price-surface .chart-indicator-active-legend { max-height: 40px; padding-top: 0; padding-bottom: 0; }
+  .stock-price-chart-workspace .chart-indicator-active-legend button { min-height: 36px; }
+}
 .stock-full-chart-canvas .stock-price-chart-workspace .chart-price-surface > .chart-svg { display: block; flex: 1 1 0; min-height: 0; width: 100%; height: 100%; }
 .chart-band-reading { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 0.45rem; padding: 0.2rem 0.35rem; font-size: 0.68rem; background: #fff; pointer-events: none; }
 .chart-indicator-pane { position: relative; display: flex; flex-direction: column; flex: 0 0 144px; min-height: 0; border-top: 1px solid #dbe3ec; background: #fff; }

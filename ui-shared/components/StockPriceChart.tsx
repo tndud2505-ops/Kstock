@@ -21,7 +21,7 @@ import { formatNumber } from "../utils/formatters";
 import { CHART_TYPES, CHART_TYPE_STORAGE_KEY, ChartTypeIcon, readChartType, StockChartSeries, type ChartType } from "./StockChartSeries";
 import { ChartIndicatorControls } from "./ChartIndicatorControls";
 import { ChartIndicatorPane } from "./ChartIndicatorPane";
-import { calculateChartIndicators, indicatorPath, readIndicatorSettings, INDICATOR_STORAGE_KEY, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
+import { calculateChartIndicators, indicatorPath, readIndicatorSettings, INDICATOR_KINDS, INDICATOR_NAMES, INDICATOR_STORAGE_KEY, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
 type RegressionSlope = { period: number; mean: number; perDay: number; percent: number; color: string; from: { date: string; price: number }; to: { date: string; price: number } };
@@ -394,6 +394,7 @@ export function StockPriceChart({
   const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE);
   const [offsetFromEnd, setOffsetFromEnd] = useState(0);
   const [indicatorToggles, setIndicatorToggles] = useState(DEFAULT_INDICATOR_TOGGLES);
+  const [selectedIndicators, setSelectedIndicators] = useState(DEFAULT_INDICATOR_TOGGLES);
   const [chartType, setChartType] = useState<ChartType>(() => workspaceMode ? readChartType() : "candles");
   const [baselinePercent, setBaselinePercent] = useState(50);
   const [showRangeLabels, setShowRangeLabels] = useState(true);
@@ -998,6 +999,7 @@ export function StockPriceChart({
   };
 
   const toggleIndicator = (key: IndicatorToggleKey) => {
+    setSelectedIndicators((prev) => ({ ...prev, [key]: true }));
     setIndicatorToggles((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
@@ -1181,8 +1183,14 @@ export function StockPriceChart({
       >
         <div className="chart-price-surface">
         {plotLegend ? <div className="chart-stock-legend">{plotLegend}</div> : null}
-        {workspaceMode ? <div className="chart-active-legend chart-indicator-active-legend" aria-label="표시 중인 지표">
-          {availableLegendItems.filter((item) => item.active).map((item) => <span key={item.key}><i style={{ background: lineColors[item.key] }} />{item.label}</span>)}
+        {workspaceMode ? <div className="chart-active-legend chart-indicator-active-legend" aria-label="선택한 지표 표시" onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}>
+          {availableLegendItems.filter((item) => selectedIndicators[item.key]).map((item) => <button key={item.key} type="button" aria-label={`${item.label} 차트 표시`} aria-pressed={item.active} title={item.active ? "차트에서 숨기기" : "차트에 표시하기"} onClick={() => toggleIndicator(item.key)}>
+            <i style={{ background: lineColors[item.key] }} />{item.label}
+          </button>)}
+          {INDICATOR_KINDS.filter(kind => technicalSettings[kind].added).map(kind => <button key={kind} type="button" aria-label={`${INDICATOR_NAMES[kind]} 차트 표시`} aria-pressed={technicalSettings[kind].visible} title={technicalSettings[kind].visible ? "차트에서 숨기기" : "차트에 표시하기"}
+            onClick={() => changeTechnicalSettings({ ...technicalSettings, [kind]: { ...technicalSettings[kind], visible: !technicalSettings[kind].visible } })}>
+            <i style={{ background: kind === "volume" ? "#64748b" : technicalSettings[kind].color }} />{INDICATOR_NAMES[kind]}
+          </button>)}
           {overlayLegendItems.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.legendLabel} 차트 표시`} title={overlay.visible ? "차트에서 숨기기" : "차트에 표시하기"} aria-pressed={overlay.visible}
             onPointerDown={event => event.stopPropagation()} onClick={() => onToggleOverlay?.(overlay.id)}>
             <i style={{ background: overlay.colorLineKey ? lineColors[overlay.colorLineKey] : overlay.color }} />{overlay.legendLabel}
@@ -1373,7 +1381,7 @@ export function StockPriceChart({
           </svg>
         ) : null}
         </div>
-        {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={date => { setHoverDate(null); setHoverY(null); setSelectedCandleDate(date); }} /> : null}
+        {chartView ? (workspaceMode ? oscillatorKinds : shownOscillator ? [shownOscillator] : []).map(kind => <ChartIndicatorPane key={kind} kinds={workspaceMode ? [kind] : oscillatorKinds} kind={kind} paneCount={workspaceMode ? oscillatorKinds.length : 1} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={date => { setHoverDate(null); setHoverY(null); setSelectedCandleDate(date); }} />) : null}
       </div>
       {slopeDetail ? <RegressionSlopeDialog slope={slopeDetail.slope} steps={slopeDetail.steps} onClose={() => setSlopeDetail(null)} /> : null}
 

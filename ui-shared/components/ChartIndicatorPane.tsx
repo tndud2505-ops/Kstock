@@ -10,10 +10,10 @@ function readPaneRatio(): number | null {
     return typeof value === "number" && Number.isFinite(value) && value > 0 && value < 1 ? value : null;
   } catch { return null; }
 }
-export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings, cursorDate, onSelect, plotWidth, plotLeft, plotRight }: {
+export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings, cursorDate, onSelect, plotWidth, plotLeft, plotRight, paneCount = 1 }: {
   kinds: OscillatorKind[]; kind: OscillatorKind; onKindChange: (kind: OscillatorKind) => void;
   points: IndicatorPoint[]; settings: IndicatorSettings; cursorDate: string | null; onSelect: (date: string) => void;
-  plotWidth: number; plotLeft: number; plotRight: number;
+  plotWidth: number; plotLeft: number; plotRight: number; paneCount?: number;
 }) {
   const paneRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -23,8 +23,9 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const [paneRatio, setPaneRatio] = useState(readPaneRatio);
   const resize = useRef<{ pointerId: number; startY: number; height: number; ratio: number | null } | null>(null);
   const defaultHeight = width <= 600 ? 120 : 144;
-  const minHeight = 112;
-  const maxHeight = stageHeight ? Math.max(minHeight, stageHeight - 240) : defaultHeight;
+  const minHeight = paneCount > 1 ? 84 : 112;
+  const priceReserve = paneCount > 1 ? Math.max(180, stageHeight * .4) : 240;
+  const maxHeight = stageHeight ? Math.max(minHeight, (stageHeight - priceReserve) / paneCount) : defaultHeight;
   const paneHeight = stageHeight ? Math.min(maxHeight, Math.max(minHeight, paneRatio === null ? defaultHeight : stageHeight * paneRatio)) : undefined;
   function changeHeight(value: number, persist = false) {
     if (!stageHeight) return;
@@ -108,9 +109,9 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
         if (next !== null) { event.preventDefault(); event.stopPropagation(); changeHeight(next, true); }
       }} />
     <div className="chart-indicator-pane-head" onPointerDown={(event) => event.stopPropagation()}>
-      <select aria-label="보조 지표 선택" value={kind} onChange={(event) => onKindChange(event.target.value as OscillatorKind)}>
+      {kinds.length === 1 ? <span>{INDICATOR_NAMES[kind]}</span> : <select aria-label="보조 지표 선택" value={kind} onChange={(event) => onKindChange(event.target.value as OscillatorKind)}>
         {kinds.map((key) => <option key={key} value={key}>{INDICATOR_NAMES[key]}</option>)}
-      </select>
+      </select>}
     </div>
     <svg ref={svgRef} className="chart-indicator-svg" viewBox={`0 0 ${width} ${svgHeight}`} preserveAspectRatio="none" role="img" tabIndex={0} aria-label={`${INDICATOR_NAMES[kind]} 보조 차트. 좌우 방향키로 날짜 선택`} onKeyDown={(event) => {
       const current = Math.max(0, points.findIndex((point) => point.date === focus?.date));

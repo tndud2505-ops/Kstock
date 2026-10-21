@@ -1,5 +1,14 @@
 # KIWOM AI Context
 
+## Chart indicator interaction — October22
+
+Selected chart indicators use the existing top legend as visibility toggles,
+including hidden entries for reactivation. The 지표 menu owns adding/settings.
+Workspace RSI/MACD/BBW each show their own lower pane only while enabled.
+No calculation/data/trading changes. Desktop/mobile interaction checks and
+evidence are recorded in docs/daily_history/2026-10-22.md; publication receipt
+must be checked separately from local implementation.
+
 ## Final integration verified — October21 23:31 KST
 
 User-requested industry multi-select (OR, no duplicate stocks) and RSI right-axis

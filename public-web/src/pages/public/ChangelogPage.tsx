@@ -3,6 +3,10 @@ import { PageMeta } from "../../app/PageMeta";
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
+    date: "2026-10-22",
+    changes: ["차트 상단에서 선택한 모든 지표를 켜고 끄며 RSI·MACD·밴드 폭을 각각 아래에 표시"],
+  },
+  {
     date: "2026-10-21",
     changes: [
       "보조 지표 오른쪽 수치가 마우스와 클릭한 날짜를 따라 표시",
