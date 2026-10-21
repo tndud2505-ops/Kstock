@@ -1,5 +1,43 @@
 # KIWOM AI Context
 
+## October21 01:10 — full rollback; narrow publication recovery pending
+
+The actual standard full handoff ran00:48–00:55 and rolled back after
+`pipeline_not_healthy_or_recovering`. Account reconciliation preserved12 holdings,
+478 journal entries and zero pending/working orders; no orders were submitted.
+Private8dff and publisher3d1 were restored healthy with owned deployment BUY
+brakes retained. Both failed prepared claims must remain unchanged.
+
+The publication recovery owner intentionally excludes uncertain verification
+failures. The local patch admits only the captured Wrangler file-count rejection,
+proven to occur before asset upload/deployment creation. It retains the12-hour
+collection bound, sealed-input checks and deployment fences; generic upload
+failures remain blocked. No trading criteria, resources or timeout changed.
+
+RSI public projection42fb9fe7 was promoted01:24 and Pagesa787 was published01:29
+(deployment861bf6ea), with the other chat's full browser/marker receipts.
+Primary fetched the actual projected commit, verified all51 changed paths against
+approved main and merged its history normally, preserving the full source tree.
+The RSI docs-only main710da686 was also merged. No ancestry gate was removed.
+
+At the user's09:10 continuation, production must be observed afresh. The old
+Oct20 19:58 collection resume has exceeded12 hours; never resume it or silently
+recollect. Check the current morning owner before selecting the existing full
+recovery path. The consumed prepared claims remain immutable. Private activation,
+LT plan refresh and actual morning events are still unverified; retained BUY
+brakes mean healthy processes alone do not establish trading readiness.
+
+## October21 midnight — ordinary full handoff preparation (history)
+
+Failed dist/c662 recovery data is archived and independently hash-verified.
+The first4db57 prepared invocation failed00:07 before runtime changes: primary
+included an unnecessary degraded-public option requiring owned brake adoption.
+Publisher3d1 is healthy; private8dff scheduler account readiness is a separate
+check. Keep the failed claim. One new standard-full preparation uses only
+require-live-orders, retaining all account, fence and reconciliation checks.
+Deployment, plan refresh, public release and actual morning events remain pending.
+See October21 history and the existing October20 engine-health evidence.
+
 ## October20 late evening — retained export checkpoints blocked upload
 
 The retry completed export, quality, build and sealed browser smoke, but actual
@@ -12,9 +50,9 @@ post-close-upload-file-inventory.json and today's history.
 The build now excludes only top-level exporter staging/backup/failed directories
 from public-file copying, preserving all source recovery data and normal assets.
 An actual Vite fixture build and TypeScript check passed. This change supersedes
-the prepared5c90 receipt: do not execute it. Prepare the new exact source, use
-the existing degraded-public admission only after checking the idle failed owner,
-and retain account preparation/reconciliation and all existing order fences.
+the prepared5c90 receipt: do not execute it. The unnecessary degraded-public
+option was subsequently rejected; use the latest recovery decision above and
+retain account preparation/reconciliation and all existing order fences.
 The health review found no defect to patch: live-position sync is not a complete
 financial snapshot. Full handoff must establish fresh account readiness.
 Deployment, close-plan refresh and October21 actual open checks remain pending.

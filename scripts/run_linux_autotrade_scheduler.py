@@ -567,16 +567,18 @@ def _account_refresh_ready(payload: Mapping[str, Any]) -> bool:
 
 def _can_resume_publication(previous_status: dict[str, Any], event: str) -> bool:
     """Use the same bounded collection evidence for scheduler and deploy recovery."""
-    from scripts.run_linux_morning_pipeline import _validate_collection_resume_started_at
+    from scripts.run_linux_morning_pipeline import (
+        _is_preupload_file_limit_rejection, _validate_collection_resume_started_at,
+    )
 
     stages = previous_status.get("stages")
     if not (
         str(previous_status.get("event") or "") == event
-        and str(previous_status.get("failed_stage") or "") in {
+        and (str(previous_status.get("failed_stage") or "") in {
             "public_partitioned_feature_tape", "public_static_export", "public_source_quality",
             "public_release_receipt_write", "public_web_build", "public_bundle_quality",
             "public_release_receipt_dist_verify", "public_smoke", "public_deploy",
-        }
+        } or _is_preupload_file_limit_rejection(previous_status))
         and isinstance(stages, dict)
         and all(isinstance(stages.get(name), dict) and stages[name].get("exit_code") == 0
                 for name in ("rest_daily_core", "rest_anomaly_core", "rest_scan_core", "longterm_research"))

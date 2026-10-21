@@ -87,6 +87,28 @@ COLLECTION_RESUME_FAILURE_STAGES = frozenset(
     }
 )
 COLLECTION_RESUME_MAX_AGE_SECONDS = 12 * 60 * 60
+
+
+def _is_preupload_file_limit_rejection(previous: Mapping[str, object]) -> bool:
+    """Recognize Wrangler's local file-count rejection, never an uncertain upload."""
+    if previous.get("failed_stage") != "public_deploy_verification":
+        return False
+    if "public_deployment_receipt" in previous:
+        return False
+    stages = previous.get("stages")
+    deploy = stages.get("public_deploy") if isinstance(stages, dict) else None
+    if not isinstance(deploy, dict) or type(deploy.get("exit_code")) is not int or deploy["exit_code"] != 1:
+        return False
+    output = re.sub(r"\x1b\[[0-9;]*m", "", str(deploy.get("stdout_tail") or ""))
+    if re.search(r"https?://", output):
+        return False
+    return bool(re.search(
+        r"Error: Pages only supports up to [1-9][0-9,]* files in a deployment "
+        r"for your current plan\. Ensure you have specified your build output directory correctly\.",
+        output,
+    ))
+
+
 FIXED_IP_CHECK_ENDPOINTS = (
     "https://api.ipify.org",
     "https://checkip.amazonaws.com",
@@ -1307,7 +1329,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         if reuse_completed_collection:
             if previous_status.get('ok') is not True or previous_status.get('status') != 'ok':
                 raise RuntimeError('Completed collection reuse requires a genuine successful pipeline receipt')
-        elif failed_stage not in COLLECTION_RESUME_FAILURE_STAGES:
+        elif failed_stage not in COLLECTION_RESUME_FAILURE_STAGES and not _is_preupload_file_limit_rejection(previous_status):
             raise RuntimeError("collection resume evidence has an unsupported failed stage")
         if str(previous_status.get("event") or "") != pipeline_event:
             raise RuntimeError("collection resume evidence event mismatch")
