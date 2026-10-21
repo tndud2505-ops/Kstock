@@ -1,5 +1,41 @@
 # KIWOM AI Context
 
+## Publisher duplicate-collection fix — October21 21:49 KST
+
+User requests correction of the remaining duplicate collection. Primary fixed
+canonical successful-receipt adoption before marker-based scheduling and before
+19:00 provider-lag reconciliation. Actual collection start after19:00 counts as
+that late-data check; slow publication alone does not.93tests/58subtests passed.
+Targeta8454ad843574ac7b76a0f5d869821837a7654bb is pushed to main/workbranch; only
+public-allowlisted code/tests/docs differ from deployed private70ca. No private
+profile, trading gates or schedules changed.
+
+ONE existing public-only source handoff launched21:17 remotePID3933017,
+localSSHPID42684/session74355 and ended21:47:01 exit1: idle wait expired on
+linux_morning_pipeline.lock. Primary directly read remote exit/receipt and local
+stderr: receipt stayed preflight, no source/image/service mutation. Output remote
+output/operational-recovery-20261020-public/oct21-publisher-reuse-a8454ad;
+E/oct21-publisher-reuse-handoff-{preflight,launch,exit}.json/stdout/stderr.
+The1800second admission budget expired; it was not a collection/build timeout.
+The handoff is finished: do not describe it as running. Original ordinary19:43:51
+pipelinePID3920067 remains exporting (exporter3925756). Existing operator only
+collects a stage-change/terminal callback for that actual job; primary decides
+any next handoff after real lock release. Do not duplicate/restart/cancel it,
+edit markers or create alarms. No automatic retry of the failed handoff.
+Eventual success must verify publishera845 while
+private3/sharedcheckout/profile remain70ca, preserved service identities and
+consumer state, and canonical completed receipt reuse without another collection.
+Latest primary passive21:48:53 (ordinary short cycle21:47:39): fourhealthy70ca,
+same four containers, allBUYbrakesabsent, matching profile5d0693, no consumer/cycle/
+live-sync error; LT19:57plan stillready. Orders/profile/LT state hashes unchanged;
+12 holdings retain all fields except normal synced_at/updated_at timestamps.
+Actual next events remain Oct22 08:20 preparation and09:01 LT open. Next-session
+quotes/orders/fills are not yet observed. The older normalization receipt below
+is historical verified baseline, not proof that this new publisher fix is deployed.
+Evidence: E/primary-oct21-publisher-admission-failed-2149.json (private raw, no Git).
+Do not push documentation past canonical a845 while that approved code target is
+still pending promotion; preserve current owned documentation edits locally.
+
 ## Current recovery — October21 19:59 KST
 
 The user requests primary direct review and normalization through trading. This
