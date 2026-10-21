@@ -4,7 +4,7 @@ import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartP
 import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays, formatChartSearchCondition } from "../../features/chartPatterns/recommendationDefinitions";
 import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
 import { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText } from "../../features/publicIndustry";
-import { scannerIndustryLabel, scannerIndustryOptions, matchesScannerIndustry } from "../../features/publicComparisonIndustry";
+import { scannerIndustryLabel, scannerIndustryOptions, matchesScannerIndustries } from "../../features/publicComparisonIndustry";
 import { mergeRecommendationRules, recommendationKeys, removeRuleSource, ruleSources, withSources, MANUAL_SOURCE, type ConditionSources } from "../../features/chartPatterns/recommendationSelection";
 import { evaluateEventHistory, eventRuleToken, eventRuleLabel, eventCurrentLabel, eventValueLabel, parseEventRule, type SearchEventRule } from "../../features/chartPatterns/searchEvents";
 import { evaluateHistory, satisfies, numericRuleToken, lineRuleToken, tokenTiming, type NumericSearchRule, type LineSearchRule } from "../../features/chartPatterns/searchRuleHistory";
@@ -92,7 +92,7 @@ type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty";
 type SortDirection = "asc" | "desc";
 type ScannerRouteState = {
   query: string;
-  groupKey: string;
+  groupKeys: string[];
   patternName: string;
   classicPattern: PatternOptions;
   quickPatternRules: QuickPatternRule[];
@@ -415,7 +415,7 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
   }
   return {
     query: searchParams.get("q") || "",
-    groupKey: searchParams.get("industry") || "",
+    groupKeys: uniqueValues(searchParams.getAll("industry").filter(Boolean)),
     patternName: CHART_TYPE_VALUES.includes(routePattern) ? routePattern : "",
     classicPattern: readPatternOptions(searchParams),
     quickPatternRules: [...new Map(parsedQuickPatternRules.map(rule => [`${rule.sourceKey}:${rule.patternName}`, rule])).values()],
@@ -434,7 +434,7 @@ function writeScannerRouteState(state: ScannerRouteState) {
   const nextParams = new URLSearchParams();
   const query = state.query.trim();
   if (query) nextParams.set("q", query);
-  if (state.groupKey) nextParams.set("industry", state.groupKey);
+  state.groupKeys.forEach(key => nextParams.append("industry", key));
   if (state.patternName) nextParams.set("pattern", state.patternName);
   state.quickPatternRules.forEach((rule) => nextParams.append("quick_pattern", `${rule.sourceKey}:${rule.patternName}`));
   state.selectedChartConditions.forEach((condition) => nextParams.append("condition", condition));
@@ -685,7 +685,7 @@ export function ScannerPage() {
   const lastSyncedSearchRef = useRef(searchParams.toString());
   const applyingRouteStateRef = useRef(false);
   const [query, setQuery] = useState(initialRouteState.query);
-  const [groupKey, setGroupKey] = useState(initialRouteState.groupKey);
+  const [groupKeys, setGroupKeys] = useState(initialRouteState.groupKeys);
   const [patternName, setPatternName] = useState(initialRouteState.patternName);
   const [classicPattern, setClassicPattern] = useState(initialRouteState.classicPattern);
   const chartSelectionActive = hasChartSelection(classicPattern);
@@ -857,7 +857,7 @@ export function ScannerPage() {
     lastSyncedSearchRef.current = currentSearch;
     const routeState = readScannerRouteState(searchParams);
     setQuery(routeState.query);
-    setGroupKey(routeState.groupKey);
+    setGroupKeys(routeState.groupKeys);
     setPatternName(routeState.patternName);
     setClassicPattern(routeState.classicPattern);
     setQuickPatternRules(routeState.quickPatternRules);
@@ -878,7 +878,7 @@ export function ScannerPage() {
 
     const nextParams = writeScannerRouteState({
       query,
-      groupKey,
+      groupKeys,
       patternName,
       classicPattern,
       quickPatternRules,
@@ -902,7 +902,7 @@ export function ScannerPage() {
     classicPattern,
     comparisonRules,
     eventRules,
-    groupKey,
+    groupKeys,
     metricRules,
     patternName,
     query,
@@ -932,7 +932,7 @@ export function ScannerPage() {
   const baseFilteredRows = useMemo(() => {
     return [...rows]
       .filter((row) => {
-        if (!matchesScannerIndustry(row, groupKey)) return false;
+        if (!matchesScannerIndustries(row, groupKeys)) return false;
         if (patternName && primaryChartState(row) !== patternName) return false;
         if (!quickPatternRules.every((rule) => primaryChartState(row) === rule.patternName)) return false;
         if (selectedChartConditions.length) {
@@ -990,7 +990,7 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return tieBreak();
       });
-  }, [patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKey, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const filteredRows = useMemo(() => chartSelectionActive
     ? baseFilteredRows.filter((row) => patternScan.matches(row.code))
@@ -1001,7 +1001,7 @@ export function ScannerPage() {
       JSON.stringify({
         scoreBasis,
         deferredQuery,
-        groupKey,
+        groupKeys,
         patternName,
         classicPattern,
         quickPatternRules,
@@ -1019,7 +1019,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [scoreBasis, classicPattern, comparisonRules, eventRules, deferredQuery, groupKey, metricRules, patternName, quickPatternRules, selectedChartConditions, conditionSources, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [scoreBasis, classicPattern, comparisonRules, eventRules, deferredQuery, groupKeys, metricRules, patternName, quickPatternRules, selectedChartConditions, conditionSources, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
   const previousPaginationResetKeyRef = useRef<string | null>(null);
 
@@ -1065,7 +1065,7 @@ export function ScannerPage() {
     ...classicPattern.facts.map((fact) => ({ key: `fact-${fact}`, label: patternChipLabel(fact, { ...classicPattern, lookback: scoreBasis === "comparison" ? 120 : classicPattern.lookback }), sourceLabel: "추세·위치", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, facts: prev.facts.filter((value) => value !== fact) })) })),
     classicPattern.kind ? { key: "classic-pattern", label: patternChipLabel(classicPattern.kind, { ...classicPattern, lookback: scoreBasis === "comparison" ? 120 : classicPattern.lookback }, true), sourceLabel: "패턴", tone: "chart" as const, clear: () => setClassicPattern((prev) => ({ ...prev, kind: "", volume: false })) } : null,
-    groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKey("") } : null,
+    groupKeys.length ? { key: "group", label: `산업군: ${groupKeys.map(formatCategoryLabel).join(" 또는 ")}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKeys([]) } : null,
     deferredQuery ? { key: "query", label: selectedTheme ? `테마: ${selectedTheme.label}` : `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
     patternName ? { key: "pattern", label: `이전 검색 조건: ${formatPatternLabel(patternName)}`, sourceLabel: "호환", tone: "chart" as const, clear: () => setPatternName("") } : null,
     ...activeQuickPresets.map(preset => ({
@@ -1100,7 +1100,7 @@ export function ScannerPage() {
   const hasResettableState = Boolean(
     query.trim() ||
       chartSelectionActive ||
-      groupKey ||
+      groupKeys.length ||
       patternName ||
       quickPatternRules.length ||
       selectedChartConditions.length ||
@@ -1130,7 +1130,7 @@ export function ScannerPage() {
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
   const stockChartSearchParams = () => {
     const params = writePatternOptions(new URLSearchParams(), classicPattern);
-    if (groupKey) params.set("industry", groupKey);
+    groupKeys.forEach(key => params.append("industry", key));
     if (deferredQuery) params.set("q", deferredQuery);
     quickPatternRules.forEach(rule => params.append("quick_pattern", `${rule.sourceKey}:${rule.patternName}`));
     selectedChartConditions.forEach(condition => {
@@ -1219,7 +1219,7 @@ export function ScannerPage() {
   };
   const clearAllFilters = () => {
     setQuery("");
-    setGroupKey("");
+    setGroupKeys([]);
     setPatternName("");
     setClassicPattern({ ...DEFAULT_PATTERN_OPTIONS });
     setQuickPatternRules([]);
@@ -1385,14 +1385,14 @@ export function ScannerPage() {
 
         {conditionDialogOpen && <ConditionSearchDialog
           comparison={scoreBasis === "comparison"}
-          initial={{ query, groupKey, patternName, classicPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
+          initial={{ query, groupKeys, patternName, classicPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
           themes={TOPIC_QUICK_SEARCHES}
           industries={groupCounts.map(item => ({ ...item, label: formatCategoryLabel(item.value) }))}
           presets={CHART_FILTER_PRESETS}
           quickConditions={chartConditionOptions.map(key => ({ key, label: formatChartSearchCondition(key), detail: CHART_CONDITION_HELP[key] || "차트 유형과 함께 확인하는 보조 조건입니다." }))}
           onClose={() => setConditionDialogOpen(false)}
           onApply={value => {
-            setQuery(value.query); setGroupKey(value.groupKey);
+            setQuery(value.query); setGroupKeys(value.groupKeys);
             setPatternName(value.patternName); setClassicPattern(value.classicPattern);
             setQuickPatternRules(value.quickPatternRules); setSelectedChartConditions(value.selectedChartConditions); setConditionSources(value.conditionSources ?? {});
             setMetricRules(value.metricRules); setComparisonRules(value.comparisonRules); setEventRules(value.eventRules);

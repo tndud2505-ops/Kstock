@@ -26,7 +26,7 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
             "readScannerRouteState",
             "writeScannerRouteState",
             'searchParams.get("q")',
-            'searchParams.get("industry")',
+            'searchParams.getAll("industry")',
             'searchParams.get("pattern")',
             'searchParams.getAll("condition")',
             'searchParams.getAll("rule")',

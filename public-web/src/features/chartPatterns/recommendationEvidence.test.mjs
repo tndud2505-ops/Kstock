@@ -234,7 +234,7 @@ assert.equal(matchesPublicIndustry({ group_key: "other" }, "other"), true);
 assert.equal(matchesPublicIndustry({ group_key: "other", rs_group_key: "industry:  " }, "other"), true);
 assert.equal(estec.group_key, "other", "Public classification does not mutate legacy trading groups");
 const industrySample = [estec, { group_key: "other" }, insurer, kia];
-const { scannerIndustryOptions, matchesScannerIndustry, scannerIndustryLabel } = load(resolve(root, "public-web/src/features/publicComparisonIndustry.ts"));
+const { scannerIndustryOptions, matchesScannerIndustry, matchesScannerIndustries, scannerIndustryLabel } = load(resolve(root, "public-web/src/features/publicComparisonIndustry.ts"));
 const scannerSample = [...industrySample, { group_key: "auto" }, { rs_group_key: "industry:새 공식 업종" }, { rs_group_key: "industry:컴퓨터 및 주변장치 제조업" }];
 const parentOptions = scannerIndustryOptions(scannerSample);
 assert.equal(parentOptions.reduce((sum, item) => sum + item.count, 0), scannerSample.length);
@@ -281,3 +281,10 @@ if (data) {
   console.log(JSON.stringify(counts));
 }
 console.log("PASS recommendation thresholds, missing inputs, saved flags, overlapping setups, chart integrity and published-row parity");
+
+assert.equal(matchesScannerIndustries(estec, ["industry:보험업", estec.rs_group_key]), true);
+assert.equal(matchesScannerIndustries(insurer, ["sector:electronics", "industry:보험업"]), true);
+assert.equal(matchesScannerIndustries(kia, ["sector:electronics", "industry:보험업"]), false);
+assert.deepEqual(scannerSample.filter(row => matchesScannerIndustries(row, ["sector:electronics", estec.rs_group_key])), scannerSample.filter(row => matchesScannerIndustry(row, "sector:electronics")), "parent and child selection does not duplicate rows");
+const multiIndustrySummary = remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, new URLSearchParams([["industry", "sector:electronics"], ["industry", "industry:보험업"]]), [], undefined, insurer);
+assert.ok(multiIndustrySummary.some(label => label.includes("또는") && !label.includes("미충족")), "detail evaluates the entire industry OR group");

@@ -250,6 +250,17 @@ def _verify_compact_scanner_filters(page: Any, base_url: str, rows: list[dict[st
     if official_key:
         assert selected_industry == [official_key], "official industry choice lost its stored identity"
 
+    second_official = next((key for key in sorted(industry_keys) if key.startswith("industry:") and key != official_key), None)
+    if official_key and second_official:
+        dialog = open_dialog("테마·산업군")
+        dialog.get_by_role("button", name="산업군", exact=True).click()
+        dialog.get_by_role("searchbox", name="테마·산업군 찾기", exact=True).fill(second_official[9:])
+        industry.get_by_role("checkbox", name=re.compile(r"^" + re.escape(second_official[9:]) + r"\s*\d")).check()
+        assert route_state().get("industry") == selected_industry, "industry draft applied early"
+        dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+        _wait_for(lambda: set(route_state().get("industry", [])) == {official_key, second_official}, detail="multiple industries use OR selection")
+        selected_industry = route_state()["industry"]
+
     before = current_url()
     dialog = open_dialog("조건")
     assert not dialog.locator(".condition-active-editor").count()
@@ -1165,16 +1176,14 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
         detail_link.click()
         pane = page.locator(".chart-indicator-pane")
         pane.wait_for(state="visible")
-        reading = pane.locator(".chart-indicator-reading")
-        reading.wait_for(state="visible")
-        text = reading.inner_text()
-        numeric = _finite(float(text.split("·")[1].strip())) if "·" in text else None
-        if numeric is None or abs(numeric - value) > 0.02:
+        badge = pane.locator(".chart-indicator-current")
+        badge.wait_for(state="visible")
+        text = badge.locator("title").text_content() or ""
+        numeric = float(badge.locator("text").text_content() or "nan")
+        if abs(numeric - value) > 0.02:
             raise RuntimeError(f"RSI search/chart mismatch for {code}: exported={value}, chart={text}")
-        trigger = pane.get_by_text("읽는 방법 ⓘ", exact=True)
-        trigger.click()
-        page.get_by_text("RSI는 종가의 상승폭과 하락폭", exact=False).filter(visible=True).first.wait_for(state="visible")
-        page.keyboard.press("Escape")
+        assert not pane.locator('.chart-indicator-reading, input[type="date"]').count()
+        assert not pane.get_by_text("읽는 방법 ⓘ", exact=True).count()
         if width <= 900:
             page.get_by_role("button", name=re.compile(r"^검색결과 ·")).click()
         page.get_by_role("tab", name="검색결과", exact=True).click()
@@ -1191,29 +1200,34 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
                 page.get_by_role("button", name="정보 패널 접기", exact=True).click()
             expected = history["columns"]["rsi14"][history["dates"].index(past)]
             page.wait_for_function("""({day,value}) => {
-              const text=document.querySelector('.chart-indicator-reading')?.textContent || '';
-              return text.replaceAll('-','').includes(day) && Math.abs(Number(text.split('·')[1]?.trim())-value)<.02;
+              const badge=document.querySelector('.chart-indicator-current');
+              return badge?.querySelector('title')?.textContent.replaceAll('-','').includes(day)
+                && Math.abs(Number(badge?.querySelector('text')?.textContent)-value)<.02;
             }""", arg={"day": past, "value": expected})
-        # Jump outside the current viewport without dragging; preserve date/value pairing.
-        available = [(day, number) for day, number in zip(history["dates"], history["columns"]["rsi14"])
-                     if _finite(number) is not None]
-        jump_day, jump_value = available[0]
-        compact_day = jump_day.replace("-", "")
-        date_input = pane.get_by_label("지표 확인 날짜", exact=True)
-        date_input.fill(f"{compact_day[:4]}-{compact_day[4:6]}-{compact_day[6:8]}")
-        pane.get_by_role("button", name="이동", exact=True).click()
-        page.wait_for_function("""({day,value}) => {
-          const text=document.querySelector('.chart-indicator-reading')?.textContent || '';
-          return text.replaceAll('-','').includes(day) && Math.abs(Number(text.split('·')[1]?.trim())-value)<.02;
-        }""", arg={"day": compact_day, "value": jump_value})
-        pane.get_by_role("button", name="다음 거래일", exact=True).click()
-        if len(available) > 1:
-            next_day = available[1][0].replace("-", "")
-            page.wait_for_function("""day => document.querySelector('.chart-indicator-reading')?.textContent.replaceAll('-','').includes(day)""", arg=next_day)
-        pane.get_by_role("button", name="최신", exact=True).click()
-        page.wait_for_function("""day => document.querySelector('.chart-indicator-reading')?.textContent.replaceAll('-','').includes(day)""", arg=history["dates"][-1].replace("-", ""))
-        results.append({"width": width, "reading": text, "help_opened": True, "historical_date_selected": choices[-1] if len(choices) > 1 else None,
-                        "direct_date_jump": jump_day, "next_session_and_latest": True})
+        # Both chart surfaces share hover, click pinning and keyboard selection.
+        hits = pane.locator('.chart-indicator-hit')
+        target = hits.nth(max(0, hits.count() - 3))
+        box = target.bounding_box()
+        assert box
+        px, py = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        page.mouse.move(px, py)
+        hovered = badge.locator('title').text_content()
+        page.mouse.click(px, py)
+        page.mouse.move(1, 1)
+        assert badge.locator('title').text_content() == hovered, "click did not pin the indicator date/value"
+        price = page.locator('.chart-price-surface > .chart-svg').bounding_box()
+        assert price
+        page.mouse.move(px, price['y'] + price['height'] * .35)
+        assert badge.locator('title').text_content() == hovered, "price and indicator hover disagree"
+        svg = pane.locator('.chart-indicator-svg')
+        svg.focus()
+        page.keyboard.press('ArrowRight')
+        after_one = badge.locator('title').text_content()
+        page.keyboard.press('ArrowRight')
+        after_two = badge.locator('title').text_content()
+        assert hovered != after_one and after_one != after_two, "keyboard is masked by stale hover"
+        results.append({"width": width, "reading": text, "historical_date_selected": choices[-1] if len(choices) > 1 else None,
+                        "axis_hover_click_keyboard": True, "redundant_controls_removed": True})
     page.set_viewport_size({"width": 1440, "height": 1000})
     return {"status": "verified", "code": code, "date": history["dates"][-1], "rsi14": value, "viewports": results}
 

@@ -22,6 +22,9 @@ export function matchesScannerIndustry(row: IndustryRow, selected: string) {
     ? publicComparisonIndustry(publicIndustryKey(row)).key === selected.slice(7)
     : matchesPublicIndustry(row, selected);
 }
+export function matchesScannerIndustries(row: IndustryRow, selected: readonly string[]) {
+  return selected.length === 0 || selected.some(key => matchesScannerIndustry(row, key));
+}
 export function scannerIndustryOptions(rows: IndustryRow[]) {
   const parents = new Map<string, { value: string; label: string; count: number; children: { value: string; label: string; count: number }[] }>();
   for (const row of rows) {

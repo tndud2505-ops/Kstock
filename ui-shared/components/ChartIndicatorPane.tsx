@@ -1,7 +1,6 @@
-import { INDICATOR_NAMES, indicatorPath, rsiHelp, rsiReading, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
-import { PublicInfoHint } from "./PublicInfoHint";
+import { INDICATOR_NAMES, indicatorPath, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
 import { formatNumber } from "../utils/formatters";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type IndicatorPoint = { date: string; x: number; values: IndicatorValues | undefined };
 const PANE_SIZE_KEY = "kstock.chart.indicator-pane-ratio.v1";
@@ -11,11 +10,10 @@ function readPaneRatio(): number | null {
     return typeof value === "number" && Number.isFinite(value) && value > 0 && value < 1 ? value : null;
   } catch { return null; }
 }
-export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings, cursorDate, onSelect, plotWidth, plotLeft, plotRight, dateNavigation }: {
+export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings, cursorDate, onSelect, plotWidth, plotLeft, plotRight }: {
   kinds: OscillatorKind[]; kind: OscillatorKind; onKindChange: (kind: OscillatorKind) => void;
   points: IndicatorPoint[]; settings: IndicatorSettings; cursorDate: string | null; onSelect: (date: string) => void;
   plotWidth: number; plotLeft: number; plotRight: number;
-  dateNavigation?: ReactNode;
 }) {
   const paneRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -24,8 +22,8 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const [stageHeight, setStageHeight] = useState(0);
   const [paneRatio, setPaneRatio] = useState(readPaneRatio);
   const resize = useRef<{ pointerId: number; startY: number; height: number; ratio: number | null } | null>(null);
-  const defaultHeight = dateNavigation ? 192 : width <= 600 ? 120 : 144;
-  const minHeight = dateNavigation ? 176 : 112;
+  const defaultHeight = width <= 600 ? 120 : 144;
+  const minHeight = 112;
   const maxHeight = stageHeight ? Math.max(minHeight, stageHeight - 240) : defaultHeight;
   const paneHeight = stageHeight ? Math.min(maxHeight, Math.max(minHeight, paneRatio === null ? defaultHeight : stageHeight * paneRatio)) : undefined;
   function changeHeight(value: number, persist = false) {
@@ -74,14 +72,13 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const focus = cursor ?? points[points.length - 1];
   const text = (value: number | null | undefined) => value == null ? "—" : formatNumber(value, 2);
   const axisText = (value: number) => `${formatNumber(value, Math.abs(value) >= 1000 || Number.isInteger(value) ? 0 : 2)}${kind === "bbw" ? "%" : ""}`;
-  const lastPoint = points[points.length - 1];
-  const lastValue = lastPoint?.values?.[kind];
-  const lastY = lastValue == null || !Number.isFinite(lastValue) ? null : y(lastValue);
+  const focusValue = focus?.values?.[kind];
+  const focusY = focusValue == null || !Number.isFinite(focusValue) ? null : y(focusValue);
   const axisX = x(plotWidth - plotRight);
   const ticks = [...new Set(kind === "rsi" ? [100, 70, 50, 30, 0] : kind === "bbw" ? [max, max / 2, 0] : [max, 0, min])];
   const labelTicks: number[] = [];
   for (const value of ticks) {
-    if ((lastY === null || Math.abs(y(value) - lastY) >= 16) && labelTicks.every((tick) => Math.abs(y(tick) - y(value)) >= 14)) labelTicks.push(value);
+    if ((focusY === null || Math.abs(y(value) - focusY) >= 16) && labelTicks.every((tick) => Math.abs(y(tick) - y(value)) >= 14)) labelTicks.push(value);
   }
   const path = (key: keyof IndicatorValues) => indicatorPath(points.map((point) => ({ x: x(point.x), value: point.values?.[key] })), y);
   return <div className="chart-indicator-pane" ref={paneRef} style={paneHeight === undefined ? undefined : { flexBasis: paneHeight }}>
@@ -114,11 +111,7 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
       <select aria-label="보조 지표 선택" value={kind} onChange={(event) => onKindChange(event.target.value as OscillatorKind)}>
         {kinds.map((key) => <option key={key} value={key}>{INDICATOR_NAMES[key]}</option>)}
       </select>
-      <span>{kind === "macd" ? `${config.fast}, ${config.slow}, ${config.signal}` : `${config.period}${kind === "bbw" ? `, ${config.deviation}` : ""}`}</span>
-      <span className="chart-indicator-reading" aria-live="off">{cursor ? "선택일" : "표시 구간 마지막"} {focus?.date} · <strong>{text(focus?.values?.[kind])}{kind === "bbw" ? "%" : ""}</strong>{kind === "macd" ? ` / 신호 ${text(focus?.values?.signal)} / 차이 ${text(focus?.values?.histogram)}` : ""}{kind === "rsi" ? ` · ${rsiReading(focus?.values?.rsi)}` : ""}</span>
-      {kind === "rsi" && <PublicInfoHint label="RSI 읽는 방법" detail={rsiHelp(config.period)}><span>읽는 방법 ⓘ</span></PublicInfoHint>}
     </div>
-    {dateNavigation}
     <svg ref={svgRef} className="chart-indicator-svg" viewBox={`0 0 ${width} ${svgHeight}`} preserveAspectRatio="none" role="img" tabIndex={0} aria-label={`${INDICATOR_NAMES[kind]} 보조 차트. 좌우 방향키로 날짜 선택`} onKeyDown={(event) => {
       const current = Math.max(0, points.findIndex((point) => point.date === focus?.date));
       const index = event.key === "ArrowLeft" ? Math.max(0, current - 1) : event.key === "ArrowRight" ? Math.min(points.length - 1, current + 1) : event.key === "Home" ? 0 : event.key === "End" ? points.length - 1 : null;
@@ -136,15 +129,14 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
       }) : null}
       <path className="chart-indicator-line" stroke={config.color} d={path(kind)} />
       {kind === "macd" ? <path className="chart-indicator-line is-signal" stroke="#c07716" d={path("signal")} /> : null}
-      {lastY !== null && lastValue != null ? <g className="chart-indicator-current" pointerEvents="none">
-        <title>{`${lastPoint.date} · ${INDICATOR_NAMES[kind]} ${text(lastValue)}${kind === "bbw" ? "%" : ""}`}</title>
-        <line className="chart-indicator-current-guide" stroke={config.color} x1={x(plotLeft)} x2={axisX} y1={lastY} y2={lastY} />
-        <circle cx={x(lastPoint.x)} cy={lastY} r="2.5" fill={config.color} />
-        <rect x={axisX + 3} y={lastY - 10} width={Math.max(1, width - axisX - 6)} height="20" rx="2" />
-        <text x={axisX + (width - axisX) / 2} y={lastY + 4} textAnchor="middle">{axisText(lastValue)}</text>
+      {focusY !== null && focusValue != null ? <g className="chart-indicator-current" pointerEvents="none">
+        <title>{`${focus.date} · ${INDICATOR_NAMES[kind]} ${text(focusValue)}${kind === "bbw" ? "%" : ""}`}</title>
+        <line className="chart-indicator-current-guide" stroke={config.color} x1={x(plotLeft)} x2={axisX} y1={focusY} y2={focusY} />
+        <circle cx={x(focus.x)} cy={focusY} r="2.5" fill={config.color} />
+        <rect x={axisX + 3} y={focusY - 10} width={Math.max(1, width - axisX - 6)} height="20" rx="2" />
+        <text x={axisX + (width - axisX) / 2} y={focusY + 4} textAnchor="middle">{axisText(focusValue)}</text>
       </g> : null}
       {cursor ? <line className="chart-selection-guide" x1={x(cursor.x)} x2={x(cursor.x)} y1="8" y2={plotBottom + 5} /> : null}
-      {cursor?.values?.[kind] != null ? <circle cx={x(cursor.x)} cy={y(cursor.values[kind]!)} r="3.5" fill={config.color} stroke="#fff" strokeWidth="1.5" pointerEvents="none" /> : null}
       {numbers.length === 0 ? <text className="chart-indicator-empty" x={width / 2} y={svgHeight / 2} textAnchor="middle">계산할 과거 봉이 부족합니다</text> : null}
       {points.map((point) => <rect key={point.date} className="chart-indicator-hit" x={x(point.x - step / 2)} y="0" width={x(step)} height={plotBottom + 6} aria-hidden="true" />)}
     </svg>
