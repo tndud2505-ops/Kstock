@@ -1,5 +1,134 @@
 # KIWOM AI Context
 
+## October21 13:29 — local scheduler latency repair; no new deployment
+
+Primary found unconditional weekly-input hashing before the deployment-GPT
+profile branch, which never uses those inputs. Remote metadata confirms the
+simulation base is 283,749,483 bytes. Local repair defers this read to the weekly
+profile branch, retaining current seal/source/session validation and AI weights.
+Also preserve only failed readiness predicates in the existing failure log;
+45-second bound and admission conditions are unchanged. Sixteen profile tests
+and two focused deployment tests pass. These changes are local and undeployed.
+The 13:13:25 audit retained a fresh-ish heartbeat (13:12:57) but paused action
+(13:12:34), before pause release. Failure-window scheduler observations were
+overwritten and no historical record was found in the bounded operator search.
+Do not claim the redundant hash proves the precise 45-second failure cause.
+Next primary action is to review a private recovery route that preserves the
+already-published public artifact; no new prepare/execute has been authorized
+by this diagnosis, and no runtime brake or timeout was changed.
+
+## October21 13:23 — public release succeeded; private activation rolled back
+
+Primary read the remote source-handoff log and local terminal receipt: the single
+577 full invocation exited 1 at 13:21:27. Public deployment succeeded, verified
+at deployment 792c546c and both production domains, with data SHA b3064678c3b0a9bd5d899369f7a98855ac2ed008fa81de9708f77165e859edf4.
+The actual failure was resolve-current-trading-data-readiness: no qualifying
+fresh scheduler observation arrived within the existing 45-second gate after
+transient pause release. Adjacent partitioned-research failure is not the proven
+cause. Backup deploy-20261021T004750Z restored private services to 8dff and the
+publisher to 42fb, all healthy. Passive primary capture at 13:22:43 confirms
+scheduler and durable BUY fences, API pause aws_source_handoff_failure, and old
+Oct16 LT plan. Evidence: E/primary-oct21-failed-full-runtime-1323.json and
+E/oct21-outer-deploy-failure-evidence-20261021T132240.json. No retry, republish or
+LT refresh. Primary must identify which scheduler observation predicate was
+missing; current post-rollback status cannot prove the historical cause. Keep
+the consumed claim and public success distinct from failed private activation.
+
+## October21 — AI weight selection clarification
+
+User reaffirmed that AI should select profile weights for deployment;45/10/30/15
+is not a permanent operator-fixed rule. Primary read the current sealed profile:
+fresh gpt-6-astra review on Oct20 completed-session context proposed45/10/30/15
+because one session's distributions did not justify changing weights. The active
+handoff nevertheless used retain-candidate-weights and is labelled
+operator_retained_after_gpt_review. Its effective weights equal the fresh AI
+proposal, but that retention path would override a different future proposal.
+Future preparation should use successful AI selection by default; explicit
+retention is a separate operator choice. Do not alter/reseal/restart the active
+577 handoff to change metadata; its weights already match the fresh AI proposal.
+
+## October21 12:35 — build passed; primary owns diagnosis
+
+Primary independently read progress-20261021T032014Z.json and
+progress-20261021T033446Z.json: quality exit0 in962.639s, receipt creation exit0
+in444.476s, web build exit0 in382.653s. Dist receipt verification began12:34:24.
+verify_receipt calls build_receipt again, including history/chart validation;
+the prior receipt duration is a comparison point, not a guaranteed ETA. Operator
+collects its result or one bounded12:45 raw-fact checkpoint. User clarified that
+subagents handle simple commands/evidence only; primary owns diagnosis, code and
+recovery decisions. No live changes or duplicate execution. Actual deployment,
+activation and trading verification are still pending.
+
+## October21 12:29 — repeated validation identified in receipt stage
+
+Primary read the transferred public sample provenance: current pipeline advanced
+to public_release_receipt_write at12:20:37, after fresh quality report creation.
+Operator reports quality exit0 after962.639s; independent aggregate receipt read
+is still pending. This is not deployment completion. Primary inspected
+public_static_release_receipt.build_receipt: it validates histories and chart
+analysis again, scans private fields, and hashes the complete tree after a
+separate stock hash loop. These history/chart checks therefore run in exporter,
+quality stage, and receipt stage. Repeated work is confirmed; safe reuse requires
+binding prior validation to the same immutable bytes, not bypassing checks.
+No running source or gate was changed. One verified public stock history sample
+(000020,1223bars) is available in engine-health/quality-profile-sample-oct21 for
+bounded local profiling; no whole-universe revalidation was launched.
+
+## October21 12:06 — export finished; quality stage still blocks activation
+
+Primary read progress-20261021T030613Z.json: public_static_export exited0 at
+12:04:34.980 after7,939.7 seconds. Staging was promoted to host-bound public/data;
+this is not a public upload or full deployment success. public_source_quality
+started12:04:35. Its configured three-hour timeout is a failure bound, not an ETA.
+Exporter already validated staging; this next full validation checks promoted
+data. Repeated validation is confirmed, but its avoidable cost is unmeasured.
+One local symbol profile measured search-history generation0.186s, box routines
+0.118s; this sample cannot explain the entire remote delay. AWS CLI is absent,
+so CPU credit exhaustion remains unverified. Same operator's next bounded
+diagnostic checkpoint is12:15 KST, or terminal callback first. No runtime change.
+
+## October21 12:03 — diagnose latency instead of indefinite waiting
+
+User clarified that passive waiting is only appropriate with an evidence-based
+completion window. Primary now investigates delays instead of treating process
+liveness as sufficient progress. Five one-second host samples show69–71% CPU
+steal, zero idle/I/O wait, and no parent/container cgroup quota or throttling.
+This establishes severe CPU unavailability during the observation; exhausted
+burst credits versus host contention is not yet established. Exporter reads
+advanced about59MB over50 seconds without writes after manifest creation11:55;
+the exact validation function is unobserved. Chart analysis finished11:24 and
+history output11:55. Original577 full execution remains active; no restart or
+resource change is authorized. Evidence: engine-health/
+longterm-release-execute-oct21-profile-migration-progress-20261021T030309Z.json.
+
+## October21 10:49 — actual full handoff still computing public charts
+
+The single577fd5916 invocation started09:47:07, child33300; its execution claim
+exists and must not be replayed. Four services reached the target, but final
+activation remains pending behind existing publication recovery. Stock detail
+export completed1,981/1,981 at10:08. At10:47–10:49 exporter3810615 was CPU-active
+before chart-analysis output; chart-history and manifest were absent. Two samples
+showed43 seconds of CPU advancement and unchanged historical parent-slice OOM
+counters2/1. This is delayed computation, not proof of a hang or successful
+deployment. Directory mtime alone does not establish the last stock-file write.
+The sole operator continues supervising the original job; LT refresh and actual
+engine verification await terminal success. Evidence: engine-health/
+oct21-exporter-stage-observation.json. Keep the sealed target unchanged.
+
+## October21 09:42 — preparation verified; actual full handoff authorized
+
+Target577fd5916 preparation completed09:37:07 exit0. Primary independently
+verified the receipt, five artifacts, current calculation/completed Oct20 session,
+unchanged45/10/30/15 and exact historical retention provenance at09:42:01.
+Receipt SHA e5ad6d145386a21d949ffd37fe8ac372496aeb5a09ab37b356d670354663681b;
+profile9e939e938a33457ad1ba0e9c04e03fc7a0039a24d98ca0f8a94cfc1852be35bb.
+Main and branch match; other public UI delivery is complete/idle. One actual
+execute-prepared has been authorized to oct21_runtime_operator after narrow
+fresh no-job/lock/provenance/claim checks. Inspect its new execute launch/claim/
+exit evidence before further action; authorization is not execution success.
+Do not reprepare or duplicate the invocation. LT refresh awaits verified full
+success. Evidence: primary-oct21-migration-execution-authorization.json.
+
 ## October21 09:25 — preparation failure before runtime mutation
 
 The a6 prepare-only attempt exited1 at09:16:31 before source handoff: retained

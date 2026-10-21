@@ -598,6 +598,21 @@ changing targets, bypassing a gate, retrying a deployment or expanding authority
 The primary continues independent work and verifies the actual final receipt.
 After interruption, reconcile the remote job and recovery state before retrying.
 
+The user's October21 clarification limits passive waiting to work with an
+evidence-based expected completion window. A live process or increasing CPU time
+alone is not enough. When completion cannot be estimated, investigate the current
+stage, actual output progress, CPU/I/O contention and repeated computation; then
+choose a bounded next observation or an existing recovery path. A stage timeout is
+a failure boundary, not an ETA. Do not repeat unchanged heartbeat polling as a
+substitute for diagnosis, and do not restart a live job merely because it is slow.
+
+The user's further October21 clarification restricts operational subagent work
+to simple, explicitly bounded command execution, evidence collection and exit
+notification. A one-line command does not make deployment diagnosis simple.
+The primary directly owns bottleneck analysis, recovery choices, implementation
+and final verification; do not expand a supervisor into an autonomous recovery
+or diagnosis owner.
+
 When assigning a subagent, use:
 
 ```text

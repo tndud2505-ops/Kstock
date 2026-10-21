@@ -282,12 +282,17 @@ def test_scheduler_reuses_only_the_current_deployment_seal(tmp_path, monkeypatch
     monkeypatch.setenv("KSTOCK_SOURCE_COMMIT", SOURCE_COMMIT)
     monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {**_proposal(), "generator_model": "gpt-test"})
     scheduler = LinuxTradingScheduler(parse_args(["--project-root", str(tmp_path)]))
+    def reject_unused_weekly_inputs():
+        raise AssertionError("deployment profile must not read weekly simulation files")
+    monkeypatch.setattr(scheduler, "_current_scheduler_inputs", reject_unused_weekly_inputs)
     first_seal = generator.generate_deployment_profile(_decision_scan(), source_commit=SOURCE_COMMIT, now=GENERATED_AT)
     write_sealed_deployment_score_profile(first_seal, scheduler.deployment_score_profile_path)
     first = scheduler._prepare_premarket_runtime_profile(GENERATED_AT)
     before = scheduler.active_profile_path.stat().st_mtime_ns
     reused = scheduler._prepare_premarket_runtime_profile(GENERATED_AT)
     assert reused["reused"] is True
+    catchup = scheduler._prepare_safe_same_session_catchup_profile(GENERATED_AT)
+    assert catchup["profile_fingerprint"] == first["profile_fingerprint"]
     assert scheduler.active_profile_path.stat().st_mtime_ns == before
     fingerprint = first["profile_fingerprint"]
     response = {"consumer_profile_fingerprint": fingerprint, "runtime_parameter_profile_fingerprint": fingerprint,

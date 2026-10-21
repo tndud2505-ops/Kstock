@@ -2526,6 +2526,7 @@ from zoneinfo import ZoneInfo
 
 path = Path(sys.argv[1])
 deadline = time.monotonic() + 45
+last_observation = {"read_status": "not_observed"}
 
 def parse_clock(name, default):
     value = str(os.environ.get(name) or default).strip()
@@ -2542,11 +2543,22 @@ while time.monotonic() < deadline:
         raise SystemExit(0)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
-        heartbeat_age = (now - heartbeat.astimezone(now.tzinfo)).total_seconds()
         last = payload.get("last_autotrade")
         last = last if isinstance(last, dict) else {}
         data_ready = last.get("trading_data_ready")
+        # Keep only the gate predicates, never the full private scheduler state.
+        # Rollback replaces that state, so preserve the failed observation here.
+        last_observation = {
+            "read_status": "parsed",
+            "scheduler_status": payload.get("status"),
+            "heartbeat_at": payload.get("heartbeat_at"),
+            "action": last.get("action"),
+            "action_at": last.get("at"),
+            "trading_data_ready": data_ready if isinstance(data_ready, bool) else None,
+        }
+        heartbeat = datetime.fromisoformat(str(payload.get("heartbeat_at") or ""))
+        heartbeat_age = (now - heartbeat.astimezone(now.tzinfo)).total_seconds()
+        last_observation["heartbeat_age_seconds"] = heartbeat_age
         if (
             payload.get("status") == "running"
             and 0 <= heartbeat_age <= 30
@@ -2555,9 +2567,10 @@ while time.monotonic() < deadline:
         ):
             print("ready" if data_ready else "not_ready")
             raise SystemExit(0)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
-        pass
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        last_observation = {"read_status": "error", "error_type": type(exc).__name__}
     time.sleep(2)
+print(json.dumps({"scheduler_readiness_failure": last_observation}), file=sys.stderr)
 raise SystemExit("fresh scheduler trading-data readiness was not observed")
 PY
 }

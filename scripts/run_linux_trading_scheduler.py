@@ -2284,7 +2284,7 @@ class LinuxTradingScheduler:
         self,
         now: datetime,
         *,
-        scheduler_inputs: dict[str, Any],
+        scheduler_inputs: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         if not self.active_profile_path.is_file():
             return None
@@ -2300,6 +2300,10 @@ class LinuxTradingScheduler:
                 )
             except (OSError, TypeError, ValueError):
                 return None
+        # Deployment GPT seals do not consume weekly simulation inputs. Read
+        # those potentially large files only for the weekly-profile path.
+        if scheduler_inputs is None:
+            scheduler_inputs = self._current_scheduler_inputs()
         try:
             profile = validate_runtime_profile(
                 self._read_object(self.active_profile_path),
@@ -2897,7 +2901,6 @@ class LinuxTradingScheduler:
     ) -> dict[str, Any]:
         existing = self._existing_premarket_profile(
             now,
-            scheduler_inputs=self._current_scheduler_inputs(),
         )
         if existing is not None:
             return existing
@@ -2912,7 +2915,6 @@ class LinuxTradingScheduler:
     ) -> dict[str, Any]:
         existing = self._existing_premarket_profile(
             now,
-            scheduler_inputs=self._current_scheduler_inputs(),
         )
         if existing is not None:
             return existing

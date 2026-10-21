@@ -1670,6 +1670,30 @@ exit 137
         self.assertIn("linux_autotrade_scheduler", stale_branch)
         self.assertNotIn("set_current_new_buys_pause false", stale_branch)
 
+    def test_scheduler_gate_preserves_failed_predicates_without_private_payload(self) -> None:
+        content = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        body = content.split("current_scheduler_trading_data_gate() {", 1)[1]
+        code = body.split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+        now = datetime.now(timezone(timedelta(hours=9)))
+        payload = {"status": "running", "heartbeat_at": now.isoformat(),
+                   "last_autotrade": {"action": "paused", "at": now.isoformat()},
+                   "private_payload": "must-not-be-logged"}
+        stderr = io.StringIO()
+        with patch("sys.argv", ["gate", "unused.json"]), \
+             patch.dict(os.environ, {"KIWOM_LINUX_AUTOTRADE_START_AT": "00:00", "KIWOM_LINUX_AUTOTRADE_START_WINDOW_END": "23:59"}), \
+             patch("pathlib.Path.read_text", return_value=json.dumps(payload)), \
+             patch("time.monotonic", side_effect=[0, 0, 46]), \
+             patch("time.sleep"), patch("sys.stderr", stderr):
+            # Fix the test date to a weekday while retaining the real gate code.
+            code = code.replace('datetime.now(ZoneInfo("Asia/Seoul"))',
+                                'datetime.fromisoformat("2026-10-21T13:15:00+09:00")')
+            with self.assertRaisesRegex(SystemExit, "fresh scheduler"):
+                exec(compile(code, "scheduler-gate", "exec"), {})
+        observed = json.loads(stderr.getvalue())["scheduler_readiness_failure"]
+        self.assertEqual(observed["action"], "paused")
+        self.assertIsNone(observed["trading_data_ready"])
+        self.assertNotIn("must-not-be-logged", stderr.getvalue())
+
     def test_full_rollback_captures_and_restores_all_four_services(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
