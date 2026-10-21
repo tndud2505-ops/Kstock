@@ -5,9 +5,10 @@
 Selected chart indicators use the existing top legend as visibility toggles,
 including hidden entries for reactivation. The 지표 menu owns adding/settings.
 Workspace RSI/MACD/BBW each show their own lower pane only while enabled.
-No calculation/data/trading changes. Desktop/mobile interaction checks and
-evidence are recorded in docs/daily_history/2026-10-22.md; publication receipt
-must be checked separately from local implementation.
+No calculation/data/trading changes. Published00:23:40KST as42cd77cf/source
+d16143d1b/assets50bbc884, preserving data68bef4be. Primary verified both live
+aliases and actual desktop/mobile toggle/shared-date/resize behavior. Evidence
+and the resolved local Vite folder-lock failure are in docs/daily_history/2026-10-22.md.
 
 ## Final integration verified — October21 23:31 KST
 
