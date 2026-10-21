@@ -244,6 +244,13 @@ report_format:
 
 ## Completion Rule
 
+- Record user-visible public-site changes in
+  `public-web/src/pages/public/ChangelogPage.tsx`: newest release date first,
+  one short Korean sentence per change describing what a user can now do or
+  what was fixed. Include verified released changes (or changes shipping with
+  the same release), not plans, internal deployment details, or private trading
+  operations. Technical evidence stays in the daily history.
+
 For completed public UI-only edits, the user has authorized automatic publication
 without another deployment prompt. Commit only the owned/reviewed files, merge or
 fast-forward them to remote main without force, then run

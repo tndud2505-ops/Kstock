@@ -10,6 +10,7 @@ const StockDetailPage = lazy(() => import("../pages/public/StockDetailPage").the
 const AnomalyPage = lazy(() => import("../pages/public/AnomalyPage").then((m) => ({ default: m.AnomalyPage })));
 const AboutPage = lazy(() => import("../pages/public/AboutPage").then((m) => ({ default: m.AboutPage })));
 const ContactPage = lazy(() => import("../pages/public/ContactPage").then((m) => ({ default: m.ContactPage })));
+const ChangelogPage = lazy(() => import("../pages/public/ChangelogPage").then((m) => ({ default: m.ChangelogPage })));
 const PrivacyPage = lazy(() => import("../pages/public/PrivacyPage").then((m) => ({ default: m.PrivacyPage })));
 const TermsPage = lazy(() => import("../pages/public/TermsPage").then((m) => ({ default: m.TermsPage })));
 const DisclaimerPage = lazy(() => import("../pages/public/DisclaimerPage").then((m) => ({ default: m.DisclaimerPage })));
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="/longterm/:industry" element={<LongTermPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<ContactPage />} />
+          <Route path="/changelog" element={<ChangelogPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/disclaimer" element={<DisclaimerPage />} />
