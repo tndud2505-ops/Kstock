@@ -1119,18 +1119,40 @@ class LinuxAutotradeScheduler:
         if now.astimezone(KST).weekday() >= 5:
             return False
         marker = _marker_path(self.root, event, now)
+        # Recovery can finish the canonical event while this scheduler is already
+        # running, without writing its per-day marker. Validate that receipt first
+        # so a missing marker cannot trigger another collection/publication.
+        ready, _, completed = _pipeline_success(
+            self._event_status_path(event),
+            self.root / "cache" / "latest_scan.json",
+            now=now,
+            max_age_minutes=float(self.args.pipeline_max_age_minutes),
+        )
+        if ready:
+            if not marker.is_file():
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+            # A recovery collection that actually began after the late-data
+            # retry clock already performed that check. A slow publication
+            # alone does not turn an earlier collection into reconciliation.
+            started = _parse_timestamp(completed.get("started_at"))
+            if (event == "post_close" and started is not None
+                and _same_kst_date(started.isoformat(), now)
+                and _kst_clock(now, self.args.post_close_reconcile_at) <= started <= now):
+                reconcile = _marker_path(self.root, "post_close_reconcile", now)
+                if not reconcile.exists():
+                    reconcile.write_text(f"reused_collection_at={started.isoformat()}\n", encoding="utf-8")
+            self.runtime_status["last_pipeline"] = {
+                "event": event, "ok": True, "status": completed.get("status"),
+                "finished_at": completed.get("finished_at"),
+                "status_path": str(self._event_status_path(event)),
+                "error": None, "terminal_production_failure": False,
+            }
+            self.runtime_status["ok"] = True
+            return False
         if marker.is_file():
-            # A marker alone is not proof that the public data is still usable.
-            # Re-check every event's pipeline result and scan freshness; a
-            # stale or failed result is allowed to retry after the cooldown.
-            ready, _, _ = _pipeline_success(
-                self._event_status_path(event),
-                self.root / "cache" / "latest_scan.json",
-                now=now,
-                max_age_minutes=float(self.args.pipeline_max_age_minutes),
-            )
-            if ready:
-                return False
+            # A marker alone cannot attest to usable artifacts. Retain the
+            # existing bounded-lag post-close exception and retry cooldown.
             if event == "post_close":
                 receipt = _json_load(
                     self.root / "cache" / "premarket_data_ready.json"
@@ -2113,6 +2135,10 @@ class LinuxAutotradeScheduler:
         ):
             self._run_preclose_event("rerank", current)
         if post_close_reached:
+            # Adopt an externally completed event before deciding whether the
+            # late-data retry is still needed. A collection after that clock
+            # must not be followed by a third collection on the next poll.
+            post_close_due = self._pipeline_due("post_close", current, allow_terminal_recovery=True)
             reconcile_due = _post_close_reconciliation_due(
                 self.root,
                 now=current,
@@ -2135,7 +2161,7 @@ class LinuxAutotradeScheduler:
                     allow_terminal_recovery=True,
                     force=True,
                 )
-            else:
+            elif post_close_due:
                 self._run_scheduled_pipeline(
                     "post_close",
                     current,

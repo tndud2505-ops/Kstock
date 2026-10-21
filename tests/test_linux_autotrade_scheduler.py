@@ -3150,6 +3150,67 @@ class LinuxAutotradeSchedulerTests(unittest.TestCase):
             self.assertTrue(private_ready, reason)
             self.assertTrue(scheduler._pipeline_due("morning", now))
 
+    def test_running_scheduler_adopts_recovery_without_marker_or_second_pipeline(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            now = datetime(2026, 7, 20, 18, 30, tzinfo=KST)
+            scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+            scheduler.runtime_status["last_pipeline"] = {"event": "post_close", "ok": False}
+            scheduler.runtime_status["ok"] = False
+            _write_ready_pipeline(root, now, event="post_close")
+            marker = scheduler_module._marker_path(root, "post_close", now)
+            self.assertFalse(marker.exists())
+            with mock.patch.object(scheduler_module, "_run_pipeline") as runner:
+                self.assertIsNone(scheduler._run_scheduled_pipeline("post_close", now))
+                self.assertIsNone(scheduler._run_scheduled_pipeline("post_close", now))
+            runner.assert_not_called()
+            self.assertTrue(marker.is_file())
+            self.assertTrue(scheduler.runtime_status["last_pipeline"]["ok"])
+            self.assertTrue(scheduler.runtime_status["ok"])
+
+    def test_recovery_adoption_keeps_one_late_data_check_by_collection_start(self) -> None:
+        for start_hour in (17, 19):
+            with self.subTest(start_hour=start_hour), tempfile.TemporaryDirectory() as temp_dir:
+                root = Path(temp_dir)
+                now = datetime(2026, 7, 20, 20, 0, tzinfo=KST)
+                scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+                _write_ready_pipeline(root, now, event="post_close")
+                path = scheduler._event_status_path("post_close")
+                status = json.loads(path.read_text(encoding="utf-8"))
+                status["started_at"] = now.replace(hour=start_hour).isoformat()
+                path.write_text(json.dumps(status), encoding="utf-8")
+                self.assertFalse(scheduler._pipeline_due("post_close", now))
+                # Use the provider-lag predicate after adoption. The receipt's
+                # artifact validity was verified above by the real validator.
+                (root / "cache" / "premarket_data_ready.json").write_text(json.dumps({
+                    "schema_version": 2, "status": "ready",
+                    "trading_session_ready": False, "session_lag": 1,
+                }), encoding="utf-8")
+                self.assertEqual(scheduler_module._post_close_reconciliation_due(
+                    root, now=now, reconcile_at="19:00"), start_hour < 19)
+
+    def test_missing_marker_does_not_adopt_invalid_or_unfinished_recovery(self) -> None:
+        for variant in ("stale", "failed", "running", "future", "missing_stage", "tampered"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp_dir:
+                root = Path(temp_dir)
+                now = datetime(2026, 7, 20, 18, 30, tzinfo=KST)
+                scheduler = scheduler_module.LinuxAutotradeScheduler(_args(root))
+                observed = now - timedelta(minutes=300) if variant == "stale" else now
+                _write_ready_pipeline(root, observed, event="post_close")
+                path = scheduler._event_status_path("post_close")
+                status = json.loads(path.read_text(encoding="utf-8"))
+                if variant in ("failed", "running"):
+                    status.update(status=variant, ok=False)
+                elif variant == "future":
+                    status["finished_at"] = (now + timedelta(minutes=5)).isoformat()
+                elif variant == "missing_stage":
+                    status["stages"].pop("rest_daily_core")
+                elif variant == "tampered":
+                    (root / "cache" / "anomaly_scoring_latest.json").write_text("{}", encoding="utf-8")
+                path.write_text(json.dumps(status), encoding="utf-8")
+                self.assertTrue(scheduler._pipeline_due("post_close", now))
+                self.assertFalse(scheduler_module._marker_path(root, "post_close", now).exists())
+
     def test_scheduled_marker_retries_when_pipeline_or_scan_is_stale(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
