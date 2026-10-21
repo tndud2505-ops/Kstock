@@ -1,5 +1,22 @@
 # KIWOM AI Context
 
+## October21 09:15 — new morning evidence; preparation underway
+
+Current runtime: private8dff, publisher42fb, all Docker health checks pass but
+private scheduler is PAUSED by retained owned-full deployment brakes. LT still
+has the old October16 plan; activation/open execution is not proven.
+Today's morning collection, scan07:06 and research07:07 succeeded. Export failed
+08:28 because publisher42fb has no valid source-bound deployment GPT profile.
+This current morning receipt is resumable within12 hours; do not reuse expired
+October20 post-close evidence or add a fresh-collection option.
+
+New target a6de355c9 is pushed to main and codex/oct20-public-recovery, preserving
+RSI changes and real projection ancestry. One new prepare-only with unchanged
+weights, require-live-orders and existing resume-owned-full-brakes is authorized
+for oct21_runtime_operator after fresh no-job/lock/provenance checks. Actual
+execute still requires primary receipt verification. No health gate or brake was
+manually changed. Evidence: oct21-open-current.json under engine-health.
+
 ## October21 01:10 — full rollback; narrow publication recovery pending
 
 The actual standard full handoff ran00:48–00:55 and rolled back after
