@@ -104,7 +104,7 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             baseline = git('rev-parse', 'HEAD')
             public.write_text('new public\n')
             private.write_text('new private\n')
-            chart_parts = ('ChartIndicatorPane.tsx', 'chartIndicators.ts', 'rsiSearchHistory.ts')
+            chart_parts = ('ChartIndicatorPane.tsx', 'chartIndicators.ts', 'chartIndicators.css', 'rsiSearchHistory.ts')
             (repo/'ui-shared/components').mkdir(parents=True)
             for name in chart_parts:
                 (repo/'ui-shared/components'/name).write_text('public RSI delivery\n')

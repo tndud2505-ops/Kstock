@@ -1,5 +1,69 @@
 # KIWOM AI Context
 
+## Final main integration — October21 22:16 KST
+
+UI owner finished actual release2b7e2f9b297393fec9d515e9d4363b92634db3b7 at22:13,
+https://3649b671.kiwom-public-web.pages.dev, and live1440/390 date/industry/help
+verification with no page errors. Primary directly checked www/apex against the
+actual sealed receipt: dataf519 preserved, assets1fd778 updated. UI/docs commits
+c544/2b7/e8ed are merged with duplicate-collection fixa845 and exact CSS allowlist
+fix8e08; both owners' daily history was preserved. All20 changed paths from
+private70ca are public-eligible; canonical scoring blobs and deployed UI source
+are byte-identical. E/primary-oct21-final-main-ui-verification.json records this.
+
+The isolated reviewed public handoff tools are prepared and hash/import verified
+at /home/ubuntu/Kstock/tmp/oct21-final-main-tools-8e08c74/scripts/.
+This includes chartIndicators.css; do not run the older installed helper or omit
+that stylesheet. No new handoff has run. Integrate this record into final main
+without force and bind the next source bundle to that exact final commit.
+
+Existing AWS post_close pipeline3920067 exported successfully21:58:50 and passed
+quality22:09:32 (642.257s); now public_release_receipt_write. Existing operator
+supervises its terminal evidence only. After real lock release, promote only the
+existing publisher through the reviewed public handoff. Private3/shared checkout
+remain70ca, profile5d0693 and Oct21 LT plan stay unchanged. Then independently
+verify canonical receipt adoption/no new collection and final production UI;
+old70ca's still-running publication may overwrite the UI and needs comparison
+after completion before deciding whether another static release is necessary.
+No full private preparation, new collection, LT refresh, forced orders or alarms.
+The UI owner's historical daily-alarm wording does not recreate deleted alarms.
+
+## Publisher duplicate-collection fix — October21 21:49 KST
+
+User requests correction of the remaining duplicate collection. Primary fixed
+canonical successful-receipt adoption before marker-based scheduling and before
+19:00 provider-lag reconciliation. Actual collection start after19:00 counts as
+that late-data check; slow publication alone does not.93tests/58subtests passed.
+Targeta8454ad843574ac7b76a0f5d869821837a7654bb is pushed to main/workbranch; only
+public-allowlisted code/tests/docs differ from deployed private70ca. No private
+profile, trading gates or schedules changed.
+
+ONE existing public-only source handoff launched21:17 remotePID3933017,
+localSSHPID42684/session74355 and ended21:47:01 exit1: idle wait expired on
+linux_morning_pipeline.lock. Primary directly read remote exit/receipt and local
+stderr: receipt stayed preflight, no source/image/service mutation. Output remote
+output/operational-recovery-20261020-public/oct21-publisher-reuse-a8454ad;
+E/oct21-publisher-reuse-handoff-{preflight,launch,exit}.json/stdout/stderr.
+The1800second admission budget expired; it was not a collection/build timeout.
+The handoff is finished: do not describe it as running. Original ordinary19:43:51
+pipelinePID3920067 remains exporting (exporter3925756). Existing operator only
+collects a stage-change/terminal callback for that actual job; primary decides
+any next handoff after real lock release. Do not duplicate/restart/cancel it,
+edit markers or create alarms. No automatic retry of the failed handoff.
+Eventual success must verify publishera845 while
+private3/sharedcheckout/profile remain70ca, preserved service identities and
+consumer state, and canonical completed receipt reuse without another collection.
+Latest primary passive21:48:53 (ordinary short cycle21:47:39): fourhealthy70ca,
+same four containers, allBUYbrakesabsent, matching profile5d0693, no consumer/cycle/
+live-sync error; LT19:57plan stillready. Orders/profile/LT state hashes unchanged;
+12 holdings retain all fields except normal synced_at/updated_at timestamps.
+Actual next events remain Oct22 08:20 preparation and09:01 LT open. Next-session
+quotes/orders/fills are not yet observed. The older normalization receipt below
+is historical verified baseline, not proof that this new publisher fix is deployed.
+Evidence: E/primary-oct21-publisher-admission-failed-2149.json (private raw, no Git).
+The final-main integration above supersedes a845 as the next standalone target;
+preserve current owned edits until the active UI release's source checks complete.
+
 ## Current recovery — October21 19:59 KST
 
 The user requests primary direct review and normalization through trading. This
