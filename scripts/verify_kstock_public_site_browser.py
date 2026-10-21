@@ -1185,7 +1185,26 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
               const text=document.querySelector('.chart-indicator-reading')?.textContent || '';
               return text.replaceAll('-','').includes(day) && Math.abs(Number(text.split('·')[1]?.trim())-value)<.02;
             }""", arg={"day": past, "value": expected})
-        results.append({"width": width, "reading": text, "help_opened": True, "historical_date_selected": choices[-1] if len(choices) > 1 else None})
+        # Jump outside the current viewport without dragging; preserve date/value pairing.
+        available = [(day, number) for day, number in zip(history["dates"], history["columns"]["rsi14"])
+                     if _finite(number) is not None]
+        jump_day, jump_value = available[0]
+        compact_day = jump_day.replace("-", "")
+        date_input = pane.get_by_label("지표 확인 날짜", exact=True)
+        date_input.fill(f"{compact_day[:4]}-{compact_day[4:6]}-{compact_day[6:8]}")
+        pane.get_by_role("button", name="이동", exact=True).click()
+        page.wait_for_function("""({day,value}) => {
+          const text=document.querySelector('.chart-indicator-reading')?.textContent || '';
+          return text.replaceAll('-','').includes(day) && Math.abs(Number(text.split('·')[1]?.trim())-value)<.02;
+        }""", arg={"day": compact_day, "value": jump_value})
+        pane.get_by_role("button", name="다음 거래일", exact=True).click()
+        if len(available) > 1:
+            next_day = available[1][0].replace("-", "")
+            page.wait_for_function("""day => document.querySelector('.chart-indicator-reading')?.textContent.replaceAll('-','').includes(day)""", arg=next_day)
+        pane.get_by_role("button", name="최신", exact=True).click()
+        page.wait_for_function("""day => document.querySelector('.chart-indicator-reading')?.textContent.replaceAll('-','').includes(day)""", arg=history["dates"][-1].replace("-", ""))
+        results.append({"width": width, "reading": text, "help_opened": True, "historical_date_selected": choices[-1] if len(choices) > 1 else None,
+                        "direct_date_jump": jump_day, "next_session_and_latest": True})
     page.set_viewport_size({"width": 1440, "height": 1000})
     return {"status": "verified", "code": code, "date": history["dates"][-1], "rsi14": value, "viewports": results}
 

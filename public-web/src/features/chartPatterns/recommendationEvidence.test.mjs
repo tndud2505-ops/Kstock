@@ -234,6 +234,19 @@ assert.equal(matchesPublicIndustry({ group_key: "other" }, "other"), true);
 assert.equal(matchesPublicIndustry({ group_key: "other", rs_group_key: "industry:  " }, "other"), true);
 assert.equal(estec.group_key, "other", "Public classification does not mutate legacy trading groups");
 const industrySample = [estec, { group_key: "other" }, insurer, kia];
+const { scannerIndustryOptions, matchesScannerIndustry, scannerIndustryLabel } = load(resolve(root, "public-web/src/features/publicComparisonIndustry.ts"));
+const scannerSample = [...industrySample, { group_key: "auto" }, { rs_group_key: "industry:새 공식 업종" }, { rs_group_key: "industry:컴퓨터 및 주변장치 제조업" }];
+const parentOptions = scannerIndustryOptions(scannerSample);
+assert.equal(parentOptions.reduce((sum, item) => sum + item.count, 0), scannerSample.length);
+for (const option of parentOptions) {
+  assert.equal(scannerSample.filter(row => matchesScannerIndustry(row, option.value)).length, option.count);
+  assert.equal(scannerIndustryLabel(option.value), option.label);
+  for (const child of option.children) assert.equal(scannerSample.filter(row => matchesScannerIndustry(row, child.value)).length, child.count);
+}
+assert.equal(matchesScannerIndustry(estec, "sector:electronics"), true);
+assert.equal(matchesScannerIndustry(estec, "sector:other"), false);
+assert.equal(matchesScannerIndustry(insurer, "auto"), false, "Keep legacy bookmarks distinct from canonical parent selections");
+assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, new URLSearchParams("industry=sector:electronics"), [], undefined, estec), ["산업군: 전자·통신기기"]);
 for (const key of new Set(industrySample.map(publicIndustryKey))) {
   assert.equal(industrySample.filter(row => publicIndustryKey(row) === key).length,
     industrySample.filter(row => matchesPublicIndustry(row, key)).length, "Menu membership and filter results share the resolved identity");

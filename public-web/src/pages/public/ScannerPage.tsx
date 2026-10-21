@@ -3,7 +3,8 @@ import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HE
 import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
 import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays, formatChartSearchCondition } from "../../features/chartPatterns/recommendationDefinitions";
 import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
-import { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText, matchesPublicIndustry } from "../../features/publicIndustry";
+import { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText } from "../../features/publicIndustry";
+import { scannerIndustryLabel, scannerIndustryOptions, matchesScannerIndustry } from "../../features/publicComparisonIndustry";
 import { mergeRecommendationRules, recommendationKeys, removeRuleSource, ruleSources, withSources, MANUAL_SOURCE, type ConditionSources } from "../../features/chartPatterns/recommendationSelection";
 import { evaluateEventHistory, eventRuleToken, eventRuleLabel, eventCurrentLabel, eventValueLabel, parseEventRule, type SearchEventRule } from "../../features/chartPatterns/searchEvents";
 import { evaluateHistory, satisfies, numericRuleToken, lineRuleToken, tokenTiming, type NumericSearchRule, type LineSearchRule } from "../../features/chartPatterns/searchRuleHistory";
@@ -490,7 +491,7 @@ function mobileSignalLabel(value: string | null | undefined) {
 }
 
 function formatCategoryLabel(value: string | null | undefined) {
-  return publicIndustryLabel(value);
+  return scannerIndustryLabel(value || "");
 }
 
 function formatRowCategoryLabel(row: PublicSignalRow) {
@@ -931,7 +932,7 @@ export function ScannerPage() {
   const baseFilteredRows = useMemo(() => {
     return [...rows]
       .filter((row) => {
-        if (!matchesPublicIndustry(row, groupKey)) return false;
+        if (!matchesScannerIndustry(row, groupKey)) return false;
         if (patternName && primaryChartState(row) !== patternName) return false;
         if (!quickPatternRules.every((rule) => primaryChartState(row) === rule.patternName)) return false;
         if (selectedChartConditions.length) {
@@ -1032,20 +1033,7 @@ export function ScannerPage() {
     setCurrentPage(1);
   }, [paginationResetKey]);
 
-  const groupCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    rows.forEach((row) => {
-      const key = publicIndustryKey(row);
-      if (!key) return;
-      counts.set(key, (counts.get(key) || 0) + 1);
-    });
-    return Array.from(counts.entries())
-      .map(([value, count]) => ({ value, count }))
-      .sort((left, right) => {
-        if (right.count !== left.count) return right.count - left.count;
-        return formatCategoryLabel(left.value).localeCompare(formatCategoryLabel(right.value), "ko");
-      });
-  }, [rows]);
+  const groupCounts = useMemo(() => scannerIndustryOptions(rows), [rows]);
   const populatedGroups = groupCounts.map((group) => group.value);
   const industryOptions = populatedGroups;
   const selectedTheme = TOPIC_QUICK_SEARCHES.find((topic) => normalizeSearchToken(query) === normalizeSearchToken(topic.query));

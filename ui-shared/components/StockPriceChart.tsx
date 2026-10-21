@@ -416,15 +416,12 @@ export function StockPriceChart({
   );
   useEffect(() => { onLineColorsChange?.(lineColors); }, [lineColors, onLineColorsChange]);
   const [selectedCandleDate, setSelectedCandleDate] = useState<string | null>(null);
+  const [dateDraft, setDateDraft] = useState("");
+  const [dateNotice, setDateNotice] = useState("");
   useEffect(() => {
     if (!requestedRsi) return;
     setTechnicalSettings(current => ({ ...current, rsi: { ...current.rsi, added: true, visible: true, period: 14 } }));
     setActiveOscillator("rsi");
-    if (requestedRsi.date) {
-      const key = requestedRsi.date.replace(/-/g, "").slice(0, 8);
-      const actualDate = candles.find(bar => bar.date.replace(/-/g, "").slice(0, 8) === key)?.date;
-      if (actualDate) setSelectedCandleDate(actualDate);
-    }
   }, [requestedRsi]);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("navigate");
   const [annotations, setAnnotations] = useState<ChartAnnotation[]>(() => (
@@ -491,6 +488,33 @@ export function StockPriceChart({
   const cursorCandle = chartView?.plotted.find((bar) => bar.date === cursorDate);
   const cursorY = hoverDate ? hoverY : cursorCandle?.closeY ?? null;
   const indicatorFocus = indicatorPoints.find((point) => point.date === cursorDate) ?? indicatorPoints[indicatorPoints.length - 1];
+  const selectableCandles = useMemo(() => completeCandles(candles), [candles]);
+  const isoDate = (date: string) => {
+    const key = disclosureDateKey(date);
+    return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+  };
+  useEffect(() => {
+    setDateDraft(indicatorFocus ? isoDate(indicatorFocus.date) : "");
+  }, [indicatorFocus?.date]);
+  useEffect(() => { setDateNotice(""); }, [stockCode]);
+  const indicatorDateIndex = selectableCandles.findIndex(bar => bar.date === indicatorFocus?.date);
+  const selectIndicatorDate = (date: string) => {
+    const key = disclosureDateKey(date);
+    const index = selectableCandles.findIndex((bar, position) => disclosureDateKey(bar.date) <= key
+      && (!selectableCandles[position + 1] || disclosureDateKey(selectableCandles[position + 1].date) > key));
+    if (index < 0 || key > disclosureDateKey(selectableCandles[selectableCandles.length - 1]?.date || "")) {
+      setDateNotice(historyStatus === "loading" ? "과거 자료를 불러오는 중입니다." : "불러온 자료의 날짜 범위 안에서 선택해 주세요.");
+      return;
+    }
+    const bar = selectableCandles[index];
+    const next = anchoredChartViewport(selectableCandles.length, visibleCount, index, .5);
+    setOffsetFromEnd(next.offset);
+    setHoverDate(null);
+    setHoverY(null);
+    setSelectedCandleDate(bar.date);
+    setDateDraft(isoDate(bar.date));
+    setDateNotice(disclosureDateKey(bar.date) === key ? "" : `${isoDate(bar.date)} · 직전 자료가 있는 거래일로 이동했습니다.`);
+  };
   const bandPaths = useMemo(() => {
     if (!chartView || !showBands) return null;
     const y = (value: number) => chartView.priceY(value)!;
@@ -697,6 +721,7 @@ export function StockPriceChart({
   );
 
   const viewportDataRef = useRef({ identity: "", count: 0 });
+  const handledRsiRequest = useRef<typeof requestedRsi>();
   useEffect(() => {
     const identity = `${stockCode}:${activePeriod}:${mobileMode}`;
     const previous = viewportDataRef.current;
@@ -710,6 +735,17 @@ export function StockPriceChart({
     }
     viewportDataRef.current = { identity, count: totalCandles };
   }, [activePeriod, totalCandles, mobileMode, minVisible, stockCode, workspaceMode]);
+
+  useEffect(() => {
+    if (!requestedRsi?.date || handledRsiRequest.current === requestedRsi) return;
+    const day = disclosureDateKey(requestedRsi.date);
+    if (!selectableCandles.some(bar => disclosureDateKey(bar.date) === day)) {
+      if (historyStatus !== "loading") setDateNotice("선택한 날짜의 자료가 없습니다. 과거 자료가 준비되면 다시 확인합니다.");
+      return;
+    }
+    handledRsiRequest.current = requestedRsi;
+    selectIndicatorDate(requestedRsi.date);
+  }, [requestedRsi, selectableCandles, historyStatus]);
 
   useEffect(() => {
     setAnnotationTool("navigate");
@@ -1364,7 +1400,18 @@ export function StockPriceChart({
           </svg>
         ) : null}
         </div>
-        {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={toggleSelectedCandle} /> : null}
+        {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={toggleSelectedCandle} dateNavigation={
+          <div className="chart-indicator-date-navigation" onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}>
+            <form onSubmit={event => { event.preventDefault(); if (dateDraft) selectIndicatorDate(dateDraft); }}>
+              <button type="button" aria-label="이전 거래일" disabled={indicatorDateIndex <= 0} onClick={() => selectIndicatorDate(selectableCandles[indicatorDateIndex - 1].date)}>‹</button>
+              <input type="date" aria-label="지표 확인 날짜" value={dateDraft} min={selectableCandles[0] ? isoDate(selectableCandles[0].date) : undefined} max={lastDataCandle ? isoDate(lastDataCandle.date) : undefined} required onChange={event => { setDateDraft(event.target.value); setDateNotice(""); }} />
+              <button type="submit">이동</button>
+              <button type="button" aria-label="다음 거래일" disabled={indicatorDateIndex < 0 || indicatorDateIndex >= selectableCandles.length - 1} onClick={() => selectIndicatorDate(selectableCandles[indicatorDateIndex + 1].date)}>›</button>
+              <button type="button" onClick={() => { if (lastDataCandle) selectIndicatorDate(lastDataCandle.date); }}>최신</button>
+            </form>
+            {dateNotice ? <span role="status">{dateNotice}</span> : historyStatus === "loading" ? <span role="status">과거 자료 불러오는 중</span> : null}
+          </div>
+        } /> : null}
       </div>
       {slopeDetail ? <RegressionSlopeDialog slope={slopeDetail.slope} steps={slopeDetail.steps} onClose={() => setSlopeDetail(null)} /> : null}
 
