@@ -1,27 +1,32 @@
 # KIWOM AI Context
 
-## Final main integration — October21 evening
+## Final main integration — October21 22:16 KST
 
-User explicitly requests the completed RSI/date/industry/help UI work included in
-the final main and all remaining preparation. Main c5446641887644b5da17af914553855661c96048
-already descends from duplicate-collection fix a845. Primary fast-forwarded this
-worktree, preserving both UI and operational daily-history additions. The separate
-UI owner (thread 01a15946-1804-7690-aca9-ddb21ba2552f) has one existing static release
-running at c544 with current f519 data; do not duplicate that build/upload or move
-canonical main during its source verification. Source push is not deployment.
+UI owner finished actual release2b7e2f9b297393fec9d515e9d4363b92634db3b7 at22:13,
+https://3649b671.kiwom-public-web.pages.dev, and live1440/390 date/industry/help
+verification with no page errors. Primary directly checked www/apex against the
+actual sealed receipt: dataf519 preserved, assets1fd778 updated. UI/docs commits
+c544/2b7/e8ed are merged with duplicate-collection fixa845 and exact CSS allowlist
+fix8e08; both owners' daily history was preserved. All20 changed paths from
+private70ca are public-eligible; canonical scoring blobs and deployed UI source
+are byte-identical. E/primary-oct21-final-main-ui-verification.json records this.
 
-Primary found only chartIndicators.css missing from the existing public source
-allowlist; added that exact browser-only file, extended the existing projection
-test, and passed5tests/4subtests. All18 paths from private70ca to UIc544 are now
-public-eligible; all canonical scoring source blobs are unchanged. This local
-allowlist update is not installed remotely. The eventual public handoff must use
-the reviewed updated helper from an isolated tool directory, preserving the shared
-checkout/private services; do not edit live checkout or silently omit the CSS.
-After the UI owner finishes, integrate its final records and these owned changes
-into main without force, then use that final exact target after the existing AWS
-pipeline releases its locks. Verify final production aliases after both publishers
-finish so older installed70ca cannot leave the newly deployed UI overwritten.
-No full private reprepare, new collection, LT refresh, forced orders or alarms.
+The isolated reviewed public handoff tools are prepared and hash/import verified
+at /home/ubuntu/Kstock/tmp/oct21-final-main-tools-8e08c74/scripts/.
+This includes chartIndicators.css; do not run the older installed helper or omit
+that stylesheet. No new handoff has run. Integrate this record into final main
+without force and bind the next source bundle to that exact final commit.
+
+Existing AWS post_close pipeline3920067 exported successfully21:58:50 and passed
+quality22:09:32 (642.257s); now public_release_receipt_write. Existing operator
+supervises its terminal evidence only. After real lock release, promote only the
+existing publisher through the reviewed public handoff. Private3/shared checkout
+remain70ca, profile5d0693 and Oct21 LT plan stay unchanged. Then independently
+verify canonical receipt adoption/no new collection and final production UI;
+old70ca's still-running publication may overwrite the UI and needs comparison
+after completion before deciding whether another static release is necessary.
+No full private preparation, new collection, LT refresh, forced orders or alarms.
+The UI owner's historical daily-alarm wording does not recreate deleted alarms.
 
 ## Publisher duplicate-collection fix — October21 21:49 KST
 
