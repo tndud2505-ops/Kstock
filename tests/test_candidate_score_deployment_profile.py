@@ -340,3 +340,52 @@ def test_explicit_weight_retention_still_reviews_gpt_without_changing_selection(
     validate_deployment_score_profile(retained, expected_source_commit="b" * 40, require_decision_context=True)
     with pytest.raises(ValueError, match="previous"):
         generator.generate_deployment_profile(_decision_scan(), source_commit="b" * 40, now=GENERATED_AT, retain_previous_weights=True)
+
+
+def test_retained_weights_migrate_only_verified_history_to_current_calculation(monkeypatch) -> None:
+    import hashlib
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from scripts import generate_candidate_score_deployment_profile as generator
+    from shared.analysis.chart_factors import SOURCE_PATHS, scoring_identity
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context:
+                        {**_proposal(), "generator_model": "gpt-test"})
+    previous = generator.generate_deployment_profile(_decision_scan(), source_commit=SOURCE_COMMIT, now=GENERATED_AT)
+    historical = hashlib.sha256()
+    for name in SOURCE_PATHS:
+        historical.update(name.encode())
+        historical.update(b"old scorer\n")
+    previous["decision_context"]["data_status"]["calculation_id"] = historical.hexdigest()
+    previous["decision_data_fingerprint"] = generator._fingerprint(previous["decision_context"])
+    previous["profile_fingerprint"] = generator._fingerprint({k: v for k, v in previous.items() if k != "profile_fingerprint"})
+    before = deepcopy(previous)
+    def read_git(argv, **kwargs):
+        assert argv[:2] == ["git", "show"]
+        assert argv[2].startswith(SOURCE_COMMIT + ":")
+        return SimpleNamespace(returncode=0, stdout=b"old scorer\r\n")
+    monkeypatch.setattr(generator.subprocess, "run", read_git)
+    with pytest.raises(ValueError, match="calculation identity"):
+        validate_deployment_score_profile(previous, require_decision_context=True)
+    retained = generator.generate_deployment_profile(_decision_scan(), source_commit="b" * 40,
+        previous=previous, now=GENERATED_AT, retain_previous_weights=True)
+    assert previous == before
+    assert retained["weights"] == previous["weights"]
+    assert retained["decision_context"]["data_status"]["calculation_id"] == scoring_identity()
+    assert retained["decision_data_fingerprint"] != previous["decision_data_fingerprint"]
+    assert retained["selection_origin"]["profile_fingerprint"] == previous["profile_fingerprint"]
+    assert retained["retained_from"]["profile_fingerprint"] == previous["profile_fingerprint"]
+    assert retained["retained_from"]["decision_context"] == previous["decision_context"]
+    assert retained["deployment_review"]["decision_context"] == retained["decision_context"]
+    validate_deployment_score_profile(retained, expected_source_commit="b" * 40, require_decision_context=True)
+    tampered = deepcopy(previous)
+    tampered["weights"]["lead_lag"] = 50
+    with pytest.raises(ValueError):
+        generator._validate_previous_selection(tampered)
+    monkeypatch.setattr(generator.subprocess, "run", lambda *args, **kwargs:
+                        SimpleNamespace(returncode=0, stdout=b"different scorer\n"))
+    with pytest.raises(ValueError, match="calculation identity"):
+        generator._validate_previous_selection(previous)
+    monkeypatch.setattr(generator.subprocess, "run", lambda *args, **kwargs:
+                        SimpleNamespace(returncode=128, stdout=b""))
+    with pytest.raises(ValueError, match="unavailable"):
+        generator._validate_previous_selection(previous)

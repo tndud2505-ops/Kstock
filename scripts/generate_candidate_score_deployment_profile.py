@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -17,6 +18,7 @@ from shared.analysis.chart_factors import SCORE_MODEL_VERSION, has_chart_factors
 
 from domains.strategy_parameters.deployment_profile import (
     KST, WEIGHT_BOUNDS, _fingerprint, _validated_weights,
+    _validate_deployment_score_profile,
     seal_deployment_score_profile, validate_deployment_score_profile,
 )
 from scripts.market_data_lifecycle import latest_completed_session_date
@@ -218,15 +220,60 @@ def request_local_gpt_proposal(context: dict[str, Any], *, model: str | None = N
             "uses_account_state": False, "orders_authorized": False, "generator_model": model}
 
 
+def _validate_previous_selection(previous: dict[str, Any]) -> dict[str, Any]:
+    """Authenticate historical evidence against its source, never the new scorer.
+
+    Only preparation uses this path. Published/runtime profiles must still match
+    the running calculation identity through the validator's strict default.
+    """
+    calculation_id = previous.get("decision_context", {}).get("data_status", {}).get("calculation_id")
+    if calculation_id == scoring_identity():
+        return validate_deployment_score_profile(previous, require_decision_context=True)
+    source = str(previous.get("source_commit") or "")
+    if not re.fullmatch(r"[0-9a-f]{40}", source):
+        raise ValueError("previous deployment source is invalid")
+    from shared.analysis.chart_factors import ROOT, SOURCE_PATHS
+    digest = hashlib.sha256()
+    for name in SOURCE_PATHS:
+        result = subprocess.run(["git", "show", f"{source}:{name}"], cwd=ROOT,
+                                capture_output=True, timeout=30, check=False)
+        if result.returncode:
+            raise ValueError("previous deployment calculation source is unavailable")
+        digest.update(name.encode())
+        digest.update(result.stdout.replace(b"\r\n", b"\n"))
+    return _validate_deployment_score_profile(previous, require_decision_context=True,
+                                              expected_calculation_id=digest.hexdigest())
+
+
 def _retain_deployment_selection(previous: dict[str, Any], *, source_commit: str,
                                  status: str, now: datetime | None,
-                                 review: dict[str, Any] | None = None) -> dict[str, Any]:
-    retained = validate_deployment_score_profile(previous, require_decision_context=True)
+                                 review: dict[str, Any] | None = None,
+                                 current_profile: dict[str, Any] | None = None) -> dict[str, Any]:
+    retained = _validate_previous_selection(previous)
     origin = retained.get("selection_origin") or {
         "source_commit": retained["source_commit"],
         "profile_fingerprint": retained["profile_fingerprint"],
         "generated_at": retained["generated_at"],
     }
+    if current_profile is not None and (
+        retained["decision_context"]["data_status"]["calculation_id"] != scoring_identity()
+    ):
+        retained_from = {key: retained[key] for key in (
+            "source_commit", "profile_fingerprint", "decision_data_fingerprint", "decision_context",
+        )}
+        # Retain only the approved weights. Old observations must not be relabelled
+        # as current-model evidence. The fresh GPT review remains separately visible.
+        proposal = {"schema_version": 1, "score_model_version": SCORE_MODEL_VERSION,
+                    "weights": retained["weights"], "rationale": retained["rationale"],
+                    "uses_account_state": False, "orders_authorized": False}
+        context = current_profile["decision_context"]
+        decision_bytes = json.dumps(context, sort_keys=True, ensure_ascii=False,
+                                    separators=(",", ":")).encode("utf-8")
+        retained = seal_deployment_score_profile(proposal, source_commit=source_commit,
+            reference_trading_date=context["reference_trading_date"],
+            decision_data=decision_bytes, generated_at=now)
+        retained.update(decision_context=context, generator_model=current_profile["generator_model"],
+                        retained_from=retained_from)
     retained.update(source_commit=source_commit, selection_status=status,
                     selection_origin=origin, bound_at=(now or datetime.now(KST)).isoformat())
     retained.pop("deployment_review", None)
@@ -244,7 +291,7 @@ def generate_deployment_profile(snapshot_bytes: bytes, *, source_commit: str,
     if retain_previous_weights:
         if previous is None:
             raise ValueError("retaining weights requires a valid previous deployment profile")
-        validate_deployment_score_profile(previous, require_decision_context=True)
+        _validate_previous_selection(previous)
     context = build_decision_context(snapshot_bytes, now=now)
     decision_bytes = json.dumps(context, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     try:
@@ -262,7 +309,7 @@ def generate_deployment_profile(snapshot_bytes: bytes, *, source_commit: str,
         assert previous is not None
         validate_deployment_score_profile(sealed, expected_source_commit=source_commit, require_decision_context=True)
         return _retain_deployment_selection(previous, source_commit=source_commit,
-            status="operator_retained_after_gpt_review", now=now,
+            status="operator_retained_after_gpt_review", now=now, current_profile=sealed,
             review={key: sealed[key] for key in (
                 "weights", "rationale", "generator_model", "reference_trading_date",
                 "decision_data_fingerprint", "decision_context", "profile_fingerprint",

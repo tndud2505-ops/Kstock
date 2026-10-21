@@ -1,5 +1,21 @@
 # KIWOM AI Context
 
+## October21 09:25 — preparation failure before runtime mutation
+
+The a6 prepare-only attempt exited1 at09:16:31 before source handoff: retained
+weights were validated against the new chart identity while their evidence was
+correctly bound to old8dff. Primary independently verified the original seven
+Git blobs and fresh Oct20 completed-session decision data. The repair validates
+historical provenance only during preparation and, when the calculation changes,
+reseals unchanged weights against newly computed evidence after a successful
+current GPT review. Runtime current-source/calculation checks remain strict.
+Sixteen profile tests passed, including stale-runtime rejection and corrupted or
+unavailable history rejection. Recent patch-notes UI/main3396eb055 is merged.
+New exact-source preparation and full execution remain pending; failed attempts
+are not reused. At09:17 short-term cycles/live sync advanced but BUY fences still
+applied; long-term09:01 was paused and its plan remains Oct16. Do not claim a
+normal market open or replay missed entry windows.
+
 ## October21 09:15 — new morning evidence; preparation underway
 
 Current runtime: private8dff, publisher42fb, all Docker health checks pass but

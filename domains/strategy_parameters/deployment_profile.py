@@ -117,11 +117,14 @@ def seal_deployment_score_profile(
     return {**body, "profile_fingerprint": _fingerprint(body)}
 
 
-def validate_deployment_score_profile(
+def _validate_deployment_score_profile(
     payload: dict[str, Any],
     *,
     expected_source_commit: str | None = None,
     require_decision_context: bool = False,
+    # Preparation may supply an identity independently derived from historical
+    # Git blobs. Runtime consumers always use the current scorer default.
+    expected_calculation_id: str | None = None,
 ) -> dict[str, Any]:
     config = load_premarket_parameter_config()
     if not isinstance(payload, dict) or int(payload.get("schema_version") or 0) != 1:
@@ -157,7 +160,7 @@ def validate_deployment_score_profile(
         from shared.analysis.chart_factors import SCORE_MODEL_VERSION, scoring_identity
         data_status = context["data_status"]
         if (data_status.get("score_model_version") != SCORE_MODEL_VERSION
-                or data_status.get("calculation_id") != scoring_identity()
+                or data_status.get("calculation_id") != (expected_calculation_id or scoring_identity())
                 or not isinstance(data_status.get("chart_observed"), int)
                 or data_status["chart_observed"] <= 0):
             raise ValueError("deployment score profile chart calculation identity mismatch")
@@ -171,6 +174,16 @@ def validate_deployment_score_profile(
     if payload.get("profile_fingerprint") != _fingerprint(body):
         raise ValueError("deployment score profile fingerprint mismatch")
     return deepcopy(payload)
+
+
+def validate_deployment_score_profile(
+    payload: dict[str, Any], *, expected_source_commit: str | None = None,
+    require_decision_context: bool = False,
+) -> dict[str, Any]:
+    """Runtime/publication admission always uses the running calculation."""
+    return _validate_deployment_score_profile(payload,
+        expected_source_commit=expected_source_commit,
+        require_decision_context=require_decision_context)
 
 
 def load_deployment_score_profile(
