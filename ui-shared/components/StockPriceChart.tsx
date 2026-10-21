@@ -420,11 +420,6 @@ export function StockPriceChart({
     if (!requestedRsi) return;
     setTechnicalSettings(current => ({ ...current, rsi: { ...current.rsi, added: true, visible: true, period: 14 } }));
     setActiveOscillator("rsi");
-    if (requestedRsi.date) {
-      const key = requestedRsi.date.replace(/-/g, "").slice(0, 8);
-      const actualDate = candles.find(bar => bar.date.replace(/-/g, "").slice(0, 8) === key)?.date;
-      if (actualDate) setSelectedCandleDate(actualDate);
-    }
   }, [requestedRsi]);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("navigate");
   const [annotations, setAnnotations] = useState<ChartAnnotation[]>(() => (
@@ -491,6 +486,7 @@ export function StockPriceChart({
   const cursorCandle = chartView?.plotted.find((bar) => bar.date === cursorDate);
   const cursorY = hoverDate ? hoverY : cursorCandle?.closeY ?? null;
   const indicatorFocus = indicatorPoints.find((point) => point.date === cursorDate) ?? indicatorPoints[indicatorPoints.length - 1];
+  const selectableCandles = useMemo(() => completeCandles(candles), [candles]);
   const bandPaths = useMemo(() => {
     if (!chartView || !showBands) return null;
     const y = (value: number) => chartView.priceY(value)!;
@@ -697,6 +693,7 @@ export function StockPriceChart({
   );
 
   const viewportDataRef = useRef({ identity: "", count: 0 });
+  const handledRsiRequest = useRef<typeof requestedRsi>();
   useEffect(() => {
     const identity = `${stockCode}:${activePeriod}:${mobileMode}`;
     const previous = viewportDataRef.current;
@@ -710,6 +707,18 @@ export function StockPriceChart({
     }
     viewportDataRef.current = { identity, count: totalCandles };
   }, [activePeriod, totalCandles, mobileMode, minVisible, stockCode, workspaceMode]);
+
+  useEffect(() => {
+    if (!requestedRsi?.date || handledRsiRequest.current === requestedRsi) return;
+    const day = disclosureDateKey(requestedRsi.date);
+    const index = selectableCandles.findIndex(bar => disclosureDateKey(bar.date) === day);
+    if (index < 0) return;
+    handledRsiRequest.current = requestedRsi;
+    setOffsetFromEnd(anchoredChartViewport(selectableCandles.length, visibleCount, index, .5).offset);
+    setHoverDate(null);
+    setHoverY(null);
+    setSelectedCandleDate(selectableCandles[index].date);
+  }, [requestedRsi, selectableCandles, historyStatus]);
 
   useEffect(() => {
     setAnnotationTool("navigate");
@@ -1364,7 +1373,7 @@ export function StockPriceChart({
           </svg>
         ) : null}
         </div>
-        {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={toggleSelectedCandle} /> : null}
+        {chartView && shownOscillator ? <ChartIndicatorPane kinds={oscillatorKinds} kind={shownOscillator} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={date => { setHoverDate(null); setHoverY(null); setSelectedCandleDate(date); }} /> : null}
       </div>
       {slopeDetail ? <RegressionSlopeDialog slope={slopeDetail.slope} steps={slopeDetail.steps} onClose={() => setSlopeDetail(null)} /> : null}
 

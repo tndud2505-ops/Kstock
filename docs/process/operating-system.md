@@ -598,13 +598,12 @@ changing targets, bypassing a gate, retrying a deployment or expanding authority
 The primary continues independent work and verifies the actual final receipt.
 After interruption, reconcile the remote job and recovery state before retrying.
 
-The user's October21 clarification limits passive waiting to work with an
-evidence-based expected completion window. A live process or increasing CPU time
-alone is not enough. When completion cannot be estimated, investigate the current
-stage, actual output progress, CPU/I/O contention and repeated computation; then
-choose a bounded next observation or an existing recovery path. A stage timeout is
-a failure boundary, not an ETA. Do not repeat unchanged heartbeat polling as a
-substitute for diagnosis, and do not restart a live job merely because it is slow.
+The user's October21 correction removes automatic waiting handoffs: do not create
+an alarm or end the turn merely because an existing job is pending. Use bounded
+tool completion waits or terminal evidence, then continue authorized recovery and
+verification. A supervisor assignment alone is not proof that a job is running.
+If progress stops, diagnose the actual stage rather than repeating status reports;
+timeout remains a failure boundary, not a completion estimate or retry permission.
 
 The user's further October21 clarification restricts operational subagent work
 to simple, explicitly bounded command execution, evidence collection and exit

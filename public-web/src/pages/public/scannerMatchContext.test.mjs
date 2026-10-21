@@ -26,10 +26,12 @@ test("only eight recent explicit selections are kept; no provenance for direct u
 });
 test("same stock and chart conditions retain distinct industry and text-query snapshots",()=>{
   fresh();
-  const first={...context(),query:"shape=double_bottom&industry=consumer&q=에이스",conditions:["산업군: 소비재","검색: 에이스"]};
+  const first={...context(),query:"shape=double_bottom&industry=consumer&industry=sector%3Aelectronics&q=에이스",conditions:["산업군: 소비재 또는 전자·통신기기","검색: 에이스"]};
   const second={...first,query:"shape=double_bottom&q=003800",conditions:["검색: 003800"]};
   save(first,"/?"+first.query);save(second,"/?"+second.query);
   assert.deepEqual(restore(first.code,first.query).context.conditions,first.conditions);
+  assert.equal(restore(first.code,first.query).from,"/?"+first.query);
+  assert.equal(restore(first.code,"shape=double_bottom&industry=consumer&q=에이스"),null);
   assert.deepEqual(restore(second.code,second.query).context.conditions,second.conditions);
 });
 test("storage denial, corruption, invalid history and unsafe return paths fail safely",()=>{

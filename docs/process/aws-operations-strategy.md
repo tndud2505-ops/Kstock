@@ -75,6 +75,16 @@ hypothesis; the monitoring-restore HTTP500 was a separate rollback failure.
 
 ## Collection and dated-order repair
 
+The publisher checks the canonical event's validated successful receipt even when
+its per-day completion marker is absent (for example, recovery finished while the
+scheduler was already running). It adopts that result into its ordinary status and
+completion marker instead of launching collection/publication again. Failed,
+unfinished, future-dated, stale or integrity-invalid artifacts are not adopted.
+Before the conditional19:00 provider-lag reconciliation, it also recognizes a
+successful collection actually started after that clock; slow publication of an
+earlier collection does not substitute for the late-data check. Private trading
+readiness, clock windows and order permissions are unchanged.
+
 ### Optional public chart archive (2026-10-04)
 
 Keep the current 8 GB host and 06:20/16:20/conditional 19:00 owner. After a

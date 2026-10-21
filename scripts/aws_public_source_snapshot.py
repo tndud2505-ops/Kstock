@@ -12,6 +12,7 @@ PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/', '
 PUBLIC_FILES = frozenset({
     'AI_CONTEXT.md', 'ui-shared/components/StockPriceChart.tsx',
     'ui-shared/components/ChartIndicatorPane.tsx',
+    'ui-shared/components/chartIndicators.css',
     'ui-shared/components/chartIndicators.ts', 'ui-shared/components/rsiSearchHistory.ts',
     'ui-shared/components/StockIndustryPerformance.tsx',
     'scripts/run_test_suite.py', 'config/wiki_code_rag_scenarios.json',
