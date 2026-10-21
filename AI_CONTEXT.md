@@ -1,31 +1,53 @@
 # KIWOM AI Context
 
-## Final UI and duplicate publisher recovery — October21 23:12 KST
+## Final integration verified — October21 23:31 KST
 
-Latest requested UI (multiple industries with OR/no duplicate rows; RSI value on
-the right axis following hover/click, without extra date controls) is included in
-main5837057 and actually published at cf075c8c. Primary verified www/apex source583,
-data68bef4be and assets8fd00be7. Full sealed PC/mobile checks passed. The corrected
-static upload took about89seconds; it did not collect data or restart trading.
+User-requested industry multi-select (OR, no duplicate stocks) and RSI right-axis
+hover/click tracking without redundant date controls are on final main. Actual
+Pages release cf075c8c/source5837057/data68bef4be/assets8fd00be7 remains verified
+on www/apex after server promotion; its UI bytes match code target611548de3.
+Full sealed desktop/mobile checks passed. Static upload took89seconds and no
+collection. Historical UI/date-control descriptions below are superseded.
 
-Old publisher70ca completed its19:43 post_close at22:53, then optional history,
-then incorrectly forced another post_close at22:58. Primary verified exact PID/
-container/process group and stopped only its redundant temporary scan group at
-23:07. The ordinary owner recorded genuine failed/rest_scan_core/exit1 and released
-locks; latest_scan SHA stayed identical. No private process, order, marker or brake
-was edited. Original successful receipt and the interrupted duplicate remain
-separate evidence in E and remote operational-recovery-20261020-public.
+The public-only source handoff ran ONCE23:12:25–23:28:44 exit0. Primary read actual
+remote receipt status=source_promoted, approved main611548de3ccaf79a981dd3608c5acfe11de8c72c,
+effective image0789798a6c1d299666063b955e57ed3859d0ac66. The only retained non-runtime
+path is .agents/skills/kstock-feature-delivery/SKILL.md. Installed scheduler bytes
+match611548; no active collector/history process or active publisher event. No
+private/full redeployment, new collection, static upload or LT refresh is needed.
+Build delay was Python/Playwright installation and image-layer commit: legacy
+builder reused steps2–7 but rebuilt step8; prior runtime image used BuildKit.
+No host resource changes or builder installation were made.
 
-Prepared583 public-only handoff was NOT invoked. Primary additionally fixed the
-240minute age-expiry edge: a successful same-day collection begun after regular
-close, with scan timestamp inside that completed run, remains reusable by the
-public post-close scheduler until midnight. All stage, membership, anomaly hash,
-same-day and future-time checks remain; morning/trading freshness is unchanged.
-94 scheduler tests/65subtests pass. This joins the prior canonical receipt adoption
-and late-reconciliation fix in the next exact target. Promote only publisher via
-the reviewed isolated tools/public projection; private3/shared checkout stay70ca.
-No new collection, full private deploy, LT refresh, static upload or alarm is needed.
-Final publisher activation and independent runtime verification are outstanding.
+Duplicate-collection fixes are DEPLOYED: adopt a valid canonical completion before
+marker scheduling; a collection actually begun after19:00 fulfils late-data
+reconciliation; a verified same-day close does not become a new collection merely
+at240minutes. Morning/trading freshness, stage/member/anomaly integrity and date
+checks remain.94 tests/65subtests passed. Original19:43 post_close completed22:53;
+old publisher's22:58 redundant scan was stopped by primary at23:07 after exact
+process/container validation. Ordinary owner recorded failed/rest_scan_core/exit1;
+that genuine interrupted duplicate receipt is preserved, not rewritten as success.
+Original scan SHA remained unchanged and original successful release evidence is
+preserved separately. No manual marker, brake, position or ledger changes.
+
+Primary passive23:29:05: fourhealthy; private3 same container/image/source70ca;
+all five BUY brakes absent; actual23:29:01 real cycle has no cycle/live-sync/profile
+consumer error, pending/open0. Twelve holdings preserve quantities/cost/ownership;
+orders, sealed/active profile and LT state hashes unchanged. LT Oct21 plan
+ltp_66e60696340e88071cdf0784 remains READY_FOR_NEXT_SESSION, active/live/order-enabled,
+BUY0/SELL0/HOLD_NO_ADD8, ledger84. Installed public calculation/profile binding to
+private70ca validated with decision context and Oct21 profilea8cc7abf/AI45/10/30/15;
+these weights are AI-selected, never a permanent retained constraint.
+Next actual scheduled preparation Oct22 08:20 and LT open09:01. Tomorrow's data,
+orders and fills are not observed in advance; do not promise unconditional buys.
+All five app alarms remain deleted; do not create new alarms or end solely for
+pending work. Completed handoffs must not be rerun.
+Evidence in E: primary-oct21-final-runtime-verification.json,
+primary-oct21-installed-duplicate-fix-verification.json,
+primary-oct21-installed-publisher-profile-verification.json,
+primary-oct21-final-ui-preserved.json and oct21-final-main-611548d-handoff-receipt.json.
+Raw private evidence stays outside Git. Older pending/failure sections below are
+historical, superseded by this verified completion.
 
 ## Final main integration — October21 22:16 KST
 

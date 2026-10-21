@@ -20,13 +20,18 @@
     "longterm_state_exit_implementation": "October20 explicit user approval to implement existing shared-industry/trend decisions. Local only, not activated: price_sell_confirmation uses finite same-session5d/1m/3m, two negative; exit exempts minimum holding, trim retains minimum and one original target remainder. Daily SELL review / unchanged BUY cadence; original target survives partial fills, cancellation and new daily plans. Existing ledger and exact historical order lookup prevent ambiguous reorders.277 related tests passed; frozen holdings8: rebalance BUY3 unchanged, SELL0 to1(238200,9shares), daily BUY0/SELL1. No profitability or live execution proof. Morning public3d1 completed; evening retry finished computation but upload failed23:07 because retained recovery trees entered dist. Packaging fix excludes those trees without deleting recovery data. Private8dff unchanged. The prepared4a9 handoff was never executed and is superseded by the reviewed temporary-file JSON memory repair; the prepared5c90 receipt was independently validated but never executed and is superseded by the packaging fix. Reprepare the new exact source with existing failed-public admission/reconciliation; no complete normalization claim.37 focused checks passed, one skipped; six output files match under the same calculation identity. No activation or complete normalization claim. All app alarms were deleted at the user's request on October21; do not create a waiting alarm or end the turn merely because a job is pending. See October20 history and strategy catalog.",
     "oct21_release_recovery": "October21 19:59 KST: standard full source70ca2ec8ea1c1bb25f2025303fc7307a4673e787 completed19:44 exit0; four exact-source healthy services, deployment brakes absent. Public08217df1 and www/apex markers verified. Primary reconciled stale expected profile via existing premarket weights API once19:51: expected/active/consumer5d0693 allmatch,ready/errornull. LT refresh once completed19:57:12 exit0; v3 planltp_66e60696340e88071cdf0784/sessionOct21/current prices/shared sectors/runtime profile verified, READY_FOR_NEXT_SESSION, HOLD_NO_ADD8 (watch7/minimumholding1), BUY0/SELL0. Actual ordinary ST cycle19:57:34 ran with eligible weights,no pending profile/no cycle or sync errors; both lanes enabled, normal afterhours BUY/chart window skips. Twelve holdings/832 historical order records/84 LT ledger entries preserved, pending/open0, no forced orders. E/primary-oct21-trading-normalization-verification.json. Next LT Oct22 09:01; intraday quotes/submissions/fills and45second readiness remain unobserved. All five app alarms deleted and automatic wait/turn-ending skill policy removed; do not recreate. Publisher independently started ordinary post_close after absent done marker; receipt adoption inefficiency remains, no manual marker/cancel/republication. Runtime source remains70ca even if documentation-only commits advance main.",
     "oct21_publisher_duplicate_repair": {
-      "observed_at": "2026-10-21T23:12:00+09:00",
+      "observed_at": "2026-10-21T23:31:00+09:00",
       "original_postclose": "19:43–22:53 ok",
       "duplicate": "22:58 forced reconciliation; primary stopped exact temporary scan group23:07, genuine failure retained, canonical scan hash unchanged",
-      "status": "canonical adoption/late-reconcile/age-expiry fixes tested; publisher activation pending",
+      "status": "deployed_and_independently_verified",
       "verification": "94 tests,65subtests",
       "private_actions": [],
-      "alarms": "deleted; do not recreate"
+      "alarms": "deleted; do not recreate",
+      "approved_main": "611548de3ccaf79a981dd3608c5acfe11de8c72c",
+      "publisher_source": "0789798a6c1d299666063b955e57ed3859d0ac66",
+      "active_collectors": 0,
+      "private_processes_preserved": true,
+      "receipt": "E/oct21-final-main-611548d-handoff-receipt.json"
     },
     "oct21_final_main_integration": {
       "observed_at": "2026-10-21T23:12:00+09:00",
@@ -34,7 +39,13 @@
       "deployment": "https://cf075c8c.kiwom-public-web.pages.dev",
       "ui": "Multiple industry OR selection, no duplicate stocks; RSI right axis follows hover/click date; full sealed desktop/mobile verified.",
       "data_sha256": "68bef4be8c76312bfed02aebf78c02f606c4405fe68d710a92e525287848838a",
-      "publisher_promotion": "not yet invoked; final target includes same-day completed-close age reuse"
+      "publisher_promotion": "completed23:28:44 exit0; strict calculation/profile binding verified",
+      "verification": "23:29 actual real cycle without errors/brakes/pending;12holdings and order/profile/LT hashes preserved; latest UI aliases unchanged",
+      "next_scheduled_events": {
+        "premarket": "2026-10-22T08:20:00+09:00",
+        "longterm_open": "2026-10-22T09:01:00+09:00"
+      },
+      "future_orders_observed": false
     }
   },
   "active_review_task": "No scheduled review. Oct12 authorized operational recovery: private d8a7386 active; actual public4c62 URL/two domains/28 assets verified14:16:57. Canonical Root14:50 data matches production after complete chart-history sync. Follow-up15:07 real RUNNING/cycleOK/live48/48/pending0; today prior10:16 INVENI SELL14@14490 confirmed; post-repair fills0. Preclose rerank190/190 finished14:45:25; expired15m evidence correctly cannot authorize later BUYs. New long18:05 plan/next-session execution remain future proof. Deferred aggregate pool not activated. Disclosure missing/pending/valid-empty now distinguished; static-only reader does not call absentAPI;4276 browser and fivefocused tests passed.",
