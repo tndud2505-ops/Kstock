@@ -1,361 +1,104 @@
 # KIWOM AI Context
 
-## October21 15:31 — actual terminal failure and preclose audit boundary repair
+## Current recovery — October21 19:59 KST
 
-The15:12 execute ended15:20:41 exit1, claim invocation_failed. Primary read remote
-source-handoff.20261021T061306Z/result.log and the15:17:21 audit: the sole critical
-failure was preclose_snapshot_not_fresh at paused-live-audit, before readiness
-release. Public morning remained successful. Backup deploy-20261021T061314Z
-restored8dff/private and42fb/publisher with brakes retained. Primary passive
-capture confirms four healthy services, retained fences and the old Oct16 LT plan.
-No normal-operation success is claimed. The prior supervisor callback did not
-produce timely primary continuation; the user correctly challenged that gap.
-All five app alarms remain deleted; no replacement timer is authorized.
+The user requests primary direct review and normalization through trading. This
+includes necessary fresh Oct21 collection, diagnosed repairs, standard deployment
+and final verification. Earlier approval waits/no-new-prepare instructions are
+superseded; do not ask routine approval again. Primary owns diagnosis, code changes,
+recovery decisions and independent verification. The existing operator only runs
+reviewed commands, gathers evidence and returns completion callbacks.
 
-Code evidence: actual preclose_rerank_contract submission ends exclusively15:15,
-while audit required its snapshot through15:20. Audit now uses the existing
-14:40-inclusive/15:15-exclusive execution window. It still fails on missing fresh
-preclose data during actual submission. No order window, BUY permission, account,
-profile, freshness threshold or45-second scheduler gate changed. Four focused
-audit tests pass, including six time-boundary subtests against the execution
-contract; diff check passes. User normalization instruction authorizes continuing
-this diagnosed repair through the standard sealed full handoff, without another
-routine confirmation or replaying missed orders. Previous claims are preserved.
+All five app alarms were deleted. The automatic wait/heartbeat/turn-ending policy
+was removed from superpowers-aggressive-operator, its agent prompt and global/project
+operating guidance. Keep one actual job owner and its identity, use bounded waits,
+and continue authorized work. Do not create alarms or end merely because work is
+pending. Historical dated sections below are evidence, not current instructions.
 
-## October21 15:09 — preparation verified; existing alarms removed
+### Current execution and next action
 
-The fresh e6fbb6d preparation completed with exit0 at15:08:46. Primary validated
-all five sealed file hashes, the current strict deployment profile and decision
-context, fresh GPT selection for the Oct20 session, and compatibility with the
-published577 weights/config/calculation/snapshot. Prepared receipt SHA256 is
-8406203e9de0de3d248b6ac6e8837629ba1654b530e938a3bd30e64b127e45f5.
-Primary independently read the exact launch and actual handoff-execution claim:
-one execute started at15:12:37 KST, child150332/session11616, claim invocation_started.
-The single operator supervises this same job; terminal outcome is still pending.
-No repeated prepare or blind retry.
+- Standard full execute target70ca2ec8ea1c1bb25f2025303fc7307a4673e787,
+  PID87488/session3103, completed19:44:18 exit0. Actual prepared claim ok=true;
+  source handoff result=ok. Do not rerun the consumed prepared receipt.
+  Backup /home/ubuntu/kstock-deploy-backups/deploy-20261021T092048Z.
+- Primary independently verified all four containers healthy with exact label and
+  embedded source70ca; all five deployment/rollback BUY-brake files absent. Twelve
+  holdings preserve membership/quantity/cost/ownership; only market marks and sync
+  times changed. All832 order records and84 LT execution-ledger entries preserved.
+  Evidence E/primary-oct21-current-close-postdeploy-1944.json and
+  E/primary-oct21-deployment-independent-verification.json (private raw data stays E).
+- New public release https://08217df1.kiwom-public-web.pages.dev completed19:39:53.
+  Primary fetched deployment/www/apex release markers: source70ca, data SHA
+  f519c0548c1f75eddbf9a99e46f286b831d49ac735875ca308ada0ad7e3aeea3.
+  Accepted1974/rejected7 is an observed quarantine result, not a fixed count gate.
+  Full stages succeeded: export1402s,quality329s,receipt373s,build160s,distverify454s,
+  seal139s,smoke1158s. Public-web processing coupled to full deployment caused much
+  of the delay; this is not repeated strategy learning or changed AI weights.
+- Primary found same-day prior expected runtime fingerprint93aa... remained while
+  actual sealed/current runtime was5d0693a8bcc2a1c6c0c5e8ab990be0f35dc2928a0f477d264888b8f627cdafcd.
+  Recomputed strict runtime profile from actual candidate seala8cc7a... and verified
+  source/Oct21. ONE existing POST /api/autotrade/premarket/weights with that exact
+  prepared_profile_fingerprint completed19:51:32. Primary parsed the raw response:
+  expected/active/consumer allmatch,applied=true,policyready,consumererrornull,
+  ordersreadytrue,orderssubmitted0. No new AI choice or manual state/brake mutation.
+  E/oct21-current-close-consumer-apply-1-{launch,result,exit}.json; do not repeat.
+- Actual chart load_signals inside trading-api passed19:45:39: source70ca,Oct21,
+  freshheartbeat,policy/manifestidentity valid,1973frames/1signal,decision_only.
+  Both legacy and chart-no-symmetric-v1 registries enabled; no test order.
+- ONE standard LT close refresh completed19:57:12 exit0 (SSH child118544).
+  Primary actual runtime verification: planltp_66e60696340e88071cdf0784,identityv3,
+  sessionOct21/source70ca, READY_FOR_NEXT_SESSION, active/live-approved/ordersready.
+  Runtime/allocation/consumer profiles match5d0693. Eight HOLD_NO_ADD decisions:
+  seven watch_only_state, one minimum_holding_period_not_met; BUY0/SELL0. All eight
+  prices are positive/currentOct21 and sectors match shared industry_groups.json.
+  SELL policy industry-state-price-weakness-v1, score-only SELLfalse, episodes0;
+  20-session cadence retained with remaining20/rebalance_duefalse. Do not refresh again.
+- Actual ordinary ST cycle19:57:34 ran after consumer reconciliation: no pending
+  runtime profile, weight_state_eligible, no cycle/live-sync/price errors,12positions,
+  pending0/open0. Both strategies remain enabled. BUY closed at15:15 and chart
+  opening window closed: normal afterhours skips, not retained deployment fences.
+  API new_buys_paused=false/sell_only=false; no new/manual/test order was submitted.
+- Primary final evidence E/primary-oct21-trading-normalization-verification.json and
+  private E/primary-oct21-normalized-runtime-1958.json confirms12 holdings material
+  fields,832 historical order records and84 LT ledger entries preserved. Raw private
+  payloads remain outside Git. Scheduled LT next open isOct22 09:01; existing ST
+  schedule remains. Next-session live quotes/submission/fills and historical45second
+  readiness success are not proven by evening verification. Do not recreate alarms.
+- Publisher independently began scheduled post_close19:43:51, overwriting canonical
+  last.json after full success. Primary found today's post_close and reconcile done
+  markers absent; current source only checks success reuse when done marker exists.
+  This extra collection is not a new primary launch or evidence full deployment
+  failed. No manual cancellation/marker edit or duplicate publish command was made.
+  Public success remains proven by actual deploy log/sealed receipt/three markers.
+  Do not recreate alarms or claim that publisher receipt adoption is fixed.
 
-The user subsequently directed removal of all existing alarms. All five app
-automations (emotown-20, kstock, kstock-2, train-gallery-19, used-pick) were deleted
-and the local automation inventory was confirmed empty. Do not recreate an alarm
-from older standing follow-up instructions. Recovery itself remains authorized.
+### Verified baseline and failure provenance
 
-## October21 15:07 — user directed normalization; recovery preparation started
+At18:19 primary passive E/primary-oct21-current-close-predeploy-1820.json confirmed
+four healthy services, private8dff/publisher42fb, fresh live sync without errors,
+12positions/open0/pending0, shorttermPAUSED with handoff BUY fences. Historical orders
+832 and LT ledger84 are preserved as predeploy evidence. Scheduled18:05 LT event
+ran=false/rebalance_interval_not_reached, still Oct16 planltp_ffe84c4588ca808ddda0471a.
+At that baseline the fresh source/Oct21 plan refresh was incomplete; the19:59 verification above supersedes this status.
+Next normal LT open09:01 tomorrow. Preserve canonical trading schedules; no app alarms.
 
-The user's direct instruction to normalize autotrading supersedes the prior
-additional-attempt question. Primary read the fresh preflight, confirmed exact
-owned brakes, completed rollback and no held deployment locks/jobs, checked the
-other project chat and unchanged remote refs, then atomically pushed e6fbb6d to
-main and the work branch without force. The single operator launched prepare-only
-at15:06:57, child44732/session61467, with AI selection and existing full safeguards.
-No execute yet. Fresh artifact hashes, AI profile and published577 compatibility
-will be independently verified before one exact execute-prepared invocation.
-The sealed target stays e6fbb6d; this ongoing note does not change its source ref.
+The15:12 e6 execution ended15:20:41 exit1 on preclose freshness after its real15:15
+submission deadline; rollback was independently verified. Target70ca repairs that
+audit mismatch. Prepare15:34 failed before handoff when the latest completed session
+becameOct21; its partial directory has no executable receipt/claim. The first fresh
+collection failed before collection on primary's wrong API origin. Primary verified
+shared netns/loopback and corrected it. The loopback run then failed only three daily
+provider service errors; primary repaired exactly016580/018310/018700 through the
+existing read-only client, all now validateOct21. Current execution reuses those
+validated caches; no force-full-refresh. Earlier45sec readiness failures and exact
+historical-cause limits remain recorded in today's daily history.
 
-## October21 14:25 — bounded failure-log preservation ready locally
-
-The readiness failure branch now collects the exact activation scheduler's last
-80 log lines from the preceding10 minutes before rollback can remove it. The
-reader has a5-second timeout; at most256KiB is saved exclusively as a private
-0600 file in the existing deploy backup. Only outcome/byte count reaches the
-main log. Capture failure does not prevent rollback. No gate, timeout, cadence,
-profile weights, order authority or production state changed.
-
-Four focused deploy tests (including timeout/private-output fault injection),
-three scheduler tests, Bash syntax and diff checks pass. Together with status
-compaction and heartbeat timestamp ordering, this is a bounded local recovery
-candidate, not proof of the historical blocking function or guaranteed success.
-Both prior invocations are consumed and the latest rollback is verified. A new
-operational attempt would require a separate bounded decision; none was started.
-
-## October21 14:18 — heartbeat publication ordering repaired locally
-
-Code inspection found that normal status writes timestamped the heartbeat before
-waiting for the shared status lock. A queued write could therefore replace a
-newer heartbeat with an older timestamp. Timestamping now occurs inside the lock;
-the existing heartbeat test simulates delayed acquisition and checks the published
-time. Three focused heartbeat/authority/close-cycle tests pass. This complements
-the sealed-review status compaction; neither change is deployed. No evidence ties
-this possible timestamp regression to the historical failed interval, and API
-latency plus work-then-sleep cadence still prevents a proven 45-second completion
-bound. Do not retry production based on a claim that the root cause is established.
-
-## October21 14:13 — loop cadence evidence and limits
-
-Read-only restored-container logs show paused loop work taking8–39s in later
-samples, then the configured30s sleep; observed start gaps38–69s. This is old
-8dff after rollback, not proof of the failed5769 internal step. Premarket apply
-remained ready from14:02:23 through14:12:31, with no newer apply attempt. Code
-confirms three status writes per loop plus heartbeat serialization, and blocking
-health/gateway/control-state requests before a fresh active observation. The
-failed target container was removed by rollback, so its Docker log is unavailable.
-Do not silently expand45s or equate a measured old-loop delay to historical cause.
-No new operational invocation. Timing findings are in the existing failure JSON.
-
-## October21 14:10 — rollback verified; status serialization repair remains local
-
-Execute exited1 at14:04:29. Primary passive capture confirms all four services
-healthy, private services8dff/publisher42fb, both scheduler/durable BUY fences,
-and unchanged Oct16 LT plan. E/primary-oct21-repair-rollback-runtime-1406.json.
-Corrected only exit-record claim metadata; actual consumed claim remains failed.
-A single read-only server measurement after rollback took1.50s to read/parse
-status and3.06s to serialize its existing indented format; it does not establish
-failure-time latency. Full review capture is persisted to its journal before API
-return. Local status serialization now omits candidate arrays only from identified
-sealed review responses, retaining IDs/fingerprints/counts and complete journal
-evidence. Existing heartbeat and close-cycle tests pass (3 targeted tests).
-On the actual captured status this reduces18,245,397 bytes to271,453 (98.51%),
-without changing authority fields or mutating the original response. Uncommitted,
-undeployed; no retry or LT refresh. Exact failure-time blocking function remains
-unproven. Next investigate main-loop work/sleep/API timing; do not call this
-performance repair a proven complete deployment fix.
-
-## October21 14:01 — recovery readiness gate failed; rollback pending
-
-Primary read source-handoff.20261021T045124Z/source-handoff.log directly.
-The new failure diagnostics preserve running status, heartbeat14:00:13 (age43.458s),
-last action paused14:00:02 and null trading_data_ready. The deploy log confirms
-scheduler_pause=deploy-released before the failed gate. Backup is
-deploy-20261021T045200Z; terminal result/rollback completion is not yet confirmed.
-No automatic retry or LT refresh. E/primary-oct21-repair-readiness-failure.json.
-Primary also measured an18,241,672-byte scheduler status file. Two fields retain
-the same prior long-term review payload (~6.13MB each in compact JSON); heartbeat
-reads and rewrites the whole file under a status lock. This is confirmed overhead,
-not yet a proven explanation of the failed45-second gate. Main-loop/API timing
-and the latest failure-time observations still require investigation.
-
-## October21 13:51 — authorized recovery actually launched once
-
-Primary read the exact execute argv and real claim: invocation_started for5769c2d,
-receipt SHA08462d225a6ddbbf86c28635630052891cdfe8d77e1a3bc2a87e5ad1055561b7.
-Child128456 began13:49:09; operator owns session15314. No terminal result yet.
-Corrected only the local launch record claim_path to handoff-execution.json.
-No new prepare or duplicate execute. Terminal callback takes precedence; if still
-running, one14:00 actual-phase/public-reuse checkpoint is assigned.
-
-## October21 13:48 — prepared recovery independently verified; execution dispatched
-
-The single new preparation completed at13:44:30 with exit0. Primary verified
-all five artifact hashes and receipt SHA08462d225a6ddbbf86c28635630052891cdfe8d77e1a3bc2a87e5ad1055561b7,
-then the strict current-source profile validator with decision context required.
-Fresh gpt-6-astra selected lead_lag45/chart_type10/trend_structure30/quality15;
-these equal the published577 values without a retention override. Configuration,
-calculation identity and decision-snapshot bytes also match the published input.
-The new profile is09fd1b972fd27ba4cd71a9ff30d802e33ea282987d394113357f19e0c9881dbb.
-Target5769c2d was pushed atomically without force to main and the work branch.
-Primary dispatched one exact execute-prepared to the existing operator; actual
-launch and outcome must come from its new launch/claim/exit evidence. No repeated
-preparation, extra public publication or LT refresh has been performed.
-Evidence: E/primary-oct21-scheduler-repair-prepared-verification.json.
-
-## October21 — recovery approved; stale execution prohibition removed
-
-User explicitly answered "검증 후 복구 배포 1회 진행" and then requested removal
-of the prior prohibition. New preparation and one verified recovery deployment
-of5769c2d4f1c739ca3bba916ce7079121a3b1108b are authorized. Supersede older
-no-new-prepare/execute and approval-wait statements below. Existing operator
-handles fresh preflight and one prepare; primary validates the new receipt and
-AI-selected profile before exact execute. No duplicate active invocation or
-reuse of consumed claims. Automation instructions were rewritten accordingly.
-
-## October21 13:29 — local scheduler latency repair; no new deployment
-
-Primary found unconditional weekly-input hashing before the deployment-GPT
-profile branch, which never uses those inputs. Remote metadata confirms the
-simulation base is 283,749,483 bytes. Local repair defers this read to the weekly
-profile branch, retaining current seal/source/session validation and AI weights.
-Also preserve only failed readiness predicates in the existing failure log;
-45-second bound and admission conditions are unchanged. Sixteen profile tests
-and two focused deployment tests pass. These changes are local and undeployed.
-The 13:13:25 audit retained a fresh-ish heartbeat (13:12:57) but paused action
-(13:12:34), before pause release. Failure-window scheduler observations were
-overwritten and no historical record was found in the bounded operator search.
-Do not claim the redundant hash proves the precise 45-second failure cause.
-Next primary action is to review a private recovery route that preserves the
-already-published public artifact; no new prepare/execute has been authorized
-by this diagnosis, and no runtime brake or timeout was changed.
-
-## October21 13:23 — public release succeeded; private activation rolled back
-
-Primary read the remote source-handoff log and local terminal receipt: the single
-577 full invocation exited 1 at 13:21:27. Public deployment succeeded, verified
-at deployment 792c546c and both production domains, with data SHA b3064678c3b0a9bd5d899369f7a98855ac2ed008fa81de9708f77165e859edf4.
-The actual failure was resolve-current-trading-data-readiness: no qualifying
-fresh scheduler observation arrived within the existing 45-second gate after
-transient pause release. Adjacent partitioned-research failure is not the proven
-cause. Backup deploy-20261021T004750Z restored private services to 8dff and the
-publisher to 42fb, all healthy. Passive primary capture at 13:22:43 confirms
-scheduler and durable BUY fences, API pause aws_source_handoff_failure, and old
-Oct16 LT plan. Evidence: E/primary-oct21-failed-full-runtime-1323.json and
-E/oct21-outer-deploy-failure-evidence-20261021T132240.json. No retry, republish or
-LT refresh. Primary must identify which scheduler observation predicate was
-missing; current post-rollback status cannot prove the historical cause. Keep
-the consumed claim and public success distinct from failed private activation.
-
-## October21 — AI weight selection clarification
-
-User reaffirmed that AI should select profile weights for deployment;45/10/30/15
-is not a permanent operator-fixed rule. Primary read the current sealed profile:
-fresh gpt-6-astra review on Oct20 completed-session context proposed45/10/30/15
-because one session's distributions did not justify changing weights. The active
-handoff nevertheless used retain-candidate-weights and is labelled
-operator_retained_after_gpt_review. Its effective weights equal the fresh AI
-proposal, but that retention path would override a different future proposal.
-Future preparation should use successful AI selection by default; explicit
-retention is a separate operator choice. Do not alter/reseal/restart the active
-577 handoff to change metadata; its weights already match the fresh AI proposal.
-
-## October21 12:35 — build passed; primary owns diagnosis
-
-Primary independently read progress-20261021T032014Z.json and
-progress-20261021T033446Z.json: quality exit0 in962.639s, receipt creation exit0
-in444.476s, web build exit0 in382.653s. Dist receipt verification began12:34:24.
-verify_receipt calls build_receipt again, including history/chart validation;
-the prior receipt duration is a comparison point, not a guaranteed ETA. Operator
-collects its result or one bounded12:45 raw-fact checkpoint. User clarified that
-subagents handle simple commands/evidence only; primary owns diagnosis, code and
-recovery decisions. No live changes or duplicate execution. Actual deployment,
-activation and trading verification are still pending.
-
-## October21 12:29 — repeated validation identified in receipt stage
-
-Primary read the transferred public sample provenance: current pipeline advanced
-to public_release_receipt_write at12:20:37, after fresh quality report creation.
-Operator reports quality exit0 after962.639s; independent aggregate receipt read
-is still pending. This is not deployment completion. Primary inspected
-public_static_release_receipt.build_receipt: it validates histories and chart
-analysis again, scans private fields, and hashes the complete tree after a
-separate stock hash loop. These history/chart checks therefore run in exporter,
-quality stage, and receipt stage. Repeated work is confirmed; safe reuse requires
-binding prior validation to the same immutable bytes, not bypassing checks.
-No running source or gate was changed. One verified public stock history sample
-(000020,1223bars) is available in engine-health/quality-profile-sample-oct21 for
-bounded local profiling; no whole-universe revalidation was launched.
-
-## October21 12:06 — export finished; quality stage still blocks activation
-
-Primary read progress-20261021T030613Z.json: public_static_export exited0 at
-12:04:34.980 after7,939.7 seconds. Staging was promoted to host-bound public/data;
-this is not a public upload or full deployment success. public_source_quality
-started12:04:35. Its configured three-hour timeout is a failure bound, not an ETA.
-Exporter already validated staging; this next full validation checks promoted
-data. Repeated validation is confirmed, but its avoidable cost is unmeasured.
-One local symbol profile measured search-history generation0.186s, box routines
-0.118s; this sample cannot explain the entire remote delay. AWS CLI is absent,
-so CPU credit exhaustion remains unverified. Same operator's next bounded
-diagnostic checkpoint is12:15 KST, or terminal callback first. No runtime change.
-
-## October21 12:03 — diagnose latency instead of indefinite waiting
-
-User clarified that passive waiting is only appropriate with an evidence-based
-completion window. Primary now investigates delays instead of treating process
-liveness as sufficient progress. Five one-second host samples show69–71% CPU
-steal, zero idle/I/O wait, and no parent/container cgroup quota or throttling.
-This establishes severe CPU unavailability during the observation; exhausted
-burst credits versus host contention is not yet established. Exporter reads
-advanced about59MB over50 seconds without writes after manifest creation11:55;
-the exact validation function is unobserved. Chart analysis finished11:24 and
-history output11:55. Original577 full execution remains active; no restart or
-resource change is authorized. Evidence: engine-health/
-longterm-release-execute-oct21-profile-migration-progress-20261021T030309Z.json.
-
-## October21 10:49 — actual full handoff still computing public charts
-
-The single577fd5916 invocation started09:47:07, child33300; its execution claim
-exists and must not be replayed. Four services reached the target, but final
-activation remains pending behind existing publication recovery. Stock detail
-export completed1,981/1,981 at10:08. At10:47–10:49 exporter3810615 was CPU-active
-before chart-analysis output; chart-history and manifest were absent. Two samples
-showed43 seconds of CPU advancement and unchanged historical parent-slice OOM
-counters2/1. This is delayed computation, not proof of a hang or successful
-deployment. Directory mtime alone does not establish the last stock-file write.
-The sole operator continues supervising the original job; LT refresh and actual
-engine verification await terminal success. Evidence: engine-health/
-oct21-exporter-stage-observation.json. Keep the sealed target unchanged.
-
-## October21 09:42 — preparation verified; actual full handoff authorized
-
-Target577fd5916 preparation completed09:37:07 exit0. Primary independently
-verified the receipt, five artifacts, current calculation/completed Oct20 session,
-unchanged45/10/30/15 and exact historical retention provenance at09:42:01.
-Receipt SHA e5ad6d145386a21d949ffd37fe8ac372496aeb5a09ab37b356d670354663681b;
-profile9e939e938a33457ad1ba0e9c04e03fc7a0039a24d98ca0f8a94cfc1852be35bb.
-Main and branch match; other public UI delivery is complete/idle. One actual
-execute-prepared has been authorized to oct21_runtime_operator after narrow
-fresh no-job/lock/provenance/claim checks. Inspect its new execute launch/claim/
-exit evidence before further action; authorization is not execution success.
-Do not reprepare or duplicate the invocation. LT refresh awaits verified full
-success. Evidence: primary-oct21-migration-execution-authorization.json.
-
-## October21 09:25 — preparation failure before runtime mutation
-
-The a6 prepare-only attempt exited1 at09:16:31 before source handoff: retained
-weights were validated against the new chart identity while their evidence was
-correctly bound to old8dff. Primary independently verified the original seven
-Git blobs and fresh Oct20 completed-session decision data. The repair validates
-historical provenance only during preparation and, when the calculation changes,
-reseals unchanged weights against newly computed evidence after a successful
-current GPT review. Runtime current-source/calculation checks remain strict.
-Sixteen profile tests passed, including stale-runtime rejection and corrupted or
-unavailable history rejection. Recent patch-notes UI/main3396eb055 is merged.
-New exact-source preparation and full execution remain pending; failed attempts
-are not reused. At09:17 short-term cycles/live sync advanced but BUY fences still
-applied; long-term09:01 was paused and its plan remains Oct16. Do not claim a
-normal market open or replay missed entry windows.
-
-## October21 09:15 — new morning evidence; preparation underway
-
-Current runtime: private8dff, publisher42fb, all Docker health checks pass but
-private scheduler is PAUSED by retained owned-full deployment brakes. LT still
-has the old October16 plan; activation/open execution is not proven.
-Today's morning collection, scan07:06 and research07:07 succeeded. Export failed
-08:28 because publisher42fb has no valid source-bound deployment GPT profile.
-This current morning receipt is resumable within12 hours; do not reuse expired
-October20 post-close evidence or add a fresh-collection option.
-
-New target a6de355c9 is pushed to main and codex/oct20-public-recovery, preserving
-RSI changes and real projection ancestry. One new prepare-only with unchanged
-weights, require-live-orders and existing resume-owned-full-brakes is authorized
-for oct21_runtime_operator after fresh no-job/lock/provenance checks. Actual
-execute still requires primary receipt verification. No health gate or brake was
-manually changed. Evidence: oct21-open-current.json under engine-health.
-
-## October21 01:10 — full rollback; narrow publication recovery pending
-
-The actual standard full handoff ran00:48–00:55 and rolled back after
-`pipeline_not_healthy_or_recovering`. Account reconciliation preserved12 holdings,
-478 journal entries and zero pending/working orders; no orders were submitted.
-Private8dff and publisher3d1 were restored healthy with owned deployment BUY
-brakes retained. Both failed prepared claims must remain unchanged.
-
-The publication recovery owner intentionally excludes uncertain verification
-failures. The local patch admits only the captured Wrangler file-count rejection,
-proven to occur before asset upload/deployment creation. It retains the12-hour
-collection bound, sealed-input checks and deployment fences; generic upload
-failures remain blocked. No trading criteria, resources or timeout changed.
-
-RSI public projection42fb9fe7 was promoted01:24 and Pagesa787 was published01:29
-(deployment861bf6ea), with the other chat's full browser/marker receipts.
-Primary fetched the actual projected commit, verified all51 changed paths against
-approved main and merged its history normally, preserving the full source tree.
-The RSI docs-only main710da686 was also merged. No ancestry gate was removed.
-
-At the user's09:10 continuation, production must be observed afresh. The old
-Oct20 19:58 collection resume has exceeded12 hours; never resume it or silently
-recollect. Check the current morning owner before selecting the existing full
-recovery path. The consumed prepared claims remain immutable. Private activation,
-LT plan refresh and actual morning events are still unverified; retained BUY
-brakes mean healthy processes alone do not establish trading readiness.
-
-## October21 midnight — ordinary full handoff preparation (history)
-
-Failed dist/c662 recovery data is archived and independently hash-verified.
-The first4db57 prepared invocation failed00:07 before runtime changes: primary
-included an unnecessary degraded-public option requiring owned brake adoption.
-Publisher3d1 is healthy; private8dff scheduler account readiness is a separate
-check. Keep the failed claim. One new standard-full preparation uses only
-require-live-orders, retaining all account, fence and reconciliation checks.
-Deployment, plan refresh, public release and actual morning events remain pending.
-See October21 history and the existing October20 engine-health evidence.
+W is this managed worktree. E=C:/DeVelop/KIWOM_Data/operational-recovery/2026-10-20/engine-health.
+Use existing credentials without exposing them. No manual order/position/ledger/brake
+or marker edits, timeout expansion, degraded/adopt bypass, cost/shared-cap/cohost
+changes. Protected recovery archive and old staging/images/profiles remain intact.
+Detailed chronology: docs/daily_history/2026-10-21.md. Current operational memory:
+docs/strategy_memory/agent_state.json current_contract.oct21_release_recovery.
 
 ## October20 late evening — retained export checkpoints blocked upload
 
