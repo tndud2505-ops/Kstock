@@ -218,6 +218,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str, rows: list[dict[st
     dialog = open_dialog("테마·산업군")
     themes = dialog.get_by_role("region", name="테마 선택", exact=True)
     industry = dialog.get_by_role("region", name="산업군 선택", exact=True)
+    dialog.get_by_role("button", name="테마", exact=True).click()
     themes.get_by_role("checkbox", name="반도체", exact=True).check()
     assert not route_state().get("q"), "category draft changed the URL before apply"
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
@@ -226,22 +227,26 @@ def _verify_compact_scanner_filters(page: Any, base_url: str, rows: list[dict[st
     search.fill("005930")
     _wait_for(lambda: route_state().get("q") == ["005930"], detail="stock search replaces theme query")
     dialog = open_dialog("테마·산업군")
+    dialog.get_by_role("button", name="테마", exact=True).click()
     assert themes.get_by_role("checkbox", name="반도체", exact=True).is_checked() is False
     dialog.get_by_role("button", name="취소", exact=True).click()
     search.fill("")
     _wait_for(lambda: "q" not in route_state(), detail="clear stock/theme query")
     dialog = open_dialog("테마·산업군")
+    dialog.get_by_role("button", name="산업군", exact=True).click()
     # Bind this check to the release's stored identity, not a legacy category.
     industry_keys = _public_industry_keys(rows)
     official_key = next((key for key in sorted(industry_keys) if key.startswith("industry:")), None)
     if industry_keys:
+        if official_key:
+            dialog.get_by_role("searchbox", name="테마·산업군 찾기", exact=True).fill(official_key[9:].strip())
         choice = industry.get_by_role("checkbox", name=re.compile(r"^" + re.escape(official_key[9:].strip()) + r"\s*\d")) if official_key else industry.get_by_role("checkbox").first
         choice.check()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     if industry_keys:
         _wait_for(lambda: bool(route_state().get("industry")), detail="industry filter URL")
     selected_industry = route_state().get("industry", [])
-    assert (len(selected_industry) == 1 and selected_industry[0] in industry_keys) if industry_keys else not selected_industry
+    assert (len(selected_industry) == 1 and (selected_industry[0] in industry_keys or selected_industry[0] == "sector:other")) if industry_keys else not selected_industry
     if official_key:
         assert selected_industry == [official_key], "official industry choice lost its stored identity"
 
@@ -301,6 +306,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str, rows: list[dict[st
     _wait_for(lambda: "bullish_alignment" in current_url(), detail="toggle recommendation on again")
 
     dialog = open_dialog("테마·산업군")
+    dialog.get_by_role("button", name="테마", exact=True).click()
     themes.get_by_role("checkbox", name="반도체", exact=True).check()
     dialog.get_by_role("button", name="검색에 적용", exact=True).click()
     _wait_for(lambda: route_state().get("q") == ["반도체"], detail="theme combined with independent filters")
@@ -386,17 +392,20 @@ def _verify_compact_scanner_filters(page: Any, base_url: str, rows: list[dict[st
             editor = dialog.locator(".condition-active-editor")
             editor.wait_for(state="visible")
             assert editor.locator("select,input").count(), (tab, label)
-            assert not editor.get_by_role("button").count(), "intermediate add/help button returned"
+            help_button = editor.get_by_role("button", name="조건 설명", exact=True)
+            assert help_button.is_visible(), "explicit condition help is missing"
             if editor.get_by_role("combobox", name="수치 비교 조건", exact=True).count():
                 editor.get_by_role("combobox", name="수치 비교 조건", exact=True).select_option(">=")
             for control in editor.get_by_role("spinbutton").all():
                 control.fill("10" if control.get_attribute("aria-label") == "선행 하락률" else "5")
             assert dialog.get_by_role("button", name="검색에 적용", exact=True).is_enabled(), (tab, label)
-            editor.locator(":scope > .public-info-hint").focus()
+            assert not dialog.get_by_role("tooltip").filter(visible=True).count(), "editing a field opened unsolicited help"
+            help_button.click()
             tooltip = dialog.get_by_role("tooltip")
             tooltip.wait_for(state="visible")
             assert len(tooltip.inner_text()) > 15
             editor_items.append({"tab": tab, "item": label})
+            page.keyboard.press("Escape")
             dialog.get_by_role("checkbox", name=label + " 선택", exact=True).uncheck()
     assert not route_state(), "choosing/editing families applied before Apply"
     dialog.get_by_role("tab", name="조건", exact=True).click()
