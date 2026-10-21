@@ -2514,6 +2514,38 @@ print(json.dumps({"ok":True,"new_buys_paused":enabled,"reason":payload.get("new_
 ' "$enabled" "$reason" "$source"
 }
 
+capture_failed_scheduler_log() {
+  # Rollback removes the failed container. Keep a bounded private log tail
+  # first; diagnostic failure must never prevent the existing rollback.
+  [[ -n "$backup_path" && -n "$activation_scheduler_container_id" ]] || return 0
+  python3 - "$backup_path" "$activation_scheduler_container_id" <<'PY'
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+try:
+    try:
+        result = subprocess.run(
+            ["docker", "logs", "--timestamps", "--since", "10m", "--tail", "80", sys.argv[2]],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=5, check=False,
+        )
+        output = result.stdout or b""
+        outcome = "captured" if result.returncode == 0 else "reader_failed"
+    except subprocess.TimeoutExpired as exc:
+        output = exc.output or b""
+        outcome = "reader_timeout"
+    output = output[-262144:]
+    path = Path(sys.argv[1]) / "failed-scheduler-tail.log"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(output)
+    print(f"scheduler_failure_evidence={outcome} bytes={len(output)}")
+except Exception as exc:
+    print(f"scheduler_failure_evidence=unavailable error_type={type(exc).__name__}")
+PY
+}
+
 current_scheduler_trading_data_gate() {
   python3 - "$PROJECT_ROOT/tmp/linux_trading_orchestrator.last.json" <<'PY'
 import json
@@ -4159,6 +4191,7 @@ if payload.get("durable_buy_brake_engaged") is not False:
     fi
     if ! scheduler_data_gate="$(current_scheduler_trading_data_gate)"; then
       echo "deploy=failed phase=resolve-current-trading-data-readiness safety=api-pause-retained" >&2
+      capture_failed_scheduler_log >>"$LOG_PATH" 2>&1 || true
       exit 1
     fi
     if [[ "$scheduler_data_gate" == "not_ready" ]]; then

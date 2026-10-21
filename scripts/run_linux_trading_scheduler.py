@@ -868,10 +868,39 @@ class LinuxTradingScheduler:
         path = Path(configured)
         return path if path.is_absolute() else self.root / path
 
-    def _write_status(self, payload: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _compact_status_reviews(payload: dict[str, Any]) -> dict[str, Any]:
+        # Capture persists the full candidate evidence in the review journal
+        # before returning. Keep its identity/counts here, not two copies of
+        # that evidence in every scheduler heartbeat. Copy only these branches
+        # so callers and the journal response retain their complete data.
+        def compact(capture: Any) -> Any:
+            if not isinstance(capture, dict):
+                return capture
+            response = capture.get("response")
+            if not isinstance(response, dict) or not (
+                response.get("review_id") and response.get("review_snapshot_fingerprint")
+            ):
+                return capture
+            return {**capture, "response": {
+                key: value for key, value in response.items() if key != "candidates"
+            }}
+
         body = dict(payload)
-        body["heartbeat_at"] = self.now().isoformat(timespec="seconds")
+        if "last_longterm_review_capture" in body:
+            body["last_longterm_review_capture"] = compact(body["last_longterm_review_capture"])
+        close = body.get("last_longterm_close")
+        if isinstance(close, dict) and "review_capture" in close:
+            body["last_longterm_close"] = {**close, "review_capture": compact(close["review_capture"])}
+        return body
+
+    def _write_status(self, payload: dict[str, Any]) -> dict[str, Any]:
+        body = self._compact_status_reviews(payload)
         with self._status_lock:
+            # A heartbeat writer may hold this lock while serializing status.
+            # Timestamp this write after that wait so it cannot publish an
+            # older heartbeat over the writer that just released the lock.
+            body["heartbeat_at"] = self.now().isoformat(timespec="seconds")
             base._write_json_atomic(self.args.status_path, body)
         return body
 
@@ -883,6 +912,7 @@ class LinuxTradingScheduler:
                     **self.runtime_status,
                     "now": self.now().isoformat(timespec="seconds"),
                 }
+            payload = self._compact_status_reviews(payload)
             payload["heartbeat_at"] = self.now().isoformat(timespec="seconds")
             base._write_json_atomic(self.args.status_path, payload)
         return payload

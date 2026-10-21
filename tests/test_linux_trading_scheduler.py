@@ -1104,6 +1104,10 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             scheduler.now = lambda: datetime(2026, 7, 20, 13, 55, tzinfo=KST)
+            capture = {"ok": True, "response": {
+                "review_id": "saved-review", "review_snapshot_fingerprint": "sealed-review",
+                "candidate_count": 1, "candidates": [{"code": "000020", "evidence": "full"}],
+            }}
             scheduler.args.status_path.parent.mkdir(parents=True, exist_ok=True)
             scheduler.args.status_path.write_text(
                 json.dumps(
@@ -1111,6 +1115,8 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                         "scheduler": "linux_trading_scheduler",
                         "status": "running",
                         "last_preclose": {"phase": "prepare", "status": "running"},
+                        "last_longterm_review_capture": capture,
+                        "last_longterm_close": {"review_capture": capture},
                     }
                 ),
                 encoding="utf-8",
@@ -1122,6 +1128,25 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertEqual(payload["last_preclose"]["phase"], "prepare")
             persisted = json.loads(scheduler.args.status_path.read_text(encoding="utf-8"))
             self.assertEqual(persisted["last_preclose"]["status"], "running")
+            for review in [persisted["last_longterm_review_capture"],
+                           persisted["last_longterm_close"]["review_capture"]]:
+                self.assertNotIn("candidates", review["response"])
+                self.assertEqual(review["response"]["candidate_count"], 1)
+                self.assertEqual(review["response"]["review_snapshot_fingerprint"], "sealed-review")
+            # Simulate a queued status write acquiring the lock after another
+            # heartbeat has completed. It must publish the acquisition time.
+            later = datetime(2026, 7, 20, 13, 56, tzinfo=KST)
+            queued_lock = mock.MagicMock()
+            queued_lock.__enter__.side_effect = lambda: setattr(scheduler, "now", lambda: later)
+            with mock.patch.object(scheduler, "_status_lock", queued_lock):
+                written = scheduler._write_status({"last_longterm_review_capture": capture})
+            self.assertEqual(written["heartbeat_at"], later.isoformat(timespec="seconds"))
+            self.assertNotIn("candidates", written["last_longterm_review_capture"]["response"])
+            self.assertEqual(capture["response"]["candidates"][0]["evidence"], "full")
+            unidentified = {"response": {"candidates": ["not-yet-persisted"]}}
+            self.assertEqual(scheduler._compact_status_reviews({
+                "last_longterm_review_capture": unidentified,
+            })["last_longterm_review_capture"], unidentified)
 
     def test_status_payload_keeps_authority_flags_available_before_long_event_finishes(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

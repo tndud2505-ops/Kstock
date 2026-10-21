@@ -1694,6 +1694,38 @@ exit 137
         self.assertIsNone(observed["trading_data_ready"])
         self.assertNotIn("must-not-be-logged", stderr.getvalue())
 
+    def test_failed_scheduler_log_is_bounded_private_and_best_effort(self) -> None:
+        content = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        body = content.split("capture_failed_scheduler_log() {", 1)[1]
+        code = body.split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
+        for timed_out in (False, True):
+            with self.subTest(timed_out=timed_out), TemporaryDirectory() as temp_dir:
+                output = b"private-log-entry\n" * 20000
+                result = subprocess.CompletedProcess([], 0, stdout=output)
+                failure = subprocess.TimeoutExpired("docker logs", 5, output=output)
+                stdout = io.StringIO()
+                with patch("sys.argv", ["capture", temp_dir, "failed-container"]), \
+                     patch("sys.stdout", stdout), \
+                     patch("subprocess.run", return_value=result,
+                           side_effect=failure if timed_out else None) as reader:
+                    exec(compile(code, "failed-scheduler-log", "exec"), {})
+                self.assertEqual(reader.call_args.args[0], [
+                    "docker", "logs", "--timestamps", "--since", "10m", "--tail", "80", "failed-container",
+                ])
+                self.assertEqual(reader.call_args.kwargs["timeout"], 5)
+                saved = Path(temp_dir) / "failed-scheduler-tail.log"
+                self.assertEqual(saved.read_bytes(), output[-262144:])
+                self.assertNotIn("private-log-entry", stdout.getvalue())
+                self.assertIn("reader_timeout" if timed_out else "captured", stdout.getvalue())
+                # A missing reader is diagnostic-only and cannot stop rollback.
+                with patch("sys.argv", ["capture", temp_dir, "failed-container"]), \
+                     patch("sys.stdout", stdout), patch("subprocess.run", side_effect=OSError):
+                    exec(compile(code, "failed-scheduler-log", "exec"), {})
+                self.assertEqual(saved.read_bytes(), output[-262144:])
+
+        failure_branch = content.split('if ! scheduler_data_gate="$(current_scheduler_trading_data_gate)"; then', 1)[1].split("fi", 1)[0]
+        self.assertLess(failure_branch.index("capture_failed_scheduler_log"), failure_branch.index("exit 1"))
+
     def test_full_rollback_captures_and_restores_all_four_services(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"
