@@ -20,6 +20,8 @@ Choose placement by the decision:
 
 - Search criterion and example: beside its input, with `PublicInfoHint`.
 - Selected-date value and unit: beside the chart or oscillator that depicts it.
+  Reuse the right-axis value badge and shared hover/click date; avoid a duplicate
+  reading row or separate date-navigation controls unless explicitly requested.
 - Why this stock matched: existing search-results row, with the saved match date.
 - Candidate / confirmed / ended state and actual score inclusion: existing
   pattern analysis row. A visible drawing does not establish score inclusion.
