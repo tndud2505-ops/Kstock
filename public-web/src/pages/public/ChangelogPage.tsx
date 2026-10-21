@@ -1,0 +1,34 @@
+import { PageMeta } from "../../app/PageMeta";
+
+// Newest release first; describe each visible change in one short sentence.
+const releases = [
+  {
+    date: "2026-10-21",
+    changes: [
+      "RSI(14) 조건으로 종목 검색",
+      "상세 차트에 날짜별 RSI 수치·도움말 추가",
+      "RSI 조건 충족일로 차트 이동",
+      "차트 모양의 상태·기준 가격 표시",
+      "차트 모양의 점수 반영 여부 표시",
+    ],
+  },
+];
+
+export function ChangelogPage() {
+  return (
+    <article className="document-page changelog-page">
+      <PageMeta title="패치 내역 | K Stock" description="K Stock에 추가되거나 개선된 기능을 날짜별로 확인하세요." />
+      <h1>패치 내역</h1>
+      {releases.map((release) => (
+        <section key={release.date} aria-labelledby={`release-${release.date}`}>
+          <h2 id={`release-${release.date}`}>
+            <time dateTime={release.date}>{release.date.replace(/-/g, ".")}</time>
+          </h2>
+          <ul>
+            {release.changes.map((change) => <li key={change}>{change}</li>)}
+          </ul>
+        </section>
+      ))}
+    </article>
+  );
+}

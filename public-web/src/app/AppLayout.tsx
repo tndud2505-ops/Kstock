@@ -98,6 +98,7 @@ const mobilePrimaryNavItems = primaryNavItems.map((item) => ({
 }));
 
 const mobileMoreItems = [
+  { to: "/changelog", label: "패치 내역" },
   { to: "/about", label: "소개" },
   { to: "/contact", label: "문의" },
   { to: "/disclaimer", label: "투자 유의사항" },
@@ -109,6 +110,7 @@ const footerLinks = [
   {
     title: "\uC815\uBCF4",
     items: [
+      { to: "/changelog", label: "패치 내역" },
       { to: "/about", label: "\uC18C\uAC1C" },
       { to: "/contact", label: "\uBB38\uC758" },
     ],
