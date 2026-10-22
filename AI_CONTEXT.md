@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## Short-term entry review — October22
+
+Actual09:31funnel:324legacy candidates, score>=55 on34, RR>=1.5 on8,
+intersection0. Chart has1new signal (삼립), actual09:18invalidated_quote,
+later10:13price40100 below40180 and entry window closed. An omitted runtime
+score and pre-risk entry-candidate input made the existing isolated-loss recovery
+branch unreachable; corrected locally with73tests/50subtests passing, NOT deployed.
+Frozen100real live rows remain0→0actionable. No thresholds or chart gates relaxed.
+Old numeric ATR ceilings survived the standard-ATR migration;35shape candidates
+fail them, but calibration/performance evidence is needed before changing them.
+Details and rollback: docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md.
+Private runtime remains70ca; do not describe this source correction as activated.
+
 ## Chart indicator interaction — October22
 
 Selected chart indicators use the existing top legend as visibility toggles,

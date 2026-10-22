@@ -1,0 +1,94 @@
+# October22 short-term entry funnel and correction
+
+User asked for real-symbol exclusions, stale criteria, and a correction before
+considering any relaxation. This review changes no thresholds or trading
+authority. The correction below is local source only, not deployed.
+
+## Observed inputs and first blockers
+
+Private source70ca2ec8ea1c remains deployed. Frozen09:31 runtime snapshot has324
+bullish legacy candidates:233unsupported setup,51setup-time chase status,
+38below score and2below first-target reward/risk. These are first reasons;
+failures overlap. Independently,34score at least55 and8RR at least1.5, but their
+intersection is0. Lowering the score alone does not resolve the other gates.
+The100returned live-view rows also have0actionable entries.
+
+| Actual symbol | Observed criteria | Before / after correction |
+|---|---|---|
+| S&K폴리텍091340 | Score74.73; ATR5.05%; would otherwise meet a breakout shape, whose ATR limit is2.8%; rebound alternative exceeds its4% ceiling; RR0.53 | Excluded / excluded |
+| CS홀딩스000590 | Score59.75; entry70020.71–71781.11, stop69140.52, nearest target72100; stored entry-ceiling RR0.12; live-view quote70700 | Excluded / excluded |
+| NICE평가정보030190 | Score54.54 vs55; RR0.28 vs1.5; live-view quote17120 | Excluded / excluded |
+| Chart strategy, 삼립005610 | Latest completed-session signal is October21; boundary40180, stop38450, target43400. A separate10:13:48 live quote40100 is below boundary; actual window has closed | No entry / no entry |
+
+The chart worker has1973frames and only1new eligible signal. This lane does not
+trade every visible pattern: a fresh confirmed event/reaction, geometry,
+liquidity and completed-session checks precede its09:15–09:18 entry window.
+The09:18 actual cycle skipped 삼립 as invalidated_quote; its exact historical
+quote was not persisted in that receipt. The later40100 quote is not substituted
+for that historical value. At10:13 both versions return chart_opening_window_closed.
+No window, signal age, quote freshness or net1.5R rule was changed.
+
+## Old ATR criterion concern
+
+Current ATR correctly uses Wilder14 True Range (high/low/previous close),
+not the former average absolute close movement. The runtime guide explicitly
+records that the2.8/3/4percent entry limits were inherited, without performance
+recalibration. On the frozen inputs,35rows satisfy the other pullback/breakout
+shape predicates but fail the corresponding ATR ceiling; some fall back to
+rebound and others remain none. This count does NOT mean35tradable buys or
+prove that a higher ceiling improves outcomes. Price/score/stop/nearest-target
+and loss gates still apply. ATR limits and the standard ATR calculator remain
+unchanged; replacing them with old close-move values would hide real volatility.
+
+Definition reference: [Fidelity ATR guide](https://www.fidelity.com/learning-center/trading-investing/technical-analysis/technical-indicator-guide/atr).
+Implementation: shared/analysis/price_features.py; inherited limits:
+domains/recommendation/trade_plan_logic_domain.py. Recalibration needs matched
+inputs and cost/drawdown evidence rather than choosing a ceiling to make buys.
+
+## Confirmed application bug and narrow correction
+
+Runtime decoration omitted both actionable_candidates_count and
+top_candidate_score when calling RiskService.build_buy_preflight. The defaults
+were0/None. Its existing isolated-loss recovery branch requires a pullback or
+breakout, score>=63 and at least one entry candidate, so this branch could not
+be reached through decoration even with otherwise valid evidence.
+
+The call now passes the row's actual runtime score and a0/1 indication that this
+row satisfies its existing static block/status gates before loss reassessment.
+This is an entry-eligibility signal, not final order approval or an invented
+population count. It cannot select neutral/good regimes requiring2/5candidates.
+All live-quote, freshness, ownership, cash, stops, loss and final executor checks
+still apply. The existing isolated-recovery branch retains its0.5position scale.
+Snapshot/stale rows may receive that diagnostic classification but still remain
+preflight_ready=false. The preclose exception is outside this correction.
+
+All51observed chase blocks are the existing high-volatility/extension rebound
+reason; clearing chase status wholesale would remove a real guard. That path
+was not relaxed. The chart lane has no equivalent score/count omission and was
+left unchanged.
+
+## Comparison and validation
+
+-73tests and50subtests passed across existing context, chart-live and trade-plan
+ suites, including a new regression inside the existing context test file.
+- The actual pre-change decoration method reproduces unknown_wait on otherwise
+ eligible isolated-loss evidence; the corrected method reaches the existing
+ reduced-size recovery branch. Rebound, market breakdown, low score, chase,
+ poor RR, missing live quote and stale data remain blocked in the regression.
+- A frozen diagnostic comparison of100real live-view rows preserved every other
+ observed risk blocker and re-evaluated only the changed loss-preflight inputs:
+ changed decisions0, actionable0→0. This is not a full account/order replay,
+ profitable-edge validation, or a claim of post-change live fills.
+- The chart comparison uses the same saved signal and quote in both versions;
+ its decision is unchanged. Static324row score/RR intersection remains0.
+
+Raw private inputs, quote timestamps, comparison script and JSON receipt are
+outside Git under E: oct22-entry-funnel-0933.json,
+oct22-entry-funnel-quotes.json, compare_oct22_entry_fix.py and
+primary-oct22-entry-fix-comparison.json. No order, cancel, account refresh,
+collection, live-code promotion or new alarm was run for this review.
+
+Rollback before any future guarded deployment: revert the preflight argument
+correction and its regression together; preserve orders/positions/ownership.
+Any live rollout still needs the ordinary exact-source/profile, account,
+BUY-fence and rollback process. This review does not itself establish deployment.

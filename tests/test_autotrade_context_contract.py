@@ -147,6 +147,51 @@ class _BlockingRiskService:
 
 
 class AutoTradeContextContractTests(unittest.TestCase):
+    def test_isolated_loss_preflight_receives_current_entry_evidence(self) -> None:
+        service = object.__new__(WebShellService)
+        service.risk_service = RiskService()
+        service.order_store = _DummyOrderStore()
+        service.position_service = _DummyPositionService()
+        service.execution_service = _DummyExecutionService()
+        service._apply_live_group_overlay = lambda item, **_: item
+        now = _WEB_SHELL_SERVICE_MODULE._now_kst().replace(hour=10, minute=0)
+        base = dict(code="111111", group_key="chemical", trade_setup="pullback",
+                    execution_status="now", entry_min=99, entry_max=101,
+                    stop_loss=95, target_1=112, risk_reward_1=1.8,
+                    suggested_position_pct=10, total_score=68, block_reason=None,
+                    market_risk_off_score=20, group_breadth_weakness_score=20,
+                    context_weakening_score=10, snapshot_scanned_at=now.isoformat())
+        loss_limit = service.risk_service.build_capital_profile(
+            account_equity=2_000_000, available_cash=2_000_000,
+            current_price=100).daily_loss_limit
+        context = dict(consecutive_stop_losses=0,
+                       stop_loss_summary=dict(daily_stop_loss_count=0,
+                           recent_stop_loss_count=0, stop_loss_symbol_count=1,
+                           stop_loss_group_count=1), daily_unrealized_pnl=-loss_limit * .36)
+        cases = (
+            ({}, "live", "idiosyncratic_failure_rerank", True),
+            ({"trade_setup": "rebound"}, "live", "reversal_candidate_needs_confirmation", False),
+            ({"block_reason": "score below threshold", "total_score": 54}, "live", "unknown_wait", False),
+            ({"execution_status": "chase_forbidden"}, "live", "unknown_wait", False),
+            ({"market_risk_off_score": 80, "group_breadth_weakness_score": 80}, "live", "market_or_sector_breakdown", False),
+            ({"risk_reward_1": .5}, "live", "idiosyncratic_failure_rerank", False),
+            ({}, "snapshot", "idiosyncratic_failure_rerank", False),
+            ({"snapshot_scanned_at": (now - timedelta(hours=2)).isoformat()}, "live", "idiosyncratic_failure_rerank", False),
+        )
+        for change, source, classification, ready in cases:
+            with self.subTest(change=change, source=source), patch.object(_WEB_SHELL_SERVICE_MODULE, "_now_kst", return_value=now):
+                result = service._decorate_candidate_for_runtime({**base, **change}, mode="real",
+                    available_cash=2_000_000, account_equity=2_000_000,
+                    price_map={"111111": 100}, source_by_code={"111111": source},
+                    buy_window_open=True, buy_gate_reason=None,
+                    snapshot_built_at=now.isoformat(), snapshot_scanned_at=now.isoformat(),
+                    context_watch_set={"categories": {}}, context_feed={"status": "LIVE"},
+                    live_group_context={}, context_brake_enabled=True, runtime_context=context)
+                self.assertEqual(result["loss_reassessment"]["classification"], classification)
+                self.assertEqual(result["preflight_ready"], ready, result["preflight_blockers"])
+                if ready:
+                    self.assertEqual(result["loss_reassessment"]["position_scale"], .5)
+
     def test_live_buy_uses_actual_row_age_even_when_partial_scan_is_fresh(self) -> None:
         service = object.__new__(WebShellService)
         # Isolate freshness: a separate always-failing risk check would hide a

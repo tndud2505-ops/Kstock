@@ -47,6 +47,21 @@
       },
       "future_orders_observed": false
     },
+    "oct22_entry_funnel_review": {
+      "status": "local_preflight_input_fix_validated_not_deployed",
+      "review": "docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md",
+      "observed_static_candidates": 324,
+      "score_at_least_55": 34,
+      "rr_at_least_1_5": 8,
+      "score_and_rr_intersection": 0,
+      "confirmed_bug": "Runtime decoration omitted score and entry-candidate evidence; existing isolated-loss recovery always received0/None. Corrected call preserves all other gates and reduced sizing.",
+      "atr_concern": "Standard Wilder ATR uses inherited2.8/3/4percent limits;35rows fail these after other shape gates. No numeric relaxation or old close-move substitution.",
+      "comparison": "100frozen live rows0actionable before/after; chart signal/quote decision unchanged",
+      "validation": "73tests/50subtests; old method reproduces recovery failure; lowRR/nonlive/stale/rebound/highmarket guards remain",
+      "deployed_private_source": "70ca2ec8ea1c1bb25f2025303fc7307a4673e787",
+      "threshold_changes": [],
+      "orders_or_live_deployment": []
+    },
     "oct22_market_open_verification": {
       "observed_at": "2026-10-22T09:19:03+09:00",
       "status": "actual_scheduled_execution_verified_condition_driven_no_orders",

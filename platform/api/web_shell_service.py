@@ -8163,6 +8163,15 @@ class WebShellService:
             if "consecutive_stop_losses" in runtime_context
             else self.execution_service._consecutive_stop_loss_count()
         )
+        # This row can supply one entry candidate BEFORE loss reassessment.
+        # Counting only rows that already passed that same preflight makes its
+        # isolated-loss recovery branch circular (and the omitted score was 0).
+        # All account, freshness, ownership and order checks still run below;
+        # the cycle/executor recheck the final accepted candidate population.
+        entry_candidate_count = int(
+            not item.get("block_reason")
+            and self._runtime_execution_status(item) == "now"
+        )
         preflight = self.risk_service.build_buy_preflight(
             daily_realized_pnl=daily_realized_pnl,
             current_group_count=current_group_count,
@@ -8178,6 +8187,8 @@ class WebShellService:
             stop_loss_symbol_count=int(stop_loss_summary.get("stop_loss_symbol_count") or 0),
             stop_loss_group_count=int(stop_loss_summary.get("stop_loss_group_count") or 0),
             daily_unrealized_pnl=daily_unrealized_pnl,
+            actionable_candidates_count=entry_candidate_count,
+            top_candidate_score=item.get("runtime_total_score", item.get("total_score")),
             current_price=float(effective_price or 0.0),
             available_cash=float(available_cash),
             account_equity=float(account_equity),
