@@ -1,8 +1,8 @@
 # October22 short-term entry funnel and correction
 
-User asked for real-symbol exclusions, stale criteria, and a correction before
-considering any relaxation. This review changes no thresholds or trading
-authority. The correction below is local source only, not deployed.
+User asked for real-symbol exclusions and misapplied old criteria before any
+relaxation. The initial evidence below precedes the11:00verified deployment;
+the later ATR follow-up records the separately authorized calibration and rollout.
 
 ## Observed inputs and first blockers
 
@@ -109,3 +109,56 @@ Evidence: E/primary-oct22-final-trading-normalization.json; details and receipts
 are in docs/daily_history/2026-10-22.md. No actual post-change submission/fill is
 claimed. Revert the correction and its regression together through the existing
 guarded deployment/rollback path if a concrete regression is established.
+
+## Authorized ATR setup calibration, October22
+
+Historical Git1324e36eff8df69c0db7f0acdade6003fa94df7e changed the ATR
+definition on August6; its parent trade-plan file and numeric ceilings were
+unchanged. Primary independently checked paired completed OHLC bars from the
+current public3ddabd19 data:166,747training observations through2025 and384,846
+held-out2026observations,140warmup bars, no future bars. This surviving accepted
+universe is not point-in-time membership and carries survivorship bias.
+
+The pre-specified2x setup-ceiling candidate is conservative relative to the old
+proxy acceptance rate: training breakout84.32%→81.23%, pullback86.75%→85.04%;
+holdout58.30%→49.24% and62.43%→54.49%. Thus pullback now allows standardATR<=6%,
+breakout<=5.6%, while still requiring their original shapes, prices, score and
+nearest structural target. This is an approximate distribution calibration,
+not an exact unit conversion, universal optimum, or promise of more orders.
+
+The separate reboundATR>=4% brake is deliberately retained. A broad4→8candidate
+admitted actual118000 on March5 into a next-session gap loss of25.86% including
+assumed costs in the offline sensitivity. That candidate was rejected. Standard
+ATR stops, both size reductions, score55, RR1.5, maximum stop width12%, context,
+cash/ownership/loss and live-price gates are unchanged. Chart has no legacy
+2.8/3entry ceiling; neither its window nor Long-Term policy changed.
+
+Primary reconstructed the missing20/60/120bar highs from the same completed
+daily data and reproduced all324old setup/status decisions before comparing
+plans.30plans change; static score/RR/status-ready remains0→0. For S&K폴리텍,
+ATR5.0488 now identifies breakout instead of the rebound fallback; nearest-target
+RR rises0.53→1.03, still below1.5, so it waits. NICE평가정보 changes rebound to
+breakout, RR0.28→0.88, while score54.54 still fails55. CS홀딩스 remains rebound,
+RR0.12 and wait. No historical live quote is fabricated and no fill is inferred.
+
+Cost/drawdown sensitivity used48symbols fixed by code hash,2496weekly signal
+prefixes,140warmup, fixed historical RS60 for both versions, next-open entry only
+inside the band, stop-first daily ambiguity, gap-aware stops,20bar horizon,
+40bps roundtrip costs (existing evaluator default) and independent1/48cash sleeves.
+Training2trades in both versions: net-0.091%, daily MDD0.091%. Holdout3→1trades:
+net-0.034%→+0.138%, daily MDD0.173%→0%. Too few trades, constant RS and an
+approximate lifecycle mean these numbers do not establish profitable edge or
+model actual intraday fills, partial exits, account competition or taxes exactly.
+The policy was not selected by a return grid. The remaining limitation is open.
+
+82tests/54subtests cover the two bounded ceilings, real ATR stop widths, retained
+rebound brake, standardATR calculation, runtime risk gates and independent chart
+lane. Raw paired data, code and receipts remain outside Git in E:
+primary-oct22-atr-unit-calibration.json, primary-oct22-atr-policy-comparison.json,
+primary-oct22-atr-rejected-broad-conversion.json. No collection/order/alarm was run.
+
+Rollback: revert only the two setup ceilings and their boundary regression via
+the existing guarded exact-source/profile full release, preserving positions,
+orders and ledger. Do not change stored position ATR or remove fences by hand.
+Deployment status and actual post-release consumers are recorded below when
+verified; local tests alone do not establish activation.

@@ -14,6 +14,26 @@ from shared.models.scan import MainRowData
 
 
 class TradePlanLogicTests(unittest.TestCase):
+    def test_standard_atr_setup_ceilings_keep_bounded_entries_and_real_stops(self) -> None:
+        for pattern, cap, setup in (("UP_CHANNEL", 6.0, "pullback"), ("BREAKOUT_READY", 5.6, "breakout")):
+            for atr, expected in ((cap, setup), (cap + 0.01, "none")):
+                with self.subTest(pattern=pattern, atr=atr):
+                    row = MainRowData(
+                        code="ATR", name="ATR boundary", group_key="test",
+                        signal_state="BULLISH_CANDIDATE", ma_status="BULLISH",
+                        pattern_name=pattern, pattern_score=60.0, bullish_score=68.0,
+                        ma20=100.0, gap20=0.0, atr=atr,
+                        pullback20=8.0 if setup == "pullback" else None,
+                        rebound20=0.0, vol_ratio=1.2,
+                        box_upper=120.0, box_lower=96.0, breakout_proximity_pct=20.0,
+                    )
+                    plan = build_trade_plan(row)
+                    self.assertEqual(plan.trade_setup, expected)
+                    if expected != "none":
+                        # Calibration must not replace standard ATR in stop risk.
+                        self.assertAlmostEqual(plan.stop_loss, 100.0 - atr * (1.1 if setup == "pullback" else 1.0), places=2)
+                        self.assertLessEqual(plan.suggested_position_pct, 9.0)
+
     def test_prefers_pullback_setup_when_pullback_and_breakout_overlap(self) -> None:
         row = MainRowData(
             code="005930",
@@ -264,6 +284,14 @@ class TradePlanLogicTests(unittest.TestCase):
         self.assertEqual(plan.execution_status, "chase_forbidden")
         self.assertLessEqual(plan.suggested_position_pct, 6.0)
         self.assertIn("rebound", plan.execution_reason.lower())
+
+        # The independent rebound ATR brake remains effective without extension.
+        row.gap20 = 2.0
+        row.atr = 4.0
+        plan = build_trade_plan(row)
+        self.assertEqual(plan.trade_setup, "rebound")
+        self.assertEqual(plan.execution_status, "chase_forbidden")
+        self.assertLessEqual(plan.suggested_position_pct, 6.0)
 
     def test_low_quality_rebound_without_early_turn_stays_watch_only(self) -> None:
         row = MainRowData(

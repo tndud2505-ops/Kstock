@@ -60,7 +60,9 @@
       "validation": "73tests/50subtests; old method reproduces recovery failure; lowRR/nonlive/stale/rebound/highmarket guards remain",
       "deployed_private_source": "e5210aa95993e7e81f08dfd8fa4f8eda3d2f58b6",
       "threshold_changes": [],
-      "orders_or_live_deployment": ["Guarded full handoff10:50:17–10:56:33 exit0; all four sources match; no submission/fill claimed"],
+      "orders_or_live_deployment": [
+        "Guarded full handoff10:50:17–10:56:33 exit0; all four sources match; no submission/fill claimed"
+      ],
       "actual_runtime": "11:00 primary verification: cycles99860→99864, no cycle/sync/profile errors,48live/14required quotes; all5brakes absent; holdings12(short4/LT8),832orders,84LT ledger preserved; pending/open0. Chart ready/current source, unchanged opening window closed.",
       "longterm_refresh": "Once10:59:04–10:59:46 exit0; v3planltp_ea2cc0ee7f06ddf56930674a/current source/profile/Oct21 prices; HOLD_NO_ADD8(watch7/minholding1); active/live/order-enabled; ledger and SELL episodes preserved",
       "ancestry_repair": "Original d3 attempt refused before mutation. Imported verified publisher078 projection ancestry into e521 while preserving reviewed runtime tree; original gates and failed claim retained.",
@@ -86,6 +88,19 @@
       "receipt": "E/primary-oct22-market-open-verification.json",
       "manual_actions": [],
       "alarms": "none created"
+    },
+    "oct22_atr_setup_calibration": {
+      "status": "tested_rollout_pending",
+      "limits": {
+        "pullback_atr_le": 6.0,
+        "breakout_atr_le": 5.6,
+        "rebound_atr_block_ge": 4.0
+      },
+      "evidence": "551593paired observations,2026holdout;324same-row plans30changes/static ready0to0;48symbol2496signal sensitivity insufficient for edge",
+      "unchanged": "standard ATR/stops/sizing/score55/RR1.5/chart/LT/account safeguards",
+      "validation": "82tests/54subtests",
+      "rollback": "revert setup ceilings through guarded full source/profile release; preserve account state",
+      "review": "docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md"
     }
   },
   "active_review_task": "No scheduled review. Oct12 authorized operational recovery: private d8a7386 active; actual public4c62 URL/two domains/28 assets verified14:16:57. Canonical Root14:50 data matches production after complete chart-history sync. Follow-up15:07 real RUNNING/cycleOK/live48/48/pending0; today prior10:16 INVENI SELL14@14490 confirmed; post-repair fills0. Preclose rerank190/190 finished14:45:25; expired15m evidence correctly cannot authorize later BUYs. New long18:05 plan/next-session execution remain future proof. Deferred aggregate pool not activated. Disclosure missing/pending/valid-empty now distinguished; static-only reader does not call absentAPI;4276 browser and fivefocused tests passed.",

@@ -4,6 +4,14 @@ import math
 
 from shared.models import MainRowData, TradePlan
 
+# Setup recognition uses completed-session Wilder ATR%, not the retired close-
+# movement proxy. Paired OHLC calibration supports this conservative 2x rescale
+# of the old 3.0/2.8 ceilings; it is not a profitability-optimized parameter set.
+# See the October22 entry review. Rebound risk brakes and ATR-based sizing/stops
+# are separate controls and deliberately retain their conservative limits.
+_PULLBACK_ATR_MAX_PCT = 6.0
+_BREAKOUT_ATR_MAX_PCT = 5.6
+
 
 def _safe(v: float | None) -> float | None:
     return None if v is None else float(v)
@@ -141,7 +149,7 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
             and -2.5 <= gap20 <= 4.5
             and pullback20 is not None
             and 2.0 <= pullback20 <= 12.0
-            and (atr is None or atr <= 3.0)
+            and (atr is None or atr <= _PULLBACK_ATR_MAX_PCT)
         )
         is_breakout = (
             box_upper is not None
@@ -150,13 +158,13 @@ def build_trade_plan(row: MainRowData) -> TradePlan:
             and (vol is None or vol >= 1.05)
             and row.bullish_score >= 60
             and (gap20 is None or gap20 <= 6.0)
-            and (atr is None or atr <= 2.8)
+            and (atr is None or atr <= _BREAKOUT_ATR_MAX_PCT)
         ) or (
             row.pattern_name == "BREAKOUT_READY"
             and row.bullish_score >= 63
             and (vol is None or vol >= 1.1)
             and (gap20 is None or gap20 <= 5.5)
-            and (atr is None or atr <= 2.8)
+            and (atr is None or atr <= _BREAKOUT_ATR_MAX_PCT)
         )
         is_rebound = (
             (row.pattern_name == "EARLY_TURN" and row.pattern_score >= 50 and row.bullish_score >= 60)

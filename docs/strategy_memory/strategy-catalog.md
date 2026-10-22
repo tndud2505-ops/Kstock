@@ -1,5 +1,18 @@
 # KIWOM Strategy Catalog
 
+## October22 standard ATR setup calibration
+
+User explicitly authorized correction and deployment. Legacy pullback/breakout
+recognition uses standard WilderATR ceilings6.0/5.6%, conservatively rescaled
+from the inherited close-move3.0/2.8. ReboundATR>=4risk brake and all sizing,
+stops/score/RR/context/account controls stay intact; chart and LT are unchanged.
+Paired551,593observations support distribution calibration, not profitable edge.
+Frozen324plans:30change, actionable static score/RR/status0→0;48symbol replay
+has too few trades to establish returns. Review, limits and rollback are in
+`docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md`; actual release
+status belongs in October22 history. The older pending LT implementation below
+is historical; its current-source plan was verified after the11:00release.
+
 ## October20 industry-state exit implementation — not yet deployed
 
 Explicit approval: “이거기준으로 구현해줘”, referring to the existing shared

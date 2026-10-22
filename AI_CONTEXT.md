@@ -1,5 +1,19 @@
 # KIWOM AI Context
 
+## ATR setup calibration — October22, rollout pending
+
+User explicitly requested ATR correction and deployment. Legacy setup recognition
+now uses standard Wilder ATR% ceilings: pullback<=6.0, breakout<=5.6, replacing
+the inherited close-movement3.0/2.8 values. This conservative2x candidate was
+checked against551,593paired daily observations with a2026holdout, not optimized
+for returns or a desired BUY count. Rebound's ATR>=4brake, sizing, stops, score55,
+RR1.5, chart and LT gates remain unchanged. Broadly converting the rebound brake
+to8was rejected after a real gap-loss counterexample. Frozen324plans reproduce
+the old plans before comparison;30change, static-ready0→0.82tests/54subtests pass.
+The48symbol/2496signal cost-aware sensitivity has too few trades to establish
+edge; see the existing October22 entry review for limits and rollback. No
+deployment or new runtime decision is established by this local result.
+
 ## Trading normalization verified — October22 11:00 KST
 
 Full deployment e5210aa95993e7e81f08dfd8fa4f8eda3d2f58b6 completed10:56:33

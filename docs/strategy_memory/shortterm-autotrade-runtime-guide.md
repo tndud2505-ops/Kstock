@@ -229,8 +229,12 @@ It is a penalty-adjusted score layered on top of the normal recommendation row.
 ATR in this guide means `wilder_true_range_14_v1`: Wilder-smoothed 14-session
 True Range divided by the latest completed daily close. It requires daily high,
 low, and previous close; a current-price quote alone is not substituted into
-the last bar. The numeric cutoffs below were inherited from the former
-close-to-close proxy and are not yet performance-retuned for standard ATR.
+the last bar. October22 corrects only setup-recognition ceilings inherited from
+the former close-to-close proxy: pullback6.0%, breakout5.6%. Paired OHLC
+calibration supports this conservative2x rescale, not a profitability claim.
+The separate rebound ATR>=4% risk brake, conservative size reductions and
+ATR-based stop widths remain unchanged. Raising every ATR threshold was rejected.
+See `docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md`.
 Existing positions keep their stored ATR rather than receiving a retrospective
 rewrite.
 
@@ -247,7 +251,7 @@ Detected when all of these are true:
 - `pattern_name in {"TIGHT_BASE", "UP_CHANNEL"}`
 - `-2.5 <= gap20 <= 4.5`
 - `2.0 <= pullback20 <= 12.0`
-- `atr <= 3.0` when ATR exists
+- `atr <= 6.0` when ATR exists
 
 Trade-plan output:
 
@@ -294,13 +298,13 @@ Detected when either branch is true:
   - `vol_ratio >= 1.05` when present
   - `bullish_score >= 60`
   - `gap20 <= 6.0` when present
-  - `atr <= 2.8` when present
+  - `atr <= 5.6` when present
 - explicit pattern branch:
   - `pattern_name == "BREAKOUT_READY"`
   - `bullish_score >= 63`
   - `vol_ratio >= 1.1` when present
   - `gap20 <= 5.5`
-  - `atr <= 2.8`
+  - `atr <= 5.6`
 
 Trade-plan output:
 
