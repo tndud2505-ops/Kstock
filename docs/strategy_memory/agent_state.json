@@ -46,6 +46,26 @@
         "longterm_open": "2026-10-22T09:01:00+09:00"
       },
       "future_orders_observed": false
+    },
+    "oct22_market_open_verification": {
+      "observed_at": "2026-10-22T09:19:03+09:00",
+      "status": "actual_scheduled_execution_verified_condition_driven_no_orders",
+      "private_source": "70ca2ec8ea1c1bb25f2025303fc7307a4673e787",
+      "services_healthy": true,
+      "deployment_buy_brakes": false,
+      "premarket_oct22_consumer_matches": true,
+      "real_cycle_at": "2026-10-22T09:18:41+09:00",
+      "cycle_error": null,
+      "live_quotes": "48/48; required14/14",
+      "legacy_actionable": 0,
+      "chart_evaluation": "005610 skipped invalidated_quote; worker ready with Oct21 completed-session evidence",
+      "longterm_open": "09:01 actual execution0submitted/0rejected/8HOLD_NO_ADD non-actionable skips",
+      "today_orders": 0,
+      "pending_open_orders": 0,
+      "positions": 12,
+      "receipt": "E/primary-oct22-market-open-verification.json",
+      "manual_actions": [],
+      "alarms": "none created"
     }
   },
   "active_review_task": "No scheduled review. Oct12 authorized operational recovery: private d8a7386 active; actual public4c62 URL/two domains/28 assets verified14:16:57. Canonical Root14:50 data matches production after complete chart-history sync. Follow-up15:07 real RUNNING/cycleOK/live48/48/pending0; today prior10:16 INVENI SELL14@14490 confirmed; post-repair fills0. Preclose rerank190/190 finished14:45:25; expired15m evidence correctly cannot authorize later BUYs. New long18:05 plan/next-session execution remain future proof. Deferred aggregate pool not activated. Disclosure missing/pending/valid-empty now distinguished; static-only reader does not call absentAPI;4276 browser and fivefocused tests passed.",
