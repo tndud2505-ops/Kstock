@@ -92,3 +92,20 @@ Rollback before any future guarded deployment: revert the preflight argument
 correction and its regression together; preserve orders/positions/ownership.
 Any live rollout still needs the ordinary exact-source/profile, account,
 BUY-fence and rollback process. This review does not itself establish deployment.
+
+## Verified deployment follow-up, 11:00 KST
+
+User explicitly authorized deployment. Full guarded handoffe5210aa959 completed
+10:56:33 exit0 after integrating the known publisher's original ancestry; tested
+runtime code and all admission checks were preserved. Primary verified four
+exact-source healthy services, installed correction bytes, no BUY brakes,
+actual real cycles99860→99864 and matching current/consumer profile. No cycle,
+quote or account-sync errors; pending/open0. Both short-term lanes are enabled,
+chart worker ready and its unchanged opening window closed. Long-Term's single
+refresh completed10:59:46 with current-source/current-profile v3plan and eight
+HOLD_NO_ADD actions. Holdings/ownership/costs,832orders and84LT ledger entries
+were preserved. No test order, threshold relaxation or repeated collection.
+Evidence: E/primary-oct22-final-trading-normalization.json; details and receipts
+are in docs/daily_history/2026-10-22.md. No actual post-change submission/fill is
+claimed. Revert the correction and its regression together through the existing
+guarded deployment/rollback path if a concrete regression is established.

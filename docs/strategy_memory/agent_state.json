@@ -1,8 +1,8 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-10-19",
-  "last_run_status": "oct19_runtime_repairs_deployed_engines_active_public_release_verified",
-  "review_run_count": 52,
+  "last_completed_review_date": "2026-10-22",
+  "last_run_status": "oct22_entry_input_fix_deployed_three_strategy_lanes_verified",
+  "review_run_count": 53,
   "current_contract": {
     "strategy_history_review": "October20: user requested same-Git ownership for code, strategy and harness docs. Start at strategy-memory-guide.md and operating-system.md#git-managed-strategy-and-operational-truth. Historical correction: long-term state/allocation SELL rules existed before706031fbc; that August1 commit added required price-confirmation/minimum-holding gates without a confirmed production producer. July31 history documents the disabled automatic SELL. Direct user-approval provenance is still under conversation review; do not claim rules never existed or restore/remove gates from this finding alone. Both short-term lanes operate, but scheduler health does not prove complete long-term BUY/SELL. Morning public3d1 recovery completed15:47 with three verified markers. Evening post-close export suffered parent-cgroup OOM19:57; its retry passed export/quality/build/smoke but upload failed23:07 on23992files. Two retained recovery trees contributed13886files; build now excludes only those transaction prefixes and preserves source checkpoints. Real fixture/typecheck passed; new exact-source preparation and deployment remain required. Private8dff unchanged; cycles advance but intermittent health errors and public-data BUY pause remain. See October20 daily history for evidence and pending completion. October21 current execution and authorization are maintained only in oct21_release_recovery; dated failure/approval history is in docs/daily_history/2026-10-21.md.",
     "market_open_review": "October19 approved chart full-scan metadata fallback, Korean partial-fill remainder counting, official delisting removal and per-stock delay label are deployed on source8dff40c3f. All four AWS services healthy; existing quick private completed12:19:34 with matched account/pending receipts and all BUY fences released. Primary12:37 readback: normal OK cycles, live context14/14,48live quotes, chart worker running, no price/sync/account errors. No forced/test order or reopened chart window. Weights45/10/30/15 and entry/risk conditions unchanged. See docs/daily_history/2026-10-19.md and external market-open-runtime-repair evidence.",
@@ -48,7 +48,7 @@
       "future_orders_observed": false
     },
     "oct22_entry_funnel_review": {
-      "status": "local_preflight_input_fix_validated_not_deployed",
+      "status": "deployed_and_actual_runtime_verified",
       "review": "docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md",
       "observed_static_candidates": 324,
       "score_at_least_55": 34,
@@ -58,9 +58,14 @@
       "atr_concern": "Standard Wilder ATR uses inherited2.8/3/4percent limits;35rows fail these after other shape gates. No numeric relaxation or old close-move substitution.",
       "comparison": "100frozen live rows0actionable before/after; chart signal/quote decision unchanged",
       "validation": "73tests/50subtests; old method reproduces recovery failure; lowRR/nonlive/stale/rebound/highmarket guards remain",
-      "deployed_private_source": "70ca2ec8ea1c1bb25f2025303fc7307a4673e787",
+      "deployed_private_source": "e5210aa95993e7e81f08dfd8fa4f8eda3d2f58b6",
       "threshold_changes": [],
-      "orders_or_live_deployment": []
+      "orders_or_live_deployment": ["Guarded full handoff10:50:17–10:56:33 exit0; all four sources match; no submission/fill claimed"],
+      "actual_runtime": "11:00 primary verification: cycles99860→99864, no cycle/sync/profile errors,48live/14required quotes; all5brakes absent; holdings12(short4/LT8),832orders,84LT ledger preserved; pending/open0. Chart ready/current source, unchanged opening window closed.",
+      "longterm_refresh": "Once10:59:04–10:59:46 exit0; v3planltp_ea2cc0ee7f06ddf56930674a/current source/profile/Oct21 prices; HOLD_NO_ADD8(watch7/minholding1); active/live/order-enabled; ledger and SELL episodes preserved",
+      "ancestry_repair": "Original d3 attempt refused before mutation. Imported verified publisher078 projection ancestry into e521 while preserving reviewed runtime tree; original gates and failed claim retained.",
+      "public_restoration": "848cf37f/sourcee521, morning data3ddabd19 preserved/assets50bbc884; both aliases and live1440/390 toggles verified. Publisher includes current UI; no repeated collection or alarm.",
+      "evidence": "E/primary-oct22-final-trading-normalization.json"
     },
     "oct22_market_open_verification": {
       "observed_at": "2026-10-22T09:19:03+09:00",

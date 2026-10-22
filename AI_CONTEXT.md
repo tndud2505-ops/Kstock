@@ -1,15 +1,30 @@
 # KIWOM AI Context
 
-## Full handoff ancestry integration — October22
+## Trading normalization verified — October22 11:00 KST
 
-The approved entry-input fix d3a07646 was refused before runtime mutation:
-the full handoff could not find publisher projection0789798 in the live Git
-object store. Its original isolated bundle is recovered and verified. That
-projection differs from approved main611548 only in the retained, non-runtime
-skill file;611548 already belongs to current main. Merge the projection's
-ancestry while preserving the entire reviewed current tree. Keep the ordinary
-ancestor/source/rollback gates; do not retry the failed prepared claim. Prepare
-the resulting exact merge target afresh under the user's deployment approval.
+Full deployment e5210aa95993e7e81f08dfd8fa4f8eda3d2f58b6 completed10:56:33
+exit0. All four immutable sources and reviewed code hashes match; fourhealthy,
+all BUY/deployment brakes absent. Actual real cycles99860→99864,48live quotes,
+14/14required context, no cycle/sync/profile-consumer errors. Active, expected
+and consumer profile1e2c9bdb match. Holdings4short-term/8Long-Term, quantities,
+costs, ownership,832orders and84LT ledger entries preserved; pending/open0.
+The two short-term engine IDs share account capital; Long-Term uses its own
+scope, plan and schedule. Chart worker is ready on the new source; its unchanged
+09:15–09:18 BUY window is closed, protective monitoring remains active.
+
+LT refresh ran ONCE10:59:04–10:59:46 exit0. New v3plan
+ltp_ea2cc0ee7f06ddf56930674a matches e521/current LT profile/Oct21 completed
+prices and has8HOLD_NO_ADD (watch7/minimumholding1). READY_FOR_NEXT_SESSION is
+active/live-enabled, not a stopped engine. Plan/action identities verified;
+ledger and SELL episodes unchanged. Next scheduled close18:05, openOct23 09:01;
+no replay/test order or fill claim. No new alarm or continuing supervisor.
+Evidence: E/primary-oct22-final-trading-normalization.json.
+
+The earlier d3 claim failed before mutation because publisher projection0789798
+was absent from shared Git. Primary recovered its original Git bundle; its only
+difference from already-integrated approved611548 is a non-runtime skill file.
+The e521 merge preserves the entire tested runtime tree and integrates that
+ancestry. Normal ancestor/source/account/rollback gates were retained.
 
 ## Short-term entry review — October22
 
@@ -17,12 +32,12 @@ Actual09:31funnel:324legacy candidates, score>=55 on34, RR>=1.5 on8,
 intersection0. Chart has1new signal (삼립), actual09:18invalidated_quote,
 later10:13price40100 below40180 and entry window closed. An omitted runtime
 score and pre-risk entry-candidate input made the existing isolated-loss recovery
-branch unreachable; corrected locally with73tests/50subtests passing, NOT deployed.
+branch unreachable; corrected with73tests/50subtests and deployed on e521.
 Frozen100real live rows remain0→0actionable. No thresholds or chart gates relaxed.
 Old numeric ATR ceilings survived the standard-ATR migration;35shape candidates
 fail them, but calibration/performance evidence is needed before changing them.
 Details and rollback: docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md.
-Private runtime remains70ca; do not describe this source correction as activated.
+No thresholds, ATR limits, chart windows or position-size policies were relaxed.
 
 ## Chart indicator interaction — October22
 
@@ -33,6 +48,11 @@ No calculation/data/trading changes. Published00:23:40KST as42cd77cf/source
 d16143d1b/assets50bbc884, preserving data68bef4be. Primary verified both live
 aliases and actual desktop/mobile toggle/shared-date/resize behavior. Evidence
 and the resolved local Vite folder-lock failure are in docs/daily_history/2026-10-22.md.
+The old publisher's morning release overwrote those assets. Restored as848cf37f
+at the e521 source with SAME morning data3ddabd19 and assets50bbc884; both aliases
+and actual1440/390 toggle/pane/shared-date behavior verified. Publisher now also
+uses e521, including the UI, so subsequent scheduled builds retain it. No new
+collection; the07:16 successful morning receipt remains unchanged.
 
 ## Final integration verified — October21 23:31 KST
 
