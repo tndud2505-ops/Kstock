@@ -1,5 +1,16 @@
 # KIWOM AI Context
 
+## Full handoff ancestry integration — October22
+
+The approved entry-input fix d3a07646 was refused before runtime mutation:
+the full handoff could not find publisher projection0789798 in the live Git
+object store. Its original isolated bundle is recovered and verified. That
+projection differs from approved main611548 only in the retained, non-runtime
+skill file;611548 already belongs to current main. Merge the projection's
+ancestry while preserving the entire reviewed current tree. Keep the ordinary
+ancestor/source/rollback gates; do not retry the failed prepared claim. Prepare
+the resulting exact merge target afresh under the user's deployment approval.
+
 ## Short-term entry review — October22
 
 Actual09:31funnel:324legacy candidates, score>=55 on34, RR>=1.5 on8,
