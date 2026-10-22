@@ -12,6 +12,10 @@ has too few trades to establish returns. Review, limits and rollback are in
 `docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md`; actual release
 status belongs in October22 history. The older pending LT implementation below
 is historical; its current-source plan was verified after the11:00release.
+Actual rollout907db0e2e9 completed12:37:39; normal scan rebuilt plans12:56:31.
+Primary12:58verified real-cycle consumption, S&K폴리텍 breakout/RR1.03stillwait,
+both ST lanes/current LT plan enabled, no BUY pause or sync/profile errors and
+preserved account/ledger. No actual new submission/fill is claimed.
 
 ## October20 industry-state exit implementation — not yet deployed
 

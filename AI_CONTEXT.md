@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-## ATR setup calibration — October22, rollout pending
+## ATR setup calibration — October22, deployed and consumed at12:58
 
 User explicitly requested ATR correction and deployment. Legacy setup recognition
 now uses standard Wilder ATR% ceilings: pullback<=6.0, breakout<=5.6, replacing
@@ -11,8 +11,29 @@ RR1.5, chart and LT gates remain unchanged. Broadly converting the rebound brake
 to8was rejected after a real gap-loss counterexample. Frozen324plans reproduce
 the old plans before comparison;30change, static-ready0→0.82tests/54subtests pass.
 The48symbol/2496signal cost-aware sensitivity has too few trades to establish
-edge; see the existing October22 entry review for limits and rollback. No
-deployment or new runtime decision is established by this local result.
+edge; see the existing October22 entry review for limits and rollback.
+
+Full907db0e2e9948da91c59cc2694ed0d0483482ffd completed12:37:39 exit0; primary
+verified four exact-source healthy services, installed ATR bytes, no BUY brakes,
+real cycles/live48/required14, pending/open0 and12holdings/832orders preserved.
+Fresh GPT2613d9c7/current active-consumer19c6a055 match. LT refresh ran once
+12:39:53–12:40:47 exit0: v3planltp_02ad1745029d141ddb832f0c/source907/Oct21,
+HOLD_NO_ADD8; current profile/action IDs and84ledger/sell episodes preserved.
+Actual ordinary scan refresh12:55:33–12:56:31 completed58.406s/120symbols,
+zero provider failures; candidate plans rebuilt12:56:36 under907. Primary12:58
+capture independently verifies S&K폴리텍 nowbreakout/ATR5.05/RR1.03 rather than
+the old rebound/ATR brake. It still waits for RR>=1.5. NICE평가정보 nowbreakout,
+RR0.88/score54.54; CS홀딩스 unchangedRR0.12. Nine observed supported setups exceed
+the retired ATR ceiling; actionable0 remains condition-driven. Realcycle100032,
+48/48live and14/14required quotes, no cycle/sync/profile errors, pending/open0.
+Both ST instances enabled, chart worker907ready/Oct21 and normal opening window
+closed. LT remains active/current plan; holdings,832orders,84ledger/episodes
+preserved. Public morning receipt, both live data/assets and UI are preserved.
+No forced refresh, engine stop, duplicate full collection/publication, order or
+alarm. The transient scheduler exit was the existing guarded-monitor stop/start,
+exit0/noOOM. Source/profile labels alone were insufficient until the normal
+scan rebuilt serialized plans; retain fences on rollback until restored-policy
+plans are verified. Evidence E/primary-oct22-atr-trading-normalization.json.
 
 ## Trading normalization verified — October22 11:00 KST
 

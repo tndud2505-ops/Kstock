@@ -127,8 +127,9 @@ nearest structural target. This is an approximate distribution calibration,
 not an exact unit conversion, universal optimum, or promise of more orders.
 
 The separate reboundATR>=4% brake is deliberately retained. A broad4→8candidate
-admitted actual118000 on March5 into a next-session gap loss of25.86% including
-assumed costs in the offline sensitivity. That candidate was rejected. Standard
+admitted118000 on March5 into a25.86% hypothetical loss including assumed costs
+in the daily OHLC sensitivity. Corporate-action adjustments were not separately
+audited, and this is not an actual order/fill. That broader candidate was rejected. Standard
 ATR stops, both size reductions, score55, RR1.5, maximum stop width12%, context,
 cash/ownership/loss and live-price gates are unchanged. Chart has no legacy
 2.8/3entry ceiling; neither its window nor Long-Term policy changed.
@@ -148,7 +149,8 @@ inside the band, stop-first daily ambiguity, gap-aware stops,20bar horizon,
 Training2trades in both versions: net-0.091%, daily MDD0.091%. Holdout3→1trades:
 net-0.034%→+0.138%, daily MDD0.173%→0%. Too few trades, constant RS and an
 approximate lifecycle mean these numbers do not establish profitable edge or
-model actual intraday fills, partial exits, account competition or taxes exactly.
+model actual intraday fills, partial exits, account competition, corporate actions
+or taxes exactly.
 The policy was not selected by a return grid. The remaining limitation is open.
 
 82tests/54subtests cover the two bounded ceilings, real ATR stop widths, retained
@@ -160,5 +162,62 @@ primary-oct22-atr-rejected-broad-conversion.json. No collection/order/alarm was 
 Rollback: revert only the two setup ceilings and their boundary regression via
 the existing guarded exact-source/profile full release, preserving positions,
 orders and ledger. Do not change stored position ATR or remove fences by hand.
+Keep BUY fences through a rollback until candidate plans have been recomputed
+under the restored policy; changing image/profile labels does not invalidate
+serialized trade plans. The normal scan owner performs that recomputation.
 Deployment status and actual post-release consumers are recorded below when
 verified; local tests alone do not establish activation.
+
+### Actual rollout and source-matched LT plan
+
+Guarded full907db0e2e9948da91c59cc2694ed0d0483482ffd ran12:31:39–12:37:39
+exit0. Primary verified four exact-source healthy services and installed ATR
+code bytes, no five deployment/BUY brakes, realcycle100002 with48live/14required
+quotes and no cycle/sync/profile errors; pending/open0,12holdings and832orders
+preserved. Fresh GPT profile2613d9c7, AI45/10/30/15, is compatible with existing
+public scoring/config/calculation and exact completed snapshot. Active/consumer
+profile19c6a055 matches. Public morning collection remains the07:16success.
+
+The scheduler's observed transient exit was the existing normal guarded-monitor
+stop/start path at deploy-harness3940/2229, exit0/noOOM; actual normal loop and
+readiness resumed without a recovery retry. No timeout/admission change.
+
+LT refresh once12:39:53–12:40:47 exit0 produced matching v3plan
+ltp_02ad1745029d141ddb832f0c/source907/current LT profile/Oct21prices,
+eightHOLD_NO_ADD (watch7/minimumholding1). Action IDs, ledger84 and SELL episodes
+verified unchanged; realSTcycle100008 was observed12:41:15 without errors.
+However, actual cached ST plans still reflect the12:25source scan. The30minute
+normal refresh, due12:55:33, must rebuild them before claiming the new ATR
+policy is consumed. Source labels/profile summary alone are insufficient proof.
+
+### Actual ATR consumer verification,12:58KST
+
+The existing scan owner ran12:55:33–12:56:31 (58.406s),120/120targeted symbols,
+no provider-overload failures and24daily caches refreshed without failure. This
+is ordinary trading freshness work, not a duplicate whole-universe collector or
+manual refresh. New candidate plans were built12:56:36. Primary independently
+captured and checked actual12:58:05 realcycle100032 under907, live48/48 and
+required14/14, no cycle/sync/profile errors; pending/open0 and no BUY pause.
+
+Actual S&K폴리텍 is nowbreakout/ATR5.05/RR1.03/score75.58, excluded by RR rather
+than the old ATR-based rebound fallback. NICE평가정보 is nowbreakout/RR0.88,
+score54.54; CS홀딩스 remains rebound/RR0.12. Nine observed supported setups are
+above the retired2.8/3ceilings. Current actionable0 is not an inactive engine.
+Installed code, active/expected-consumer profile and new scan identity match;
+chart worker907ready with1973frames/Oct21 and its opening window correctly
+closed. Both ST instances remain enabled with shared account limits and exclusive
+symbol ownership. Long-Term retains its own scope/profile/plan/schedule.
+
+LT plan/action IDs/current profile/price dates validated,8HOLD_NO_ADD; holdings,
+832orders,84ledger entries and SELL episodes preserved. Public www/apex still
+match data3ddabd19/assets50bbc884/sourcee521; no redundant full collection,
+upload, test order, missed-window replay or new alarm. The current source907
+publisher also retains the UI. Future orders/fills are conditional, unobserved.
+
+Primary checked remote result.log: source_handoff_exit=0/child_completed=1/
+succeeded=1 and full result=ok. Rollback source/compose backup exists at
+`/home/ubuntu/kstock-deploy-backups/deploy-20261022T033204Z`. Full and LT jobs are
+terminal; no continuing supervisor is needed. E/primary-oct22-atr-trading-normalization.json
+and E/oct22-atr-normal-refresh-evidence.json hold the safe summaries; raw captures
+remain outside Git. Operator-guide wording was checked, but its changed note has
+no new rendered-browser proof because browser file-protocol access was denied.
