@@ -88,7 +88,7 @@ type QuickPatternRule = {
   sourceKey: string;
 };
 
-type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty";
+type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty" | `metric:${string}`;
 type SortDirection = "asc" | "desc";
 type ScannerRouteState = {
   query: string;
@@ -359,8 +359,13 @@ function parseRouteRule(value: string, draft = false): NumericRule | null {
   const fallbackOrigin: ConditionOrigin = SCORE_FIELD_OPTIONS.some((option) => option.value === field) ? "score" : "metric";
   const origin = CONDITION_ORIGINS.has(originValue as ConditionOrigin) ? originValue as ConditionOrigin : fallbackOrigin;
   if (!draft && operator === "between" && (!Number.isFinite(tokenTiming(value.split(":"), true).upper) || numeric > tokenTiming(value.split(":"), true).upper!)) return null;
-  return { ...tokenTiming(value.split(":"), true), ...(fallbackOrigin === "score" ? { recentDays: undefined, requireCurrent: false } : {}), field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
+  // RSI has always lived in the dated history, including older short links.
+  return { ...tokenTiming(value.split(":"), true), ...(field === "rsi14" ? { version: 2 as const } : {}), ...(fallbackOrigin === "score" ? { recentDays: undefined, requireCurrent: false } : {}), field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
 }
+
+const metricSortKey = (rule: NumericRule): SortKey => `metric:${numericRuleToken(rule)}`;
+const isScoreRule = (rule: NumericRule) => SCORE_FIELD_OPTIONS.some((option) => option.value === rule.field);
+const metricColumnLabel = (rule: NumericRule) => `${numericFieldLabel(rule.field)}${rule.recentDays ? ` · 최근 ${rule.recentDays}일` : ""}`;
 
 function parseComparisonRule(value: string): ComparisonRule | null {
   const [leftValue, operatorValue, rightValue, withinDaysValue, originValue, sourceKeyValue] = value.split(":");
@@ -424,7 +429,7 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
     metricRules: mergeRecommendationRules(parsedMetricRules.map(normalizeSources)),
     comparisonRules: mergeRecommendationRules(parsedComparisonRules.map(normalizeSources)),
     eventRules: searchParams.getAll("event").map((raw) => parseEventRule(raw)).filter((rule): rule is SearchEventRule => Boolean(rule)),
-    sortBy: routeSort && ROUTE_SORT_KEYS.has(routeSort) ? routeSort : "total_score",
+    sortBy: routeSort && (ROUTE_SORT_KEYS.has(routeSort) || parsedMetricRules.map(normalizeSources).some(rule => !isScoreRule(rule) && metricSortKey(rule) === routeSort)) ? routeSort : "total_score",
     sortDirection: searchParams.get("order") === "asc" ? "asc" : "desc",
     currentPage: Number.isInteger(routePage) && routePage > 0 ? routePage : 1,
   };
@@ -834,7 +839,22 @@ export function ScannerPage() {
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
   const includeUserScore = userScore.customActive;
-  const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_penalty"] as SortKey[], [includeUserScore]);
+  const resultMetricRules = useMemo(() => metricRules.filter(rule => !isScoreRule(rule)), [metricRules]);
+  const resultMetricLabel = (rule: NumericRule) => resultMetricRules.filter(other => other.field === rule.field).length > 1
+    ? metricChipLabel(rule).replace(/^기존 조건 · /, "").replace(/ · 최신 (일봉|자료) 기준$/, "") : metricColumnLabel(rule);
+  const activeResultMetric = resultMetricRules.find(rule => metricSortKey(rule) === sortBy);
+  const metricReadingsByCode = useMemo(() => {
+    const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
+    return new Map(rows.map(row => [row.code, new Map(metricRules.map(rule => {
+      const dated = (rule.version === 2 || rule.recentDays) && !isScoreRule(rule);
+      const match = dated ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).matches[0] : undefined;
+      return [numericRuleToken(rule), {
+        value: dated ? match?.value ?? null : numericValue(row, rule.field, scoreContext),
+        date: match?.date ?? (dated || isScoreRule(rule) ? undefined : row.scanned_at?.slice(0, 10).replace(/-/g, "")),
+      }];
+    }))]));
+  }, [rows, metricRules, patternScan.publishedRows, rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, displayTotalScoreByCode, qualityScoreByCode]);
+  const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_penalty", ...resultMetricRules.map(metricSortKey)] as SortKey[], [includeUserScore, resultMetricRules]);
 
   useEffect(() => {
     // Keep the default scanner order aligned with the active score basis.
@@ -955,6 +975,15 @@ export function ScannerPage() {
       .sort((left, right) => {
         const tieBreak = () => (deferredQuery ? rankSearchMatch(left, deferredQuery, compactQuery, queryVariants)
           - rankSearchMatch(right, deferredQuery, compactQuery, queryVariants) : 0) || left.code.localeCompare(right.code);
+        if (sortBy.startsWith("metric:")) {
+          const token = sortBy.slice("metric:".length);
+          const l = metricReadingsByCode.get(left.code)?.get(token)?.value;
+          const r = metricReadingsByCode.get(right.code)?.get(token)?.value;
+          if (l == null && r == null) return tieBreak();
+          if (l == null) return 1;
+          if (r == null) return -1;
+          return (sortDirection === "asc" ? l - r : r - l) || tieBreak();
+        }
         if (["user_score", "total_score", "chart_type_score", "trend_structure_score"].includes(sortBy)) {
           const map = sortBy === "chart_type_score" ? chartTypeScoreByCode : sortBy === "trend_structure_score" ? trendScoreByCode : displayTotalScoreByCode;
           const l = map.get(left.code), r = map.get(right.code);
@@ -990,7 +1019,7 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return tieBreak();
       });
-  }, [patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const filteredRows = useMemo(() => chartSelectionActive
     ? baseFilteredRows.filter((row) => patternScan.matches(row.code))
@@ -1146,10 +1175,8 @@ export function ScannerPage() {
   const stockDetailState = (row: PublicSignalRow) => {
     const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
     const values = metricRules.map((rule) => {
-      const dated = (rule.version === 2 || rule.recentDays) && !SCORE_FIELD_OPTIONS.some((f) => f.value === rule.field);
-      const match = dated ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).matches[0] : undefined;
-      const actual = dated ? match?.value ?? null : numericValue(row, rule.field, scoreContext);
-      return { label: metricChipLabel(rule), value: actual === null ? "자료 부족" : `${numericRuleValueLabel(rule.field, actual)}${match ? ` · ${displayPatternDate(match.date)}` : ""}` };
+      const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
+      return { label: metricChipLabel(rule), value: reading?.value == null ? "자료 부족" : `${numericRuleValueLabel(rule.field, reading.value)}${reading.date ? ` · ${displayPatternDate(reading.date)}` : ""}` };
     });
     comparisonRules.forEach((rule) => {
       if (rule.version === 2 || rule.recentDays) {
@@ -1254,6 +1281,7 @@ export function ScannerPage() {
   };
 
   const mobileSortLabels: Partial<Record<SortKey, string>> = {
+    ...Object.fromEntries(resultMetricRules.map(rule => [metricSortKey(rule), resultMetricLabel(rule)])),
     total_score: currentPrimaryScoreLabel,
     user_score: currentPrimaryScoreLabel,
     rs_score: "선행·후행",
@@ -1470,6 +1498,12 @@ export function ScannerPage() {
             return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "table")}</div>;
           }}
           renderMobileSummary={(row) => {
+            if (resultMetricRules.length) return <span className="scanner-metric-summary">
+              {resultMetricRules.map(rule => {
+                const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
+                return <span key={numericRuleToken(rule)}>{resultMetricLabel(rule)} {activeResultMetric === rule ? null : <strong>{reading?.value == null ? "자료 부족" : numericRuleValueLabel(rule.field, reading.value)}</strong>}{reading?.date ? <small> · {rule.recentDays ? "충족 " : ""}{displayPatternDate(reading.date)}</small> : null}</span>;
+              })}
+            </span>;
             const sortMetric = sortBy === "rs_score" ? rsDisplayScoreByCode.get(row.code)
               : sortBy === "chart_type_score" ? chartTypeScoreByCode.get(row.code)
               : sortBy === "quality_score" ? qualityScoreByCode.get(row.code)
@@ -1493,11 +1527,15 @@ export function ScannerPage() {
               </>
             );
           }}
-          renderMobilePrimaryMetric={(row) =>
-            userScore.customActive
+          renderMobilePrimaryMetric={(row) => {
+            if (activeResultMetric) {
+              const value = metricReadingsByCode.get(row.code)?.get(numericRuleToken(activeResultMetric))?.value;
+              return value == null ? "자료 부족" : numericRuleValueLabel(activeResultMetric.field, value);
+            }
+            return userScore.customActive
               ? (formatNumber(derivedScoreByCode.get(row.code), 1) || "미산출")
-              : (formatNumber(displayTotalScoreByCode.get(row.code), 1) || "미산출")
-          }
+              : (formatNumber(displayTotalScoreByCode.get(row.code), 1) || "미산출");
+          }}
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
               { label: "선행·후행", value: rsDisplayScoreByCode.get(row.code) },
@@ -1551,7 +1589,7 @@ export function ScannerPage() {
               </>
             );
           }}
-          mobilePrimaryLabel={currentPrimaryScoreLabel}
+          mobilePrimaryLabel={activeResultMetric ? resultMetricLabel(activeResultMetric) : currentPrimaryScoreLabel}
           mobileSecondaryLabel="구성 점수"
           renderMobileDetailHref={(row) => stockFullChartPath(row.code)}
           renderMobileTitleLink={(href, row, _normalized, children) => (
@@ -1570,6 +1608,22 @@ export function ScannerPage() {
             </Link>
           )}
           trailingColumns={[
+            ...resultMetricRules.map(rule => ({
+              key: metricSortKey(rule),
+              header: renderSortHeader(metricSortKey(rule), resultMetricLabel(rule)),
+              dataLabel: resultMetricLabel(rule),
+              alignment: "numeric" as const,
+              help: `${metricChipLabel(rule)}. ${rule.recentDays ? "최근 기간 중 가장 나중에 충족한 날의 값으로 정렬합니다. 현재 값과 다를 수 있습니다." : "검색 기준일의 실제 값입니다."}`,
+              initialWidth: 170,
+              minWidth: 140,
+              renderCell: (row: PublicSignalRow) => {
+                const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
+                return <div className="cell-stack scanner-metric-value">
+                  <strong>{reading?.value == null ? "자료 부족" : numericRuleValueLabel(rule.field, reading.value)}</strong>
+                  {reading?.date ? <span className="cell-subtle">{rule.recentDays ? "충족 " : ""}{displayPatternDate(reading.date)}</span> : null}
+                </div>;
+              },
+            })),
             {
               header: renderSortHeader("chart_type_score", "차트 점수"),
               dataLabel: "차트 점수",

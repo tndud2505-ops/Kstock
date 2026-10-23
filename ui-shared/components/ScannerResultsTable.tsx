@@ -21,6 +21,7 @@ export type ScannerTableLabels = {
 type ScannerHeaderKey = "code" | "name" | "state" | "total" | "pattern";
 
 type TrailingColumn<T extends SignalRowLike> = {
+  key?: string;
   header: ReactNode;
   dataLabel: string;
   help?: ReactNode;
@@ -132,7 +133,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
     { key: "total", initialWidth: columnWidths?.total ?? 160, minWidth: Math.min(112, columnWidths?.total ?? 112), maxWidth: 320 },
     { key: "pattern", initialWidth: columnWidths?.pattern ?? 184, minWidth: Math.min(120, columnWidths?.pattern ?? 120), maxWidth: 380 },
     ...trailingColumns.map((column) => ({
-      key: `trailing:${column.dataLabel}`,
+      key: `trailing:${column.key ?? column.dataLabel}`,
       initialWidth: column.initialWidth ?? 150,
       minWidth: column.minWidth ?? 96,
       maxWidth: column.maxWidth ?? 360,
@@ -260,7 +261,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
             {renderHeaderCell({ key: "total", label: labels.total, help: headerHelp?.total, content: renderTotalHeader || labels.total, className: "is-numeric" })}
             {renderHeaderCell({ key: "pattern", label: labels.pattern, help: headerHelp?.pattern, content: renderPatternHeader || labels.pattern })}
             {trailingColumns.map((column) => renderHeaderCell({
-              key: `trailing:${column.dataLabel}`,
+              key: `trailing:${column.key ?? column.dataLabel}`,
               label: column.dataLabel,
               help: column.help,
               content: column.header,
@@ -297,7 +298,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                 </td>
                 <td data-label={labels.pattern}>{renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}</td>
                 {trailingColumns.map((column) => (
-                  <td key={column.dataLabel} data-label={column.dataLabel} style={column.cellStyle} className={column.alignment ? `is-${column.alignment}` : undefined}>
+                  <td key={column.key ?? column.dataLabel} data-label={column.dataLabel} style={column.cellStyle} className={column.alignment ? `is-${column.alignment}` : undefined}>
                     {column.renderCell(row, normalized)}
                   </td>
                 ))}

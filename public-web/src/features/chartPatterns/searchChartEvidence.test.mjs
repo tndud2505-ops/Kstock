@@ -89,6 +89,17 @@ test("resistance evidence explains the saved mean without moving its observed an
   assert.equal(JSON.stringify(match), before);
 });
 
+test("short RSI links use published dated values and preserve missing observations", () => {
+  const history = { dates: candles.slice(-3).map(c => c.date), columns: { rsi14: [28, 24, 25] } };
+  const short = build({ candles }, facts, analysis, options, new URLSearchParams("rule=rsi14:<:30"), { history }).items[0];
+  const current = build({ candles }, facts, analysis, options, new URLSearchParams("rule=rsi14:<:30:metric:::::2"), { history }).items[0];
+  assert.equal(short.selectedDate, "20260920");
+  assert.equal(short.explanation, current.explanation);
+  assert.deepEqual(short.matchedDates, current.matchedDates);
+  const missing = build({ candles }, facts, analysis, options, new URLSearchParams("rule=rsi14:<:30"), { history: { ...history, columns: { rsi14: [28, 24, null] } } }).items[0];
+  assert.equal(missing.overlay, null);
+});
+
 test("combined search evidence uses observed dates and each percentage's denominator", () => {
   const params = new URLSearchParams("rule=rebound20:>=:10&rule=gap20:>=:10&rule=breakout_proximity_pct:<=:5&compare=current_price:>:ma20");
   const {items} = build({candles}, facts, analysis, options, params);

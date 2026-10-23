@@ -1167,6 +1167,21 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
         page.goto(url, wait_until="domcontentloaded")
+        reading = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        reading.wait_for(state="visible")
+        expected_date = ".".join((history["dates"][-1][:4], history["dates"][-1][4:6], history["dates"][-1][6:8]))
+        if str(value) not in reading.inner_text() or expected_date not in reading.inner_text():
+            raise RuntimeError("Selected RSI search value/date is missing from the result list")
+        sort_key = "metric:" + token
+        if width > 900:
+            page.get_by_role("button", name=re.compile(r"^RSI\(14\).*정렬$")).click()
+        else:
+            page.get_by_label("종목검색 정렬 기준", exact=True).select_option(sort_key)
+        page.wait_for_function("key => new URLSearchParams(location.search).get('sort') === key", arg=sort_key)
+        page.reload(wait_until="domcontentloaded")
+        reading.wait_for(state="visible")
+        if parse_qs(urlsplit(page.url).query).get("sort") != [sort_key]:
+            raise RuntimeError("Selected indicator sort was lost on reload")
         if width <= 900:
             page.locator(".mobile-research-row").filter(has_text=code).first.locator(":scope > summary").click()
         detail_link = page.locator(f'a[href*="/stocks/{code}"]:visible').first

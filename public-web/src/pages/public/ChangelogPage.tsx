@@ -3,6 +3,14 @@ import { PageMeta } from "../../app/PageMeta";
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
+    date: "2026-10-23",
+    changes: [
+      "이평선 가격과 종가 대비 비율을 묶어 차트 표시 개선",
+      "검색에 선택한 지표의 실제 값·충족 날짜 표시와 값 정렬 추가",
+      "이전 형식의 RSI 검색 링크 호환 개선",
+    ],
+  },
+  {
     date: "2026-10-22",
     changes: ["차트 상단에서 선택한 모든 지표를 켜고 끄며 RSI·MACD·밴드 폭을 각각 아래에 표시"],
   },

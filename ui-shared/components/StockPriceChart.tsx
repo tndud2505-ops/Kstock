@@ -38,7 +38,7 @@ export type StockChartOverlay = {
   paths: { points: { date: string; price: number }[]; boundary?: boolean; extension?: boolean; label?: string; color?: string; endLabel?: string; labelMark?: { date: string; price: number }; lineKey?: MaKey }[];
   bands?: { points: { date: string; lower: number; upper: number }[]; label: string; color: string }[];
   marks: { date: string; price: number; label: string; detailLabel?: string; color?: string; barOffset?: number; kind?: "crossing" }[];
-  measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; color: string; lineKey?: MaKey; labelAtMark?: boolean; hoverOnly?: boolean }[];
+  measurements?: { from: { date: string; price: number }; to: { date: string; price: number }; label: string; caption?: string; color: string; lineKey?: MaKey; labelAtMark?: boolean; hoverOnly?: boolean }[];
   readouts?: { label: string; value: string; context?: string; barUnit?: string; bars?: { label: string; value: number }[] }[];
 };
 type IndicatorToggleKey = MaKey | "foreignAvg" | "boxUpper" | "boxLower";
@@ -558,7 +558,13 @@ export function StockPriceChart({
               return point && point.x >= padding.left && point.x <= width - padding.right
                 && point.y >= padding.top && point.y <= chartView.priceBottom;
             });
-            if (anchorMark) addLabel({ ...anchorMark, label: `${path.endLabel} ${formatNumber(anchorMark.price, 0)}원`, color: path.color }, true);
+            if (anchorMark) {
+              const captions = (overlay.measurements || []).filter(measurement => measurement.caption && !measurement.hoverOnly
+                && measurement.lineKey === path.lineKey && measurement.from.price === anchorMark.price
+                && disclosureDateKey(measurement.from.date) === disclosureDateKey(anchorMark.date))
+                .map(measurement => measurement.caption!);
+              addLabel({ ...anchorMark, label: [`${path.endLabel} ${formatNumber(anchorMark.price, 0)}원`, ...new Set(captions)].join("\n"), color: path.color }, true);
+            }
           } else {
             const fraction = [.25, .65, .45, .8, .15][pathSlot++ % 5];
             const first = visible[0], last = visible[visible.length - 1];
@@ -587,9 +593,11 @@ export function StockPriceChart({
         const from = project(measurement.from), to = project(measurement.to);
         if (!from || !to || to.x < padding.left || to.x > width - padding.right || seenMeasurements.has(key)) return [];
         seenMeasurements.add(key);
-        const x = Math.max(padding.left + 110, to.x - 18 - measurementSlot++ * 20);
+        const x = Math.max(padding.left + 16, to.x - 18 - measurementSlot++ * 32);
         const captionAtMark = measurement.labelAtMark && labels.some((mark) => mark.circle
-          && disclosureDateKey(mark.date) === disclosureDateKey(measurement.to.date) && mark.price === measurement.to.price);
+          && disclosureDateKey(mark.date) === disclosureDateKey(measurement.to.date) && mark.price === measurement.to.price)
+          || measurement.caption && labels.some(mark => mark.circle && mark.price === measurement.from.price
+            && disclosureDateKey(mark.date) === disclosureDateKey(measurement.from.date) && mark.label.split("\n").includes(measurement.caption!));
         if (!captionAtMark) addLabel({ ...measurement.to, label: measurement.label, color: measurement.color }, false, { x: x - 7, y: (from.y + to.y) / 2 });
         return [{ ...measurement, from: { ...from, price: measurement.from.price }, to: { ...to, price: measurement.to.price }, x }];
       });
@@ -1312,6 +1320,7 @@ export function StockPriceChart({
                   <path className="measurement-guide" d={`M${measurement.from.x},${measurement.from.y} H${measurement.x} M${measurement.to.x},${measurement.to.y} H${measurement.x}`} />
                   <path className="measurement-bracket" d={(() => {
                     const top = Math.min(measurement.from.y, measurement.to.y), bottom = Math.max(measurement.from.y, measurement.to.y);
+                    if (measurement.caption) return `M${measurement.x},${top} V${bottom} M${measurement.x - 4},${top} h8 M${measurement.x - 4},${bottom} h8`;
                     const head = Math.min(6, (bottom - top) / 3);
                     return `M${measurement.x},${top} V${bottom} M${measurement.x - head / 1.5},${top + head} L${measurement.x},${top} L${measurement.x + head / 1.5},${top + head} M${measurement.x - head / 1.5},${bottom - head} L${measurement.x},${bottom} L${measurement.x + head / 1.5},${bottom - head}`;
                   })()} />
