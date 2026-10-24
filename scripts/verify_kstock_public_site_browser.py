@@ -1257,6 +1257,41 @@ def verify_search_driven_displays(page: Any, base_url: str, code: str, evidence_
     return results
 
 
+def verify_search_availability(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    from playwright.sync_api import expect
+    index = _load_object(data_root / "chart-analysis.json")
+    dated = {code: row["windows"]["120"].get("asOf") for code, row in index["rows"].items()
+             if row.get("detail") and row.get("windows", {}).get("120", {}).get("status") != "invalid"
+             and row.get("windows", {}).get("120", {}).get("asOf")}
+    newest = max(dated.values())
+    fresh = next(code for code, date in dated.items() if date == newest)
+    older = [code for code, date in dated.items() if date < newest]
+    checks = []
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 920 if width > 900 else 844})
+        if older:
+            page.goto(base_url.rstrip("/") + "/?q=" + older[0], wait_until="domcontentloaded")
+            expect(page.locator('.pattern-progress:visible').first).to_have_attribute("data-ready", "true")
+            expect(page.locator(f'a[href^="/stocks/{older[0]}"]')).to_have_count(0)
+        page.goto(base_url.rstrip("/") + "/?q=" + fresh, wait_until="domcontentloaded")
+        expect(page.locator('.pattern-progress:visible').first).to_have_attribute("data-ready", "true")
+        visible_result = page.locator(f'a[href^="/stocks/{fresh}"]:visible').first if width > 900 else page.locator('.mobile-research-row:visible').filter(has_text=fresh).first
+        expect(visible_result).to_be_visible()
+        expect(page.locator('.pattern-progress:visible').first).not_to_contain_text("종목 자료 지연")
+        expect(page.locator('.pattern-date-help:visible').first).to_contain_text(newest[4:6] + "." + newest[6:8])
+        page.get_by_role("button", name="일봉 기준일과 자료 상태 자세히 보기", exact=True).click()
+        expect(page.locator('.public-info-tooltip')).to_contain_text("자료가 갱신되면 다시 포함")
+        page.keyboard.press("Escape")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"search-availability-{width}.png"))
+        checks.append({"width": width, "as_of": newest, "fresh_code": fresh, "older_code_checked": older[0] if older else None,
+                       "older_data_excluded": bool(older), "delay_banner_removed": True, "help_verified": True})
+    return checks
+
+
 def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
     """Real filter -> conditional column -> identical period/detail, with daily scores preserved."""
     from playwright.sync_api import expect
@@ -1565,6 +1600,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
         result["readability_changelog"] = verify_readability_changelog(page, base_url, evidence_dir)
         result["timeframes"] = verify_chart_timeframes(page, base_url, data_root, evidence_dir)
         result["period_pattern_search"] = verify_period_pattern_search(page, base_url, data_root, evidence_dir)
+        result["search_availability"] = verify_search_availability(page, base_url, data_root, evidence_dir)
     return result
 
 

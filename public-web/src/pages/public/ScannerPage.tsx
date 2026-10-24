@@ -820,6 +820,7 @@ export function ScannerPage() {
     [rows],
   );
   const patternScan = usePatternScan(rows, classicPattern, snapshotMeta?.scanned_at || "", () => { void snapshotQuery.refetch(); }, scoreBasis === "comparison");
+  const searchRows = useMemo(() => patternScan.ready && patternScan.searchAsOf ? rows.filter(row => patternScan.searchCodes.has(row.code)) : rows, [rows, patternScan.ready, patternScan.searchAsOf, patternScan.searchCodes]);
   const effectiveScores = useMemo(() => new Map(rows.map((row) => [row.code,
     effectivePublicScore(row, {
       scoreBasis,
@@ -968,7 +969,7 @@ export function ScannerPage() {
       || eventEvaluations.get(row.code)?.some((result) => result.insufficient);
   }).length, [historySearchActive, patternScan.ready, patternScan.publishedRows, rows, metricRules, comparisonRules, eventEvaluations]);
   const baseFilteredRows = useMemo(() => {
-    return [...rows]
+    return [...searchRows]
       .filter((row) => {
         if (!matchesScannerIndustries(row, groupKeys)) return false;
         if (patternName && primaryChartState(row) !== patternName) return false;
@@ -1037,7 +1038,7 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return tieBreak();
       });
-  }, [metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, searchRows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const periodUnavailable = periodPattern?.kind && patternScan.ready ? rows.filter(row => {
     const saved = patternScan.publishedRows.get(row.code)?.period_patterns?.[periodPattern.interval];
@@ -1084,7 +1085,7 @@ export function ScannerPage() {
     setCurrentPage(1);
   }, [paginationResetKey]);
 
-  const groupCounts = useMemo(() => scannerIndustryOptions(rows), [rows]);
+  const groupCounts = useMemo(() => scannerIndustryOptions(searchRows), [searchRows]);
   const populatedGroups = groupCounts.map((group) => group.value);
   const industryOptions = populatedGroups;
   const selectedTheme = TOPIC_QUICK_SEARCHES.find((topic) => normalizeSearchToken(query) === normalizeSearchToken(topic.query));

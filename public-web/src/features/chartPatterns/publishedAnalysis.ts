@@ -31,6 +31,19 @@ export type PublishedChartIndex = {
   schema_version: number; scanner_as_of: string | null; scanner_sha256: string;
   algorithm_version: string; logic_sha256: string; rows: Record<string, PublishedChartRow>;
 };
+
+/** Search availability only; never remove a symbol from the collection universe. */
+export function publishedSearchAvailability(rows: Iterable<PublishedChartRow>, expectedSession: string | null) {
+  const dated = [...rows].flatMap(row => {
+    const daily = row.windows[120], date = daily?.asOf ? candleDateKey(daily.asOf) : "";
+    return row.detail && daily?.status !== "invalid" && date && (!expectedSession || date <= expectedSession)
+      ? [{ code: row.code, date }] : [];
+  });
+  // Compare symbols within this publication. An entire batch awaiting its next
+  // refresh must not disappear simply because today's exchange has closed.
+  const asOf = dated.reduce((latest, row) => row.date > latest ? row.date : latest, "") || null;
+  return { asOf, codes: new Set(dated.filter(row => row.date === asOf).map(row => row.code)) };
+}
 export type PublishedChartDetail = {
   comparison?: ChartComparison;
   search_history?: SearchHistory;

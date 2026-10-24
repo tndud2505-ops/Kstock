@@ -29,6 +29,18 @@ test("detail choices contain only observed, recent matches under the current con
 });
 const { publishedIndexKey } = await compile("usePublishedChartIndex.ts");
 const digest = (value) => createHash("sha256").update(value).digest("hex");
+test("search omits missing or older symbol data and returns it after refresh without emptying an older batch", () => {
+  const row = (code, date, detail = {}) => ({ code, detail, windows: { 120: { asOf: date, status: "ok" } } });
+  const rows = [row("000001", "20261023"), row("000002", "20261019"), row("000003", null), row("000004", "20261023", null), row("000005", "20261026")];
+  const original = structuredClone(rows);
+  assert.deepEqual([...api.publishedSearchAvailability(rows, "20261023").codes], ["000001"]);
+  assert.deepEqual(rows, original);
+  // A later completed session does not hide the entire current publication.
+  assert.deepEqual([...api.publishedSearchAvailability(rows.slice(0, 4), "20261026").codes], ["000001"]);
+  const refreshed = [rows[0], row("000002", "20261023")];
+  assert.deepEqual([...api.publishedSearchAvailability(refreshed, "20261023").codes], ["000001", "000002"]);
+  assert.equal(api.publishedSearchAvailability([], "20261023").asOf, null);
+});
 test("period fallback verifies actual bars and warmup rather than trusting the index hash", async (t) => {
   const bar = { date: "20260924", open: 100, high: 120, low: 90, close: 110, volume: 10 };
   const chart = { code: "005930", candles: [bar], indicator_history: [{ ...bar, date: "20260923" }] };

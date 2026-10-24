@@ -1,10 +1,13 @@
 import { PageMeta } from "../../app/PageMeta";
+const availabilityImage = new URL("../../assets/changelog/2026-10-24-search-availability.png", import.meta.url).href;
+const patchImage = (image: string) => image.startsWith("/") || image.startsWith("http") ? image : `/changelog/${image}`;
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
     date: "2026-10-24",
     changes: [
+      { title: "자료가 오래된 종목은 검색에서 제외", image: availabilityImage, alt: "검색 결과 상단에 지연 종목 수 없이 일봉 10.23만 표시한 화면", description: "현재 공개자료의 최신 일봉이 없는 종목은 검색에서 제외하고, 자료가 갱신되면 다시 포함합니다. 상단에는 검색 기준일만 표시합니다." },
       { title: "주·월봉 패턴으로 종목 찾기", image: "2026-10-24-period-search.png", alt: "주봉 쌍바닥 돌파 조건으로 찾은 종목과 주봉 패턴 링크가 표시된 검색 결과", description: "검색 필터의 차트 모양에서 주·월봉과 패턴·상태를 선택합니다. 결과의 패턴을 누르면 같은 봉과 모양이 열리며, 차트 점수는 일봉 기준으로 유지됩니다." },
       { title: "일·주·월봉과 해당 봉의 패턴 보기", image: "2026-10-24-timeframes.png", alt: "월봉으로 전환한 NAVER 차트에 월봉 상승삼각형과 상태·분석 기준을 표시한 화면", description: "봉 간격을 바꾸면 가격·거래량·지표가 함께 바뀌며, 차트분석에서 해당 봉의 모양을 선택할 수 있습니다. 진행 중인 봉은 패턴 분석에서 제외하고 일봉 검색·점수·매매 기준은 유지합니다." },
       { title: "MACD·밴드 폭으로 종목 찾기", image: "2026-10-24-search.png", alt: "MACD 조건으로 검색하고 결과표에서 MACD 값을 확인하는 화면", description: "MACD·MACD 막대·밴드 폭으로 검색하고, 결과값을 정렬하거나 조건을 충족한 날짜의 차트로 이동할 수 있습니다. 반복 날짜와 소수점은 줄이고 설명은 물음표에 모았습니다." },
@@ -47,8 +50,8 @@ export function ChangelogPage() {
           {release.changes.map((change) => <details className="changelog-entry" key={change.image}>
             <summary>{change.title}</summary>
             <figure>
-              <a href={`/changelog/${change.image}`} target="_blank" rel="noreferrer" aria-label={`${change.title} 이미지 크게 보기`}>
-                <img src={`/changelog/${change.image}`} alt={change.alt} loading="lazy" decoding="async" />
+              <a href={patchImage(change.image)} target="_blank" rel="noreferrer" aria-label={`${change.title} 이미지 크게 보기`}>
+                <img src={patchImage(change.image)} alt={change.alt} loading="lazy" decoding="async" />
               </a>
               <figcaption>{change.description}</figcaption>
             </figure>
