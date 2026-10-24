@@ -123,6 +123,19 @@ under `tmp/ui-release-*` for recovery; inspect the live marker before retrying o
 rolling back to that exact prior deployment. An interrupted source-data swap
 leaves `source-data` in that run directory for recovery; do not delete it.
 
+When the scheduled public publisher uses an immutable public-source image, it
+builds the installed UI again on its next data run; pushing main and publishing
+Pages alone do not update that image. To retain an approved UI change across
+scheduled releases, also use the existing public-only source handoff for that
+reviewed commit and verify private services are preserved. Reuse its plan/apply
+receipts; do not trigger collection or create a second deployment pipeline.
+
+If the wrapper fails after sealing but before uploading, recover from the exact
+sealed artifact: correct the failed check's execution environment, run the
+existing sealed browser smoke, verify the live baseline and source identity,
+then call the existing deployer once under the release lock. Do not rerun the
+wrapper and rebuild a valid artifact merely to repeat an interrupted later step.
+
 Source data timestamps remain unchanged; allowing the same existing public data
 through this UI-only lane does not make it fresh or authorize trading. Public
 data/formula changes and private execution releases use their owning workflows.

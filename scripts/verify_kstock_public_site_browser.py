@@ -16,6 +16,8 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 NUMBER_PATTERN = re.compile(r"[-+]?\d+(?:\.\d+)?")
 
 
