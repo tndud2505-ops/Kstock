@@ -375,7 +375,16 @@ try {
         try {
             Invoke-WebRequest -Uri $assetUrl -OutFile $tempAssetPath -TimeoutSec 30 | Out-Null
             $actualBytes = (Get-Item -LiteralPath $tempAssetPath).Length
-            $actualSha256 = (Get-FileHash -LiteralPath $tempAssetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            # Use the runtime primitive: nested PowerShell hosts can inherit a
+            # module path where Get-FileHash cannot be resolved after upload.
+            $assetHasher = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $actualSha256 = [BitConverter]::ToString(
+                    $assetHasher.ComputeHash([System.IO.File]::ReadAllBytes($tempAssetPath))
+                ).Replace("-", "").ToLowerInvariant()
+            } finally {
+                $assetHasher.Dispose()
+            }
             if ($actualBytes -ne [long]$asset.bytes -or $actualSha256 -cne [string]$asset.sha256) {
                 throw "Deployed asset does not match sealed dist: $assetPath"
             }
