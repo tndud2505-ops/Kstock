@@ -136,13 +136,20 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         index = _load_object(index_path)
         scan = _load_object(data_root / "scan-snapshot.json")
         scan_rows = {row["code"]: row for row in scan["rows"]}
-        if index.get("search_history_payload"):
-            import base64
-            import gzip
-            histories = json.loads(gzip.decompress(base64.b64decode(index["search_history_payload"])))
+        from scripts.public_search_artifact import read_search_histories, write_search_histories
+        histories = read_search_histories(data_root, index)
+        if histories is not None:
             for code in rejected_codes:
                 histories.pop(code, None)
-            index["search_history_payload"] = base64.b64encode(gzip.compress(json.dumps(histories, separators=(",", ":")).encode(), mtime=0)).decode()
+            previous_history = index.get("search_history_artifact")
+            history_descriptor = write_search_histories(data_root, index, histories)
+            manifest["chart_analysis"]["search_history"] = history_descriptor
+            manifest["artifact_hashes"][history_descriptor["path"]] = history_descriptor
+            if previous_history and previous_history["path"] != history_descriptor["path"]:
+                # The reader already checked path, hash and containment above.
+                (data_root / previous_history["path"].removeprefix("data/")).unlink()
+                manifest["artifact_hashes"].pop(previous_history["path"], None)
+                removed_files.append(previous_history["path"])
         for code in rejected_codes:
             detail = index["rows"].get(code, {}).get("detail")
             if detail is not None:

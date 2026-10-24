@@ -3,29 +3,30 @@ import { PageMeta } from "../../app/PageMeta";
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
+    date: "2026-10-24",
+    changes: [
+      { title: "MACD·밴드 폭으로 종목 찾기", image: "2026-10-24-search.png", alt: "MACD 조건으로 검색하고 결과표에서 MACD 값을 확인하는 화면", description: "MACD·MACD 막대·밴드 폭으로 검색하고, 결과값을 정렬하거나 조건을 충족한 날짜의 차트로 이동할 수 있습니다. 반복 날짜와 소수점은 줄이고 설명은 물음표에 모았습니다." },
+      { title: "검색한 지표만 차트에 자동 표시", image: "2026-10-24-chart.png", alt: "MACD와 밴드 폭 검색 조건에 맞춰 두 보조지표가 열린 상세 차트", description: "검색 조건에 맞는 지표를 자동으로 열고, 조건을 지우면 자동 표시도 사라집니다. 직접 선택한 지표 설정은 유지됩니다." },
+      { title: "패치 내역을 이미지로 확인", image: "2026-10-24-changelog.png", alt: "패치 항목을 펼쳐 실제 화면과 짧은 설명을 확인하는 페이지", description: "한 줄 항목을 누르면 실제 화면과 설명이 열리고, 이미지를 누르면 크게 볼 수 있습니다." },
+    ],
+  },
+  {
     date: "2026-10-23",
     changes: [
-      "이평선 가격과 종가 대비 비율을 묶어 차트 표시 개선",
-      "검색에 선택한 지표의 실제 값·충족 날짜 표시와 값 정렬 추가",
-      "이전 형식의 RSI 검색 링크 호환 개선",
+      { title: "이평선 가격·종가 차이 함께 보기", image: "2026-10-23-ma-labels.png", alt: "20일선과 60일선 끝에 가격과 종가 대비 비율을 함께 표시한 차트", description: "선 끝의 가격과 비율을 함께 읽을 수 있도록 표시 위치를 정리했습니다." },
+      { title: "검색 지표값·충족일 확인과 정렬", image: "2026-10-23-search-values.png", alt: "RSI 조건으로 찾은 종목을 RSI 값이 낮은 순서로 정렬한 결과표", description: "검색한 지표 열에서 값과 충족일을 확인할 수 있으며, 이전 형식의 RSI 검색 링크도 다시 열 수 있습니다." },
     ],
   },
   {
     date: "2026-10-22",
-    changes: ["차트 상단에서 선택한 모든 지표를 켜고 끄며 RSI·MACD·밴드 폭을 각각 아래에 표시"],
+    changes: [{ title: "보조지표 개별 표시와 여러 창 보기", image: "2026-10-22-indicators.png", alt: "가격 차트 아래 RSI, MACD, BBW를 나란한 보조창으로 표시한 화면", description: "차트 위의 지표 이름을 눌러 표시를 바꾸고, RSI·MACD·밴드 폭을 각각의 보조창에서 확인합니다." }],
   },
   {
     date: "2026-10-21",
     changes: [
-      "보조 지표 오른쪽 수치가 마우스와 클릭한 날짜를 따라 표시",
-      "여러 산업군·세부 업종을 함께 선택해 검색",
-      "검색 산업군을 장기 화면과 통일하고 세부 업종은 펼쳐 보기",
-      "검색 조건 설명을 설정 옆 도움말로 간소화",
-      "RSI(14) 조건으로 종목 검색",
-      "상세 차트에 날짜별 RSI 수치 추가",
-      "RSI 조건 충족일로 차트 이동",
-      "차트 모양의 상태·기준 가격 표시",
-      "차트 모양의 점수 반영 여부 표시",
+      { title: "산업군·세부 업종 함께 선택", image: "2026-10-21-industries.png", alt: "장기 산업군 분류 아래 두 세부 업종을 동시에 선택한 검색 필터", description: "장기 화면과 같은 산업군 분류를 사용하고, 세부 업종은 필요한 그룹만 펼쳐 선택합니다." },
+      { title: "RSI 검색과 날짜별 값 확인", image: "2026-10-21-rsi.png", alt: "RSI 선과 오른쪽 축에 선택한 날짜의 RSI 42.72를 표시한 화면", description: "RSI(14)로 검색한 뒤 충족일의 차트로 이동하며, 오른쪽 값은 마우스나 클릭한 날짜를 따릅니다. 조건 설명은 설정 옆 도움말에서 확인합니다." },
+      { title: "차트 모양의 상태·가격·점수 확인", image: "2026-10-21-patterns.png", alt: "쌍바닥 후보의 돌파·실패 가격과 현재 점수 제외 이유를 표시한 차트", description: "후보·확인·종료 상태, 판단 기준 가격과 실제 점수 반영 여부를 함께 표시합니다." },
     ],
   },
 ];
@@ -35,16 +36,24 @@ export function ChangelogPage() {
     <article className="document-page changelog-page">
       <PageMeta title="패치 내역 | K Stock" description="K Stock에 추가되거나 개선된 기능을 날짜별로 확인하세요." />
       <h1>패치 내역</h1>
+      <p className="changelog-intro">항목을 누르면 화면과 설명을 볼 수 있습니다.</p>
       {releases.map((release) => (
         <section key={release.date} aria-labelledby={`release-${release.date}`}>
           <h2 id={`release-${release.date}`}>
             <time dateTime={release.date}>{release.date.replace(/-/g, ".")}</time>
           </h2>
-          <ul>
-            {release.changes.map((change) => <li key={change}>{change}</li>)}
-          </ul>
+          {release.changes.map((change) => <details className="changelog-entry" key={change.image}>
+            <summary>{change.title}</summary>
+            <figure>
+              <a href={`/changelog/${change.image}`} target="_blank" rel="noreferrer" aria-label={`${change.title} 이미지 크게 보기`}>
+                <img src={`/changelog/${change.image}`} alt={change.alt} loading="lazy" decoding="async" />
+              </a>
+              <figcaption>{change.description}</figcaption>
+            </figure>
+          </details>)}
         </section>
       ))}
+      <p className="changelog-footnote">이미지는 기능 설명용 당시 화면이며, 표시된 가격과 수치는 현재 값이 아닙니다.</p>
     </article>
   );
 }

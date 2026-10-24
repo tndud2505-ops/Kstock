@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.precompute_public_chart_analysis import project_chart_facts, comparison_session_date
+from scripts.public_search_artifact import read_search_histories
 
 
 def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
@@ -27,17 +28,18 @@ def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
     if index.get("score_effect") == "public_comparison_only":
         require(index.get("comparison_as_of") == comparison_session_date(index["scanner_as_of"]), "completed session mismatch")
     codes = {row["code"] for row in scan["rows"]}
-    histories = None
-    if index.get("search_history_payload"):
-        import gzip
-        import base64
-        histories = json.loads(gzip.decompress(base64.b64decode(index["search_history_payload"])))
+    histories = read_search_histories(data_root, index)
+    if histories is not None:
         require(set(histories).issubset(codes), "history membership mismatch")
     require(set(index["rows"]) == codes, "scanner membership mismatch")
     manifest_path = data_root / "manifest.json"
     if manifest_path.is_file():
         manifest = read(manifest_path)
         if manifest.get("chart_analysis") is not None:
+            if index.get("search_history_artifact"):
+                history_descriptor = index["search_history_artifact"]
+                require(manifest["chart_analysis"].get("search_history") == history_descriptor, "search history descriptors disagree")
+                require(manifest.get("artifact_hashes", {}).get(history_descriptor["path"]) == history_descriptor, "search history missing from manifest inventory")
             expected_details = [item["detail"] for item in index["rows"].values() if item.get("detail")]
             require(manifest["chart_analysis"].get("details") == expected_details, "immutable detail inventory mismatch")
     checked = unavailable = observations = 0

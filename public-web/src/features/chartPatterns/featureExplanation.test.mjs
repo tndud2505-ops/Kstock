@@ -9,11 +9,39 @@ const load = async path => {
 const { evidenceLifecycle } = await load("./evidenceLifecycle.ts");
 const { comparisonAnalysis, evidenceState } = await load("./comparisonPresentation.ts");
 const { patternEvidence, observedPatternOverlay } = await load("./patternOverlay.ts");
-const { rsiSearchColumn } = await load("../../../../ui-shared/components/rsiSearchHistory.ts");
+const { rsiSearchColumn, indicatorSearchColumns } = await load("../../../../ui-shared/components/rsiSearchHistory.ts");
+const { searchIndicatorField, indicatorValueLabel, defaultIndicatorSettings, withSearchIndicators, retainManualIndicatorChanges } = await load("../../../../ui-shared/components/chartIndicators.ts");
+test("search panes are temporary and do not leak when another indicator is manually changed", () => {
+  const manual = defaultIndicatorSettings();
+  const shown = withSearchIndicators(manual, ["macd", "macd_histogram", "bbw20"]);
+  assert.equal(shown.macd.added, true);
+  assert.equal(shown.bbw.added, true);
+  const edited = { ...shown, rsi: { ...shown.rsi, added: true, period: 10 } };
+  const saved = retainManualIndicatorChanges(manual, shown, edited);
+  assert.equal(saved.macd.added, false);
+  assert.equal(saved.bbw.added, false);
+  assert.equal(withSearchIndicators(saved).rsi.period, 10);
+  assert.equal(withSearchIndicators(saved).rsi.added, true);
+  assert.equal(withSearchIndicators(saved).macd.added, false);
+});
+test("search uses fixed parameters without replacing a manually saved period", () => {
+  const manual = defaultIndicatorSettings();
+  manual.rsi = { ...manual.rsi, added: true, period: 10 };
+  assert.equal(withSearchIndicators(manual, ["rsi14"]).rsi.period, 14);
+  assert.equal(withSearchIndicators(manual).rsi.period, 10);
+});
 const { evaluateHistory, numericRuleToken } = await load("./searchRuleHistory.ts");
 const { buildSearchChartEvidence } = await load("./searchChartEvidence.ts");
 const { DEFAULT_PATTERN_OPTIONS } = await load("./classicPatterns.ts");
-const { metricParameters, metricField } = await load("./searchConditionDefinitions.ts");
+const { metricParameters, metricField, numericResultValueLabel, metricChipLabel } = await load("./searchConditionDefinitions.ts");
+test("result labels are compact without hiding small nonzero values or changing criteria", () => {
+  assert.equal(numericResultValueLabel("macd", 16871.27), "16,871");
+  assert.equal(numericResultValueLabel("rsi14", 25.22), "25.2");
+  assert.equal(numericResultValueLabel("bbw20", 28.99), "29");
+  assert.equal(numericResultValueLabel("macd", -0.0041), "-0.0041");
+  assert.equal(metricChipLabel({ field: "macd", operator: ">", value: 0, version: 2 }), "MACD 0원 초과");
+  assert.match(metricChipLabel({ field: "rsi14", operator: "<", value: 25.22, recentDays: 20, requireCurrent: true }), /25.22.*최근 20거래일.*현재도 충족/);
+});
 const { evaluateEventHistory, parseEventRule, eventRuleToken } = await load("./searchEvents.ts");
 const w = {
   id: "w", kind: "double_bottom", label: "쌍바닥 W", bucket: "pattern", direction: 1,
@@ -66,6 +94,43 @@ test("wrong first break and pre-recognition crossing are not labelled pattern co
   assert.match(expired.find(row => row.label === "만료 기준").value, /인식일·돌파일 중 늦은 날부터 20거래일/);
 });
 const chartFor = closes => ({ candles: closes.map((close, i) => ({ date: `202609${String(i + 1).padStart(2, "0")}`, close })) });
+test("MACD and BBW export preserve warmup, price units, retained seed and cutoff", () => {
+  const candles = Array.from({length:50}, (_,i) => ({date: new Date(Date.UTC(2026,7,1+i)).toISOString().slice(0,10).replaceAll('-',''),close:100+i}));
+  const dates = candles.map(b=>b.date), columns = indicatorSearchColumns({candles},dates,dates.at(-1));
+  assert.equal(columns.macd[24],null); assert.equal(columns.macd[25],7);
+  assert.equal(columns.macd_histogram[32],null); assert.equal(columns.macd_histogram[33],0);
+  assert.equal(columns.bbw20[18],null);
+  assert.ok(Math.abs(columns.bbw20[19] - 4*Math.sqrt(399/12)/109.5*100) < .005);
+  assert.deepEqual(indicatorSearchColumns({indicator_history:candles.slice(0,40),candles:candles.slice(40)},dates.slice(40),dates.at(-1)).macd,columns.macd.slice(40));
+  const limited = indicatorSearchColumns({candles},dates,dates.at(-2));
+  for(const column of Object.values(limited)) assert.equal(column.at(-1),null);
+  const gap = candles.map((bar,i)=>i===35?{...bar,close:null}:bar);
+  assert.ok(indicatorSearchColumns({candles:gap},dates,dates.at(-1)).macd.slice(35).every(v=>v===null));
+});
+test("MACD signed values and BBW dated search reject missing columns and retain selected date", () => {
+  const chart=chartFor([100,101,99]), dates=chart.candles.map(b=>b.date);
+  for(const [field,values,operator,threshold] of [["macd",[-2,3,4],"<",0],["macd_histogram",[-2,3,-1],">",0],["bbw20",[8,12,9],"<=",10]]) {
+    const history={dates,columns:{[field]:values}},rule={field,operator,value:threshold,recentDays:3,version:2};
+    assert.equal(metricField(metricParameters(field)),field);
+    assert.equal(evaluateHistory(history,rule).included,true);
+    assert.equal(evaluateHistory({dates,columns:{}},rule).included,false);
+    const params=new URLSearchParams({rule:numericRuleToken(rule)});
+    const item=buildSearchChartEvidence(chart,{source:{}},{status:"ok",asOf:dates.at(-1),matches:[]},DEFAULT_PATTERN_OPTIONS,params,{history,selectedDates:{[`metric:${numericRuleToken(rule)}`]:dates[0]}}).items[0];
+    assert.ok(item.selectedDate); assert.equal(item.overlay.paths.length,0); assert.equal(item.overlay.marks.length,0);
+  }
+  const history={dates,columns:{macd_histogram:[-2,3,4]}};
+  const event={kind:"numeric",field:"macd_histogram",operator:">",value:0,transition:"enter",window:3};
+  assert.equal(parseEventRule(eventRuleToken(event)).field,"macd_histogram");
+  assert.deepEqual(evaluateEventHistory(history,event).matches.map(m=>m.date),[dates[1]]);
+});
+test("small nonzero MACD values keep their sign and token metadata is not a field", () => {
+  const candles=Array.from({length:40},(_,i)=>({date:String(20260101+i),close:100+i*.0001}));
+  const values=indicatorSearchColumns({candles},candles.map(b=>b.date),candles.at(-1).date);
+  assert.ok(values.macd.at(-1)>0 && values.macd.at(-1)<.005);
+  assert.notEqual(indicatorValueLabel(values.macd.at(-1)),"0");
+  assert.equal(searchIndicatorField("gap20:>:0:quick:macd"),undefined);
+  assert.equal(searchIndicatorField("event:3:numeric:20:macd_histogram:>:0::enter"),"macd_histogram");
+});
 test("exported RSI uses chart Wilder seed and completed-day/null semantics", () => {
   const closes = [44.34,44.09,44.15,43.61,44.33,44.83,45.10,45.42,45.84,46.08,45.89,46.03,45.61,46.28,46.28,46.00];
   const chart = chartFor(closes), dates = chart.candles.map(b => b.date);

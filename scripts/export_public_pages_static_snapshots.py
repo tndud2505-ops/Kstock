@@ -820,6 +820,8 @@ def export_bundle(
             )
         }
         artifact_hashes["data/chart-analysis.json"] = chart_analysis["descriptor"]
+        if chart_analysis.get("search_history"):
+            artifact_hashes[chart_analysis["search_history"]["path"]] = chart_analysis["search_history"]
         manifest = {
             "schema_version": 2,
             "score_model_version": SCORE_MODEL_VERSION,

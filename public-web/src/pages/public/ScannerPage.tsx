@@ -8,7 +8,7 @@ import { scannerIndustryLabel, scannerIndustryOptions, matchesScannerIndustries 
 import { mergeRecommendationRules, recommendationKeys, removeRuleSource, ruleSources, withSources, MANUAL_SOURCE, type ConditionSources } from "../../features/chartPatterns/recommendationSelection";
 import { evaluateEventHistory, eventRuleToken, eventRuleLabel, eventCurrentLabel, eventValueLabel, parseEventRule, type SearchEventRule } from "../../features/chartPatterns/searchEvents";
 import { evaluateHistory, satisfies, numericRuleToken, lineRuleToken, tokenTiming, type NumericSearchRule, type LineSearchRule } from "../../features/chartPatterns/searchRuleHistory";
-import { type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
+import { type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericFieldShortLabel, numericResultValueLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -360,12 +360,12 @@ function parseRouteRule(value: string, draft = false): NumericRule | null {
   const origin = CONDITION_ORIGINS.has(originValue as ConditionOrigin) ? originValue as ConditionOrigin : fallbackOrigin;
   if (!draft && operator === "between" && (!Number.isFinite(tokenTiming(value.split(":"), true).upper) || numeric > tokenTiming(value.split(":"), true).upper!)) return null;
   // RSI has always lived in the dated history, including older short links.
-  return { ...tokenTiming(value.split(":"), true), ...(field === "rsi14" ? { version: 2 as const } : {}), ...(fallbackOrigin === "score" ? { recentDays: undefined, requireCurrent: false } : {}), field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
+  return { ...tokenTiming(value.split(":"), true), ...(["rsi14", "macd", "macd_histogram", "bbw20"].includes(field) ? { version: 2 as const } : {}), ...(fallbackOrigin === "score" ? { recentDays: undefined, requireCurrent: false } : {}), field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
 }
 
 const metricSortKey = (rule: NumericRule): SortKey => `metric:${numericRuleToken(rule)}`;
 const isScoreRule = (rule: NumericRule) => SCORE_FIELD_OPTIONS.some((option) => option.value === rule.field);
-const metricColumnLabel = (rule: NumericRule) => `${numericFieldLabel(rule.field)}${rule.recentDays ? ` · 최근 ${rule.recentDays}일` : ""}`;
+const metricColumnLabel = (rule: NumericRule) => `${numericFieldShortLabel(rule.field)}${["macd", "macd_histogram", "bbw20"].includes(rule.field) ? ` (${NUMERIC_FIELD_CONFIG[rule.field].unit})` : ""}${rule.recentDays ? ` · 최근 ${rule.recentDays}일` : ""}`;
 
 function parseComparisonRule(value: string): ComparisonRule | null {
   const [leftValue, operatorValue, rightValue, withinDaysValue, originValue, sourceKeyValue] = value.split(":");
@@ -843,6 +843,15 @@ export function ScannerPage() {
   const resultMetricLabel = (rule: NumericRule) => resultMetricRules.filter(other => other.field === rule.field).length > 1
     ? metricChipLabel(rule).replace(/^기존 조건 · /, "").replace(/ · 최신 (일봉|자료) 기준$/, "") : metricColumnLabel(rule);
   const activeResultMetric = resultMetricRules.find(rule => metricSortKey(rule) === sortBy);
+  const metricHelp = (rule: NumericRule) => {
+    const meaning = ({
+      macd: "12일 EMA에서 26일 EMA를 뺀 가격 차이(원)입니다. 0보다 크면 단기 평균이 위에 있습니다. 수익률은 아닙니다.",
+      macd_histogram: "MACD에서 9일 신호선을 뺀 값(원)입니다. 양수이면 MACD가 신호선 위에 있습니다. 검색은 12·26·9 기준입니다.",
+      rsi14: "14일간 상승·하락 폭으로 계산한 0~100 값입니다. 30·70은 참고 구간이며 매수·매도 신호는 아닙니다.",
+      bbw20: "20일·2배 볼린저 밴드의 폭을 중심선으로 나눈 비율(%)입니다. 작을수록 폭이 좁으며 상승 방향을 뜻하지는 않습니다.",
+    } as Partial<Record<NumericField, string>>)[rule.field] ?? NUMERIC_FIELD_CONFIG[rule.field].detail;
+    return <><p>{meaning}</p><p>{rule.recentDays ? "충족일의 값이며 현재와 다를 수 있습니다." : "최신 일봉 기준입니다."}</p><small>표시만 반올림하며 검색·정렬은 원래 값으로 계산합니다.</small></>;
+  };
   const metricReadingsByCode = useMemo(() => {
     const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
     return new Map(rows.map(row => [row.code, new Map(metricRules.map(rule => {
@@ -854,6 +863,10 @@ export function ScannerPage() {
       }];
     }))]));
   }, [rows, metricRules, patternScan.publishedRows, rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, displayTotalScoreByCode, qualityScoreByCode]);
+  const latestMetricDate = useMemo(() => [...patternScan.publishedRows.values()].reduce((latest, row) => {
+    const day = row.search_history?.dates.at(-1) ?? "";
+    return day > latest ? day : latest;
+  }, ""), [patternScan.publishedRows]);
   const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_penalty", ...resultMetricRules.map(metricSortKey)] as SortKey[], [includeUserScore, resultMetricRules]);
 
   useEffect(() => {
@@ -1501,7 +1514,7 @@ export function ScannerPage() {
             if (resultMetricRules.length) return <span className="scanner-metric-summary">
               {resultMetricRules.map(rule => {
                 const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
-                return <span key={numericRuleToken(rule)}>{resultMetricLabel(rule)} {activeResultMetric === rule ? null : <strong>{reading?.value == null ? "자료 부족" : numericRuleValueLabel(rule.field, reading.value)}</strong>}{reading?.date ? <small> · {rule.recentDays ? "충족 " : ""}{displayPatternDate(reading.date)}</small> : null}</span>;
+                return <span key={numericRuleToken(rule)}><PublicInfoHint label={resultMetricLabel(rule)} detail={metricHelp(rule)}><button type="button" className="scanner-metric-help" data-public-info-trigger="true" aria-label={`${resultMetricLabel(rule)} 도움말`}>{resultMetricLabel(rule)} ⓘ</button></PublicInfoHint> {activeResultMetric === rule ? null : <strong>{reading?.value == null ? "자료 부족" : numericResultValueLabel(rule.field, reading.value)}</strong>}{reading?.date && (rule.recentDays || reading.date !== latestMetricDate) ? <small> · {rule.recentDays ? "충족 " : "자료 "}{displayPatternDate(reading.date)}</small> : null}</span>;
               })}
             </span>;
             const sortMetric = sortBy === "rs_score" ? rsDisplayScoreByCode.get(row.code)
@@ -1530,7 +1543,7 @@ export function ScannerPage() {
           renderMobilePrimaryMetric={(row) => {
             if (activeResultMetric) {
               const value = metricReadingsByCode.get(row.code)?.get(numericRuleToken(activeResultMetric))?.value;
-              return value == null ? "자료 부족" : numericRuleValueLabel(activeResultMetric.field, value);
+              return value == null ? "자료 부족" : numericResultValueLabel(activeResultMetric.field, value);
             }
             return userScore.customActive
               ? (formatNumber(derivedScoreByCode.get(row.code), 1) || "미산출")
@@ -1613,14 +1626,15 @@ export function ScannerPage() {
               header: renderSortHeader(metricSortKey(rule), resultMetricLabel(rule)),
               dataLabel: resultMetricLabel(rule),
               alignment: "numeric" as const,
-              help: `${metricChipLabel(rule)}. ${rule.recentDays ? "최근 기간 중 가장 나중에 충족한 날의 값으로 정렬합니다. 현재 값과 다를 수 있습니다." : "검색 기준일의 실제 값입니다."}`,
-              initialWidth: 170,
-              minWidth: 140,
+              help: metricHelp(rule),
+              showHelpIndicator: true,
+              initialWidth: 140,
+              minWidth: 110,
               renderCell: (row: PublicSignalRow) => {
                 const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
                 return <div className="cell-stack scanner-metric-value">
-                  <strong>{reading?.value == null ? "자료 부족" : numericRuleValueLabel(rule.field, reading.value)}</strong>
-                  {reading?.date ? <span className="cell-subtle">{rule.recentDays ? "충족 " : ""}{displayPatternDate(reading.date)}</span> : null}
+                  <strong>{reading?.value == null ? "자료 부족" : numericResultValueLabel(rule.field, reading.value)}</strong>
+                  {reading?.date && (rule.recentDays || reading.date !== latestMetricDate) ? <span className="cell-subtle">{rule.recentDays ? "충족 " : "자료 "}{displayPatternDate(reading.date)}</span> : null}
                 </div>;
               },
             })),

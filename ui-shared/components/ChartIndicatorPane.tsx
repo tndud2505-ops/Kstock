@@ -1,5 +1,4 @@
-import { INDICATOR_NAMES, indicatorPath, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
-import { formatNumber } from "../utils/formatters";
+import { INDICATOR_NAMES, indicatorPath, indicatorValueLabel, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
 import { useEffect, useRef, useState } from "react";
 
 export type IndicatorPoint = { date: string; x: number; values: IndicatorValues | undefined };
@@ -10,7 +9,8 @@ function readPaneRatio(): number | null {
     return typeof value === "number" && Number.isFinite(value) && value > 0 && value < 1 ? value : null;
   } catch { return null; }
 }
-export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings, cursorDate, onSelect, plotWidth, plotLeft, plotRight, paneCount = 1 }: {
+export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings, cursorDate, onSelect, plotWidth, plotLeft, plotRight, paneCount = 1, readoutField }: {
+  readoutField?: "histogram";
   kinds: OscillatorKind[]; kind: OscillatorKind; onKindChange: (kind: OscillatorKind) => void;
   points: IndicatorPoint[]; settings: IndicatorSettings; cursorDate: string | null; onSelect: (date: string) => void;
   plotWidth: number; plotLeft: number; plotRight: number; paneCount?: number;
@@ -71,9 +71,10 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const y = (value: number) => 15 + (max - value) / span * Math.max(1, plotBottom - 15);
   const cursor = points.find((point) => point.date === cursorDate);
   const focus = cursor ?? points[points.length - 1];
-  const text = (value: number | null | undefined) => value == null ? "—" : formatNumber(value, 2);
-  const axisText = (value: number) => `${formatNumber(value, Math.abs(value) >= 1000 || Number.isInteger(value) ? 0 : 2)}${kind === "bbw" ? "%" : ""}`;
-  const focusValue = focus?.values?.[kind];
+  const text = (value: number | null | undefined) => value == null ? "—" : indicatorValueLabel(value);
+  const axisText = (value: number) => `${indicatorValueLabel(value)}${kind === "bbw" ? "%" : ""}`;
+  const focusValue = focus?.values?.[readoutField ?? kind];
+  const readoutName = readoutField === "histogram" ? "MACD 막대" : INDICATOR_NAMES[kind];
   const focusY = focusValue == null || !Number.isFinite(focusValue) ? null : y(focusValue);
   const axisX = x(plotWidth - plotRight);
   const ticks = [...new Set(kind === "rsi" ? [100, 70, 50, 30, 0] : kind === "bbw" ? [max, max / 2, 0] : [max, 0, min])];
@@ -109,7 +110,7 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
         if (next !== null) { event.preventDefault(); event.stopPropagation(); changeHeight(next, true); }
       }} />
     <div className="chart-indicator-pane-head" onPointerDown={(event) => event.stopPropagation()}>
-      {kinds.length === 1 ? <span>{INDICATOR_NAMES[kind]}</span> : <select aria-label="보조 지표 선택" value={kind} onChange={(event) => onKindChange(event.target.value as OscillatorKind)}>
+      {kinds.length === 1 ? <span>{readoutName}</span> : <select aria-label="보조 지표 선택" value={kind} onChange={(event) => onKindChange(event.target.value as OscillatorKind)}>
         {kinds.map((key) => <option key={key} value={key}>{INDICATOR_NAMES[key]}</option>)}
       </select>}
     </div>
@@ -131,7 +132,7 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
       <path className="chart-indicator-line" stroke={config.color} d={path(kind)} />
       {kind === "macd" ? <path className="chart-indicator-line is-signal" stroke="#c07716" d={path("signal")} /> : null}
       {focusY !== null && focusValue != null ? <g className="chart-indicator-current" pointerEvents="none">
-        <title>{`${focus.date} · ${INDICATOR_NAMES[kind]} ${text(focusValue)}${kind === "bbw" ? "%" : ""}`}</title>
+        <title>{`${focus.date} · ${readoutName} ${text(focusValue)}${kind === "bbw" ? "%" : ""}`}</title>
         <line className="chart-indicator-current-guide" stroke={config.color} x1={x(plotLeft)} x2={axisX} y1={focusY} y2={focusY} />
         <circle cx={x(focus.x)} cy={focusY} r="2.5" fill={config.color} />
         <rect x={axisX + 3} y={focusY - 10} width={Math.max(1, width - axisX - 6)} height="20" rx="2" />

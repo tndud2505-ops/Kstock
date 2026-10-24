@@ -30,8 +30,29 @@ Choose placement by the decision:
 
 Reuse existing rows and help interactions. Don't add another summary card or
 repeat a whole explanation in the search, legend and sidebar simultaneously.
+Keep the default screen uncluttered: search-selected metrics add their result
+columns and relevant chart panes/overlays temporarily. Removing the search removes
+those automatic additions. Keep explicitly edited indicator preferences separate;
+changing another control must not save all search-added indicators as manual choices.
+Multiple search indicators remain visible when focusing one result's date.
 Help should explain what the number means, its unit/date and relevant limitation;
 keep source plumbing out of the product.
+
+Keep result labels short. Put fixed periods, meaning and units in the existing
+header help; use a unit in the column label where needed instead of repeating it
+in every numeric cell. Latest values share the page's data date; repeat a row date
+only for historical matches or older observations. Round for scanning without
+changing raw filtering/sorting or hiding the sign of a small nonzero value.
+
+For every new user-visible feature, concise contextual help, actual screenshot
+patch notes and desktop/mobile verification are required by the user's standing
+instruction. Apply them within the existing feature/browser flow, not a new gate.
+For public patch notes, group related released changes under one concise Korean
+summary that expands to one actual screenshot and a short explanation. Preserve
+release dates and original meaning, label historical imagery as illustrative,
+and let users open the image at full size. Don't present unshipped previews as
+released. Reuse the site's browser verifier for disclosure keyboard/touch access,
+image loading, help, dates and numeric readability at desktop/mobile widths.
 
 ## Preserve meaning
 
@@ -47,6 +68,17 @@ For public RSI use the shared chart calculator and `rsiSearchColumn`; preserve
 warmup/null and completed-session semantics. RSI is a dimensionless 0–100
 indicator, not a comparison score. Missing export columns must not become zero.
 Search values use the published prefix; chart settings do not change search.
+
+MACD (12/26/9) and BBW (20/2) search columns use `indicatorSearchColumns`
+from the same calculator. Preserve numeric precision for threshold and zero-cross
+comparisons; round only display text and keep a small nonzero value visibly nonzero.
+`requestedIndicator` opens the matching pane at the selected date using the fixed
+search settings. MACD histogram is MACD minus signal, not the MACD line value.
+
+When the user requests one feature at a time with feedback, finish the selected
+feature with desktop/mobile captures and receive that feedback before starting
+the next. Honor an agreed pre-publication preview instead of publishing it through
+the automatic completed-UI lane; record the current target in the daily history.
 
 Presentation/search work does not authorize recommendation weights or live
 order/risk changes. Classify publication correctly: additive search-history

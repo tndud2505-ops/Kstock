@@ -232,7 +232,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const [field, operator, threshold] = raw.split(":");
     const definition = NUMERIC_FIELD_CONFIG[field as NumericField];
     if (!definition || !(operator in operators) || !Number.isFinite(Number(threshold))) { deferred.push(raw); items.push({ id: `metric:${raw}`, label: `${field} ${threshold} ${operators[operator] || operator}`, explanation: "조건 자료 확인 필요", presentation: "자료 확인", overlay: null }); continue; }
-    const rule: NumericSearchRule = { ...tokenTiming(raw.split(":"), true), ...(field === "rsi14" ? { version: 2 as const } : {}), field: field as NumericField, operator: operator as RuleOperator, value: Number(threshold) };
+    const rule: NumericSearchRule = { ...tokenTiming(raw.split(":"), true), ...(["rsi14", "macd", "macd_histogram", "bbw20"].includes(field) ? { version: 2 as const } : {}), field: field as NumericField, operator: operator as RuleOperator, value: Number(threshold) };
     if (!context.resolvedDate && definition.unit !== "점" && (rule.version === 2 || rule.recentDays)) { addDated(raw, rule); continue; }
     const label = metricChipLabel(rule);
     const hasScannerValue = Object.prototype.hasOwnProperty.call(context.scannerValues || {}, field);

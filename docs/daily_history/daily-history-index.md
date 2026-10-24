@@ -1,6 +1,8 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-21
+Last updated: 2026-10-24
+
+- [2026-10-24 — 구간 측정 비교·MACD/BBW 검색 검토본](2026-10-24.md): Aside 비교와 운영 검색 차이 기록, 첫 기능의 날짜별 검색→상세 연결·PC/모바일 검증 완료. 검색 숫자·날짜·도움말 간소화와 이미지로 펼쳐 보는 패치 내역 추가. 10월23일 자료의 배포 전 검토본.
 
 - [2026-10-21 — chart lifecycle explanations and RSI search](2026-10-21.md): Common state/score explanations, dated RSI search and chart readouts, contextual help and reusable feature-delivery checks.
 
@@ -756,3 +758,4 @@ Use this index before reading individual daily files.
 - `docs/daily_history/2026-08-19.md`
 - `docs/daily_history/2026-08-21.md`
 - `docs/daily_history/2026-08-24.md`
+

@@ -83,7 +83,7 @@ async function fetchBytes(path: string, signal?: AbortSignal, max = 64 * 1024 * 
   if (signal?.aborted) controller.abort();
   const timer = setTimeout(abort, 15000);
   try {
-    const immutable = /^\/data\/chart-analysis\/\d{6}-[a-f0-9]{64}\.json$/.test(path);
+    const immutable = /^\/data\/chart-analysis\/(\d{6}|search-history)-[a-f0-9]{64}\.json$/.test(path);
     const response = await fetch(path, { signal: controller.signal, cache: immutable ? "default" : "no-cache", headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error("사전 분석 자료를 불러오지 못했습니다");
     if (Number(response.headers.get("content-length") || 0) > max) throw new Error("분석 자료 크기 오류");
@@ -123,6 +123,18 @@ export async function fetchPublishedIndex(release: PublishedAnalysisRelease, sig
   if (bytes.byteLength !== release.descriptor.bytes || await sha256(bytes) !== release.descriptor.sha256)
     throw new Error("분석 요약 무결성 불일치 · 배포 자료를 다시 확인하세요");
   const payload = parseBytes(bytes);
+  if (object(payload) && payload.search_history_artifact !== undefined) {
+    const artifact = payload.search_history_artifact;
+    if (!object(artifact) || !/^data\/chart-analysis\/search-history-[a-f0-9]{64}\.json$/.test(String(artifact.path))
+        || !digestPattern.test(String(artifact.sha256)) || !Number.isInteger(artifact.bytes) || Number(artifact.bytes) <= 0)
+      throw new Error("검색 이력 자료 경로 오류");
+    const historyBytes = await fetchBytes(`/${artifact.path}`, signal);
+    if (historyBytes.byteLength !== artifact.bytes || await sha256(historyBytes) !== artifact.sha256)
+      throw new Error("검색 이력 자료 무결성 불일치");
+    const historyPayload = parseBytes(historyBytes);
+    if (!object(historyPayload) || typeof historyPayload.search_history_payload !== "string") throw new Error("검색 이력 자료 형식 오류");
+    payload.search_history_payload = historyPayload.search_history_payload;
+  }
   const index = parsePublishedIndex(payload);
   if (index.scanner_sha256 !== release.scannerSha256) throw new Error("검색 자료와 분석 자료의 세대가 다릅니다");
   if (object(payload) && typeof payload.search_history_payload === "string") {

@@ -21,6 +21,7 @@ export type ScannerTableLabels = {
 type ScannerHeaderKey = "code" | "name" | "state" | "total" | "pattern";
 
 type TrailingColumn<T extends SignalRowLike> = {
+  showHelpIndicator?: boolean;
   key?: string;
   header: ReactNode;
   dataLabel: string;
@@ -150,6 +151,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
     content,
     className,
     style,
+    showHelpIndicator,
   }: {
     key: string;
     label: string;
@@ -157,6 +159,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
     content: ReactNode;
     className?: string;
     style?: CSSProperties;
+    showHelpIndicator?: boolean;
   }) => {
     if (!enableColumnResize) return <th className={className} style={style}>{content}</th>;
     const spec = columnSpecs.find((item) => item.key === key);
@@ -166,6 +169,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
         columnKey={key}
         label={label}
         help={help ?? `${label} 열에 표시되는 값입니다.`}
+        showHelpIndicator={showHelpIndicator}
         width={resizable.widthFor(key)}
         minWidth={spec?.minWidth}
         maxWidth={spec?.maxWidth}
@@ -264,6 +268,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
               key: `trailing:${column.key ?? column.dataLabel}`,
               label: column.dataLabel,
               help: column.help,
+              showHelpIndicator: column.showHelpIndicator,
               content: column.header,
               style: column.headerStyle,
               className: column.alignment ? `is-${column.alignment}` : undefined,

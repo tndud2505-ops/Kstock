@@ -2,6 +2,18 @@ import type { PublicStockCandle } from "../types/publicStocks";
 
 export type IndicatorKind = "volume" | "bb" | "rsi" | "macd" | "bbw";
 export type OscillatorKind = Exclude<IndicatorKind, "bb" | "volume">;
+export const SEARCH_INDICATORS = { rsi14: "rsi", macd: "macd", macd_histogram: "macd", bbw20: "bbw" } as const;
+export type SearchIndicatorField = keyof typeof SEARCH_INDICATORS;
+export type SearchIndicatorRequest = { fields: SearchIndicatorField[]; focus: SearchIndicatorField; date?: string };
+export function indicatorValueLabel(value: number) {
+  return value.toLocaleString("ko-KR", Math.abs(value) > 0 && Math.abs(value) < .005
+    ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 });
+}
+export function searchIndicatorField(token: string): SearchIndicatorField | undefined {
+  const parts = token.replace(/^(metric|event):/, "").split(":");
+  const field = parts[0] === "3" && parts[1] === "numeric" ? parts[3] : parts[0];
+  return Object.prototype.hasOwnProperty.call(SEARCH_INDICATORS, field) ? field as SearchIndicatorField : undefined;
+}
 export type IndicatorConfig = { added: boolean; visible: boolean; period: number; deviation: number; fast: number; slow: number; signal: number; color: string };
 export type IndicatorSettings = Record<Exclude<IndicatorKind, "volume">, IndicatorConfig> & { volume: Pick<IndicatorConfig, "added" | "visible"> };
 export type IndicatorValues = { upper: number | null; middle: number | null; lower: number | null; bbw: number | null; rsi: number | null; macd: number | null; signal: number | null; histogram: number | null };
@@ -17,6 +29,23 @@ export function rsiReading(value: number | null | undefined) {
 export function defaultIndicatorSettings(): IndicatorSettings {
   const base = { added: false, visible: true, period: 20, deviation: 2, fast: 12, slow: 26, signal: 9 };
   return { volume: { added: true, visible: true }, bb: { ...base, color: "#6476ba" }, rsi: { ...base, period: 14, color: "#7c4bd1" }, macd: { ...base, color: "#286fd9" }, bbw: { ...base, color: "#16825f" } };
+}
+/** Search adds a temporary view; it must never become a saved preference. */
+export function withSearchIndicators(manual: IndicatorSettings, fields: SearchIndicatorField[] = []): IndicatorSettings {
+  const next = { ...manual }, defaults = defaultIndicatorSettings();
+  for (const field of fields) {
+    const kind = SEARCH_INDICATORS[field];
+    next[kind] = { ...defaults[kind], color: manual[kind].color, added: true, visible: true };
+  }
+  return next;
+}
+/** A control sends the whole displayed config. Save only what the user edited. */
+export function retainManualIndicatorChanges(manual: IndicatorSettings, displayed: IndicatorSettings, edited: IndicatorSettings): IndicatorSettings {
+  const next = { ...manual };
+  for (const kind of INDICATOR_KINDS) {
+    if (JSON.stringify(displayed[kind]) !== JSON.stringify(edited[kind])) Object.assign(next, { [kind]: edited[kind] });
+  }
+  return next;
 }
 export function validIndicatorConfig(value: IndicatorConfig) {
   return Number.isInteger(value.period) && value.period >= 2 && value.period <= 200

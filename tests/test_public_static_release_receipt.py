@@ -126,6 +126,7 @@ def _add_chart_analysis(root: Path) -> dict:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["chart_analysis"] = analysis
     manifest["artifact_hashes"] = {"data/chart-analysis.json": analysis["descriptor"]}
+    manifest["artifact_hashes"][analysis["search_history"]["path"]] = analysis["search_history"]
     _write_json(manifest_path, manifest)
     return analysis
 

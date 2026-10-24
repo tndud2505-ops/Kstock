@@ -250,6 +250,11 @@ report_format:
   what was fixed. Include verified released changes (or changes shipping with
   the same release), not plans, internal deployment details, or private trading
   operations. Technical evidence stays in the daily history.
+- Every new user-visible feature must include concise contextual help, an actual
+  screenshot with a short expandable patch-note explanation, and desktop/mobile
+  verification through the existing site harness. Follow
+  `.agents/skills/kstock-feature-delivery/SKILL.md`; keep these checks in the
+  existing flow rather than adding a separate release framework.
 
 For completed public UI-only edits, the user has authorized automatic publication
 without another deployment prompt. Commit only the owned/reviewed files, merge or

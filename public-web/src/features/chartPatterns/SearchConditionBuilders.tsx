@@ -37,7 +37,7 @@ function MetricParameters({ field, onChange }: { field: NumericField; onChange: 
     {["boxDistance", "boxWidth"].includes(p.family) && periodSelect("박스 계산 기간", [20, 40, 60], "period")}
     {p.family === "volume" && <label className="field-block"><span>평균 기간 비교</span><select aria-label="평균 거래량 기간" value={`${p.period}/${p.second}`} onChange={(e) => { const [period, second] = e.target.value.split("/").map(Number); parameter({ period, second }); }}><option value="5/20">5일 / 20일</option><option value="5/60">5일 / 60일</option><option value="20/60">20일 / 60일</option></select></label>}
     {["atr", "rsi"].includes(p.family) && <div className="field-block search-rule-fixed-setting"><span>계산 기간</span><strong>14거래일 고정</strong></div>}
-    <span className="search-inline-word">{{ price: "현재가", gap: "거리", spread: "간격", maChange: "전 대비", extreme: "기준", regression: "종가 회귀선 기울기", volume: "평균 거래량 비율", boxDistance: "박스 상단 거리", boxWidth: "박스 폭", range: "최고·최저 종가 차이", atr: "ATR", rsi: "RSI · 0~100" }[p.family]}</span>
+    <span className="search-inline-word">{{ price: "현재가", gap: "거리", spread: "간격", maChange: "전 대비", extreme: "기준", regression: "종가 회귀선 기울기", volume: "평균 거래량 비율", boxDistance: "박스 상단 거리", boxWidth: "박스 폭", range: "최고·최저 종가 차이", atr: "ATR", rsi: "RSI · 0~100", macd: "MACD · 12·26·9", macd_histogram: "MACD−신호선 · 12·26·9", bbw: "밴드 폭 · 20일·2배" }[p.family]}</span>
   </>;
 }
 

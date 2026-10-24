@@ -189,6 +189,8 @@ def build_receipt(
             # hashes and input identity. Unavailable stocks remain admissible.
             validate_chart_analysis(root)
             expected_paths.add("chart-analysis.json")
+            if analysis.get("search_history"):
+                expected_paths.add(analysis["search_history"]["path"].removeprefix("data/"))
             expected_paths.update(
                 row["path"].removeprefix("data/") for row in analysis["details"]
             )

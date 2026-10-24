@@ -7,7 +7,7 @@ import { analyzeClassicPatterns, CLASSIC_PATTERN_VERSION } from "../public-web/s
 
 import { computeChartComparison } from "../public-web/src/features/chartPatterns/comparisonScoring.ts";
 import { withoutComparisonGeometry } from "../public-web/src/features/chartPatterns/comparisonPresentation.ts";
-import { rsiSearchColumn } from "../ui-shared/components/rsiSearchHistory.ts";
+import { indicatorSearchColumns } from "../ui-shared/components/rsiSearchHistory.ts";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const parse = (path) => JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
@@ -94,7 +94,7 @@ for (const code of codes) {
     }
     detail = { ...detail, facts, search_history: input.histories?.[code], scanner_as_of: index.scanner_as_of };
     if (detail.search_history?.dates?.length) {
-      detail.search_history.columns.rsi14 = rsiSearchColumn(chart, detail.search_history.dates, input.comparison_as_of);
+      Object.assign(detail.search_history.columns, indicatorSearchColumns(chart, detail.search_history.dates, input.comparison_as_of));
     }
     // Immutable, content-addressed details prevent mixing two publication generations.
     const detailHash = hash(JSON.stringify(detail));
@@ -122,9 +122,12 @@ if (!Object.values(index.rows).some((row) => row.detail)) throw new Error("No us
 const { receipt, ...publishedIndex } = index;
 // Keep the shared history below static-host file limits without reducing precision.
 const histories = Object.fromEntries(Object.entries(publishedIndex.rows).flatMap(([code, row]) => row.search_history ? [[code, row.search_history]] : []));
-publishedIndex.search_history_payload = gzipSync(Buffer.from(JSON.stringify(histories))).toString("base64");
+const historyBody = { search_history_payload: gzipSync(Buffer.from(JSON.stringify(histories))).toString("base64") };
+const historyPath = `data/chart-analysis/search-history-${hash(JSON.stringify(historyBody))}.json`;
+const historyDescriptor = { path: historyPath, ...write(resolve(root, historyPath.slice(5)), historyBody) };
+publishedIndex.search_history_artifact = historyDescriptor;
 for (const row of Object.values(publishedIndex.rows)) delete row.search_history;
 const descriptor = { path: "data/chart-analysis.json", ...write(resolve(root, "chart-analysis.json"), publishedIndex) };
-process.stdout.write(JSON.stringify({ descriptor, receipt: index.receipt,
+process.stdout.write(JSON.stringify({ descriptor, search_history: historyDescriptor, receipt: index.receipt,
   details: Object.values(index.rows).flatMap((row) => row.detail ? [row.detail] : []),
 }) + "\n");

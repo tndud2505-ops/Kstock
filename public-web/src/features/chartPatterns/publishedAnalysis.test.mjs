@@ -72,6 +72,20 @@ test("valid bytes from a different scanner generation are rejected", async (t) =
   t.mock.method(globalThis, "fetch", async () => new Response(data));
   await assert.rejects(api.fetchPublishedIndex({...release, scannerSha256: "a".repeat(64)}), /세대/);
 });
+test("split search history verifies its immutable bytes and keeps legacy index compatibility", async (t) => {
+  const history = { dates: ["20261023"], columns: { macd: [-0.0004], macd_histogram: [0.0007], bbw20: [10.2] } };
+  const window = { status: "insufficient", reason: "warmup", bars: 1, matches: [], asOf: "20261023" };
+  const row = { code: "005930", facts: { source: {}, setups: [], cautions: [] }, detail: null, windows: {60:window,120:window,240:window} };
+  const historyBody=JSON.stringify({search_history_payload:gzipSync(JSON.stringify({"005930":history})).toString("base64")});
+  const artifact={path:`data/chart-analysis/search-history-${digest(historyBody)}.json`,sha256:digest(historyBody),bytes:Buffer.byteLength(historyBody)};
+  const body=JSON.stringify({...JSON.parse(data),rows:{"005930":row},search_history_artifact:artifact});
+  const pointer={...release,descriptor:{...release.descriptor,bytes:Buffer.byteLength(body),sha256:digest(body)}};
+  let corrupt=false;
+  t.mock.method(globalThis,"fetch",async url=>new Response(url==="/data/chart-analysis.json"?body:corrupt?"{}":historyBody));
+  assert.deepEqual((await api.fetchPublishedIndex(pointer)).rows["005930"].search_history,history);
+  corrupt=true;
+  await assert.rejects(api.fetchPublishedIndex(pointer),/무결성/);
+});
 test("network errors explain failure without starting another computation path", async (t) => {
   t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Failed to fetch"); });
   await assert.rejects(api.fetchPublishedIndex(release), /사전 분석 자료를 불러오지 못했습니다/);

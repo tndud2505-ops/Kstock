@@ -1360,6 +1360,8 @@ def validate_public_data(
         }
         if manifest.get("chart_analysis") is not None:
             expected_hashed_artifacts.add("data/chart-analysis.json")
+            if manifest["chart_analysis"].get("search_history"):
+                expected_hashed_artifacts.add(manifest["chart_analysis"]["search_history"]["path"])
             from scripts.verify_chart_analysis import validate_chart_analysis
             try:
                 validate_chart_analysis(data_root)

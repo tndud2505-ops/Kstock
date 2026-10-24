@@ -1149,19 +1149,128 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str, *, timeout_ms:
     return results
 
 
-def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> dict[str, Any]:
+def verify_readability_changelog(page: Any, base_url: str, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    from playwright.sync_api import expect
+    results = []
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/?" + urlencode({"rule": "macd:>:0:metric:::::2"}))
+        reading = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        reading.wait_for()
+        assert not reading.locator(".cell-subtle" if width > 900 else "small").count(), "Repeated latest date"
+        expect(page.locator(".scanner-chip-label")).to_contain_text(["MACD 0원 초과"])
+        page.get_by_role("button", name="MACD (원) 도움말", exact=True).first.click()
+        expect(page.get_by_role("tooltip")).to_contain_text("반올림")
+        expect(page.get_by_role("tooltip")).to_contain_text("12일 EMA")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"readability-help-{width}.png"))
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("tooltip")).to_have_count(0)
+        page.locator(".scanner-selection-count").click()
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"readability-results-{width}.png"))
+        # Historical conditions must still show the matching date.
+        page.goto(base_url.rstrip("/") + "/?" + urlencode({"q": "100090", "rule": "rsi14:>=:0:metric:::20::2"}))
+        dated = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        expect(dated).to_contain_text("충족")
+        page.goto(base_url.rstrip("/") + "/changelog")
+        entries = page.locator(".changelog-entry")
+        entries.first.wait_for()
+        assert entries.count() > 0
+        assert page.locator(".changelog-entry[open]").count() == 0
+        for i in range(entries.count()):
+            entry = entries.nth(i)
+            entry.locator("summary").focus()
+            page.keyboard.press("Enter")
+            img = entry.locator("img")
+            expect(img).to_be_visible()
+            expect(img).to_have_js_property("complete", True)
+            assert img.evaluate("image => image.naturalWidth > 0"), "Broken changelog image"
+            assert img.get_attribute("alt")
+            assert entry.locator("figcaption").inner_text().strip()
+            if i == 0:
+                entry.scroll_into_view_if_needed()
+                page.get_by_role("heading", name="패치 내역", exact=True).click()
+                if evidence_dir:
+                    page.screenshot(path=str(evidence_dir / f"changelog-expanded-{width}.png"))
+                with page.expect_popup() as opened:
+                    entry.get_by_role("link").click()
+                popup = opened.value
+                popup.wait_for_load_state("domcontentloaded")
+                assert popup.url.endswith(img.get_attribute("src"))
+                popup.close()
+            entry.locator("summary").click()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Changelog overflows viewport"
+        page.get_by_role("heading", name="패치 내역", exact=True).click()
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"changelog-list-{width}.png"))
+        results.append({"width": width, "compact_labels_help": True, "historical_dates_retained": True, "patch_images": entries.count(), "keyboard_expand_and_full_image": True})
+    return results
+
+
+def verify_search_driven_displays(page: Any, base_url: str, code: str, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Search additions disappear; explicit manual choices survive navigation/reload."""
+    from playwright.sync_api import expect
+    results = []
+    for width in (1440, 390):
+        context = page.context.browser.new_context(viewport={"width": width, "height": 1000 if width > 900 else 844})
+        check = context.new_page()
+        check.set_default_timeout(30000)
+        errors = []
+        check.on("pageerror", lambda error: errors.append(str(error)))
+        plain = base_url.rstrip("/") + f"/stocks/{code}"
+        panes = check.locator(".chart-indicator-pane")
+        try:
+            check.goto(plain)
+            check.locator(".chart-price-surface > .chart-svg").wait_for()
+            expect(check.get_by_text("분석 자료 불러오는 중", exact=True)).to_have_count(0, timeout=30000)
+            expect(panes).to_have_count(0)
+            if evidence_dir:
+                check.screenshot(path=str(evidence_dir / f"conditional-{width}-plain.png"))
+            query = urlencode([("rule", "macd:<=:0:metric:::20::2"), ("rule", "bbw20:>=:0:metric:::20::2")])
+            check.goto(plain + "?" + query)
+            expect(panes).to_have_count(2)
+            expect(check.get_by_text("분석 자료 불러오는 중", exact=True)).to_have_count(0, timeout=30000)
+            expect(check.get_by_role("img", name="MACD 보조 차트. 좌우 방향키로 날짜 선택", exact=True)).to_be_visible()
+            expect(check.get_by_role("img", name="밴드 폭(BBW) 보조 차트. 좌우 방향키로 날짜 선택", exact=True)).to_be_visible()
+            if evidence_dir:
+                check.screenshot(path=str(evidence_dir / f"conditional-{width}-search.png"))
+            menu = check.locator(".chart-indicators-menu")
+            menu.locator(":scope > summary").click()
+            menu.get_by_role("button", name="RSI", exact=True).click()
+            menu.locator(":scope > summary").click()
+            expect(panes).to_have_count(3)
+            # Leaving the query is the same remount used by clearing the search.
+            check.goto(plain)
+            expect(panes).to_have_count(1)
+            expect(check.get_by_role("img", name="RSI 보조 차트. 좌우 방향키로 날짜 선택", exact=True)).to_be_visible()
+            check.reload()
+            expect(panes).to_have_count(1)
+            expect(check.get_by_text("분석 자료 불러오는 중", exact=True)).to_have_count(0, timeout=30000)
+            expect(check.get_by_role("img", name="RSI 보조 차트. 좌우 방향키로 날짜 선택", exact=True)).to_be_visible()
+            if evidence_dir:
+                check.screenshot(path=str(evidence_dir / f"conditional-{width}-manual-only.png"))
+            assert not errors, errors
+            results.append({"width": width, "plain_panes": 0, "search_panes": ["macd", "bbw"], "after_search_removed": ["manually_added_rsi"], "reload_preserved": True, "page_errors": errors})
+        finally:
+            context.close()
+    return results
+
+
+def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field: str = "rsi14", evidence_dir: Path | None = None) -> dict[str, Any]:
     """Exercise saved search value → detail pane → contextual help at both widths."""
     import base64
     import gzip
     index = _load_object(data_root / "chart-analysis.json")
-    histories = json.loads(gzip.decompress(base64.b64decode(index.get("search_history_payload", ""))))
+    from scripts.public_search_artifact import read_search_histories
+    histories = read_search_histories(data_root, index) or {}
     sample = next(((code, history) for code, history in histories.items()
-                   if history.get("dates") and _finite(history.get("columns", {}).get("rsi14", [None])[-1]) is not None), None)
+                   if history.get("dates") and _finite(history.get("columns", {}).get(field, [None])[-1]) is not None), None)
     if sample is None:
         return {"status": "unavailable", "reason": "No observed RSI in this data generation; do not claim RSI search validation."}
     code, history = sample
-    value = history["columns"]["rsi14"][-1]
-    token = "rsi14:>=:0:metric:::20::2"
+    value = history["columns"][field][-1]
+    token = f"{field}:>=:{0 if field in ('rsi14', 'bbw20') else -1000000000}:metric:::20::2"
     url = base_url.rstrip("/") + "/?" + urlencode({"q": code, "rule": token})
     results = []
     for width in (1440, 390):
@@ -1169,12 +1278,15 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
         page.goto(url, wait_until="domcontentloaded")
         reading = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
         reading.wait_for(state="visible")
-        expected_date = ".".join((history["dates"][-1][:4], history["dates"][-1][4:6], history["dates"][-1][6:8]))
-        if str(value) not in reading.inner_text() or expected_date not in reading.inner_text():
-            raise RuntimeError("Selected RSI search value/date is missing from the result list")
+        rounded = float(reading.locator("strong").first.inner_text().replace(",", "").replace("%", ""))
+        tolerance = .51 if field in ("macd", "macd_histogram") else .051
+        if abs(rounded - value) > tolerance:
+            raise RuntimeError("Compact result value no longer represents its raw indicator value")
+        if "충족" not in reading.inner_text():
+            raise RuntimeError("Historical match date was removed from the result row")
         sort_key = "metric:" + token
         if width > 900:
-            page.get_by_role("button", name=re.compile(r"^RSI\(14\).*정렬$")).click()
+            page.get_by_role("button", name=re.compile(r"^" + ("RSI" if field == "rsi14" else "BBW" if field == "bbw20" else "MACD 막대" if field == "macd_histogram" else "MACD") + r".*정렬$")).click()
         else:
             page.get_by_label("종목검색 정렬 기준", exact=True).select_option(sort_key)
         page.wait_for_function("key => new URLSearchParams(location.search).get('sort') === key", arg=sort_key)
@@ -1188,15 +1300,18 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
         detail_link.wait_for(state="visible")
         if token not in parse_qs(urlsplit(detail_link.get_attribute("href") or "").query).get("rule", []):
             raise RuntimeError("RSI scanner-to-detail navigation lost its search condition")
+        if evidence_dir:
+            evidence_dir.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(evidence_dir / f"{field}-{width}-search.png"))
         detail_link.click()
         pane = page.locator(".chart-indicator-pane")
         pane.wait_for(state="visible")
         badge = pane.locator(".chart-indicator-current")
         badge.wait_for(state="visible")
         text = badge.locator("title").text_content() or ""
-        numeric = float(badge.locator("text").text_content() or "nan")
+        numeric = float((badge.locator("text").text_content() or "nan").replace(",", "").replace("%", ""))
         if abs(numeric - value) > 0.02:
-            raise RuntimeError(f"RSI search/chart mismatch for {code}: exported={value}, chart={text}")
+            raise RuntimeError(f"Indicator search/chart mismatch for {code}: exported={value}, chart={text}")
         assert not pane.locator('.chart-indicator-reading, input[type="date"]').count()
         assert not pane.get_by_text("읽는 방법 ⓘ", exact=True).count()
         if width <= 900:
@@ -1213,12 +1328,14 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
             select.select_option(past)
             if width <= 900:
                 page.get_by_role("button", name="정보 패널 접기", exact=True).click()
-            expected = history["columns"]["rsi14"][history["dates"].index(past)]
+            expected = history["columns"][field][history["dates"].index(past)]
             page.wait_for_function("""({day,value}) => {
               const badge=document.querySelector('.chart-indicator-current');
               return badge?.querySelector('title')?.textContent.replaceAll('-','').includes(day)
-                && Math.abs(Number(badge?.querySelector('text')?.textContent)-value)<.02;
+                && Math.abs(Number(badge?.querySelector('text')?.textContent.replaceAll(',','').replace('%',''))-value)<.02;
             }""", arg={"day": past, "value": expected})
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"{field}-{width}-detail.png"))
         # Both chart surfaces share hover, click pinning and keyboard selection.
         hits = pane.locator('.chart-indicator-hit')
         target = hits.nth(max(0, hits.count() - 3))
@@ -1244,7 +1361,13 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
         results.append({"width": width, "reading": text, "historical_date_selected": choices[-1] if len(choices) > 1 else None,
                         "axis_hover_click_keyboard": True, "redundant_controls_removed": True})
     page.set_viewport_size({"width": 1440, "height": 1000})
-    return {"status": "verified", "code": code, "date": history["dates"][-1], "rsi14": value, "viewports": results}
+    result = {"status": "verified", "code": code, "date": history["dates"][-1], field: value, "viewports": results}
+    if field == "rsi14":
+        result["additional_indicators"] = {key: verify_feature_explanations(page, base_url, data_root, key, evidence_dir)
+                                            for key in ("macd", "macd_histogram", "bbw20")}
+        result["conditional_displays"] = verify_search_driven_displays(page, base_url, code, evidence_dir)
+        result["readability_changelog"] = verify_readability_changelog(page, base_url, evidence_dir)
+    return result
 
 
 def verify_site(

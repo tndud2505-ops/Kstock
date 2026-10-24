@@ -10,8 +10,8 @@ const HELP: Record<IndicatorKind, { summary: string; detail: string; aliases: st
   volume: { summary: "하루 동안 거래된 주식 수", detail: "일봉별 거래량을 가격 차트 아래에 막대로 표시합니다. 끄면 가격 차트가 그 공간까지 넓어집니다.", aliases: "volume 거래수량" },
   bb: { summary: "평균 가격을 둘러싼 변동 범위", detail: "이동평균 위아래에 표준편차만큼 띄운 밴드입니다. 폭이 넓을수록 가격 변동이 크며, 배수를 높이면 밴드가 더 넓어집니다.", aliases: "BB Bollinger Bands 볼린저밴드 변동성" },
   rsi: { summary: "최근 상승·하락의 상대적인 강도", detail: "상승 폭과 하락 폭을 비교한 0~100 값입니다. 30·70은 낮고 높은 구간의 참고선이며, 강한 추세에서는 그 구간에 오래 머물 수 있습니다.", aliases: "상대강도지수 모멘텀" },
-  macd: { summary: "두 이동평균의 차이로 보는 추세 변화", detail: "단기 EMA에서 장기 EMA를 뺀 선과 그 값의 평균인 신호선을 표시합니다. 막대는 MACD와 신호선의 차이입니다.", aliases: "이동평균 수렴 확산 모멘텀 추세" },
-  bbw: { summary: "볼린저 밴드가 좁아지고 넓어지는 정도", detail: "밴드 전체 폭을 중심 이동평균으로 나눈 백분율입니다. 값이 작으면 변동 범위가 좁고, 크면 넓습니다. 상승·하락 방향을 나타내지는 않습니다.", aliases: "Bollinger BandWidth 볼린저밴드폭 변동성" },
+  macd: { summary: "두 이동평균의 차이로 보는 추세 변화", detail: "단기 EMA에서 장기 EMA를 뺀 선과 그 값의 평균인 신호선을 표시합니다. 막대는 MACD와 신호선의 차이입니다. 단위는 원입니다. 검색은 12·26·9 고정이며 검색 결과의 날짜를 열면 이 기준으로 표시합니다.", aliases: "이동평균 수렴 확산 모멘텀 추세" },
+  bbw: { summary: "볼린저 밴드가 좁아지고 넓어지는 정도", detail: "밴드 전체 폭을 중심 이동평균으로 나눈 백분율입니다. 값이 작으면 변동 범위가 좁고, 크면 넓습니다. 상승·하락 방향을 나타내지는 않습니다. 검색은 20일·2배 고정이며 검색 결과의 날짜를 열면 이 기준으로 표시합니다.", aliases: "Bollinger BandWidth 볼린저밴드폭 변동성" },
 };
 function legacyHelp(item: LegacyIndicator) {
   const period = /^ma(\d+)$/.exec(item.key)?.[1];

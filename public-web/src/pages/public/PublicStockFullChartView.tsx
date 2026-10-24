@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
 import { StockIndustryPerformance } from "@shared/components/StockIndustryPerformance";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
-import { rsiReading } from "@shared/components/chartIndicators";
+import { rsiReading, searchIndicatorField, type SearchIndicatorRequest, type SearchIndicatorField } from "@shared/components/chartIndicators";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail, PublicStockIndustryPerformance } from "@shared/types/publicStocks";
 import { formatInteger, formatNumber } from "@shared/utils/formatters";
@@ -231,8 +231,10 @@ export function PublicStockFullChartView({
 }) {
   const detail = normalizePublicStockDetail(detailData);
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
-  const [requestedRsi, setRequestedRsi] = useState<{ date?: string } | undefined>(() =>
-    [...originalSearch.getAll("rule"), ...originalSearch.getAll("event")].some(rule => rule.includes("rsi14")) ? {} : undefined);
+  const [requestedIndicator, setRequestedIndicator] = useState<SearchIndicatorRequest | undefined>(() => {
+    const fields = [...new Set([...originalSearch.getAll("rule"), ...originalSearch.getAll("event")].map(searchIndicatorField).filter((field): field is SearchIndicatorField => Boolean(field)))];
+    return fields.length ? { fields, focus: fields[0] } : undefined;
+  });
   const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
   const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
   const [evidenceLineColors, setEvidenceLineColors] = useState<Record<string, string>>({});
@@ -287,10 +289,12 @@ export function PublicStockFullChartView({
   const latestRsi = publishedPattern.searchHistory?.columns.rsi14?.slice(-1)[0];
   const rawSearchEvidence = useMemo(() => buildSearchChartEvidence(chart, publishedPattern.facts, patternAnalysis, originalOptions, originalSearch, { values: { ...detailData, ...detail, quality_score: scores?.qualityScore ?? detail?.quality_score, total_score: scores ? scores.totalScore : null, chart_type_score: scores ? scores.chartTypeScore : null, trend_structure_score: scores ? scores.trendStructureScore : null, rs_score: scores?.leadLagScore ?? detail?.rs_score }, scannerValues: scannerMatch?.metricValues, history: searchHistory, currentHistory: publishedPattern.searchHistory, selectedDates: searchMatchDates }),
     [chart, publishedPattern.facts, searchHistory, publishedPattern.searchHistory, searchMatchDates, patternAnalysis, originalOptions, originalSearch, detailData, detail, scores?.qualityScore, scores?.totalScore, scores?.chartTypeScore, scores?.trendStructureScore, scores?.leadLagScore, scannerMatch?.metricValues]);
-  const rsiMatchDate = rawSearchEvidence.items.find(item => item.id.includes("rsi14"))?.selectedDate;
+  const initialIndicatorMatch = rawSearchEvidence.items.find(item => searchIndicatorField(item.id) && item.selectedDate);
+  const initialIndicatorDate = initialIndicatorMatch?.selectedDate;
+  const initialIndicatorField = searchIndicatorField(initialIndicatorMatch?.id ?? "");
   useEffect(() => {
-    if (rsiMatchDate) setRequestedRsi({ date: rsiMatchDate });
-  }, [rsiMatchDate]);
+    if (initialIndicatorDate && initialIndicatorField) setRequestedIndicator(current => ({ fields: current?.fields ?? [initialIndicatorField], focus: initialIndicatorField, date: initialIndicatorDate }));
+  }, [initialIndicatorDate, initialIndicatorField]);
   const searchEvidence = useMemo(() => ({ ...rawSearchEvidence, items: groupRecommendationSearchEvidence(rawSearchEvidence.items,
     chart, publishedPattern.facts, patternAnalysis,
     !scannerMatch || scannerMatch.snapshotAsOf === publishedPattern.scannerAsOf ? recommendationRow : undefined,
@@ -307,7 +311,7 @@ export function PublicStockFullChartView({
     [availableMatches, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
   // Search and analysis share a saved event only when its actual identity matches.
   const overlayKey = (id: string) => [...searchEvidence.items, ...analysisItems].find(item => item.id === id)?.overlay?.id || id;
-  const defaultOverlayVisible = (id: string) => !isMobileChart && (searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay) || (!fromSearch && overlayKey(analysisItems.find(hasPriceGeometry)?.id || "") === overlayKey(id)));
+  const defaultOverlayVisible = (id: string) => searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay);
   const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? defaultOverlayVisible(id);
   const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
   const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => {
@@ -461,7 +465,7 @@ export function PublicStockFullChartView({
           {chartReady ? (
             <>
               <StockPriceChart
-                requestedRsi={requestedRsi}
+                requestedIndicator={requestedIndicator}
                 chart={{ ...(displayChart || chart), box_upper: numberValue(detail?.box_upper), box_lower: numberValue(detail?.box_lower) }}
                 disclosureDates={disclosureRows.map((item) => item.received_at)}
                 stockCode={code}
@@ -558,7 +562,11 @@ export function PublicStockFullChartView({
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
                 <div id="stock-full-chart-results-panel" role="tabpanel" aria-labelledby="stock-full-chart-results-tab" hidden={infoTab !== "results"}>
                   <SearchResultsPanel items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => showConditions(searchEvidence.items, hidden)}
-                    onSelectDate={(id, date) => setSearchMatchDates((previous) => ({ ...previous, [id]: date }))}
+                    onSelectDate={(id, date) => {
+                      setSearchMatchDates(previous => ({ ...previous, [id]: date }));
+                      const field = searchIndicatorField(id);
+                      if (field) setRequestedIndicator(current => ({ fields: [...new Set([...(current?.fields ?? []), field])], focus: field, date }));
+                    }}
                     asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} saved={Boolean(scannerMatch)} loading={evidenceLoading} error={chartError || patternAnalysis.status === "invalid"} onRetry={() => { if (chartError) onChartRetry(); else publishedPattern.retry(); }} otherConditions={otherConditions} />
                 </div>
                 <div id="stock-full-chart-analysis-panel" role="tabpanel" aria-labelledby="stock-full-chart-analysis-tab" hidden={infoTab !== "analysis"}>
@@ -608,7 +616,7 @@ export function PublicStockFullChartView({
                 { key: "pattern", label: "차트 특징", value: <ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={originalOptions} loading={publishedPattern.loading} /> },
                 { key: "rsi14", label: helpLabel("최근 공개 RSI(14)", NUMERIC_FIELD_CONFIG.rsi14.detail), value: <span>
                   {latestRsi == null ? "자료 부족 · 검색 자료 갱신 필요" : `${formatNumber(latestRsi, 2)} · ${rsiReading(latestRsi)} · ${displayPatternDate(rsiDate ?? "")}`}
-                  {" "}<button type="button" onClick={() => setRequestedRsi({ date: rsiDate })}>RSI(14) 차트 보기</button>
+                  {" "}<button type="button" onClick={() => setRequestedIndicator({ fields: ["rsi14"], focus: "rsi14", date: rsiDate })}>RSI(14) 차트 보기</button>
                 </span> },
                 { key: "snapshot-state", label: helpLabel("기존 보조 신호", "공개 스냅샷에 저장된 기존 신호입니다. 모양·진행 상태에 따른 차트 점수 및 위 차트 상태와 별개이며, 점수 근거로 다시 더하지 않습니다."), value: labelForSignalState(detail?.signal_state) },
                 { key: "gap20", label: helpLabel(NUMERIC_FIELD_CONFIG.gap20.label, RAIL_HELP.gap20), value: `${(detail?.gap20 ?? 0) > 0 ? "+" : ""}${displayNumber(detail?.gap20, 2, "%")}` },

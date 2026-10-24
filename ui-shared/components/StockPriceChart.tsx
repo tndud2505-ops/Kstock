@@ -21,7 +21,7 @@ import { formatNumber } from "../utils/formatters";
 import { CHART_TYPES, CHART_TYPE_STORAGE_KEY, ChartTypeIcon, readChartType, StockChartSeries, type ChartType } from "./StockChartSeries";
 import { ChartIndicatorControls } from "./ChartIndicatorControls";
 import { ChartIndicatorPane } from "./ChartIndicatorPane";
-import { calculateChartIndicators, indicatorPath, readIndicatorSettings, INDICATOR_KINDS, INDICATOR_NAMES, INDICATOR_STORAGE_KEY, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
+import { calculateChartIndicators, indicatorPath, readIndicatorSettings, INDICATOR_KINDS, INDICATOR_NAMES, INDICATOR_STORAGE_KEY, withSearchIndicators, retainManualIndicatorChanges, SEARCH_INDICATORS, type SearchIndicatorRequest, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
 type RegressionSlope = { period: number; mean: number; perDay: number; percent: number; color: string; from: { date: string; price: number }; to: { date: string; price: number } };
@@ -352,7 +352,7 @@ export function StockPriceChart({
   toolbarActions,
   toolbarStart,
   plotLegend,
-  requestedRsi,
+  requestedIndicator,
 }: {
   chart: PublicStockChart | null | undefined;
   disclosureDates?: string[];
@@ -374,7 +374,7 @@ export function StockPriceChart({
   toolbarActions?: ReactNode;
   toolbarStart?: ReactNode;
   plotLegend?: ReactNode;
-  requestedRsi?: { date?: string };
+  requestedIndicator?: SearchIndicatorRequest;
 }) {
   const overlayClipId = `pattern-clip-${useId().replace(/:/g, "")}`;
   const [hoveredMark, setHoveredMark] = useState<string | null>(null);
@@ -402,6 +402,7 @@ export function StockPriceChart({
   const chartControlsRef = useRef<HTMLDivElement | null>(null);
   const chartTypeLabel = CHART_TYPES.find((item) => item.id === chartType)!.label;
   const [technicalSettings, setTechnicalSettings] = useState(readIndicatorSettings);
+  const manualTechnicalSettings = useRef(technicalSettings);
   const [activeOscillator, setActiveOscillator] = useState<OscillatorKind>("rsi");
   const [hoverDate, setHoverDate] = useState<string | null>(null);
   const [hoverY, setHoverY] = useState<number | null>(null);
@@ -418,10 +419,9 @@ export function StockPriceChart({
   useEffect(() => { onLineColorsChange?.(lineColors); }, [lineColors, onLineColorsChange]);
   const [selectedCandleDate, setSelectedCandleDate] = useState<string | null>(null);
   useEffect(() => {
-    if (!requestedRsi) return;
-    setTechnicalSettings(current => ({ ...current, rsi: { ...current.rsi, added: true, visible: true, period: 14 } }));
-    setActiveOscillator("rsi");
-  }, [requestedRsi]);
+    setTechnicalSettings(withSearchIndicators(manualTechnicalSettings.current, requestedIndicator?.fields));
+    if (requestedIndicator) setActiveOscillator(SEARCH_INDICATORS[requestedIndicator.focus]);
+  }, [requestedIndicator]);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("navigate");
   const [annotations, setAnnotations] = useState<ChartAnnotation[]>(() => (
     annotationsEnabled && stockCode ? readChartAnnotations(stockCode) : []
@@ -702,7 +702,7 @@ export function StockPriceChart({
   );
 
   const viewportDataRef = useRef({ identity: "", count: 0 });
-  const handledRsiRequest = useRef<typeof requestedRsi>();
+  const handledIndicatorRequest = useRef<typeof requestedIndicator>();
   useEffect(() => {
     const identity = `${stockCode}:${activePeriod}:${mobileMode}`;
     const previous = viewportDataRef.current;
@@ -718,16 +718,16 @@ export function StockPriceChart({
   }, [activePeriod, totalCandles, mobileMode, minVisible, stockCode, workspaceMode]);
 
   useEffect(() => {
-    if (!requestedRsi?.date || handledRsiRequest.current === requestedRsi) return;
-    const day = disclosureDateKey(requestedRsi.date);
+    if (!requestedIndicator?.date || handledIndicatorRequest.current === requestedIndicator) return;
+    const day = disclosureDateKey(requestedIndicator.date);
     const index = selectableCandles.findIndex(bar => disclosureDateKey(bar.date) === day);
     if (index < 0) return;
-    handledRsiRequest.current = requestedRsi;
+    handledIndicatorRequest.current = requestedIndicator;
     setOffsetFromEnd(anchoredChartViewport(selectableCandles.length, visibleCount, index, .5).offset);
     setHoverDate(null);
     setHoverY(null);
     setSelectedCandleDate(selectableCandles[index].date);
-  }, [requestedRsi, selectableCandles, historyStatus]);
+  }, [requestedIndicator, selectableCandles, historyStatus]);
 
   useEffect(() => {
     setAnnotationTool("navigate");
@@ -755,7 +755,8 @@ export function StockPriceChart({
     if (newlyVisible) setActiveOscillator(newlyVisible);
     else if (added) setActiveOscillator(added);
     setTechnicalSettings(next);
-    try { window.localStorage.setItem(INDICATOR_STORAGE_KEY, JSON.stringify(next)); } catch { /* Optional browser preference. */ }
+    manualTechnicalSettings.current = retainManualIndicatorChanges(manualTechnicalSettings.current, technicalSettings, next);
+    try { window.localStorage.setItem(INDICATOR_STORAGE_KEY, JSON.stringify(manualTechnicalSettings.current)); } catch { /* Optional browser preference. */ }
   };
 
   useEffect(() => {
@@ -1390,7 +1391,7 @@ export function StockPriceChart({
           </svg>
         ) : null}
         </div>
-        {chartView ? (workspaceMode ? oscillatorKinds : shownOscillator ? [shownOscillator] : []).map(kind => <ChartIndicatorPane key={kind} kinds={workspaceMode ? [kind] : oscillatorKinds} kind={kind} paneCount={workspaceMode ? oscillatorKinds.length : 1} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={date => { setHoverDate(null); setHoverY(null); setSelectedCandleDate(date); }} />) : null}
+        {chartView ? (workspaceMode ? oscillatorKinds : shownOscillator ? [shownOscillator] : []).map(kind => <ChartIndicatorPane key={kind} kinds={workspaceMode ? [kind] : oscillatorKinds} kind={kind} readoutField={kind === "macd" && requestedIndicator?.focus === "macd_histogram" ? "histogram" : undefined} paneCount={workspaceMode ? oscillatorKinds.length : 1} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={date => { setHoverDate(null); setHoverY(null); setSelectedCandleDate(date); }} />) : null}
       </div>
       {slopeDetail ? <RegressionSlopeDialog slope={slopeDetail.slope} steps={slopeDetail.steps} onClose={() => setSlopeDetail(null)} /> : null}
 
