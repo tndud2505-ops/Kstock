@@ -47,3 +47,30 @@ test('unfinished extreme cannot confirm or invalidate patterns; daily scanner wi
   assert.equal(analyzeClassicPatterns(w,40).status,'invalid');
   assert.equal(analyzeTimeframePatterns(closed.slice(0,39),'month').analysis.status,'insufficient');
 });
+
+const {readPeriodPattern,writePeriodPattern,matchingPeriodPattern}=await load('./timeframeSearch.ts');
+test('period search URL roundtrip keeps daily filters, rejects invalid interval and missing pattern',()=>{
+ const params=new URLSearchParams('q=example&rule=existing');
+ const filter={interval:'week',kind:'double_bottom',stage:'confirmed'};
+ writePeriodPattern(params,filter);assert.deepEqual(readPeriodPattern(params),filter);
+ assert.equal(params.get('rule'),'existing');writePeriodPattern(params,null);assert.equal(readPeriodPattern(params),null);
+ assert.equal(readPeriodPattern(new URLSearchParams('period=day&period_shape=double_bottom')),null);
+});
+test('period filters isolate interval, stage and unavailable history without score effects',()=>{
+ const match={id:'w',kind:'double_bottom',stage:'confirmed',barsAgo:2};
+ const index={week:{status:'ok',matches:[match]},month:{status:'insufficient',matches:[]}};
+ const copy=structuredClone(index),filter={interval:'week',kind:'double_bottom',stage:'confirmed'};
+ assert.equal(matchingPeriodPattern(index,filter),match);
+ assert.equal(matchingPeriodPattern(index,{...filter,stage:'forming'}),undefined);
+ assert.equal(matchingPeriodPattern(index,{...filter,interval:'month'}),undefined);
+ assert.equal(matchingPeriodPattern(undefined,filter),undefined);assert.deepEqual(index,copy);
+});
+test('shared precompute period matches are identical to detail matches',async()=>{
+ const {analyzeClosedPeriodPatterns}=await load('./periodPatternAnalysis.ts');
+ const candles=w.map(bar=>({...bar,complete:true,partialStart:false,periodStart:bar.date,periodEnd:bar.date}));
+ const computed=analyzeClosedPeriodPatterns(candles).analysis;
+ const detail=analyzeTimeframePatterns(candles,'week');
+ assert.deepEqual(detail.analysis,computed);
+ assert.deepEqual(detail.items.map(item=>item.id),computed.matches.map(match=>`analysis:pattern:week:${match.id}`));
+ assert.ok(!Object.hasOwn(computed,'chartScore'));
+});

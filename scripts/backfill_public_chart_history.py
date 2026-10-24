@@ -72,6 +72,10 @@ def backfill(data_root: Path, cache_root: Path) -> dict:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             report["warnings"].append({"code": code, "reason": str(exc)})
     analysis = precompute_chart_analysis(data_root)
+    from scripts.precompute_public_period_patterns import attach_period_patterns
+    period = attach_period_patterns(data_root, manifest.get("chart_history", {}))
+    analysis["descriptor"] = period["descriptor"]
+    analysis["period_patterns"] = period["receipt"]
     manifest["chart_analysis"] = analysis
     manifest["artifact_hashes"]["data/chart-analysis.json"] = analysis["descriptor"]
     manifest["indicator_history"] = {"available_count": len(report["updated"]),

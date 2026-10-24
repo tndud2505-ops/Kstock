@@ -86,7 +86,7 @@ exports are data changes and must not enter the immutable-data UI-only lane.
 
 ## Timeframe views
 
-Keep day/week/month aggregation in the detail display. Recompute OHLCV, moving
+Keep day/week/month aggregation shared between public period-search export and the detail display. Recompute OHLCV, moving
 averages and indicators from same-frequency bars, including available warmup;
 never mix daily indicator history into weekly/monthly calculations. Exclude a
 truncated leading period from calculation. Use the published market calendar and
@@ -95,11 +95,23 @@ current period merely because wall-clock time advanced.
 
 Analyze patterns on closed period bars only. Show candidates, confirmations and
 invalidations with the selected timeframe and observed anchors, and say explicitly
-that these display-only patterns do not contribute to daily search, scores or orders.
+that these patterns can filter public search but do not contribute to daily scores or orders.
 Keep drawings scoped to stock and interval. Opening a daily search match returns
 to daily view. Reuse `verify_chart_timeframes` in the existing site verifier for
 OHLCV, independently calculated RSI, pattern selection, help, mobile layout and
 return-to-daily checks. Do not add a separate publication gate.
+
+Period-pattern search belongs in the existing chart-shape filter. Add its result
+column only while selected; keep the chart score daily-based. Export summaries
+into the existing chart-analysis index after immutable history export, using the
+same closed-period detector as detail. Keep daily detail and score artifacts
+unchanged when attaching period summaries. Route results with interval, pattern
+identity, as-of and source hash; never silently show a changed pattern as the
+original match. Missing history stays unavailable, not zero or a positive match.
+Reuse `verify_period_pattern_search` for real filter selection, conditional
+columns, mobile access, reload/clear and matching detail overlays. This is a full
+data release and the existing publisher source must retain the export step.
+
 
 ## Verify proportionately
 

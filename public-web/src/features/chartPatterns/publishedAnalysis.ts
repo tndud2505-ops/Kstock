@@ -1,3 +1,4 @@
+import type { PeriodPatternIndex } from "./timeframeSearch";
 import type { ChartComparison } from "@shared/types/chartComparison";
 import type { MarketCalendar } from "./marketSession";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
@@ -18,6 +19,8 @@ export type ChartFacts = {
 export type AnalysisDescriptor = { path: string; bytes: number; sha256: string };
 export type PublishedAnalysisRelease = { descriptor: AnalysisDescriptor; scannerSha256: string };
 export type PublishedChartRow = {
+  period_patterns?: PeriodPatternIndex;
+  period_source_sha256?: string;
   comparison?: ChartComparison;
   search_history?: SearchHistory;
   code: string; facts: ChartFacts; input_id?: string; chart_sha256?: string;
@@ -68,6 +71,12 @@ export function parsePublishedIndex(value: unknown): PublishedChartIndex {
         || !object(row.facts.source) || !Array.isArray(row.facts.setups) || !Array.isArray(row.facts.cautions)
         || !object(row.windows) || ![60, 120, 240].every((period) => validAnalysis((row.windows as Record<string, unknown>)[period])))
       throw new Error("종목별 사전 분석 자료 형식 오류");
+    if (row.period_patterns !== undefined) {
+      if (!object(row.period_patterns)) delete row.period_patterns;
+      else for (const interval of ["week", "month"]) {
+        if (!validAnalysis(row.period_patterns[interval])) delete row.period_patterns[interval];
+      }
+    }
     if (row.detail !== null && (!object(row.detail) || typeof row.detail.path !== "string"
         || !new RegExp(`^data/chart-analysis/${code}-[a-f0-9]{64}\\.json$`).test(row.detail.path)
         || !digestPattern.test(String(row.detail.sha256)) || !Number.isInteger(row.detail.bytes)))
@@ -207,6 +216,19 @@ export async function verifyChartWindow(analysis: PublishedChartDetail["windows"
   const digest = await sha256(new TextEncoder().encode(content).buffer);
   if (selected.length !== analysis.source_bars || digest !== analysis.ohlcv_sha256)
     throw new Error("차트와 사전 분석의 일봉이 다릅니다. 자료 갱신 후 다시 확인하세요");
+}
+
+/** Verify the complete fallback period input, including indicator warmup. */
+export async function verifyPeriodChartSource(code: string, expectedHash: string, chart: { candles?: PublicStockCandle[]; indicator_history?: PublicStockCandle[] }, signal?: AbortSignal) {
+  if (!/^\d{6}$/.test(code) || !digestPattern.test(expectedHash)) throw new Error("주·월봉 원본 확인 불가");
+  const bytes = await fetchBytes(`/data/stocks/${code}-chart.json`, signal);
+  if (await sha256(bytes) !== expectedHash) throw new Error("주·월봉 원본 불일치");
+  const saved = JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, ""));
+  const input = (value: typeof chart) => JSON.stringify([...new Map([...(value.indicator_history ?? []), ...(value.candles ?? [])]
+    .map(bar => [bar.date.slice(0, 10).replace(/-/g, ""), bar])).entries()]
+    .sort(([a], [b]) => a.localeCompare(b)).map(([date, bar]) => [date, bar.open ?? null, bar.high ?? null, bar.low ?? null, bar.close ?? null, bar.volume ?? null]));
+  if (input(saved) !== input(chart)) throw new Error("주·월봉 차트와 검색 원본 불일치");
+  return expectedHash;
 }
 
 function validComparison(v: unknown): v is ChartComparison {

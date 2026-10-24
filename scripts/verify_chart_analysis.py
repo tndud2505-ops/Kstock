@@ -42,6 +42,9 @@ def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
                 require(manifest.get("artifact_hashes", {}).get(history_descriptor["path"]) == history_descriptor, "search history missing from manifest inventory")
             expected_details = [item["detail"] for item in index["rows"].values() if item.get("detail")]
             require(manifest["chart_analysis"].get("details") == expected_details, "immutable detail inventory mismatch")
+    if manifest_path.is_file() and manifest.get("chart_analysis", {}).get("period_patterns") is not None:
+        from scripts.precompute_public_period_patterns import attach_period_patterns
+        attach_period_patterns(data_root, manifest.get("chart_history", {}), verify=True)
     checked = unavailable = observations = 0
     comparison_cases: dict[str, dict[str, Any]] = {}
     comparison_geometry = 0
@@ -53,6 +56,25 @@ def validate_chart_analysis(data_root: Path) -> dict[str, Any]:
         candles_for_facts = read(source_chart_path).get("candles") if saved.get("detail") and source_chart_path.is_file() else None
         require(saved["facts"] == project_chart_facts(row, candles_for_facts), f"{code}: shared facts mismatch")
         require(set(saved["windows"]) == {"60", "120", "240"}, f"{code}: windows missing")
+        periods = saved.get("period_patterns")
+        if periods is not None:
+            require(isinstance(periods, dict) and set(periods) == {"week", "month"}, f"{code}: period intervals invalid")
+            history = manifest.get("chart_history", {}).get("stocks", {}).get(code) if manifest_path.is_file() else None
+            source_hash = history["sha256"] if history else saved.get("chart_sha256")
+            for interval, summary in periods.items():
+                require(summary.get("status") in {"ok", "insufficient", "invalid"} and isinstance(summary.get("matches"), list), f"{code}: period status invalid")
+                if summary["status"] == "invalid":
+                    require(not summary["matches"] and summary.get("reason"), f"{code}: period unavailable without reason")
+                    continue
+                require(saved.get("period_source_sha256") == source_hash, f"{code}: period input mismatch")
+                require(not any(key in summary for key in ("chartScore", "score", "scoreContribution")), f"{code}: period score authority")
+                require(summary["status"] == "ok" or not summary["matches"], f"{code}: insufficient period has matches")
+                seen = set()
+                for match in summary["matches"]:
+                    require(match.get("stage") in {"structure", "forming", "confirmed", "invalidated"} and match.get("direction") in {"up", "down", "neutral"}, f"{code}: period match invalid")
+                    require(match["kind"] not in seen and 0 <= match["barsAgo"] < 20, f"{code}: period duplicate/age invalid")
+                    require(match["knownAt"] <= match["eventDate"] <= match["asOf"] == summary["asOf"], f"{code}: period look-ahead")
+                    seen.add(match["kind"])
         descriptor = saved.get("detail")
         if descriptor is None:
             require(all(item["status"] == "invalid" and not item["matches"] and item["reason"] for item in saved["windows"].values()), f"{code}: unavailable result is not explicit")

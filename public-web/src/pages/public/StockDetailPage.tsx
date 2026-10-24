@@ -136,6 +136,7 @@ export function StockDetailPage() {
         detailError={detailQuery.isError}
         chart={chartQuery.data}
         displayChart={historyQuery.data}
+        historySourceSha256={historyQuery.data ? historyDescriptor?.sha256 : undefined}
         historyStatus={!historyDescriptor ? undefined : historyQuery.isError ? "failed" : historyQuery.data ? "ready" : "loading"}
         onHistoryRetry={() => { void historyManifest.refetch(); void historyQuery.refetch(); }}
         chartLoading={chartQuery.isPending}

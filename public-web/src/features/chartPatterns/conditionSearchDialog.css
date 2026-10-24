@@ -103,3 +103,8 @@
   .condition-dialog-footer button { padding: 10px 12px; }
   .condition-selected-row { gap: 5px; }
 }
+
+.period-pattern-controls { margin-bottom: 12px; }
+.period-pattern-fields { display: flex; flex-wrap: wrap; gap: 12px; padding: 16px 0; }
+.period-pattern-fields label { display: grid; gap: 6px; font-size: 13px; }
+.period-pattern-fields select { padding: 8px; border: 1px solid var(--border-color, #cbd5e1); border-radius: 4px; background: var(--surface, white); color: inherit; }

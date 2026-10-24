@@ -1257,6 +1257,87 @@ def verify_search_driven_displays(page: Any, base_url: str, code: str, evidence_
     return results
 
 
+def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Real filter -> conditional column -> identical period/detail, with daily scores preserved."""
+    from playwright.sync_api import expect
+    index = _load_object(data_root / "chart-analysis.json")
+    if not index.get("period_pattern_version"):
+        return [{"status": "not_in_this_release"}]
+    results = []
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+    for width, interval in ((1440, "week"), (390, "month")):
+        candidates = [(code, m) for code, row in index["rows"].items()
+                      if row.get("comparison", {}).get("status") == "ok"
+                      for m in row.get("period_patterns", {}).get(interval, {}).get("matches", [])
+                      if m["stage"] in ("forming", "confirmed", "invalidated")]
+        if not candidates:
+            results.append({"width": width, "interval": interval, "status": "no_observed_pattern", "reason": "No manufactured match"})
+            continue
+        code, match = min(candidates, key=lambda pair: (pair[1]["kind"] != "double_bottom", pair[1]["stage"] != "confirmed", pair[0]))
+        page.set_viewport_size({"width": width, "height": 920 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/?q=" + code, wait_until="domcontentloaded")
+        page.get_by_role("button", name="검색 필터", exact=True).click()
+        dialog = page.get_by_role("dialog", name="검색 필터")
+        dialog.get_by_role("tab", name="차트 모양", exact=True).click()
+        group = dialog.get_by_role("group", name="패턴 봉 기준")
+        group.get_by_role("button", name="주" if interval == "week" else "월", exact=True).click()
+        dialog.get_by_role("combobox", name="주·월봉 패턴", exact=True).select_option(match["kind"])
+        dialog.get_by_role("combobox", name="주·월봉 패턴 상태", exact=True).select_option(match["stage"])
+        group.locator('[aria-label="패턴 봉 기준 도움말"]').click()
+        expect(page.locator('.public-info-tooltip')).to_contain_text("일봉")
+        page.keyboard.press("Escape")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"period-filter-{width}.png"))
+        dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+        links = page.locator(f'a[data-period-pattern="{interval}"]:visible')
+        expect(links.first).to_be_visible()
+        href = links.first.get_attribute("href") or ""
+        assert f"/stocks/{code}" in href and "period_source=" in href and "period_match=" in href
+        if width > 900:
+            row = page.locator('.scanner-data-table tbody tr').filter(has=links.first)
+            expected = index["rows"][code]["comparison"]["chartScore"]
+            actual = _number_from_text(row.locator('td[data-label="차트 점수"] strong').inner_text())
+            assert abs(actual - expected) <= .11, "Period search changed daily chart score"
+        if evidence_dir:
+            links.first.scroll_into_view_if_needed()
+            page.screenshot(path=str(evidence_dir / f"period-search-{width}.png"))
+        search_url = page.url
+        page.reload(wait_until="domcontentloaded")
+        expect(links.first).to_be_visible()
+        links.first.click()
+        expect(page.get_by_role("button", name="주봉" if interval == "week" else "월봉", exact=True)).to_have_attribute("aria-pressed", "true")
+        if width < 900:
+            page.get_by_role("button", name="차트분석", exact=True).click()
+        expect(page.locator('[data-period-search-status]')).to_have_attribute("data-period-search-status", "matched")
+        pattern = page.locator('#stock-full-chart-analysis-panel .search-result-row').filter(has=page.locator('input:checked')).first
+        expect(pattern).to_be_visible()
+        pattern.locator('.search-result-disclosure > summary').click()
+        expect(pattern).to_contain_text("점수·매매 반영")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"period-search-detail-{width}.png"))
+        if width < 900:
+            page.get_by_role("button", name="정보 패널 접기", exact=True).click()
+        expect(page.locator(f'.chart-pattern-overlay[data-pattern-id="{interval}:{match["id"]}"]').first).to_be_visible()
+        if width > 900:
+            from urllib.parse import urlsplit, parse_qsl, urlunsplit
+            parsed = urlsplit(page.url)
+            mismatched = dict(parse_qsl(parsed.query)); mismatched["period_source"] = "0" * 64
+            page.goto(urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(mismatched), "")), wait_until="domcontentloaded")
+            expect(page.locator('[data-period-search-status]')).to_have_attribute("data-period-search-status", "unavailable")
+            expect(page.locator('.chart-pattern-overlay')).to_have_count(0)
+        # Clear only this filter: automatic column disappears, query remains.
+        page.goto(search_url, wait_until="domcontentloaded")
+        chip = page.locator('.scanner-chip-row button').filter(has_text="주봉" if interval == "week" else "월봉")
+        chip.click()
+        expect(page.locator('[data-period-pattern]')).to_have_count(0)
+        assert "period_shape=" not in page.url
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        results.append({"width": width, "interval": interval, "code": code, "kind": match["kind"], "stage": match["stage"], "daily_score_preserved": True,
+                        "reload_and_clear": True, "source_and_pattern_linked": True})
+    return results
+
+
 def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
     """Real daily -> weekly/monthly OHLCV, pattern geometry and daily search separation."""
     from playwright.sync_api import expect
@@ -1483,6 +1564,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
         result["conditional_displays"] = verify_search_driven_displays(page, base_url, code, evidence_dir)
         result["readability_changelog"] = verify_readability_changelog(page, base_url, evidence_dir)
         result["timeframes"] = verify_chart_timeframes(page, base_url, data_root, evidence_dir)
+        result["period_pattern_search"] = verify_period_pattern_search(page, base_url, data_root, evidence_dir)
     return result
 
 

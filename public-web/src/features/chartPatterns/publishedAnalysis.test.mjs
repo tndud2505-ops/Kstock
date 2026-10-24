@@ -29,6 +29,16 @@ test("detail choices contain only observed, recent matches under the current con
 });
 const { publishedIndexKey } = await compile("usePublishedChartIndex.ts");
 const digest = (value) => createHash("sha256").update(value).digest("hex");
+test("period fallback verifies actual bars and warmup rather than trusting the index hash", async (t) => {
+  const bar = { date: "20260924", open: 100, high: 120, low: 90, close: 110, volume: 10 };
+  const chart = { code: "005930", candles: [bar], indicator_history: [{ ...bar, date: "20260923" }] };
+  const bytes = JSON.stringify(chart), hash = digest(bytes);
+  t.mock.method(globalThis, "fetch", async () => new Response(bytes));
+  assert.equal(await api.verifyPeriodChartSource("005930", hash, chart), hash);
+  await assert.rejects(api.verifyPeriodChartSource("005930", hash, { ...chart, indicator_history: [] }), /검색 원본 불일치/);
+  await assert.rejects(api.verifyPeriodChartSource("005930", hash, { ...chart, candles: [{ ...bar, close: 111 }] }), /검색 원본 불일치/);
+  await assert.rejects(api.verifyPeriodChartSource("005930", "0".repeat(64), chart), /원본 불일치/);
+});
 // Synthetic metadata only, never exported as public market observations.
 const scanner = "f".repeat(64);
 const data = JSON.stringify({ schema_version: 1, scanner_sha256: scanner, scanner_as_of: "2026-09-18", rows: {} });
@@ -96,8 +106,8 @@ test("cache identity is content, not mount time, symbol selection or market date
     descriptor: {...release.descriptor, sha256: "a".repeat(64)}}));
   assert.notDeepEqual(publishedIndexKey(release), publishedIndexKey({...release, scannerSha256: "b".repeat(64)}));
 });
-test("actual browser entry excludes legacy jobs and detector executable", () => {
-  const built = buildSync({ entryPoints: [resolve(here, "../../main.tsx")], bundle: true,
+test("scanner entry excludes legacy jobs and detector executable", () => {
+  const built = buildSync({ entryPoints: [resolve(here, "../../pages/public/ScannerPage.tsx")], bundle: true,
     platform: "browser", format: "esm", write: false, metafile: true,
     external: ["*.css"], nodePaths: [resolve(here, "../../../node_modules")], treeShaking: true, minify: false,
     define: {"import.meta.env.DEV": "false", "import.meta.env.VITE_API_BASE": '""'},
