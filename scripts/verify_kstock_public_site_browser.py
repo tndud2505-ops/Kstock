@@ -1257,6 +1257,118 @@ def verify_search_driven_displays(page: Any, base_url: str, code: str, evidence_
     return results
 
 
+def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Real daily -> weekly/monthly OHLCV, pattern geometry and daily search separation."""
+    from playwright.sync_api import expect
+    results = []
+    manifest = _load_object(data_root / "manifest.json")
+    available = manifest.get("chart_history", {}).get("stocks", {})
+    if not available:
+        return [{"status": "unavailable", "reason": "No published period history; do not claim timeframe UI verification"}]
+    calendar = _load_object(data_root / "chart-analysis.json").get("market_calendar") or {}
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
+        for interval, label, preferred in (("week", "주봉", "005930"), ("month", "월봉", "035420")):
+            code = preferred if preferred in available else next(iter(available))
+            page.goto(base_url.rstrip("/") + "/stocks/" + code)
+            page.get_by_role("button", name=label, exact=True).wait_for()
+            page.wait_for_function("!document.querySelector('.chart-history-status')")
+            page.get_by_role("button", name=label, exact=True).click()
+            expect(page.get_by_role("button", name=label, exact=True)).to_have_attribute("aria-pressed", "true")
+            expect(page.locator(".chart-stock-heading")).to_contain_text(label)
+            if width < 900:
+                page.get_by_role("button", name="차트분석", exact=True).click()
+            panel = page.locator("#stock-full-chart-analysis-panel")
+            expect(panel.locator("[data-timeframe-analysis]")).to_contain_text("점수 미반영")
+            pattern = panel.locator(".search-result-row").first
+            has_pattern = pattern.count() > 0
+            if has_pattern:
+                pattern.locator("input[type=checkbox]").check()
+                pattern.locator(".search-result-disclosure > summary").click()
+                expect(pattern).to_contain_text("점수·매매 반영")
+                expect(pattern).to_contain_text("반영하지 않음")
+            else:
+                expect(panel.locator(".search-results-status").last).to_be_visible()
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"{interval}-pattern-{width}.png"))
+            if width < 900:
+                page.get_by_role("button", name="정보 패널 접기", exact=True).click()
+            if has_pattern:
+                expect(page.locator(".chart-pattern-overlay").first).to_have_attribute("data-pattern-id", re.compile("^" + interval + ":"))
+            # Same-period OHLCV from the published daily source, independently grouped here.
+            manifest = _load_object(data_root / "manifest.json")
+            history = _load_object(data_root.parent / manifest["chart_history"]["stocks"][code]["path"])
+            daily = history["candles"]
+            from datetime import datetime, timedelta
+            last = datetime.strptime(daily[-1]["date"].replace("-", "")[:8], "%Y%m%d")
+            start = last - timedelta(days=last.weekday()) if interval == "week" else last.replace(day=1)
+            bucket = [bar for bar in daily if start.strftime("%Y%m%d") <= bar["date"].replace("-", "")[:8] <= last.strftime("%Y%m%d")]
+            # The pattern may fit an older range. Switching intervals resets to the newest bars.
+            page.get_by_role("button", name="일봉", exact=True).click()
+            page.get_by_role("button", name=label, exact=True).click()
+            page.locator(".candle-selectable").last.click(force=True)
+            selected = page.locator(".chart-selected-candle")
+            expect(selected).to_be_visible()
+            expected = {"시가": bucket[0]["open"], "고가": max(b["high"] for b in bucket), "저가": min(b["low"] for b in bucket), "종가": bucket[-1]["close"], "거래량": sum(b["volume"] for b in bucket)}
+            for name, value in expected.items():
+                cell = selected.locator(".chart-selected-candle-grid > div").filter(has=page.get_by_text(name, exact=True)).locator("strong")
+                expect(cell).to_have_text(f"{value:,.0f}")
+            import calendar as month_calendar
+            end = start + timedelta(days=6) if interval == "week" else start.replace(day=month_calendar.monthrange(start.year, start.month)[1])
+            final_session = end
+            while final_session.weekday() >= 5 or final_session.strftime("%Y%m%d") in calendar.get("closed_dates", []):
+                final_session -= timedelta(days=1)
+            covered = calendar.get("valid_from", "99999999") <= start.strftime("%Y%m%d") and calendar.get("valid_to", "") >= end.strftime("%Y%m%d")
+            completed = end < last or (covered and final_session <= last)
+            expect(page.locator(".chart-period-status")).to_contain_text("마감" if completed else "마감 전")
+            expect(selected).to_contain_text("마감" if completed else "마감 전")
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"{interval}-values-{width}.png"))
+            page.get_by_role("button", name=label + " 정보 닫기").click()
+            page.locator(".chart-indicators-menu > summary").click()
+            rsi_button = page.locator(".chart-indicator-toggle").filter(has=page.get_by_text("RSI", exact=True))
+            if rsi_button.get_attribute("aria-pressed") != "true":
+                rsi_button.click()
+            page.locator(".chart-indicators-menu > summary").click()
+            # Independent Wilder RSI from aggregate closes, including the published warmup.
+            inputs = {b["date"].replace("-", "")[:8]: b for b in history.get("indicator_history", []) + daily}
+            grouped = {}
+            for day, bar in sorted(inputs.items()):
+                dt = datetime.strptime(day, "%Y%m%d")
+                first = dt - timedelta(days=dt.weekday()) if interval == "week" else dt.replace(day=1)
+                grouped.setdefault(first.strftime("%Y%m%d"), []).append((day, bar["close"]))
+            groups = list(grouped.items())
+            if groups and groups[0][1][0][0] > groups[0][0]:
+                groups = groups[1:]
+            closes = [bars[-1][1] for _, bars in groups]
+            gains = [max(0, right-left) for left, right in zip(closes, closes[1:])]
+            losses = [max(0, left-right) for left, right in zip(closes, closes[1:])]
+            gain, loss = sum(gains[:14])/14, sum(losses[:14])/14
+            for g, l in zip(gains[14:], losses[14:]):
+                gain, loss = (gain*13+g)/14, (loss*13+l)/14
+            expected_rsi = 50 if gain == loss == 0 else 100 if loss == 0 else 100-100/(1+gain/loss)
+            # Clear the hover left by the preceding candle click; latest reading is the comparison target.
+            page.mouse.move(0, 0)
+            readout = page.locator(".chart-indicator-current text").first
+            readout.wait_for()
+            assert abs(float(readout.text_content()) - expected_rsi) <= .011, (interval, readout.text_content(), expected_rsi)
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"{interval}-rsi-{width}.png"))
+
+            hint = page.locator('.chart-interval-controls [aria-label="봉 간격 도움말"]')
+            hint.focus()
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("tooltip")).to_contain_text("검색·점수·매매 판단은 일봉 기준")
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"{interval}-help-{width}.png"))
+            page.keyboard.press("Escape")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Interval controls overflow"
+            page.get_by_role("button", name="일봉", exact=True).click()
+            expect(page.locator('.chart-pattern-overlay[data-pattern-id^="week:"], .chart-pattern-overlay[data-pattern-id^="month:"]')).to_have_count(0)
+            results.append({"width": width, "interval": interval, "code": code, "ohlcv": expected, "rsi": expected_rsi, "pattern_selected": has_pattern, "period_completed": completed, "help": True, "daily_isolation": True})
+    return results
+
+
 def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field: str = "rsi14", evidence_dir: Path | None = None) -> dict[str, Any]:
     """Exercise saved search value → detail pane → contextual help at both widths."""
     import base64
@@ -1314,6 +1426,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
             raise RuntimeError(f"Indicator search/chart mismatch for {code}: exported={value}, chart={text}")
         assert not pane.locator('.chart-indicator-reading, input[type="date"]').count()
         assert not pane.get_by_text("읽는 방법 ⓘ", exact=True).count()
+        page.get_by_role("button", name="주봉", exact=True).click()
         if width <= 900:
             page.get_by_role("button", name=re.compile(r"^검색결과 ·")).click()
         page.get_by_role("tab", name="검색결과", exact=True).click()
@@ -1326,6 +1439,8 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
         if len(choices) > 1:
             past = choices[-1]
             select.select_option(past)
+            from playwright.sync_api import expect
+            expect(page.get_by_role("button", name="일봉", exact=True)).to_have_attribute("aria-pressed", "true")
             if width <= 900:
                 page.get_by_role("button", name="정보 패널 접기", exact=True).click()
             expected = history["columns"][field][history["dates"].index(past)]
@@ -1367,6 +1482,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
                                             for key in ("macd", "macd_histogram", "bbw20")}
         result["conditional_displays"] = verify_search_driven_displays(page, base_url, code, evidence_dir)
         result["readability_changelog"] = verify_readability_changelog(page, base_url, evidence_dir)
+        result["timeframes"] = verify_chart_timeframes(page, base_url, data_root, evidence_dir)
     return result
 
 

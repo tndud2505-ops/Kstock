@@ -84,6 +84,23 @@ Presentation/search work does not authorize recommendation weights or live
 order/risk changes. Classify publication correctly: additive search-history
 exports are data changes and must not enter the immutable-data UI-only lane.
 
+## Timeframe views
+
+Keep day/week/month aggregation in the detail display. Recompute OHLCV, moving
+averages and indicators from same-frequency bars, including available warmup;
+never mix daily indicator history into weekly/monthly calculations. Exclude a
+truncated leading period from calculation. Use the published market calendar and
+actual data cutoff to distinguish closed periods; stale data is not a completed
+current period merely because wall-clock time advanced.
+
+Analyze patterns on closed period bars only. Show candidates, confirmations and
+invalidations with the selected timeframe and observed anchors, and say explicitly
+that these display-only patterns do not contribute to daily search, scores or orders.
+Keep drawings scoped to stock and interval. Opening a daily search match returns
+to daily view. Reuse `verify_chart_timeframes` in the existing site verifier for
+OHLCV, independently calculated RSI, pattern selection, help, mobile layout and
+return-to-daily checks. Do not add a separate publication gate.
+
 ## Verify proportionately
 
 Use `scripts/run_kstock_site_harness.ps1` with the actual worktree and available

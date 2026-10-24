@@ -31,4 +31,4 @@ for (const worker of ["_worker.js", "_worker.js/index.js"]) {
   if (exists) throw new Error("Unexpected Worker in the static chart release");
 }
 console.log(JSON.stringify({chart_analysis: "precomputed_static", rows: Object.keys(index.rows).length,
-  browser_detection: false, data_functions_excluded: true}));
+  daily_browser_detection: false, interval_patterns: "display_only_on_demand", data_functions_excluded: true}));

@@ -1,3 +1,5 @@
+import { aggregateChart, dateInPeriod, INTERVAL_LABELS, type ChartInterval, type PeriodCandle } from "@shared/components/chartTimeframe";
+import { analyzeTimeframePatterns } from "../../features/chartPatterns/timeframePatterns";
 import { useMarketSession } from "../../features/chartPatterns/useMarketSession";
 import { dailyFreshnessLabel } from "../../features/chartPatterns/marketSession";
 import { PUBLIC_METRIC_HELP } from "@shared/utils/publicMetricHelp";
@@ -230,6 +232,7 @@ export function PublicStockFullChartView({
   onExit: () => void;
 }) {
   const detail = normalizePublicStockDetail(detailData);
+  const [interval, setInterval] = useState<ChartInterval>("day");
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const [requestedIndicator, setRequestedIndicator] = useState<SearchIndicatorRequest | undefined>(() => {
     const fields = [...new Set([...originalSearch.getAll("rule"), ...originalSearch.getAll("event")].map(searchIndicatorField).filter((field): field is SearchIndicatorField => Boolean(field)))];
@@ -243,6 +246,18 @@ export function PublicStockFullChartView({
   );
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart, parameterSettings.scoreBasis === "comparison");
   const expectedSession = useMarketSession(publishedPattern.marketCalendar);
+  const intervalChart = useMemo(() => interval === "day" ? (displayChart || chart)
+    : aggregateChart(displayChart || chart || {}, interval, publishedPattern.marketCalendar),
+    [interval, displayChart, chart, publishedPattern.marketCalendar]);
+  const periodCandles = (intervalChart?.candles ?? []) as PeriodCandle[];
+  const intervalPatterns = useMemo(() => interval === "day" ? null : analyzeTimeframePatterns(periodCandles, interval), [interval, intervalChart]);
+  const intervalRequest = useMemo(() => !requestedIndicator || interval === "day" ? requestedIndicator
+    : { ...requestedIndicator, date: requestedIndicator.date ? dateInPeriod(periodCandles, requestedIndicator.date) : undefined },
+    [interval, intervalChart, requestedIndicator]);
+  const intervalLast = periodCandles[periodCandles.length - 1];
+  const intervalMovePct = closeMovePct(periodCandles);
+  const quoteMovePct = interval === "day" ? closeMovePct(completeCandles(chart)) : intervalMovePct;
+
   const evidenceLoading = chartLoading || publishedPattern.loading;
   const patternAnalysis = publishedPattern.analysis;
   const recommendationSnapshot = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot, enabled: Boolean(chart?.candles?.length), retry: false });
@@ -302,13 +317,15 @@ export function PublicStockFullChartView({
     [rawSearchEvidence, chart, publishedPattern.facts, publishedPattern.scannerAsOf, patternAnalysis, recommendationRow, scannerMatch, originalOptions.lookback, originalSearch]);
   const otherConditions = remainingSearchConditions(originalOptions, originalSearch, searchEvidence.items, scannerMatch?.conditions,
     recommendationSnapshot.data?.rows.find(row => row.code === code));
-  const analysisItems = useMemo<SearchChartEvidence[]>(() => [...availableMatches.map((match) => {
+  const dailyAnalysisItems = useMemo<SearchChartEvidence[]>(() => [...availableMatches.map((match) => {
     const id = `analysis:pattern:${match.id}`;
     const evidence = patternEvidence(match, chart);
     return { id, patternKind: match.kind, label: PATTERN_LABELS[match.kind], help: PATTERN_EXPLANATIONS[match.kind], details: match.explanation, explanation: evidence.summary, compactSummary: evidence.compactSummary, observations: evidence.observations,
       overlay: observedPatternOverlay(match, chart) };
   }), ...buildRecommendationEvidence(chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback)],
     [availableMatches, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
+  const analysisItems = intervalPatterns?.items ?? dailyAnalysisItems;
+  const visibleEvidenceItems = interval === "day" ? [...searchEvidence.items, ...analysisItems] : analysisItems;
   // Search and analysis share a saved event only when its actual identity matches.
   const overlayKey = (id: string) => [...searchEvidence.items, ...analysisItems].find(item => item.id === id)?.overlay?.id || id;
   const defaultOverlayVisible = (id: string) => searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay);
@@ -323,7 +340,7 @@ export function PublicStockFullChartView({
     }
     return next;
   });
-  const overlayLegendItems = [...searchEvidence.items, ...analysisItems.filter((item) => !searchEvidence.items.some((search) => overlayKey(search.id) === overlayKey(item.id)))]
+  const overlayLegendItems = visibleEvidenceItems.filter((item, index, all) => all.findIndex(other => overlayKey(other.id) === overlayKey(item.id)) === index)
     .flatMap((item) => item.overlay && hasPriceGeometry(item) && (isOverlayVisible(item.id) || Object.prototype.hasOwnProperty.call(overlayVisibility, overlayKey(item.id)))
       ? [{ ...item.overlay, id: overlayKey(item.id), legendLabel: item.overlay.legendLabel || item.label, readouts: undefined, visible: isOverlayVisible(item.id) }] : []);
   const searchOverlays = overlayLegendItems.filter(item => item.visible);
@@ -465,13 +482,15 @@ export function PublicStockFullChartView({
           {chartReady ? (
             <>
               <StockPriceChart
-                requestedIndicator={requestedIndicator}
-                chart={{ ...(displayChart || chart), box_upper: numberValue(detail?.box_upper), box_lower: numberValue(detail?.box_lower) }}
-                disclosureDates={disclosureRows.map((item) => item.received_at)}
-                stockCode={code}
+                key={`${code}:${interval}`}
+                candleLabel={INTERVAL_LABELS[interval]}
+                requestedIndicator={intervalRequest}
+                chart={interval === "day" ? { ...intervalChart, box_upper: numberValue(detail?.box_upper), box_lower: numberValue(detail?.box_lower) } : intervalChart}
+                disclosureDates={disclosureRows.map((item) => interval === "day" ? item.received_at : dateInPeriod(periodCandles, item.received_at) || "").filter(Boolean)}
+                stockCode={interval === "day" ? code : `${code}:${interval}`}
                 annotationsEnabled
-                activePeriod={activePeriod}
-                onPeriodChange={onPeriodChange}
+                activePeriod={interval === "day" ? activePeriod : 120}
+                onPeriodChange={interval === "day" ? onPeriodChange : () => undefined}
                 availableWindows={[60, 120, 240].filter((period) => !chart?.static_fallback || period <= (chart?.candles?.length || 0))}
                 historyStatus={historyStatus}
                 onHistoryRetry={onHistoryRetry}
@@ -483,12 +502,17 @@ export function PublicStockFullChartView({
                 onToggleOverlay={toggleOverlay}
                 toolbarStart={<>
                   <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기"><span aria-hidden="true">←</span> 종목검색</button>
+                  <div className="chart-interval-controls" role="group" aria-label="봉 간격">
+                    {(["day", "week", "month"] as ChartInterval[]).map(value => <button key={value} type="button" aria-pressed={interval === value} onClick={() => setInterval(value)}>{INTERVAL_LABELS[value]}</button>)}
+                    <PublicInfoHint label="봉 간격" detail="주봉은 한 주, 월봉은 한 달의 첫 시가·최고가·최저가·마지막 종가와 거래량 합계입니다. 이동평균과 보조지표의 기간은 선택한 봉 수입니다. 패턴은 마감된 봉으로 다시 찾으며 진행 중인 봉은 제외합니다. 검색·점수·매매 판단은 일봉 기준입니다. 자료가 짧으면 지표나 패턴이 나오지 않을 수 있습니다.">ⓘ</PublicInfoHint>
+                  </div>
                 </>}
                 plotLegend={<>
-                  <div className="chart-stock-heading"><strong>{detail?.name || chart?.name || code}</strong><span>{detail?.code || chart?.code || code} · 일봉</span></div>
+                  <div className="chart-stock-heading"><strong>{detail?.name || chart?.name || code}</strong><span>{detail?.code || chart?.code || code} · {INTERVAL_LABELS[interval]}</span></div>
+                  {interval !== "day" && intervalLast ? <span className="chart-period-status" role="status">{displayPatternDate(intervalLast.periodStart)}~{displayPatternDate(intervalLast.periodEnd)} · {intervalLast.complete ? "마감" : "마감 전 · 수록 자료 기준"}</span> : null}
                   <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
                     <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
-                    {movePct !== null ? <span className={movePct >= 0 ? "is-positive" : "is-negative"}>{movePct > 0 ? "+" : ""}{formatNumber(movePct, 2)}%</span> : null}
+                    {quoteMovePct !== null ? <span title={interval === "day" ? "전일 종가 대비" : "이전 봉 종가 대비"} className={quoteMovePct >= 0 ? "is-positive" : "is-negative"}>{quoteMovePct > 0 ? "+" : ""}{formatNumber(quoteMovePct, 2)}%</span> : null}
                     <span className="chart-stock-date">{displayDate(latest?.date)} 종가</span>
                     {!publishedPattern.loading && dailyFreshness ? <span className="chart-data-delay" role="status" title={expectedSession ? `최신 완료 거래일 ${displayPatternDate(expectedSession)}` : "거래일 달력을 확인할 수 없습니다"}>{dailyFreshness}</span> : null}
                   </div>
@@ -561,8 +585,10 @@ export function PublicStockFullChartView({
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
                 <div id="stock-full-chart-results-panel" role="tabpanel" aria-labelledby="stock-full-chart-results-tab" hidden={infoTab !== "results"}>
-                  <SearchResultsPanel items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => showConditions(searchEvidence.items, hidden)}
+                  {interval !== "day" ? <p className="search-results-status">일봉 검색 결과입니다. 조건이나 날짜를 선택하면 일봉으로 돌아갑니다.</p> : null}
+                  <SearchResultsPanel items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => { setInterval("day"); showConditions(searchEvidence.items, hidden); }}
                     onSelectDate={(id, date) => {
+                      setInterval("day");
                       setSearchMatchDates(previous => ({ ...previous, [id]: date }));
                       const field = searchIndicatorField(id);
                       if (field) setRequestedIndicator(current => ({ fields: [...new Set([...(current?.fields ?? []), field])], focus: field, date }));
@@ -570,7 +596,8 @@ export function PublicStockFullChartView({
                     asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} saved={Boolean(scannerMatch)} loading={evidenceLoading} error={chartError || patternAnalysis.status === "invalid"} onRetry={() => { if (chartError) onChartRetry(); else publishedPattern.retry(); }} otherConditions={otherConditions} />
                 </div>
                 <div id="stock-full-chart-analysis-panel" role="tabpanel" aria-labelledby="stock-full-chart-analysis-tab" hidden={infoTab !== "analysis"}>
-                  <ChartAnalysisPanel recommendationStatus={evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={evidenceLoading} onRetry={() => { publishedPattern.retry(); void recommendationSnapshot.refetch(); }} />
+                  {interval !== "day" ? <p className="search-results-status" data-timeframe-analysis={interval}>{INTERVAL_LABELS[interval]} 분석 · {displayPatternDate(intervalPatterns?.analysis.asOf)}까지 마감된 봉 · 점수 미반영{intervalLast && !intervalLast.complete ? " · 진행 중인 봉 제외" : ""}</p> : null}
+                  <ChartAnalysisPanel recommendationStatus={interval !== "day" || evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={intervalPatterns?.analysis ?? patternAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={interval === "day" ? evidenceLoading : historyStatus === "loading"} onRetry={interval === "day" ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : historyStatus === "failed" ? onHistoryRetry : undefined} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
           <PanelDisplayOptions options={infoOptions} {...infoDisplay} />

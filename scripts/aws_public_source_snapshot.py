@@ -14,6 +14,7 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/ChartIndicatorPane.tsx',
     'ui-shared/components/ChartIndicatorControls.tsx',
     'ui-shared/components/chartIndicators.css',
+    'ui-shared/components/chartTimeframe.ts',
     'ui-shared/components/chartIndicators.ts', 'ui-shared/components/rsiSearchHistory.ts',
     'ui-shared/components/StockIndustryPerformance.tsx',
     'scripts/run_test_suite.py', 'config/wiki_code_rag_scenarios.json',
