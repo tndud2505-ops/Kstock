@@ -37,3 +37,16 @@
   .stock-full-chart-rail-body .stock-mobile-info-source { padding: 8px 16px; }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-quick-actions .chart-latest-button { font-size: 12px; }
 }
+.chart-range-measure { --measure-color: #d7473f; --measure-tint: #fff4f2; pointer-events: none; }
+.chart-range-measure.is-down { --measure-color: #286fd9; --measure-tint: #eff5ff; }
+.chart-range-measure > circle { fill: var(--measure-color); }
+.chart-measure-area { fill: var(--measure-color); fill-opacity: .08; stroke: var(--measure-color); stroke-width: 1; }
+.chart-measure-diagonal { fill: none; stroke: var(--measure-color); stroke-width: 1; stroke-dasharray: 4 3; }
+.chart-measure-label > rect { fill: var(--measure-tint); stroke: var(--measure-color); stroke-width: 1; }
+.chart-measure-label text { fill: #25354a; font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart-measure-label .chart-measure-value { fill: var(--measure-color); font-weight: 700; }
+.chart-measure-label .chart-measure-dates { font-size: 11px; }
+.chart-measure-close { pointer-events: auto; cursor: pointer; }
+.chart-measure-close text { font-size: 20px; }
+.chart-measure-close:focus-visible { outline: 2px solid #286fd9; }
+.chart-measure-help { font-size: 12px; }

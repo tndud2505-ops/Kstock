@@ -1375,6 +1375,111 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
     return results
 
 
+def verify_range_measurement(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Price math from source closes; actual keyboard, pointer and touch interactions."""
+    from datetime import datetime
+    from playwright.sync_api import expect
+    manifest = _load_object(data_root / "manifest.json")
+    available = manifest.get("chart_history", {}).get("stocks", {})
+    code = "005930" if "005930" in available else next(iter(available))
+    history = _load_object(data_root.parent / available[code]["path"])
+    prices = {str(bar["date"]).replace("-", "")[:8]: float(bar["close"]) for bar in history["candles"] if bar.get("close")}
+    results = []
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+    def choose_tool() -> None:
+        page.locator(".chart-drawing-menu > summary").click()
+        page.get_by_role("button", name="차트 구간 측정", exact=True).click()
+    def date_at(node: Any) -> str:
+        digits = re.sub(r"\D", "", node.get_attribute("aria-label"))
+        return "20" + digits if len(digits) == 6 else digits[:8]
+    def verify_value(first: Any, last: Any, interval_count: int) -> str:
+        start, end = date_at(first), date_at(last)
+        first.focus(); page.keyboard.press("Enter")
+        last.focus(); page.keyboard.press("Enter")
+        label = page.locator(".chart-measure-label")
+        expect(label).to_be_visible()
+        delta = prices[end] - prices[start]
+        expected_pct = delta / prices[start] * 100
+        numeric = [_number_from_text(part) for part in re.findall(r"[-+]?\d[\d,]*(?:\.\d+)?", label.locator(".chart-measure-value").text_content())]
+        assert abs(numeric[0] - delta) <= 1, (numeric, delta)
+        assert abs(numeric[1] - expected_pct) <= .011, (numeric, expected_pct)
+        days = abs((datetime.strptime(end, "%Y%m%d") - datetime.strptime(start, "%Y%m%d")).days)
+        expect(label).to_contain_text(f"{interval_count}봉 간격 · {days}일")
+        return label.text_content()
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 950 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/stocks/" + code)
+        page.wait_for_function("!document.querySelector('.chart-history-status')")
+        for interval in ("일봉", "주봉", "월봉"):
+            page.get_by_role("button", name=interval, exact=True).click()
+            nodes = page.locator(".candle-selectable")
+            expect(nodes.first).to_be_visible()
+            n = nodes.count()
+            start_index, end_index = max(0, n - 30), max(0, n - 4)
+            first, last = nodes.nth(start_index), nodes.nth(end_index)
+            choose_tool()
+            reading = verify_value(first, last, end_index - start_index)
+            box = page.locator(".chart-measure-label").bounding_box()
+            assert box and box["x"] >= -1 and box["x"] + box["width"] <= width + 1, box
+            page.locator(".chart-drawing-menu > summary").focus()
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"measurement-{interval}-{width}.png"))
+            page.get_by_role("button", name="측정 지우기", exact=True).click()
+            expect(page.locator(".chart-range-measure")).to_have_count(0)
+            if interval != "일봉":
+                choose_tool()
+                verify_value(first, nodes.last, n - 1 - start_index)
+                if "마감 전" in page.locator(".chart-period-status").inner_text():
+                    expect(page.locator(".chart-measure-label")).to_contain_text("진행 중인 봉 포함")
+                page.get_by_role("button", name="측정 지우기", exact=True).click()
+            choose_tool()
+            verify_value(last, first, end_index - start_index)
+            choose_tool()
+            verify_value(first, first, 0)
+            page.get_by_role("button", name="측정 지우기", exact=True).click()
+            choose_tool()
+            first.focus(); page.keyboard.press("Enter"); page.keyboard.press("Escape")
+            expect(page.locator(".chart-range-measure")).to_have_count(0)
+            results.append({"width": width, "interval": interval, "reading": reading, "reverse_same_bar_cancel": True})
+        page.get_by_role("button", name="일봉", exact=True).click()
+        nodes = page.locator(".candle-selectable")
+        first, last = nodes.nth(max(0, nodes.count() - 35)), nodes.nth(max(0, nodes.count() - 8))
+        a, b = first.bounding_box(), last.bounding_box()
+        assert a and b
+        ax, ay = a["x"] + a["width"] / 2, a["y"] + a["height"] * .55
+        bx, by = b["x"] + b["width"] / 2, b["y"] + b["height"] * .30
+        choose_tool()
+        if width > 900:
+            page.mouse.move(ax, ay); page.mouse.down(); page.mouse.move(bx, by, steps=8); page.mouse.up()
+        else:
+            # Real touch events in the same browser context (no synthetic React events).
+            cdp = page.context.new_cdp_session(page)
+            first_touch = {"x": ax, "y": ay, "id": 0}
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [first_touch]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [first_touch, {"x": bx, "y": by, "id": 1}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": [first_touch]})
+            expect(page.get_by_role("button", name="측정 지우기", exact=True)).to_have_count(0)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": bx, "y": by, "id": 0}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            cdp.detach()
+        expect(page.get_by_role("button", name="측정 지우기", exact=True)).to_be_visible()
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"measurement-pointer-{width}.png"))
+        page.locator(".chart-drawing-menu > summary").click()
+        page.locator('.chart-drawing-menu [aria-label="구간 측정 도움말"]').click()
+        expect(page.get_by_role("tooltip")).to_contain_text("주말·휴일")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"measurement-help-{width}.png"))
+        page.keyboard.press("Escape")
+        page.reload()
+        expect(page.locator(".chart-range-measure")).to_have_count(0)
+        results.append({"width": width, "pointer_drag_or_touch_pair": True, "help": True, "transient_after_reload": True})
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    return results
+
+
 def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
     """Real daily -> weekly/monthly OHLCV, pattern geometry and daily search separation."""
     from playwright.sync_api import expect
@@ -1603,6 +1708,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
         result["timeframes"] = verify_chart_timeframes(page, base_url, data_root, evidence_dir)
         result["period_pattern_search"] = verify_period_pattern_search(page, base_url, data_root, evidence_dir)
         result["search_availability"] = verify_search_availability(page, base_url, data_root, evidence_dir)
+        result["range_measurement"] = verify_range_measurement(page, base_url, data_root, evidence_dir)
     return result
 
 
