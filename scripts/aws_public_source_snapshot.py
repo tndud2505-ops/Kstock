@@ -46,6 +46,8 @@ PUBLIC_FILES = frozenset({
     'ui-shared/utils/publicParameterSettings.ts',
     'ui-shared/types/chartComparison.ts', 'ui-shared/utils/publicChartScoreHelp.ts',
     'ui-shared/components/chartViewport.test.mjs', 'ui-shared/components/chartViewport.ts',
+    # Selected-price display arithmetic; no scoring or execution consumer.
+    'ui-shared/utils/chartMeasurement.ts', 'ui-shared/utils/chartMeasurement.test.mjs',
 })
 
 

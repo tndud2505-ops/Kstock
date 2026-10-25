@@ -6,8 +6,8 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
-    date: "2026-10-25",
-    preview: true,
+    date: "2026-10-26",
+    preview: false,
     changes: [
       { title: "두 지점의 가격차·등락률·기간 측정", image: measurementImage, alt: "차트에서 두 지점을 선택해 가격차, 등락률, 봉 간격과 날짜 차이를 표시한 화면", description: "그리기에서 구간 측정을 선택하고 두 지점을 누르거나 드래그하세요. 일·주·월봉에서 사용할 수 있고, ×로 지웁니다. 봉 간격은 두 봉 사이의 칸 수이며 기간은 주말·휴일을 포함합니다." },
     ],
