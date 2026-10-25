@@ -244,6 +244,14 @@ report_format:
 
 ## Completion Rule
 
+- The user authorizes task-scoped Git publication without another prompt.
+  Keep code/tests/executable harness changes and documentation in separate,
+  clearly named commits, then push reviewed work to remote main without force.
+  Publish a useful partial document with its verified/pending scope instead of
+  waiting for the entire task. Preserve other owners' changes and any active
+  sealed deployment target. Git push is not production deployment. Follow
+  `docs/process/operating-system.md#git-managed-strategy-and-operational-truth`
+  for folder ownership, evidence boundaries and completion verification.
 - Record user-visible public-site changes in
   `public-web/src/pages/public/ChangelogPage.tsx`: newest release date first,
   one short Korean sentence per change describing what a user can now do or

@@ -577,6 +577,46 @@ exact-source handoff, retain its sealed target: a documentation-only commit may
 wait locally until that owner permits main to advance. Documentation-only changes
 do not trigger another production deployment or a new regression suite.
 
+The October25 user instruction authorizes agents to commit and push their reviewed,
+task-scoped work to remote main without a routine confirmation. Separate executable
+code/tests/harness changes (`feat:`, `fix:`, `chore(tooling):`) from documentation
+(`docs:`) commits. Skill instructions and operator guides belong to documentation;
+executable skill helpers belong with code. Keep related commits adjacent and link
+implementation/verification in the daily history. Do not rewrite older mixed commits.
+Useful partial research or documentation may be pushed on its own: label the actual
+scope, verified facts, open questions and next work; never call a draft deployed.
+
+Use the existing folders rather than parallel code/docs repositories:
+- Product code stays with its existing owner (`public-web`, `ui-shared`, domains).
+- Executable harnesses/helpers stay in `scripts/`, meaningful tests in their owners.
+- Research conclusions/candidate decisions stay in `docs/research/`, daily feature
+  observations in `docs/research/feature-evolution/`, and implementation/release
+  progress in `docs/daily_history/`. Update the existing index and project map.
+- Operating rules stay in `docs/process/`, reusable project instructions in
+  `.agents/skills/`, and user-facing guides in `project-communication/`.
+- Raw captures/logs/data stay in `KIWOM_Data` or ignored task scratch space. Git
+  keeps useful conclusions and evidence references; product patch-note images are
+  the deliberate small-asset exception. Do not commit credentials or raw accounts.
+
+Stage only explicit reviewed paths/hunks. Merge missing notes into the newest
+document instead of replacing it with an older checkout's copy. Do not sweep up
+another owner's dirty files, reset their checkout, force-push, or publish a runtime
+because a document was pushed. Verify remote main contains both commits and report
+any scoped backlog that remains. During an active sealed deployment, retain its
+exact source until its owner finishes, then push the queued documentation.
+
+### Daily public feature research
+
+The daily09:00 Asia/Seoul task researches TradingView through Aside, compares actual
+KSTOCK workflows and recommends features; implementation/publication requires a
+separate selected task. `.agents/skills/kstock-feature-evolution/SKILL.md` owns the
+workflow, its reference playbook owns verified site operations, and
+`docs/research/tradingview-feature-evolution.md` owns candidate status. Reuse the
+existing site harness and distinguish source, sealed preview and production.
+Keep the daily schedule until the user stops it; do not create a new waiting alarm
+without explicit scheduling authorization. Operator guide:
+`project-communication/kstock-feature-evolution.html`.
+
 Verification is a support function, not the goal.
 
 Use lightweight checks for docs-only structure changes:

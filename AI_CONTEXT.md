@@ -1,5 +1,17 @@
 # KIWOM AI Context
 
+## October25 — research memory and separate Git commits
+
+Daily TradingView research is recommendation-only. Its committed skill, candidate
+ledger and dated observations are routed from `docs/project-map.md`. Do not repeat
+completed RSI/MACD/BBW, daily/weekly/monthly chart or weekly/monthly pattern search
+as missing features. Public release16b814 was verified October25; raw evidence is
+external, and today's research does not constitute a new deployment.
+The user authorizes reviewed task-scoped code and documents to be pushed in separate
+commits without routine confirmation, including useful partial notes. Preserve
+other work and sealed release targets; see the existing Git workflow in
+`docs/process/operating-system.md`.
+
 ## ATR setup calibration — October22, deployed and consumed at12:58
 
 User explicitly requested ATR correction and deployment. Legacy setup recognition
