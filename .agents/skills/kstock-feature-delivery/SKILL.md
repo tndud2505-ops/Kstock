@@ -132,3 +132,16 @@ Test formulas, data identity and meaningful semantic boundaries. Avoid tests
 that merely pin wording, timestamps or counts. Record source, rendered marker,
 observed data date, screenshots and limitations in the daily history. Use the
 existing deployment/recovery rules after verification.
+
+
+## Temporary chart range measurement
+
+Reuse the drawing menu and `verify_range_measurement` in the existing browser
+verifier. Pointer/touch endpoints use selected height prices; keyboard endpoints
+use closes. Explain that distinction beside the tool. Returns use the first
+selected price, while bar intervals and calendar days are non-negative. Count
+only the same close-valid candles the chart plots; same-bar selection is zero
+intervals. For week/month use observed last-session dates and mark incomplete
+periods. Keep one transient result outside saved annotations, scope it to stock
+and interval, and reject secondary touch pointers. Preserve the existing drawings.
+Keep preview patch entries visibly marked until the user approves publication.

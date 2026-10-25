@@ -76,11 +76,11 @@ TradingView를 Aside로 직접 사용하고 공개 사이트의 같은 사용자
 | symbol-overlay-comparison | 자료 확인·제안 / 우선 | 임의2~3종목을 공통 시작일0% 가격 변화로 비교 | 10월20일 Aside 중첩 이력. 10월23일 삼성전자/하이닉스 공개 일봉 SHA·공통 날짜 확인. 조정가격·결측·짧은 이력 처리, 배당 포함 총수익률로 부르지 않음 |
 | filtered-sector-map | 실사용 검증·제안 / 우선 | 기존 장기 산업군·기간 수익률로 색상맵→종목 목록 연결 | 10월23일 Aside KR 전체/1D→1W 적용·원복, KSTOCK 산업 표 확인. 동일 크기 타일부터. shadow 시총 산출 코드는 있으나 최신 산출물/공개 연결은 미확인 |
 | macd-bbw-filters | 완료 | MACD·MACD 막대·BBW 검색과 조건별 실제값·정렬·상세 연결 | 10월24일 d4db full 데이터 배포, 현재16b814/data195b. 구현·배포 영수증과10월25일 운영marker 확인. 추가 검색 후보로 반복하지 않음 |
-| chart-range-measure | 수치 실사용 확인·제안 / 다음 | 기존 선 앵커를 활용한 임시 구간 측정: 가격차·변화율·거래 봉 수/달력 일수, 기본 종가 맞춤 | 10월24일 Aside 재기 실제 표시·포인터 추적·Escape/reload 원복 확인. 끝점 고정/가격 스냅/모바일은 미검증. 봉인189bd KSTOCK은 직선만 표시·되돌리기 확인. 새 수집 불필요 추론. [오늘 기록](feature-evolution/2026-10-24.md) |
-| complementary-indicators | 목적별 선정 / 다음 | ADX/DMI로 추세 강도·방향, MFI/OBV로 거래량 관점 보완 | 일봉 OHLCV 활용 가능. 기존 MACD/BBW 검색 연결 후 선정. 유사 오실레이터 일괄 추가 보류. 장중 VWAP/매물대는 별도 상세 시세 필요 |
-| paired-chart-layout | 제안 / 후속 | 두 종목 또는 일/주봉을 두 화면에 나란히 표시 | 기존 차트 활용 가능. 기간/십자선 동기화·모바일 배치 설계. 종목 비교·봉 전환 이후 |
+| chart-range-measure | 구현·검증 / 사용자 피드백 대기 | 그리기→구간 측정. 두 지점의 가격차·변화율·봉 간격·달력 일수. 포인터는 선택 높이, 키보드는 종가 | 10월25일 사용자 선택. 기존 저장 선/점과 분리한 임시 도구. 일·주·월, 역방향·동일 봉, PC 드래그·모바일 두 번 터치 검증. 코드3edfaefb26, 정식 배포 전. [기록](feature-evolution/2026-10-25.md) |
+| complementary-indicators | 사용자 다음 후보 / 목적 선정 필요 | ADX/DMI로 추세 강도·방향, MFI/OBV로 거래량 관점 보완 | 일봉 OHLCV 활용 가능. 기존 MACD/BBW 검색 연결 후 선정. 유사 오실레이터 일괄 추가 보류. 장중 VWAP/매물대는 별도 상세 시세 필요 |
+| paired-chart-layout | 사용자 후속 후보 / 지표 이후 | 두 종목 또는 일/주봉을 두 화면에 나란히 표시 | 기존 차트 활용 가능. 기간/십자선 동기화·모바일 배치 설계. 종목 비교·봉 전환 이후 |
 | saved-screens | 미선정 후보 / 재평가 | 현재 검색 URL 상태를 이름으로 저장·적용·이름 변경·삭제. 반복 조건 입력 감소 | 고정 추천 조합 및 편집 파라미터 기억과 구별. 새로고침 후 보존·기존 링크 호환·저장소 사용 불가 확인. 점수는 그대로 |
-| local-watchlist | 목록 전환 실사용 확인 / 다음 작은 후보 | 검색 결과 별표→관심종목만 기존 표로 보기. 한 기기 목록1개부터 | 10월25일 Aside Red list0→기존 Watchlist26 표 적용 확인. 신규 추가/삭제·종목 클릭 전환/동기화는 미시험. KSTOCK16b814 검색/상세 관심목록 조작 미발견. 자료 없는 저장 코드는 최신 가격으로 표시하지 않음 |
+| local-watchlist | 보류 / 미구현 | 검색 결과 별표→관심종목만 기존 표로 보기. 한 기기 목록1개부터 | 10월25일 Aside Red list0→기존 Watchlist26 표 적용 확인. 신규 추가/삭제·종목 클릭 전환/동기화는 미시험. KSTOCK16b814 검색/상세 관심목록 조작 미발견. 자료 없는 저장 코드는 최신 가격으로 표시하지 않음 |
 | industry-visual-comparison | filtered-sector-map에 통합 | 기존 산업 비교 수치를 성과맵으로 연결 | 중복 후보로 별도 구현하지 않음. 후보 평균을 실제 KOSPI/KOSDAQ 지수라고 표시하지 않음 |
 | cloud-alerts | 보류 / 별도 설계 | 조건 발생 통지 | 데이터 주기·서버·동의·전송 채널 필요. 브라우저가 닫혀도 동작한다고 오인시키지 않음 |
 | fundamentals-calendar | 배당 필터 실사용·자료 경로 조사 / 후속 | PER/PBR/ROE·실적/배당 탐색과 예정 일정은 각각 구분 | TV 후행배당4~6%/배당표 확인. ka10001 현재 경로는 가격만 추출하며 공개 재무 연결 미발견. 회계기간·자료 원천·정정·확정 일정·재배포 조건 필요. 뉴스 분류/공시 접수일을 예정 일정으로 대체하지 않음 |
@@ -121,3 +121,7 @@ python scripts/run_kstock_feature_agent.py observe --url "http://127.0.0.1:4275/
 [tv-features]: https://www.tradingview.com/features/
 [tv-fundamental]: https://www.tradingview.com/blog/en/smarter-insights-with-fundamental-graphs-53091/
 [tv-replay]: https://www.tradingview.com/support/solutions/43000474024-how-do-i-turn-bar-replay-on/
+
+### 10월25일 사용자 선택 후 구현 순서
+
+구간 측정 하나를 먼저 완성해 실제 캡처와 결과를 전달하고 피드백을 받는다. 다음 후보는 목적별 추가 보조지표, 그다음 분할 차트다. 지표 종류·계산/검색 연결 범위는 아직 선택하지 않았으며 뒤 기능을 자동 착수하지 않는다. 관심목록·검색 저장·종목 비교·산업 성과맵은 보류 후보로 유지한다. 관심목록/검색 저장은 계정 없이 기기 내 저장으로도 가능하므로 계정이 필수라는 판단은 하지 않는다.
