@@ -1,5 +1,15 @@
 # KIWOM AI Context
 
+## October26 — chart range measurement released
+
+User approved the completed preview. Measurement is live at producta350cff975,
+Pagesbba9ffde, preserving production data195b1aa3. Existing full sealed harness
+and primary www/apex checks,8measurement cases and PC/mobile patch notes passed.
+Installed public publisher27869ce/main retains the feature on future scheduled
+releases; private processes/config remain unchanged. See October26 daily history.
+Only this feature is complete; purpose-selected indicators and split charts await
+the next user selection. Do not re-recommend measurement as missing.
+
 ## October25 — research memory and separate Git commits
 
 Daily TradingView research is recommendation-only. Its committed skill, candidate
