@@ -151,3 +151,8 @@
 @media (max-width: 600px) { .search-result-help > summary { min-height: 44px; box-sizing: border-box; display: flex; align-items: center; } }
 .scanner-metric-help { border: 0; background: none; color: inherit; font: inherit; padding: 0; cursor: help; }
 .scanner-metric-help:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.search-pattern-tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--border-color, #e1e5ec); margin-bottom: 8px; }
+.search-pattern-tabs button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 8px 0; color: var(--text-muted, #64748b); font: inherit; cursor: pointer; }
+.search-pattern-tabs button[aria-selected="true"] { border-bottom-color: #3567cc; color: #2456ad; font-weight: 600; }
+.search-result-title > .pattern-schematic { width: 58px; height: 32px; flex: 0 0 58px; align-self: center; }
+.search-result-value-link { border: 0; background: none; padding: 0; color: #2456ad; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

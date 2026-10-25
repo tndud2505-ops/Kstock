@@ -4,7 +4,8 @@ import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidenc
 import { displayPatternDate, PATTERN_LABELS, type PatternKind } from "./patternPresentation";
 import { PatternSchematic } from "./PatternControls";
 
-export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf, help }: {
+export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf, help, onActivate }: {
+  onActivate?: () => void;
   item: SearchChartEvidence; checked: boolean; onToggle: (visible: boolean) => void;
   onSelectDate?: (id: string, date: string) => void; asOf: string; help?: ReactNode;
 }) {
@@ -23,14 +24,13 @@ export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf,
   return <article className="search-result-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
     {drawable ? <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} /> : <span className="search-result-no-plot" aria-hidden="true">·</span>}
     <details className="search-result-disclosure">
-      <summary aria-label={`${label} 상세 내용${item.caution ? " · 주의" : ""}`}>
-        <span className="search-result-title">{drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}<span className="search-result-title-text" title={label}>{label}</span></span>
+      <summary aria-label={`${label} 상세 내용${item.caution ? " · 주의" : ""}`} onClick={() => { if (kind && drawable) { onActivate?.(); if (!checked) onToggle(true); } }}>
+        <span className="search-result-title">{kind && <PatternSchematic kind={kind} compact roleReversal={roleReversal} />}{drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}<span className="search-result-title-text" title={label}>{label}</span></span>
         {item.caution && <span className="search-result-caution">주의</span>}
         <span className="search-result-disclosure-icon" aria-hidden="true"><span>＋</span><span>−</span></span>
       </summary>
       <div className="search-result-expanded">
-        <p className="search-result-current">{summary}</p>
-        {searchIndicatorField(item.id) && item.selectedDate && <button className="search-result-chart-link" type="button" onClick={() => onSelectDate?.(item.id, item.selectedDate!)}>이 날짜 차트 보기</button>}
+        <p className="search-result-current">{searchIndicatorField(item.id) && item.selectedDate && onSelectDate ? <button className="search-result-value-link" type="button" title="해당 날짜의 일봉에서 이 지표 보기" aria-label={`${label} 충족일 값으로 이동`} onClick={() => onSelectDate(item.id, item.selectedDate!)}>{summary}</button> : summary}</p>
         {item.matchedDates && item.matchedDates.length > 1 && <label className="search-result-date">{dateLabel}
           <select aria-label={`${item.label} ${dateLabel}`} value={item.selectedDate} onChange={event => onSelectDate?.(item.id, event.target.value)}>
             {item.matchedDates.map(match => <option key={match.date} value={match.date}>{displayPatternDate(match.date)}</option>)}

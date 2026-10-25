@@ -50,3 +50,8 @@
 .chart-measure-close text { font-size: 20px; }
 .chart-measure-close:focus-visible { outline: 2px solid #286fd9; }
 .chart-measure-help { font-size: 12px; }
+.stock-full-chart-view .chart-interval-controls select {
+  border: 0; border-radius: 4px; background: var(--surface-soft, #f5f7fa);
+  color: var(--text); font: inherit; font-weight: 600; padding: 7px 22px 7px 9px; cursor: pointer;
+}
+.stock-full-chart-view .chart-interval-controls select:focus-visible { outline: 2px solid #3567cc; outline-offset: 2px; }

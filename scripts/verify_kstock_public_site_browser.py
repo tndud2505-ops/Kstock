@@ -1317,9 +1317,10 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
         page.get_by_role("button", name="검색 필터", exact=True).click()
         dialog = page.get_by_role("dialog", name="검색 필터")
         dialog.get_by_role("tab", name="차트 모양", exact=True).click()
-        group = dialog.get_by_role("group", name="패턴 봉 기준")
-        group.get_by_role("button", name="주" if interval == "week" else "월", exact=True).click()
-        dialog.get_by_role("combobox", name="주·월봉 패턴", exact=True).select_option(match["kind"])
+        group = dialog.locator(".period-pattern-controls")
+        dialog.get_by_role("combobox", name="패턴 봉 기준", exact=True).select_option(interval)
+        group.get_by_role("tab", name="패턴 구조", exact=True).click()
+        group.locator(f'button[value="{match["kind"]}"]').click()
         dialog.get_by_role("combobox", name="주·월봉 패턴 상태", exact=True).select_option(match["stage"])
         group.locator('[aria-label="패턴 봉 기준 도움말"]').click()
         expect(page.locator('.public-info-tooltip')).to_contain_text("일봉")
@@ -1343,19 +1344,49 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
         page.reload(wait_until="domcontentloaded")
         expect(links.first).to_be_visible()
         links.first.click()
-        expect(page.get_by_role("button", name="주봉" if interval == "week" else "월봉", exact=True)).to_have_attribute("aria-pressed", "true")
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
         if width < 900:
-            page.get_by_role("button", name="차트분석", exact=True).click()
+            page.get_by_role("button", name="검색결과", exact=True).click()
         expect(page.locator('[data-period-search-status]')).to_have_attribute("data-period-search-status", "matched")
-        pattern = page.locator('#stock-full-chart-analysis-panel .search-result-row').filter(has=page.locator('input:checked')).first
+        pattern = page.locator('#stock-full-chart-results-panel .search-result-row').filter(has=page.locator('input:checked')).first
         expect(pattern).to_be_visible()
         pattern.locator('.search-result-disclosure > summary').click()
         expect(pattern).to_contain_text("점수·매매 반영")
+        expect(pattern.locator(".pattern-schematic").first).to_be_visible()
+        expect(page.get_by_role("button", name="전체 보기", exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="전체 숨김", exact=True)).to_have_count(0)
+        expect(page.get_by_text("일봉 검색 결과입니다.", exact=False)).to_have_count(0)
         if evidence_dir:
             page.screenshot(path=str(evidence_dir / f"period-search-detail-{width}.png"))
         if width < 900:
             page.get_by_role("button", name="정보 패널 접기", exact=True).click()
         expect(page.locator(f'.chart-pattern-overlay[data-pattern-id="{interval}:{match["id"]}"]').first).to_be_visible()
+        # A period result remains actionable after manually viewing daily candles.
+        page.get_by_role("combobox", name="봉 간격", exact=True).select_option("day")
+        if width < 900:
+            page.get_by_role("button", name="검색결과", exact=True).click()
+        pattern.locator(".search-result-disclosure > summary").click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
+        if width < 900:
+            page.get_by_role("button", name="정보 패널 접기", exact=True).click()
+        expect(page.locator(f'.chart-pattern-overlay[data-pattern-id="{interval}:{match["id"]}"]').first).to_be_visible()
+        original_detail_url = page.url
+        mixed_url = original_detail_url + "&shape=double_bottom&rule=rsi14:>:0:metric:::::2"
+        page.goto(mixed_url, wait_until="domcontentloaded")
+        if width < 900:
+            page.get_by_role("button", name="검색결과", exact=True).click()
+        results_panel = page.locator("#stock-full-chart-results-panel")
+        results_panel.get_by_role("tab", name="일봉 결과", exact=True).click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        results_panel.get_by_role("tab", name="주봉 결과" if interval == "week" else "월봉 결과", exact=True).click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
+        metric_row = results_panel.locator('[data-condition-id="metric:rsi14:>:0:metric:::::2"]')
+        metric_row.locator(".search-result-disclosure > summary").click()
+        metric_row.locator(".search-result-value-link").click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"mixed-result-tabs-{width}.png"))
+        page.goto(original_detail_url, wait_until="domcontentloaded")
         if width > 900:
             from urllib.parse import urlsplit, parse_qsl, urlunsplit
             parsed = urlsplit(page.url)
@@ -1411,8 +1442,11 @@ def verify_range_measurement(page: Any, base_url: str, data_root: Path, evidence
         page.set_viewport_size({"width": width, "height": 950 if width > 900 else 844})
         page.goto(base_url.rstrip("/") + "/stocks/" + code)
         page.wait_for_function("!document.querySelector('.chart-history-status')")
+        expect(page.get_by_role("button", name="검색결과", exact=True)).to_have_count(0)
+        expect(page.get_by_role("tab", name="검색결과", exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="RSI(14) 차트 보기", exact=True)).to_have_count(0)
         for interval in ("일봉", "주봉", "월봉"):
-            page.get_by_role("button", name=interval, exact=True).click()
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label=interval)
             nodes = page.locator(".candle-selectable")
             expect(nodes.first).to_be_visible()
             n = nodes.count()
@@ -1442,7 +1476,7 @@ def verify_range_measurement(page: Any, base_url: str, data_root: Path, evidence
             first.focus(); page.keyboard.press("Enter"); page.keyboard.press("Escape")
             expect(page.locator(".chart-range-measure")).to_have_count(0)
             results.append({"width": width, "interval": interval, "reading": reading, "reverse_same_bar_cancel": True})
-        page.get_by_role("button", name="일봉", exact=True).click()
+        page.get_by_role("combobox", name="봉 간격", exact=True).select_option("day")
         nodes = page.locator(".candle-selectable")
         first, last = nodes.nth(max(0, nodes.count() - 35)), nodes.nth(max(0, nodes.count() - 8))
         a, b = first.bounding_box(), last.bounding_box()
@@ -1494,10 +1528,10 @@ def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_
         for interval, label, preferred in (("week", "주봉", "005930"), ("month", "월봉", "035420")):
             code = preferred if preferred in available else next(iter(available))
             page.goto(base_url.rstrip("/") + "/stocks/" + code)
-            page.get_by_role("button", name=label, exact=True).wait_for()
+            page.get_by_role("combobox", name="봉 간격", exact=True).wait_for()
             page.wait_for_function("!document.querySelector('.chart-history-status')")
-            page.get_by_role("button", name=label, exact=True).click()
-            expect(page.get_by_role("button", name=label, exact=True)).to_have_attribute("aria-pressed", "true")
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label=label)
+            expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
             expect(page.locator(".chart-stock-heading")).to_contain_text(label)
             if width < 900:
                 page.get_by_role("button", name="차트분석", exact=True).click()
@@ -1527,8 +1561,8 @@ def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_
             start = last - timedelta(days=last.weekday()) if interval == "week" else last.replace(day=1)
             bucket = [bar for bar in daily if start.strftime("%Y%m%d") <= bar["date"].replace("-", "")[:8] <= last.strftime("%Y%m%d")]
             # The pattern may fit an older range. Switching intervals resets to the newest bars.
-            page.get_by_role("button", name="일봉", exact=True).click()
-            page.get_by_role("button", name=label, exact=True).click()
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option("day")
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label=label)
             page.locator(".candle-selectable").last.click(force=True)
             selected = page.locator(".chart-selected-candle")
             expect(selected).to_be_visible()
@@ -1586,7 +1620,7 @@ def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_
                 page.screenshot(path=str(evidence_dir / f"{interval}-help-{width}.png"))
             page.keyboard.press("Escape")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Interval controls overflow"
-            page.get_by_role("button", name="일봉", exact=True).click()
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option("day")
             expect(page.locator('.chart-pattern-overlay[data-pattern-id^="week:"], .chart-pattern-overlay[data-pattern-id^="month:"]')).to_have_count(0)
             results.append({"width": width, "interval": interval, "code": code, "ohlcv": expected, "rsi": expected_rsi, "pattern_selected": has_pattern, "period_completed": completed, "help": True, "daily_isolation": True})
     return results
@@ -1649,9 +1683,9 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
             raise RuntimeError(f"Indicator search/chart mismatch for {code}: exported={value}, chart={text}")
         assert not pane.locator('.chart-indicator-reading, input[type="date"]').count()
         assert not pane.get_by_text("읽는 방법 ⓘ", exact=True).count()
-        page.get_by_role("button", name="주봉", exact=True).click()
+        page.get_by_role("combobox", name="봉 간격", exact=True).select_option("week")
         if width <= 900:
-            page.get_by_role("button", name=re.compile(r"^검색결과 ·")).click()
+            page.get_by_role("button", name="검색결과", exact=True).click()
         page.get_by_role("tab", name="검색결과", exact=True).click()
         result_row = page.locator(f'[data-condition-id="metric:{token}"]')
         disclosure = result_row.locator(".search-result-disclosure")
@@ -1663,7 +1697,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
             past = choices[-1]
             select.select_option(past)
             from playwright.sync_api import expect
-            expect(page.get_by_role("button", name="일봉", exact=True)).to_have_attribute("aria-pressed", "true")
+            expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
             if width <= 900:
                 page.get_by_role("button", name="정보 패널 접기", exact=True).click()
             expected = history["columns"][field][history["dates"].index(past)]

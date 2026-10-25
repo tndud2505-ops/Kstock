@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+const patternNavigationImage = new URL("../../assets/changelog/2026-10-26-pattern-navigation.png", import.meta.url).href;
 const measurementImage = new URL("../../assets/changelog/2026-10-25-range-measurement.png", import.meta.url).href;
 const availabilityImage = new URL("../../assets/changelog/2026-10-24-search-availability.png", import.meta.url).href;
 const patchImage = (image: string) => image.startsWith("/") || image.startsWith("http") ? image : `/changelog/${image}`;
@@ -9,6 +10,7 @@ const releases = [
     date: "2026-10-26",
     preview: false,
     changes: [
+      { title: "주·월봉 패턴을 그림으로 고르고 해당 봉에서 확인", image: patternNavigationImage, alt: "주봉을 선택하고 쌍바닥 그림으로 검색하는 필터 화면", description: "봉 간격은 한 메뉴에서 선택합니다. 검색한 패턴은 해당 봉과 그림으로 열리고, 여러 봉의 패턴 조건은 결과 탭으로 구분합니다. 빈 검색결과와 반복 안내·전체 표시 버튼을 없애고 지표값을 눌러 해당 날짜로 이동하도록 정리했습니다." },
       { title: "두 지점의 가격차·등락률·기간 측정", image: measurementImage, alt: "차트에서 두 지점을 선택해 가격차, 등락률, 봉 간격과 날짜 차이를 표시한 화면", description: "그리기에서 구간 측정을 선택하고 두 지점을 누르거나 드래그하세요. 일·주·월봉에서 사용할 수 있고, ×로 지웁니다. 봉 간격은 두 봉 사이의 칸 수이며 기간은 주말·휴일을 포함합니다." },
     ],
   },
