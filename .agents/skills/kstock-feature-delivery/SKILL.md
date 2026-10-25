@@ -113,6 +113,24 @@ columns, mobile access, reload/clear and matching detail overlays. This is a ful
 data release and the existing publisher source must retain the export step.
 
 
+## Timeframe search navigation
+
+Use one compact timeframe selector in the chart and filter. Reuse pattern
+diagrams for weekly/monthly choices while preserving their distinct lifecycle
+conditions. Hide the search-results menu for direct or symbol-only entry.
+Group pattern evidence by the actual criterion timeframe: a short heading for
+one group, tabs for multiple groups. Keep requested period evidence and source
+identity independent of the currently viewed chart. Activating even an already
+checked pattern restores its timeframe without toggling it off. Daily numeric
+evidence opens the matching daily date and indicator through the value itself.
+
+Avoid global show/hide controls, generic date/empty/return-to-daily banners and
+separate RSI navigation buttons. Keep concise contextual help and independent
+loading/error/retry for daily and period evidence; do not hide daily errors when
+a period condition exists. Reuse `verify_period_pattern_search` for mixed
+daily/period tabs, period reactivation and daily numeric navigation on desktop
+and mobile, along with the existing source-identity checks.
+
 ## Verify proportionately
 
 Use `scripts/run_kstock_site_harness.ps1` with the actual worktree and available

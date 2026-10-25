@@ -1,5 +1,17 @@
 # KIWOM AI Context
 
+## October26 — timeframe search navigation released
+
+Current public product is3b6a32cf85, Pagesf0f06672, with unchanged data195b1aa3.
+Chart and filter use one compact timeframe selector; weekly/monthly patterns use
+diagrams. Pattern results group by the searched timeframe, using tabs only for
+multiple groups. Activating a pattern restores its own timeframe; numeric daily
+indicator evidence opens its matching daily date. Empty search menus, global
+show/hide and the separate RSI shortcut are removed. Full sealed harness and
+primary production PC/mobile navigation, patch images and www/apex markers pass.
+Public publisher546a3be/main retains this UI on scheduled releases; private
+processes/config are unchanged. See October26 daily history and delivery skill.
+
 ## October26 — chart range measurement released
 
 User approved the completed preview. Measurement is live at producta350cff975,
