@@ -77,3 +77,6 @@
   .chart-indicator-pane-head { gap: 0.3rem; font-size: 0.64rem; }
   .chart-band-reading { font-size: 0.59rem; }
 }
+.chart-dmi-readout { display: flex; align-items: center; gap: 8px; }
+.chart-dmi-readout button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 3px 6px; font: inherit; cursor: pointer; }
+.chart-dmi-readout button[aria-pressed=true] { border-bottom-color: currentColor; font-weight: 700; }

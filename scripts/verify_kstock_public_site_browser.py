@@ -1406,6 +1406,124 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
     return results
 
 
+def verify_adx_split_chart(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Independent Wilder values and real two-pane navigation at desktop/mobile."""
+    from playwright.sync_api import expect
+    manifest = _load_object(data_root / "manifest.json")
+    stocks = manifest["chart_history"]["stocks"]
+    code = "005930" if "005930" in stocks else next(iter(stocks))
+    other = "000660" if "000660" in stocks and code != "000660" else next(key for key in stocks if key != code)
+    source = _load_object(data_root.parent / stocks[code]["path"])["candles"]
+    def dmi(period: int, smooth: int) -> dict[str, dict[str, float | None]]:
+        sums = [0.0, 0.0, 0.0]; count = 0; dxs = []; prior = None; average = None; output = {}
+        for bar in source:
+            values = {"ADX": None, "+DI": None, "-DI": None}
+            if prior:
+                up, down = bar["high"] - prior["high"], prior["low"] - bar["low"]
+                sample = [max(bar["high"] - bar["low"], abs(bar["high"] - prior["close"]), abs(bar["low"] - prior["close"])), up if up > down and up > 0 else 0, down if down > up and down > 0 else 0]
+                count += 1
+                sums = [old + value if count <= period else old - old / period + value for old, value in zip(sums, sample)]
+                if count >= period:
+                    positive = 100 * sums[1] / sums[0] if sums[0] else 0
+                    negative = 100 * sums[2] / sums[0] if sums[0] else 0
+                    dx = 100 * abs(positive - negative) / (positive + negative) if positive + negative else 0
+                    dxs.append(dx)
+                    if average is None and len(dxs) == smooth: average = sum(dxs) / smooth
+                    elif average is not None: average = (average * (smooth - 1) + dx) / smooth
+                    values = {"ADX": average, "+DI": positive, "-DI": negative}
+            output[str(bar["date"])] = values; prior = bar
+        return output
+    results = []
+    if evidence_dir: evidence_dir.mkdir(parents=True, exist_ok=True)
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 950 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/stocks/" + code)
+        page.evaluate("localStorage.removeItem('kstock.chart.indicators.v1')")
+        page.reload()
+        page.wait_for_function("document.querySelector('.chart-svg') && !document.querySelector('.chart-history-status')")
+        close = page.get_by_role("button", name="정보 패널 접기", exact=True)
+        if close.count() and close.is_visible(): close.click()
+        primary = page.get_by_role("region", name="가격 차트", exact=True)
+        primary.locator(".chart-indicators-menu > summary").click()
+        primary.get_by_role("searchbox", name="지표 검색", exact=True).fill("ADX")
+        primary.get_by_role("button", name="ADX/DMI 설명·설정", exact=True).click()
+        expect(primary.locator(".chart-indicator-detail")).to_contain_text("상승을 뜻하지 않습니다")
+        primary.get_by_role("button", name="ADX/DMI", exact=True).click()
+        primary.locator(".chart-indicators-menu > summary").click()
+        pane = primary.locator(".chart-indicator-pane").filter(has=page.get_by_role("group", name="ADX 표시값"))
+        expect(pane.locator(".chart-indicator-line")).to_have_count(3)
+        def check_value(field: str, expected: dict) -> str:
+            pane.get_by_role("button", name=field, exact=True).click()
+            title = pane.locator(".chart-indicator-current title").text_content()
+            date = title.split(" · ")[0]
+            actual = _number_from_text(pane.locator(".chart-indicator-current text").text_content())
+            assert abs(actual - expected[date][field]) <= .011, (field, date, actual, expected[date])
+            return date
+        expected = dmi(14, 14)
+        for field in ("ADX", "+DI", "-DI"): check_value(field, expected)
+        pane.locator("svg").focus(); page.keyboard.press("ArrowLeft")
+        date = check_value("ADX", expected)
+        assert date != source[-1]["date"]
+        primary.get_by_role("button", name="일봉 정보 닫기", exact=True).click()
+        if evidence_dir: page.screenshot(path=str(evidence_dir / f"adx-{width}.png"))
+        primary.locator(".chart-indicators-menu > summary").click()
+        primary.locator('input[name="period"]').fill("10")
+        primary.get_by_role("button", name="설정 적용", exact=True).click()
+        primary.locator(".chart-indicators-menu > summary").click()
+        check_value("ADX", dmi(10, 14))
+        primary.get_by_role("button", name="분할", exact=True).click()
+        secondary = page.get_by_role("region", name="비교 차트", exact=True)
+        expect(secondary.get_by_role("combobox", name="비교 봉 간격")).to_have_value("week")
+        expect(primary.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        secondary.get_by_role("combobox", name="비교 봉 간격").select_option("month")
+        expect(secondary.locator(".chart-stock-heading")).to_contain_text("월봉")
+        expect(primary.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        secondary.get_by_role("combobox", name="비교 봉 간격").select_option("week")
+        if width < 900:
+            scroller = page.locator(".stock-chart-panes")
+            scroller.evaluate("e => e.scrollTop = 0")
+            box = primary.locator(".chart-svg").bounding_box()
+            assert box
+            cdp = page.context.new_cdp_session(page)
+            x, y = box["x"] + box["width"] / 2, min(400, box["y"] + box["height"] * .7)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            for delta in (30, 80, 130, 190, 230):
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": max(80, y - delta)}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            page.wait_for_function("document.querySelector('.stock-chart-panes').scrollTop > 40")
+            cdp.detach()
+            scroller.evaluate("e => e.scrollTop = 0")
+        if evidence_dir: page.screenshot(path=str(evidence_dir / f"split-same-stock-{width}.png"))
+        secondary.get_by_label("비교 종목 선택", exact=True).click()
+        secondary.get_by_role("searchbox", name="비교 종목 검색").fill(other)
+        secondary.locator(".chart-comparison-options button").filter(has_text=other).last.click()
+        expect(secondary.locator(".chart-stock-heading")).to_contain_text(other)
+        expect(primary.locator(".chart-stock-heading")).to_contain_text(code)
+        secondary.get_by_role("combobox", name="비교 봉 간격").select_option("day")
+        expect(secondary.locator(".chart-stock-heading")).to_contain_text("일봉")
+        page.wait_for_function("!document.querySelector('.chart-comparison-pane .chart-history-status')")
+        saved = page.evaluate("localStorage.getItem('kstock.chart.indicators.v1')")
+        secondary.locator(".chart-indicators-menu > summary").click()
+        secondary.get_by_role("searchbox", name="지표 검색", exact=True).fill("ADX")
+        secondary.get_by_role("button", name="ADX/DMI", exact=True).click()
+        secondary.locator(".chart-indicators-menu > summary").click()
+        assert page.evaluate("localStorage.getItem('kstock.chart.indicators.v1')") == saved
+        expect(primary.locator(".chart-dmi-readout")).to_be_visible()
+        one, two = primary.bounding_box(), secondary.bounding_box()
+        assert one and two
+        if width > 900: assert two["x"] >= one["x"] + one["width"] - 2
+        else: assert two["y"] >= one["y"] + one["height"] - 2
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+        if evidence_dir: page.screenshot(path=str(evidence_dir / f"split-two-stocks-{width}.png"))
+        secondary.get_by_role("button", name="분할 닫기").click()
+        expect(secondary).to_have_count(0)
+        expect(primary.locator(".chart-dmi-readout")).to_be_visible()
+        expect(primary.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        results.append({"width": width, "code": code, "comparison": other, "independent_values": True, "period_change": True, "pane_isolation": True})
+    page.evaluate("localStorage.removeItem('kstock.chart.indicators.v1')")
+    return results
+
+
 def verify_range_measurement(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
     """Price math from source closes; actual keyboard, pointer and touch interactions."""
     from datetime import datetime
@@ -1743,6 +1861,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
         result["period_pattern_search"] = verify_period_pattern_search(page, base_url, data_root, evidence_dir)
         result["search_availability"] = verify_search_availability(page, base_url, data_root, evidence_dir)
         result["range_measurement"] = verify_range_measurement(page, base_url, data_root, evidence_dir)
+        result["adx_split"] = verify_adx_split_chart(page, base_url, data_root, evidence_dir)
     return result
 
 
