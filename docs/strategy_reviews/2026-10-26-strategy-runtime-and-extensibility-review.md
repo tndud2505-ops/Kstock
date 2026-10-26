@@ -131,6 +131,17 @@ publisher11b8는 healthy이며 신규 매수 차단은 유지된다. 신규 코�
 않는다. 후속 조치는 수정 검증 후 기존 owned-full-brake 복구 경로와 새로
 봉인한 입력을 사용한다. 실제 완료 여부는 후속 일일 기록을 확인한다.
 
+후속3dbe18b 배포도20:18에 다른 화면의 과거조건 `충족` 검사가 로딩 중
+5초로 끝나 rollback됐다. 기존 이미지/보유/주문/원장 보존과907 chart live
+producer 복원을 확인했다. 두 곳의 개별 대기 수정만으로 충분하지 않았으므로
+전체 verifier의 expect에도 기존 page timeout을 적용하고, 같은 봉인 자료의
+전체 browser 검증을 통과한 뒤에만 다음 배포를 준비한다. 신규 매수 차단은
+유지되며 현재 구조의 운영 배포는 아직 미완료다.
+이후 전체 보존산출물 QA3161은 exit0이며 이전 실패 두흐름을 포함한
+full-profile PC/모바일 검사, source/data 봉인, 현재 검증코드 해시를 주
+에이전트가 대조했다. runtime write0/gate warning0. 수정본의 새 복구 배포를
+준비하며 실제 완료는 production 영수증과 별도 운영 검증으로 판단한다.
+
 복구는 기존 AWS source handoff의 이전 이미지·소스 백업과 BUY fences,
 계좌/미체결 대조를 사용한다. 원장·보유·order history를 과거 계좌 상태로
 덮어쓰지 않는다. 신규 kind 열은 additive이며 유지한다. 이번에는 신규

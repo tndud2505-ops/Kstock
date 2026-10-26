@@ -18,6 +18,12 @@ passed with source/pattern and daily-score preservation, no page errors.
 No duplicate execution of the consumed prepared receipt. Use the existing owned
 full-brake recovery with newly sealed inputs only after targeted verification.
 User requires automatic data refresh and30-minute checks; do not collect again.
+The second3dbe18b attempt also rolled back at20:18 after a different implicit5s
+browser assertion hit loading. All prior images/holdings/orders/ledger remain
+preserved and chart live producer is ready on907; BUY fences remain engaged.
+The common expect timeout now uses the existing page budget. Full retained-dist
+browser QA3161 passed: all full-profile checks, prior failing desktop/mobile
+paths, no runtime writes or gate warnings. New sealed recovery is pending.
 
 ## October26 — timeframe search navigation released
 
