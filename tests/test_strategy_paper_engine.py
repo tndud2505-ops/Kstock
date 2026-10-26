@@ -85,7 +85,7 @@ class PaperEngineTests(unittest.TestCase):
         self.assertEqual(strict.entry_block(vars(legacy_candidate())), "strategy_minimum_score")
         registry["instances"][1]["parameters"]["allowed_setups"].append("breakout")
         self.assertEqual(strict.parameters["allowed_setups"], ("pullback",))
-        for bad in ({"kind": "longterm"}, {"parameters": {"account_cap": 999999999}},
+        for bad in ({"kind": "longterm"}, {"id": "longterm"}, {"parameters": {"account_cap": 999999999}},
                     {"parameters": {"min_total_score": float("nan")}}, {"id": "../elsewhere"}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 resolve_instances({"instances": [registry["instances"][0], {**registry["instances"][1], **bad}]})

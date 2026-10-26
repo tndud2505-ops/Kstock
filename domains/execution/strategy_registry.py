@@ -65,7 +65,7 @@ def resolve_instances(registry: Mapping[str, Any]) -> tuple[StrategyInstance, ..
             raise ValueError("unsupported strategy instance fields")
         owner = row.get("id")
         kind = row.get("kind", BUILTIN_KINDS.get(owner))
-        if (not valid_id(owner) or owner in seen or kind not in KINDS
+        if (not valid_id(owner) or owner == "longterm" or owner in seen or kind not in KINDS
                 or type(row.get("new_buys")) is not bool
                 or (owner in BUILTIN_KINDS and kind != BUILTIN_KINDS[owner])
                 or (kind == "existing_short_and_long" and owner != LEGACY)):
