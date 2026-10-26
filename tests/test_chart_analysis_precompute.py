@@ -14,6 +14,19 @@ from scripts.verify_chart_analysis import validate_chart_analysis
 from shared.analysis.chart_setups import evaluate_chart_setups
 from scripts.public_search_history import build_search_history
 
+def test_search_artifact_round_trip_and_tamper(tmp_path):
+    from scripts.public_search_artifact import read_search_histories, write_search_histories
+    history = {"005930": {"dates": ["20261023"], "columns": {"macd_histogram": [0.0004]}}}
+    index = {}
+    descriptor = write_search_histories(tmp_path, index, history)
+    assert read_search_histories(tmp_path, index) == history
+    (tmp_path / descriptor["path"].removeprefix("data/")).write_text("{}")
+    with pytest.raises(ValueError, match="integrity"):
+        read_search_histories(tmp_path, index)
+    index["search_history_artifact"]["path"] = "data/../outside.json"
+    with pytest.raises(ValueError, match="path"):
+        read_search_histories(tmp_path, index)
+
 
 def test_dated_atr_matches_every_canonical_prefix():
     import math
@@ -190,6 +203,7 @@ def test_late_stock_quarantine_keeps_saved_analysis_coherent(tmp_path):
     result = precompute_chart_analysis(data)
     manifest["chart_analysis"] = result
     manifest["artifact_hashes"]["data/chart-analysis.json"] = result["descriptor"]
+    manifest["artifact_hashes"][result["search_history"]["path"]] = result["search_history"]
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     index_before = json.loads((data / "chart-analysis.json").read_text(encoding="utf-8"))
     kept_path = tmp_path / "dist" / index_before["rows"]["000001"]["detail"]["path"]

@@ -182,6 +182,8 @@ def main() -> int:
         manifest = json.loads(path.read_text(encoding="utf-8-sig"))
         manifest["chart_analysis"] = result
         manifest["artifact_hashes"]["data/chart-analysis.json"] = result["descriptor"]
+        if result.get("search_history"):
+            manifest["artifact_hashes"][result["search_history"]["path"]] = result["search_history"]
         temporary = path.with_suffix(".chart-analysis.tmp")
         temporary.write_text(json.dumps(manifest, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         temporary.replace(path)

@@ -1,6 +1,15 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-21
+Last updated: 2026-10-26
+
+- [2026-10-26 — 구간 측정·봉별 패턴 검색 UI 배포](2026-10-26.md): 구간 측정 공개 후 봉 선택 메뉴·주월봉 그림 검색·결과 탐색 정리, 자동 publisher 반영과 운영 PC/모바일 확인.
+
+- [2026-10-25 — 관심목록 비교·누적 기록 통합과 분리 커밋 규칙](2026-10-25.md): Aside 실사용·원복, 완료 후보 갱신, 누락된 연구 도구/문서 통합과 코드·문서 별도 푸시 지침.
+- [2026-10-23 — 기능군별 적용성·화면 설명](2026-10-23.md): RSI 결과 열·한국 히트맵·배당 필터 실사용과 캡처 기반 비교, 별도 기능 구현 이력.
+- [2026-10-20 — 초기 Aside 조사·미완성 W 검토](2026-10-20.md): 일일 조사 범위, 전역/로컬 지침 분리 및 운영 회복 기록.
+
+
+- [2026-10-24 — MACD·BBW 검색·이미지 패치 내역 정식 배포](2026-10-24.md): 서버 최신 자료의 전체 검증과 공개 publisher 반영, 실제 운영 PC/모바일 확인 완료. 도움말·실제 이미지 패치 내역·하네스를 기능 완료 절차로 지정. 일·주·월 차트와 주·월 패턴 검색, 오래된 개별 종목 제외까지 후속 배포 완료.
 
 - [2026-10-21 — chart lifecycle explanations and RSI search](2026-10-21.md): Common state/score explanations, dated RSI search and chart readouts, contextual help and reusable feature-delivery checks.
 

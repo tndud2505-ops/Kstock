@@ -2190,6 +2190,15 @@ a:focus-visible {
   margin-top: 0.5rem;
 }
 
+.changelog-intro, .changelog-footnote { color: var(--muted); font-size: .875rem; }
+.changelog-page h1 { font-size: 1.85rem; }
+.changelog-entry { border-bottom: 1px solid var(--line); }
+.changelog-entry summary { padding: .85rem 0; cursor: pointer; line-height: 1.6; }
+.changelog-entry summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.changelog-entry figure { margin: 0 0 1.25rem; }
+.changelog-entry img { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
+.changelog-entry figcaption { margin-top: .7rem; line-height: 1.7; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+
 .page-split-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }

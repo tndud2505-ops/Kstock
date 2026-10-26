@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
+import { searchIndicatorField } from "@shared/components/chartIndicators";
 import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidence";
 import { displayPatternDate, PATTERN_LABELS, type PatternKind } from "./patternPresentation";
 import { PatternSchematic } from "./PatternControls";
 
-export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf, help }: {
+export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf, help, onActivate }: {
+  onActivate?: () => void;
   item: SearchChartEvidence; checked: boolean; onToggle: (visible: boolean) => void;
   onSelectDate?: (id: string, date: string) => void; asOf: string; help?: ReactNode;
 }) {
@@ -15,26 +17,27 @@ export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf,
   const latest = item.id.startsWith("pattern:") || item.id.startsWith("analysis:") ? undefined : item.observations?.[item.observations.length - 1];
   const dateLabel = item.group === "events" ? "발생일" : "충족일";
   const summary = latest?.value || item.compactSummary || item.explanation;
+  const simpleIndicator = Boolean(searchIndicatorField(item.id)) && item.group !== "events";
   const barReadouts = item.overlay?.readouts?.filter(readout => readout.bars?.length) || [];
   const swatch = item.overlay?.colorLineKey ? `var(--chart-${item.overlay.colorLineKey}-color, ${item.overlay.color})` : item.overlay?.color;
   const label = item.label.replace(/ · 최신 (일봉|자료) 기준$/, "");
   return <article className="search-result-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
     {drawable ? <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} /> : <span className="search-result-no-plot" aria-hidden="true">·</span>}
     <details className="search-result-disclosure">
-      <summary aria-label={`${label} 상세 내용${item.caution ? " · 주의" : ""}`}>
-        <span className="search-result-title">{drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}<span className="search-result-title-text" title={label}>{label}</span></span>
+      <summary aria-label={`${label} 상세 내용${item.caution ? " · 주의" : ""}`} onClick={() => { if (kind && drawable) { onActivate?.(); if (!checked) onToggle(true); } }}>
+        <span className="search-result-title">{kind && <PatternSchematic kind={kind} compact roleReversal={roleReversal} />}{drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}<span className="search-result-title-text" title={label}>{label}</span></span>
         {item.caution && <span className="search-result-caution">주의</span>}
         <span className="search-result-disclosure-icon" aria-hidden="true"><span>＋</span><span>−</span></span>
       </summary>
       <div className="search-result-expanded">
-        <p className="search-result-current">{summary}</p>
+        <p className="search-result-current">{searchIndicatorField(item.id) && item.selectedDate && onSelectDate ? <button className="search-result-value-link" type="button" title="해당 날짜의 일봉에서 이 지표 보기" aria-label={`${label} 충족일 값으로 이동`} onClick={() => onSelectDate(item.id, item.selectedDate!)}>{summary}</button> : summary}</p>
         {item.matchedDates && item.matchedDates.length > 1 && <label className="search-result-date">{dateLabel}
           <select aria-label={`${item.label} ${dateLabel}`} value={item.selectedDate} onChange={event => onSelectDate?.(item.id, event.target.value)}>
             {item.matchedDates.map(match => <option key={match.date} value={match.date}>{displayPatternDate(match.date)}</option>)}
           </select>
         </label>}
         {!kind && summary !== item.explanation && <p className="search-result-summary">{item.explanation}</p>}
-        {item.observations?.length ? <dl className="search-result-observations">{item.observations.map((entry, i) => <div key={i}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}</dl> : null}
+        {!simpleIndicator && item.observations?.length ? <dl className="search-result-observations">{item.observations.map((entry, i) => <div key={i}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}</dl> : null}
         {barReadouts.map((readout, i) => {
           const maximum = Math.max(1, ...readout.bars!.map(bar => bar.value)), unit = readout.barUnit || "주";
           return <figure className="search-result-bars" key={i} aria-label={`${readout.label} 비교 · ${item.selectedDate ? displayPatternDate(item.selectedDate) : asOf} 기준`}>
@@ -46,7 +49,7 @@ export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf,
             {readout.context && readout.context !== item.explanation && <p>{readout.context}</p>}
           </figure>;
         })}
-        {item.details && (!kind || level) && item.details !== item.explanation && !barReadouts.some(readout => readout.context === item.details) && <p className="search-result-proof">{item.details}</p>}
+        {!simpleIndicator && item.details && (!kind || level) && item.details !== item.explanation && !barReadouts.some(readout => readout.context === item.details) && <p className="search-result-proof">{item.details}</p>}
         {item.help && <details className="search-result-help">
           <summary>{kind ? "설명·그림" : "조건 설명"}</summary>
           {kind && <figure className="search-result-schematic"><PatternSchematic kind={kind} roleReversal={roleReversal} />

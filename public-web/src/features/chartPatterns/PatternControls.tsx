@@ -192,20 +192,17 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
 }
 
 export function PatternProgress({ scan, updatedAt, historyMissing = 0 }: { scan: PatternScanProgress; updatedAt?: string | null; historyMissing?: number }) {
-  const firstDate = displayPatternDate(scan.firstDate), lastDate = displayPatternDate(scan.lastDate);
-  const shortDate = (date: string) => firstDate.slice(0, 4) === lastDate.slice(0, 4) ? date.slice(5) : date;
-  const dateRange = scan.firstDate && scan.lastDate
-    ? `${shortDate(firstDate)}${scan.firstDate !== scan.lastDate ? `–${shortDate(lastDate)}` : ""}` : "";
+  const firstDate = displayPatternDate(scan.searchAsOf);
+  const dateRange = scan.searchAsOf ? firstDate.slice(5) : "";
   const status = scan.running ? "불러오는 중" : !scan.ready || scan.message ? "자료 확인 필요"
     : scan.future > 0 ? "기준일 확인 필요"
     : !dateRange || !scan.expectedSession || scan.latestLag === null ? "최신성 확인 필요"
-    : scan.stale > 0 ? `${scan.stale.toLocaleString()}종목 자료 지연`
-    : scan.invalid > 0 || scan.insufficient > 0 || scan.errors > 0 || historyMissing > 0 ? "일부 자료 누락" : "";
+    : "";
   const details = <div className="pattern-data-details">
-    <p>종목별 마지막 일봉 {scan.firstDate ? firstDate : "확인 불가"}{scan.lastDate && scan.lastDate !== scan.firstDate ? ` ~ ${lastDate}` : ""}. 실시간 시세가 아닙니다.</p>
+    <p>검색 기준 일봉 {scan.searchAsOf ? firstDate : "확인 불가"}. 실시간 시세가 아닙니다.</p>
+    <p>현재 공개자료의 최신 일봉이 없는 종목은 검색에서 제외하며, 자료가 갱신되면 다시 포함합니다. 주말·휴장일은 제외하고 판단합니다.</p>
     <p>{scan.expectedSession ? `최신 완료 거래일 ${displayPatternDate(scan.expectedSession)}` : "거래일 달력 확인 불가 · 최신성 확인 필요"}
       {scan.latestLag !== null && scan.latestLag > 0 ? ` · 가장 최근 일봉도 ${scan.latestLag}거래일 지연` : ""}
-      {scan.stale > 0 ? ` · ${scan.stale.toLocaleString()}종목 자료 지연` : ""}
       {scan.future > 0 ? ` · ${scan.future.toLocaleString()}종목 기준일 확인 필요` : ""}</p>
     {updatedAt && <p>자료 갱신 {formatPublicDataDateTime(updatedAt)} (한국시간). 가격 기준일과 다릅니다.</p>}
     {(scan.insufficient > 0 || scan.invalid > 0 || scan.errors > 0 || historyMissing > 0) && <p>{[

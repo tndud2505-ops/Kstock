@@ -37,3 +37,44 @@
   .stock-full-chart-rail-body .stock-mobile-info-source { padding: 8px 16px; }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-quick-actions .chart-latest-button { font-size: 12px; }
 }
+.chart-range-measure { --measure-color: #d7473f; --measure-tint: #fff4f2; pointer-events: none; }
+.chart-range-measure.is-down { --measure-color: #286fd9; --measure-tint: #eff5ff; }
+.chart-range-measure > circle { fill: var(--measure-color); }
+.chart-measure-area { fill: var(--measure-color); fill-opacity: .08; stroke: var(--measure-color); stroke-width: 1; }
+.chart-measure-diagonal { fill: none; stroke: var(--measure-color); stroke-width: 1; stroke-dasharray: 4 3; }
+.chart-measure-label > rect { fill: var(--measure-tint); stroke: var(--measure-color); stroke-width: 1; }
+.chart-measure-label text { fill: #25354a; font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart-measure-label .chart-measure-value { fill: var(--measure-color); font-weight: 700; }
+.chart-measure-label .chart-measure-dates { font-size: 11px; }
+.chart-measure-close { pointer-events: auto; cursor: pointer; }
+.chart-measure-close text { font-size: 20px; }
+.chart-measure-close:focus-visible { outline: 2px solid #286fd9; }
+.chart-measure-help { font-size: 12px; }
+.stock-full-chart-view .chart-interval-controls select {
+  border: 0; border-radius: 4px; background: var(--surface-soft, #f5f7fa);
+  color: var(--text); font: inherit; font-weight: 600; padding: 7px 22px 7px 9px; cursor: pointer;
+}
+.stock-full-chart-view .chart-interval-controls select:focus-visible { outline: 2px solid #3567cc; outline-offset: 2px; }
+
+/* Two actual chart surfaces; controls and scales stay local to each. */
+.stock-chart-panes { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
+.stock-chart-panes.is-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stock-full-chart-layout.is-split { position: relative; grid-template-columns: minmax(0, 1fr); }
+.stock-full-chart-layout.is-split > .stock-full-chart-rail:not(.is-collapsed) { position: absolute; right: 0; top: 0; bottom: 0; width: min(94vw, var(--stock-full-chart-rail-width)); z-index: 25; border-left: 1px solid #dbe4ef; box-shadow: -6px 0 18px #18212b14; }
+.stock-full-chart-layout.is-split > .stock-full-chart-resize-handle { display: none; }
+.chart-comparison-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.chart-comparison-header { position: relative; z-index: 12; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid #e4ebf3; background: white; }
+.chart-comparison-header > button { margin-left: auto; min-width: 36px; font-size: 22px; }
+.chart-comparison-picker { position: relative; min-width: 0; }
+.chart-comparison-picker > summary { cursor: pointer; list-style: none; font-size: 14px; font-weight: 600; padding: 8px 4px; }
+.chart-comparison-options { position: absolute; z-index: 30; top: 100%; left: 0; width: min(300px, calc(100vw - 32px)); max-height: min(380px, 60dvh); display: flex; flex-direction: column; overflow-y: auto; border: 1px solid #dbe4ef; background: white; padding: 8px; box-shadow: 0 5px 18px #18212b14; }
+.chart-comparison-options input { width: 100%; padding: 10px; border: 1px solid #c5d0df; font-size: 14px; }
+.chart-comparison-options button { min-height: 40px; display: flex; align-items: center; justify-content: space-between; text-align: left; padding: 8px; }
+.chart-comparison-options button:hover { background: #eef4ff; }
+.chart-split-toggle[aria-pressed=true] { color: #286fd9; background: #eef4ff; }
+@media (max-width: 900px) {
+  .stock-chart-panes.is-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(520px, 75dvh)); overflow-y: auto; overscroll-behavior-y: contain; }
+  .stock-chart-panes.is-split > section { border-bottom: 1px solid #c5d0df; }
+  .stock-chart-panes.is-split .stock-price-chart-workspace .chart-stage:not(.is-drawing) { touch-action: pan-y; }
+  .stock-full-chart-layout.is-split > .stock-full-chart-rail:not(.is-collapsed) { top: auto; width: 100%; }
+}

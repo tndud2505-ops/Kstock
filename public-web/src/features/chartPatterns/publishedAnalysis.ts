@@ -1,3 +1,4 @@
+import type { PeriodPatternIndex } from "./timeframeSearch";
 import type { ChartComparison } from "@shared/types/chartComparison";
 import type { MarketCalendar } from "./marketSession";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
@@ -18,6 +19,8 @@ export type ChartFacts = {
 export type AnalysisDescriptor = { path: string; bytes: number; sha256: string };
 export type PublishedAnalysisRelease = { descriptor: AnalysisDescriptor; scannerSha256: string };
 export type PublishedChartRow = {
+  period_patterns?: PeriodPatternIndex;
+  period_source_sha256?: string;
   comparison?: ChartComparison;
   search_history?: SearchHistory;
   code: string; facts: ChartFacts; input_id?: string; chart_sha256?: string;
@@ -28,6 +31,19 @@ export type PublishedChartIndex = {
   schema_version: number; scanner_as_of: string | null; scanner_sha256: string;
   algorithm_version: string; logic_sha256: string; rows: Record<string, PublishedChartRow>;
 };
+
+/** Search availability only; never remove a symbol from the collection universe. */
+export function publishedSearchAvailability(rows: Iterable<PublishedChartRow>, expectedSession: string | null) {
+  const dated = [...rows].flatMap(row => {
+    const daily = row.windows[120], date = daily?.asOf ? candleDateKey(daily.asOf) : "";
+    return row.detail && daily?.status !== "invalid" && date && (!expectedSession || date <= expectedSession)
+      ? [{ code: row.code, date }] : [];
+  });
+  // Compare symbols within this publication. An entire batch awaiting its next
+  // refresh must not disappear simply because today's exchange has closed.
+  const asOf = dated.reduce((latest, row) => row.date > latest ? row.date : latest, "") || null;
+  return { asOf, codes: new Set(dated.filter(row => row.date === asOf).map(row => row.code)) };
+}
 export type PublishedChartDetail = {
   comparison?: ChartComparison;
   search_history?: SearchHistory;
@@ -68,6 +84,12 @@ export function parsePublishedIndex(value: unknown): PublishedChartIndex {
         || !object(row.facts.source) || !Array.isArray(row.facts.setups) || !Array.isArray(row.facts.cautions)
         || !object(row.windows) || ![60, 120, 240].every((period) => validAnalysis((row.windows as Record<string, unknown>)[period])))
       throw new Error("종목별 사전 분석 자료 형식 오류");
+    if (row.period_patterns !== undefined) {
+      if (!object(row.period_patterns)) delete row.period_patterns;
+      else for (const interval of ["week", "month"]) {
+        if (!validAnalysis(row.period_patterns[interval])) delete row.period_patterns[interval];
+      }
+    }
     if (row.detail !== null && (!object(row.detail) || typeof row.detail.path !== "string"
         || !new RegExp(`^data/chart-analysis/${code}-[a-f0-9]{64}\\.json$`).test(row.detail.path)
         || !digestPattern.test(String(row.detail.sha256)) || !Number.isInteger(row.detail.bytes)))
@@ -83,7 +105,7 @@ async function fetchBytes(path: string, signal?: AbortSignal, max = 64 * 1024 * 
   if (signal?.aborted) controller.abort();
   const timer = setTimeout(abort, 15000);
   try {
-    const immutable = /^\/data\/chart-analysis\/\d{6}-[a-f0-9]{64}\.json$/.test(path);
+    const immutable = /^\/data\/chart-analysis\/(\d{6}|search-history)-[a-f0-9]{64}\.json$/.test(path);
     const response = await fetch(path, { signal: controller.signal, cache: immutable ? "default" : "no-cache", headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error("사전 분석 자료를 불러오지 못했습니다");
     if (Number(response.headers.get("content-length") || 0) > max) throw new Error("분석 자료 크기 오류");
@@ -123,6 +145,18 @@ export async function fetchPublishedIndex(release: PublishedAnalysisRelease, sig
   if (bytes.byteLength !== release.descriptor.bytes || await sha256(bytes) !== release.descriptor.sha256)
     throw new Error("분석 요약 무결성 불일치 · 배포 자료를 다시 확인하세요");
   const payload = parseBytes(bytes);
+  if (object(payload) && payload.search_history_artifact !== undefined) {
+    const artifact = payload.search_history_artifact;
+    if (!object(artifact) || !/^data\/chart-analysis\/search-history-[a-f0-9]{64}\.json$/.test(String(artifact.path))
+        || !digestPattern.test(String(artifact.sha256)) || !Number.isInteger(artifact.bytes) || Number(artifact.bytes) <= 0)
+      throw new Error("검색 이력 자료 경로 오류");
+    const historyBytes = await fetchBytes(`/${artifact.path}`, signal);
+    if (historyBytes.byteLength !== artifact.bytes || await sha256(historyBytes) !== artifact.sha256)
+      throw new Error("검색 이력 자료 무결성 불일치");
+    const historyPayload = parseBytes(historyBytes);
+    if (!object(historyPayload) || typeof historyPayload.search_history_payload !== "string") throw new Error("검색 이력 자료 형식 오류");
+    payload.search_history_payload = historyPayload.search_history_payload;
+  }
   const index = parsePublishedIndex(payload);
   if (index.scanner_sha256 !== release.scannerSha256) throw new Error("검색 자료와 분석 자료의 세대가 다릅니다");
   if (object(payload) && typeof payload.search_history_payload === "string") {
@@ -195,6 +229,19 @@ export async function verifyChartWindow(analysis: PublishedChartDetail["windows"
   const digest = await sha256(new TextEncoder().encode(content).buffer);
   if (selected.length !== analysis.source_bars || digest !== analysis.ohlcv_sha256)
     throw new Error("차트와 사전 분석의 일봉이 다릅니다. 자료 갱신 후 다시 확인하세요");
+}
+
+/** Verify the complete fallback period input, including indicator warmup. */
+export async function verifyPeriodChartSource(code: string, expectedHash: string, chart: { candles?: PublicStockCandle[]; indicator_history?: PublicStockCandle[] }, signal?: AbortSignal) {
+  if (!/^\d{6}$/.test(code) || !digestPattern.test(expectedHash)) throw new Error("주·월봉 원본 확인 불가");
+  const bytes = await fetchBytes(`/data/stocks/${code}-chart.json`, signal);
+  if (await sha256(bytes) !== expectedHash) throw new Error("주·월봉 원본 불일치");
+  const saved = JSON.parse(new TextDecoder().decode(bytes).replace(/^\uFEFF/, ""));
+  const input = (value: typeof chart) => JSON.stringify([...new Map([...(value.indicator_history ?? []), ...(value.candles ?? [])]
+    .map(bar => [bar.date.slice(0, 10).replace(/-/g, ""), bar])).entries()]
+    .sort(([a], [b]) => a.localeCompare(b)).map(([date, bar]) => [date, bar.open ?? null, bar.high ?? null, bar.low ?? null, bar.close ?? null, bar.volume ?? null]));
+  if (input(saved) !== input(chart)) throw new Error("주·월봉 차트와 검색 원본 불일치");
+  return expectedHash;
 }
 
 function validComparison(v: unknown): v is ChartComparison {

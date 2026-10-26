@@ -9,6 +9,9 @@ server integration activation receipts belong in `../docs/daily_history/2026-10-
 
 This folder holds human-facing communication artifacts for KIWOM.
 
+- [KSTOCK 매일 기능 비교·추천](kstock-feature-evolution.html): Aside 조사,
+  추천 범위, 기록 폴더와 코드/문서 분리 커밋 안내. 현재 후보는 연구 원장을 확인한다.
+
 Use this folder for:
 
 - operator-facing HTML guides

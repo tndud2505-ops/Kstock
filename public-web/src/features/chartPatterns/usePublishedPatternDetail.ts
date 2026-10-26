@@ -1,15 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import type { PublicStockChart } from "@shared/types/publicStocks";
 import type { PatternOptions } from "./patternPresentation";
-import { fetchPublishedDetail, unavailableAnalysis, verifyChartWindow } from "./publishedAnalysis";
+import { fetchPublishedDetail, unavailableAnalysis, verifyChartWindow, verifyPeriodChartSource } from "./publishedAnalysis";
 import { usePublishedChartIndex } from "./usePublishedChartIndex";
 import { comparisonAnalysis } from "./comparisonPresentation";
 
 /** Saved coordinates only. A mismatched/stale chart never triggers local re-detection. */
-export function usePublishedPatternDetail(code: string, options: PatternOptions, chart: PublicStockChart | null | undefined, comparisonMode = false) {
+export function usePublishedPatternDetail(code: string, options: PatternOptions, chart: PublicStockChart | null | undefined, comparisonMode = false, verifyPeriodSource = false) {
   const enabled = Boolean(code && chart?.candles?.length);
   const index = usePublishedChartIndex(enabled);
   const row = index.data?.rows[code];
+  const periodSource = useQuery({
+    queryKey: ["public", "period-source", code, row?.chart_sha256, chart?.candles, chart?.indicator_history],
+    queryFn: ({ signal }) => verifyPeriodChartSource(code, row!.chart_sha256!, chart!, signal),
+    enabled: verifyPeriodSource && enabled && Boolean(row?.chart_sha256), retry: false, staleTime: Infinity,
+  });
   const query = useQuery({
     queryKey: ["public", "chart-analysis-detail", code, row?.detail?.sha256],
     queryFn: async ({ signal }) => {
@@ -41,6 +46,6 @@ export function usePublishedPatternDetail(code: string, options: PatternOptions,
       ? unavailableAnalysis("비교 도형 자료 없음 · 분석 자료를 갱신해 주세요") : comparisonAnalysis(comparisonVerification.data)
     : verification.data ?? unavailableAnalysis(enabled ? "저장된 분석·차트 일치를 확인 중입니다" : "살펴볼 추세·위치 또는 패턴을 선택하세요");
   const loading = enabled && !error && (index.loading || Boolean(row?.detail && !query.data) || (comparisonMode ? Boolean(query.data?.comparison && !comparisonVerification.data) : Boolean(saved && !verification.data)));
-  return { analysis, loading, marketCalendar: index.data?.market_calendar, comparison: !index.error && !query.error && !comparisonVerification.error ? comparisonVerification.data : undefined, scannerAsOf: index.data?.scanner_as_of, facts: query.data?.facts, searchHistory: verification.data && !error ? query.data?.search_history : undefined,
+  return { analysis, loading, chartSha256: periodSource.data, marketCalendar: index.data?.market_calendar, comparison: !index.error && !query.error && !comparisonVerification.error ? comparisonVerification.data : undefined, scannerAsOf: index.data?.scanner_as_of, facts: query.data?.facts, searchHistory: verification.data && !error ? query.data?.search_history : undefined,
     retry: () => { void index.retry(); if (row?.detail) void query.refetch(); if (saved && chart?.candles) void verification.refetch(); if (query.data?.comparison) void comparisonVerification.refetch(); } };
 }

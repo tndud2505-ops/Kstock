@@ -1,23 +1,51 @@
 import { PageMeta } from "../../app/PageMeta";
+const adxImage = new URL("../../assets/changelog/2026-10-26-adx.png", import.meta.url).href;
+const splitChartImage = new URL("../../assets/changelog/2026-10-26-split-chart.png", import.meta.url).href;
+const patternNavigationImage = new URL("../../assets/changelog/2026-10-26-pattern-navigation.png", import.meta.url).href;
+const measurementImage = new URL("../../assets/changelog/2026-10-25-range-measurement.png", import.meta.url).href;
+const availabilityImage = new URL("../../assets/changelog/2026-10-24-search-availability.png", import.meta.url).href;
+const patchImage = (image: string) => image.startsWith("/") || image.startsWith("http") ? image : `/changelog/${image}`;
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
+    date: "2026-10-26",
+    preview: false,
+    changes: [
+      { title: "ADX·DMI로 추세 강도와 방향 확인", image: adxImage, alt: "가격 차트 아래 ADX와 +DI·-DI 세 선 및 선택한 날짜의 값을 표시한 화면", description: "지표에서 ADX/DMI를 켜면 세 선이 함께 나타납니다. 아래 ADX·+DI·-DI를 눌러 오른쪽 값을 고르고, 기간은 설명·설정에서 바꿀 수 있습니다. 차트 확인용으로 검색·점수에는 반영하지 않습니다." },
+      { title: "두 종목·다른 봉을 분할 차트로 나란히 보기", image: splitChartImage, alt: "삼성전자 일봉과 주봉을 좌우로 배치한 분할 차트", description: "차트 위 분할을 누르고 비교 화면에서 종목과 봉을 고르세요. 각 차트의 지표와 확대를 따로 조절하며 모바일에서는 위아래로 봅니다. ×를 누르면 원래 차트만 남습니다." },
+      { title: "주·월봉 패턴을 그림으로 고르고 해당 봉에서 확인", image: patternNavigationImage, alt: "주봉을 선택하고 쌍바닥 그림으로 검색하는 필터 화면", description: "봉 간격은 한 메뉴에서 선택합니다. 검색한 패턴은 해당 봉과 그림으로 열리고, 여러 봉의 패턴 조건은 결과 탭으로 구분합니다. 빈 검색결과와 반복 안내·전체 표시 버튼을 없애고 지표값을 눌러 해당 날짜로 이동하도록 정리했습니다." },
+      { title: "두 지점의 가격차·등락률·기간 측정", image: measurementImage, alt: "차트에서 두 지점을 선택해 가격차, 등락률, 봉 간격과 날짜 차이를 표시한 화면", description: "그리기에서 구간 측정을 선택하고 두 지점을 누르거나 드래그하세요. 일·주·월봉에서 사용할 수 있고, ×로 지웁니다. 봉 간격은 두 봉 사이의 칸 수이며 기간은 주말·휴일을 포함합니다." },
+    ],
+  },
+  {
+    date: "2026-10-24",
+    changes: [
+      { title: "자료가 오래된 종목은 검색에서 제외", image: availabilityImage, alt: "검색 결과 상단에 지연 종목 수 없이 일봉 10.23만 표시한 화면", description: "현재 공개자료의 최신 일봉이 없는 종목은 검색에서 제외하고, 자료가 갱신되면 다시 포함합니다. 상단에는 검색 기준일만 표시합니다." },
+      { title: "주·월봉 패턴으로 종목 찾기", image: "2026-10-24-period-search.png", alt: "주봉 쌍바닥 돌파 조건으로 찾은 종목과 주봉 패턴 링크가 표시된 검색 결과", description: "검색 필터의 차트 모양에서 주·월봉과 패턴·상태를 선택합니다. 결과의 패턴을 누르면 같은 봉과 모양이 열리며, 차트 점수는 일봉 기준으로 유지됩니다." },
+      { title: "일·주·월봉과 해당 봉의 패턴 보기", image: "2026-10-24-timeframes.png", alt: "월봉으로 전환한 NAVER 차트에 월봉 상승삼각형과 상태·분석 기준을 표시한 화면", description: "봉 간격을 바꾸면 가격·거래량·지표가 함께 바뀌며, 차트분석에서 해당 봉의 모양을 선택할 수 있습니다. 진행 중인 봉은 패턴 분석에서 제외하고 일봉 검색·점수·매매 기준은 유지합니다." },
+      { title: "MACD·밴드 폭으로 종목 찾기", image: "2026-10-24-search.png", alt: "MACD 조건으로 검색하고 결과표에서 MACD 값을 확인하는 화면", description: "MACD·MACD 막대·밴드 폭으로 검색하고, 결과값을 정렬하거나 조건을 충족한 날짜의 차트로 이동할 수 있습니다. 반복 날짜와 소수점은 줄이고 설명은 물음표에 모았습니다." },
+      { title: "검색한 지표만 차트에 자동 표시", image: "2026-10-24-chart.png", alt: "MACD와 밴드 폭 검색 조건에 맞춰 두 보조지표가 열린 상세 차트", description: "검색 조건에 맞는 지표를 자동으로 열고, 조건을 지우면 자동 표시도 사라집니다. 직접 선택한 지표 설정은 유지됩니다." },
+      { title: "패치 내역을 이미지로 확인", image: "2026-10-24-changelog.png", alt: "패치 항목을 펼쳐 실제 화면과 짧은 설명을 확인하는 페이지", description: "한 줄 항목을 누르면 실제 화면과 설명이 열리고, 이미지를 누르면 크게 볼 수 있습니다." },
+    ],
+  },
+  {
+    date: "2026-10-23",
+    changes: [
+      { title: "이평선 가격·종가 차이 함께 보기", image: "2026-10-23-ma-labels.png", alt: "20일선과 60일선 끝에 가격과 종가 대비 비율을 함께 표시한 차트", description: "선 끝의 가격과 비율을 함께 읽을 수 있도록 표시 위치를 정리했습니다." },
+      { title: "검색 지표값·충족일 확인과 정렬", image: "2026-10-23-search-values.png", alt: "RSI 조건으로 찾은 종목을 RSI 값이 낮은 순서로 정렬한 결과표", description: "검색한 지표 열에서 값과 충족일을 확인할 수 있으며, 이전 형식의 RSI 검색 링크도 다시 열 수 있습니다." },
+    ],
+  },
+  {
     date: "2026-10-22",
-    changes: ["차트 상단에서 선택한 모든 지표를 켜고 끄며 RSI·MACD·밴드 폭을 각각 아래에 표시"],
+    changes: [{ title: "보조지표 개별 표시와 여러 창 보기", image: "2026-10-22-indicators.png", alt: "가격 차트 아래 RSI, MACD, BBW를 나란한 보조창으로 표시한 화면", description: "차트 위의 지표 이름을 눌러 표시를 바꾸고, RSI·MACD·밴드 폭을 각각의 보조창에서 확인합니다." }],
   },
   {
     date: "2026-10-21",
     changes: [
-      "보조 지표 오른쪽 수치가 마우스와 클릭한 날짜를 따라 표시",
-      "여러 산업군·세부 업종을 함께 선택해 검색",
-      "검색 산업군을 장기 화면과 통일하고 세부 업종은 펼쳐 보기",
-      "검색 조건 설명을 설정 옆 도움말로 간소화",
-      "RSI(14) 조건으로 종목 검색",
-      "상세 차트에 날짜별 RSI 수치 추가",
-      "RSI 조건 충족일로 차트 이동",
-      "차트 모양의 상태·기준 가격 표시",
-      "차트 모양의 점수 반영 여부 표시",
+      { title: "산업군·세부 업종 함께 선택", image: "2026-10-21-industries.png", alt: "장기 산업군 분류 아래 두 세부 업종을 동시에 선택한 검색 필터", description: "장기 화면과 같은 산업군 분류를 사용하고, 세부 업종은 필요한 그룹만 펼쳐 선택합니다." },
+      { title: "RSI 검색과 날짜별 값 확인", image: "2026-10-21-rsi.png", alt: "RSI 선과 오른쪽 축에 선택한 날짜의 RSI 42.72를 표시한 화면", description: "RSI(14)로 검색한 뒤 충족일의 차트로 이동하며, 오른쪽 값은 마우스나 클릭한 날짜를 따릅니다. 조건 설명은 설정 옆 도움말에서 확인합니다." },
+      { title: "차트 모양의 상태·가격·점수 확인", image: "2026-10-21-patterns.png", alt: "쌍바닥 후보의 돌파·실패 가격과 현재 점수 제외 이유를 표시한 차트", description: "후보·확인·종료 상태, 판단 기준 가격과 실제 점수 반영 여부를 함께 표시합니다." },
     ],
   },
 ];
@@ -27,16 +55,25 @@ export function ChangelogPage() {
     <article className="document-page changelog-page">
       <PageMeta title="패치 내역 | K Stock" description="K Stock에 추가되거나 개선된 기능을 날짜별로 확인하세요." />
       <h1>패치 내역</h1>
+      <p className="changelog-intro">항목을 누르면 화면과 설명을 볼 수 있습니다.</p>
       {releases.map((release) => (
         <section key={release.date} aria-labelledby={`release-${release.date}`}>
           <h2 id={`release-${release.date}`}>
             <time dateTime={release.date}>{release.date.replace(/-/g, ".")}</time>
+            {release.preview && <small> · 미리보기</small>}
           </h2>
-          <ul>
-            {release.changes.map((change) => <li key={change}>{change}</li>)}
-          </ul>
+          {release.changes.map((change) => <details className="changelog-entry" key={change.image}>
+            <summary>{change.title}</summary>
+            <figure>
+              <a href={patchImage(change.image)} target="_blank" rel="noreferrer" aria-label={`${change.title} 이미지 크게 보기`}>
+                <img src={patchImage(change.image)} alt={change.alt} loading="lazy" decoding="async" />
+              </a>
+              <figcaption>{change.description}</figcaption>
+            </figure>
+          </details>)}
         </section>
       ))}
+      <p className="changelog-footnote">이미지는 기능 설명용 당시 화면이며, 표시된 가격과 수치는 현재 값이 아닙니다.</p>
     </article>
   );
 }

@@ -7,6 +7,14 @@ type, read the listed docs, then inspect only the relevant code paths.
 
 ## Root Entry Points
 
+- `.agents/skills/kstock-feature-evolution/SKILL.md`: daily TradingView/Aside
+  research and recommendations. Candidate status lives in
+  `docs/research/tradingview-feature-evolution.md`, observations in
+  `docs/research/feature-evolution/`, verified site recipes in the skill references.
+  `scripts/run_kstock_feature_agent.py` prepares context and screenshot explanations;
+  it does not implement features or publish. Folder and separate-commit rules live
+  in `docs/process/operating-system.md#git-managed-strategy-and-operational-truth`.
+
 For code / strategy / harness history, start with
 `docs/strategy_memory/strategy-memory-guide.md`. The same-repository Git workflow
 and intent/implementation/deployment evidence distinction are defined once in

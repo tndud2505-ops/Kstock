@@ -103,3 +103,13 @@
   .condition-dialog-footer button { padding: 10px 12px; }
   .condition-selected-row { gap: 5px; }
 }
+
+.period-pattern-controls { margin-bottom: 12px; }
+.period-pattern-fields { display: flex; flex-wrap: wrap; gap: 12px; padding: 16px 0; }
+.period-pattern-fields label { display: grid; gap: 6px; font-size: 13px; }
+.period-pattern-fields select { padding: 8px; border: 1px solid var(--border-color, #cbd5e1); border-radius: 4px; background: var(--surface, white); color: inherit; }
+.period-pattern-controls .chart-interval-controls { display: flex; align-items: center; gap: 8px; }
+.period-pattern-controls .chart-interval-controls select { width: auto; flex: 0 0 auto; padding: 7px 22px 7px 9px; border: 1px solid var(--border-color, #dce2eb); border-radius: 4px; background: var(--surface, white); color: inherit; font: inherit; }
+.period-pattern-controls .period-pattern-fields { display: block; padding: 12px 0 0; }
+.period-pattern-family { margin-top: 10px; }
+.period-pattern-controls .period-pattern-fields > label { margin-top: 12px; width: fit-content; }

@@ -29,6 +29,28 @@ test("detail choices contain only observed, recent matches under the current con
 });
 const { publishedIndexKey } = await compile("usePublishedChartIndex.ts");
 const digest = (value) => createHash("sha256").update(value).digest("hex");
+test("search omits missing or older symbol data and returns it after refresh without emptying an older batch", () => {
+  const row = (code, date, detail = {}) => ({ code, detail, windows: { 120: { asOf: date, status: "ok" } } });
+  const rows = [row("000001", "20261023"), row("000002", "20261019"), row("000003", null), row("000004", "20261023", null), row("000005", "20261026")];
+  const original = structuredClone(rows);
+  assert.deepEqual([...api.publishedSearchAvailability(rows, "20261023").codes], ["000001"]);
+  assert.deepEqual(rows, original);
+  // A later completed session does not hide the entire current publication.
+  assert.deepEqual([...api.publishedSearchAvailability(rows.slice(0, 4), "20261026").codes], ["000001"]);
+  const refreshed = [rows[0], row("000002", "20261023")];
+  assert.deepEqual([...api.publishedSearchAvailability(refreshed, "20261023").codes], ["000001", "000002"]);
+  assert.equal(api.publishedSearchAvailability([], "20261023").asOf, null);
+});
+test("period fallback verifies actual bars and warmup rather than trusting the index hash", async (t) => {
+  const bar = { date: "20260924", open: 100, high: 120, low: 90, close: 110, volume: 10 };
+  const chart = { code: "005930", candles: [bar], indicator_history: [{ ...bar, date: "20260923" }] };
+  const bytes = JSON.stringify(chart), hash = digest(bytes);
+  t.mock.method(globalThis, "fetch", async () => new Response(bytes));
+  assert.equal(await api.verifyPeriodChartSource("005930", hash, chart), hash);
+  await assert.rejects(api.verifyPeriodChartSource("005930", hash, { ...chart, indicator_history: [] }), /검색 원본 불일치/);
+  await assert.rejects(api.verifyPeriodChartSource("005930", hash, { ...chart, candles: [{ ...bar, close: 111 }] }), /검색 원본 불일치/);
+  await assert.rejects(api.verifyPeriodChartSource("005930", "0".repeat(64), chart), /원본 불일치/);
+});
 // Synthetic metadata only, never exported as public market observations.
 const scanner = "f".repeat(64);
 const data = JSON.stringify({ schema_version: 1, scanner_sha256: scanner, scanner_as_of: "2026-09-18", rows: {} });
@@ -72,6 +94,20 @@ test("valid bytes from a different scanner generation are rejected", async (t) =
   t.mock.method(globalThis, "fetch", async () => new Response(data));
   await assert.rejects(api.fetchPublishedIndex({...release, scannerSha256: "a".repeat(64)}), /세대/);
 });
+test("split search history verifies its immutable bytes and keeps legacy index compatibility", async (t) => {
+  const history = { dates: ["20261023"], columns: { macd: [-0.0004], macd_histogram: [0.0007], bbw20: [10.2] } };
+  const window = { status: "insufficient", reason: "warmup", bars: 1, matches: [], asOf: "20261023" };
+  const row = { code: "005930", facts: { source: {}, setups: [], cautions: [] }, detail: null, windows: {60:window,120:window,240:window} };
+  const historyBody=JSON.stringify({search_history_payload:gzipSync(JSON.stringify({"005930":history})).toString("base64")});
+  const artifact={path:`data/chart-analysis/search-history-${digest(historyBody)}.json`,sha256:digest(historyBody),bytes:Buffer.byteLength(historyBody)};
+  const body=JSON.stringify({...JSON.parse(data),rows:{"005930":row},search_history_artifact:artifact});
+  const pointer={...release,descriptor:{...release.descriptor,bytes:Buffer.byteLength(body),sha256:digest(body)}};
+  let corrupt=false;
+  t.mock.method(globalThis,"fetch",async url=>new Response(url==="/data/chart-analysis.json"?body:corrupt?"{}":historyBody));
+  assert.deepEqual((await api.fetchPublishedIndex(pointer)).rows["005930"].search_history,history);
+  corrupt=true;
+  await assert.rejects(api.fetchPublishedIndex(pointer),/무결성/);
+});
 test("network errors explain failure without starting another computation path", async (t) => {
   t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Failed to fetch"); });
   await assert.rejects(api.fetchPublishedIndex(release), /사전 분석 자료를 불러오지 못했습니다/);
@@ -82,8 +118,8 @@ test("cache identity is content, not mount time, symbol selection or market date
     descriptor: {...release.descriptor, sha256: "a".repeat(64)}}));
   assert.notDeepEqual(publishedIndexKey(release), publishedIndexKey({...release, scannerSha256: "b".repeat(64)}));
 });
-test("actual browser entry excludes legacy jobs and detector executable", () => {
-  const built = buildSync({ entryPoints: [resolve(here, "../../main.tsx")], bundle: true,
+test("scanner entry excludes legacy jobs and detector executable", () => {
+  const built = buildSync({ entryPoints: [resolve(here, "../../pages/public/ScannerPage.tsx")], bundle: true,
     platform: "browser", format: "esm", write: false, metafile: true,
     external: ["*.css"], nodePaths: [resolve(here, "../../../node_modules")], treeShaking: true, minify: false,
     define: {"import.meta.env.DEV": "false", "import.meta.env.VITE_API_BASE": '""'},

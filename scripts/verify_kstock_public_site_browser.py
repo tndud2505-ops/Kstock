@@ -16,6 +16,8 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 NUMBER_PATTERN = re.compile(r"[-+]?\d+(?:\.\d+)?")
 
 
@@ -1149,43 +1151,659 @@ def _verify_adfit_devices(browser: Any, base_url: str, code: str, *, timeout_ms:
     return results
 
 
-def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> dict[str, Any]:
+def verify_readability_changelog(page: Any, base_url: str, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    from playwright.sync_api import expect
+    results = []
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/?" + urlencode({"rule": "macd:>:0:metric:::::2"}))
+        reading = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        reading.wait_for()
+        assert not reading.locator(".cell-subtle" if width > 900 else "small").count(), "Repeated latest date"
+        expect(page.locator(".scanner-chip-label")).to_contain_text(["MACD 0원 초과"])
+        page.get_by_role("button", name="MACD (원) 도움말", exact=True).first.click()
+        expect(page.get_by_role("tooltip")).to_contain_text("반올림")
+        expect(page.get_by_role("tooltip")).to_contain_text("12일 EMA")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"readability-help-{width}.png"))
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("tooltip")).to_have_count(0)
+        page.locator(".scanner-selection-count").click()
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"readability-results-{width}.png"))
+        # Historical conditions must still show the matching date.
+        page.goto(base_url.rstrip("/") + "/?" + urlencode({"q": "100090", "rule": "rsi14:>=:0:metric:::20::2"}))
+        dated = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        expect(dated).to_contain_text("충족")
+        page.goto(base_url.rstrip("/") + "/changelog")
+        entries = page.locator(".changelog-entry")
+        entries.first.wait_for()
+        assert entries.count() > 0
+        assert page.locator(".changelog-entry[open]").count() == 0
+        for i in range(entries.count()):
+            entry = entries.nth(i)
+            entry.locator("summary").focus()
+            page.keyboard.press("Enter")
+            img = entry.locator("img")
+            expect(img).to_be_visible()
+            expect(img).to_have_js_property("complete", True)
+            assert img.evaluate("image => image.naturalWidth > 0"), "Broken changelog image"
+            assert img.get_attribute("alt")
+            assert entry.locator("figcaption").inner_text().strip()
+            if i == 0:
+                entry.scroll_into_view_if_needed()
+                page.get_by_role("heading", name="패치 내역", exact=True).click()
+                if evidence_dir:
+                    page.screenshot(path=str(evidence_dir / f"changelog-expanded-{width}.png"))
+                with page.expect_popup() as opened:
+                    entry.get_by_role("link").click()
+                popup = opened.value
+                popup.wait_for_load_state("domcontentloaded")
+                assert popup.url.endswith(img.get_attribute("src"))
+                popup.close()
+            entry.locator("summary").click()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Changelog overflows viewport"
+        page.get_by_role("heading", name="패치 내역", exact=True).click()
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"changelog-list-{width}.png"))
+        results.append({"width": width, "compact_labels_help": True, "historical_dates_retained": True, "patch_images": entries.count(), "keyboard_expand_and_full_image": True})
+    return results
+
+
+def verify_search_driven_displays(page: Any, base_url: str, code: str, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Search additions disappear; explicit manual choices survive navigation/reload."""
+    from playwright.sync_api import expect
+    results = []
+    for width in (1440, 390):
+        context = page.context.browser.new_context(viewport={"width": width, "height": 1000 if width > 900 else 844})
+        check = context.new_page()
+        check.set_default_timeout(30000)
+        errors = []
+        check.on("pageerror", lambda error: errors.append(str(error)))
+        plain = base_url.rstrip("/") + f"/stocks/{code}"
+        panes = check.locator(".chart-indicator-pane")
+        try:
+            check.goto(plain)
+            check.locator(".chart-price-surface > .chart-svg").wait_for()
+            expect(check.get_by_text("분석 자료 불러오는 중", exact=True)).to_have_count(0, timeout=30000)
+            expect(panes).to_have_count(0)
+            if evidence_dir:
+                check.screenshot(path=str(evidence_dir / f"conditional-{width}-plain.png"))
+            query = urlencode([("rule", "macd:<=:0:metric:::20::2"), ("rule", "bbw20:>=:0:metric:::20::2")])
+            check.goto(plain + "?" + query)
+            expect(panes).to_have_count(2)
+            expect(check.get_by_text("분석 자료 불러오는 중", exact=True)).to_have_count(0, timeout=30000)
+            expect(check.get_by_role("img", name="MACD 보조 차트. 좌우 방향키로 날짜 선택", exact=True)).to_be_visible()
+            expect(check.get_by_role("img", name="밴드 폭(BBW) 보조 차트. 좌우 방향키로 날짜 선택", exact=True)).to_be_visible()
+            if evidence_dir:
+                check.screenshot(path=str(evidence_dir / f"conditional-{width}-search.png"))
+            menu = check.locator(".chart-indicators-menu")
+            menu.locator(":scope > summary").click()
+            menu.get_by_role("button", name="RSI", exact=True).click()
+            menu.locator(":scope > summary").click()
+            expect(panes).to_have_count(3)
+            # Leaving the query is the same remount used by clearing the search.
+            check.goto(plain)
+            expect(panes).to_have_count(1)
+            expect(check.get_by_role("img", name="RSI 보조 차트. 좌우 방향키로 날짜 선택", exact=True)).to_be_visible()
+            check.reload()
+            expect(panes).to_have_count(1)
+            expect(check.get_by_text("분석 자료 불러오는 중", exact=True)).to_have_count(0, timeout=30000)
+            expect(check.get_by_role("img", name="RSI 보조 차트. 좌우 방향키로 날짜 선택", exact=True)).to_be_visible()
+            if evidence_dir:
+                check.screenshot(path=str(evidence_dir / f"conditional-{width}-manual-only.png"))
+            assert not errors, errors
+            results.append({"width": width, "plain_panes": 0, "search_panes": ["macd", "bbw"], "after_search_removed": ["manually_added_rsi"], "reload_preserved": True, "page_errors": errors})
+        finally:
+            context.close()
+    return results
+
+
+def verify_search_availability(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    from playwright.sync_api import expect
+    index = _load_object(data_root / "chart-analysis.json")
+    dated = {code: row["windows"]["120"].get("asOf") for code, row in index["rows"].items()
+             if row.get("detail") and row.get("windows", {}).get("120", {}).get("status") != "invalid"
+             and row.get("windows", {}).get("120", {}).get("asOf")}
+    newest = max(dated.values())
+    fresh = next(code for code, date in dated.items() if date == newest)
+    older = [code for code, date in dated.items() if date < newest]
+    checks = []
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 920 if width > 900 else 844})
+        if older:
+            page.goto(base_url.rstrip("/") + "/?q=" + older[0], wait_until="domcontentloaded")
+            expect(page.locator('.pattern-progress:visible').first).to_have_attribute("data-ready", "true")
+            expect(page.locator(f'a[href^="/stocks/{older[0]}"]')).to_have_count(0)
+        page.goto(base_url.rstrip("/") + "/?q=" + fresh, wait_until="domcontentloaded")
+        expect(page.locator('.pattern-progress:visible').first).to_have_attribute("data-ready", "true")
+        visible_result = page.locator(f'a[href^="/stocks/{fresh}"]:visible').first if width > 900 else page.locator('.mobile-research-row:visible').filter(has_text=fresh).first
+        expect(visible_result).to_be_visible()
+        expect(page.locator('.pattern-progress:visible').first).not_to_contain_text("종목 자료 지연")
+        expect(page.locator('.pattern-date-help:visible').first).to_contain_text(newest[4:6] + "." + newest[6:8])
+        page.get_by_role("button", name="일봉 기준일과 자료 상태 자세히 보기", exact=True).click()
+        expect(page.locator('.public-info-tooltip')).to_contain_text("자료가 갱신되면 다시 포함")
+        page.keyboard.press("Escape")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"search-availability-{width}.png"))
+        checks.append({"width": width, "as_of": newest, "fresh_code": fresh, "older_code_checked": older[0] if older else None,
+                       "older_data_excluded": bool(older), "delay_banner_removed": True, "help_verified": True})
+    return checks
+
+
+def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Real filter -> conditional column -> identical period/detail, with daily scores preserved."""
+    from playwright.sync_api import expect
+    index = _load_object(data_root / "chart-analysis.json")
+    if not index.get("period_pattern_version"):
+        return [{"status": "not_in_this_release"}]
+    results = []
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+    for width, interval in ((1440, "week"), (390, "month")):
+        candidates = [(code, m) for code, row in index["rows"].items()
+                      if row.get("comparison", {}).get("status") == "ok"
+                      for m in row.get("period_patterns", {}).get(interval, {}).get("matches", [])
+                      if m["stage"] in ("forming", "confirmed", "invalidated")]
+        if not candidates:
+            results.append({"width": width, "interval": interval, "status": "no_observed_pattern", "reason": "No manufactured match"})
+            continue
+        code, match = min(candidates, key=lambda pair: (pair[1]["kind"] != "double_bottom", pair[1]["stage"] != "confirmed", pair[0]))
+        page.set_viewport_size({"width": width, "height": 920 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/?q=" + code, wait_until="domcontentloaded")
+        page.get_by_role("button", name="검색 필터", exact=True).click()
+        dialog = page.get_by_role("dialog", name="검색 필터")
+        dialog.get_by_role("tab", name="차트 모양", exact=True).click()
+        group = dialog.locator(".period-pattern-controls")
+        dialog.get_by_role("combobox", name="패턴 봉 기준", exact=True).select_option(interval)
+        group.get_by_role("tab", name="패턴 구조", exact=True).click()
+        group.locator(f'button[value="{match["kind"]}"]').click()
+        dialog.get_by_role("combobox", name="주·월봉 패턴 상태", exact=True).select_option(match["stage"])
+        group.locator('[aria-label="패턴 봉 기준 도움말"]').click()
+        expect(page.locator('.public-info-tooltip')).to_contain_text("일봉")
+        page.keyboard.press("Escape")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"period-filter-{width}.png"))
+        dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+        links = page.locator(f'a[data-period-pattern="{interval}"]:visible')
+        expect(links.first).to_be_visible()
+        href = links.first.get_attribute("href") or ""
+        assert f"/stocks/{code}" in href and "period_source=" in href and "period_match=" in href
+        if width > 900:
+            row = page.locator('.scanner-data-table tbody tr').filter(has=links.first)
+            expected = index["rows"][code]["comparison"]["chartScore"]
+            actual = _number_from_text(row.locator('td[data-label="차트 점수"] strong').inner_text())
+            assert abs(actual - expected) <= .11, "Period search changed daily chart score"
+        if evidence_dir:
+            links.first.scroll_into_view_if_needed()
+            page.screenshot(path=str(evidence_dir / f"period-search-{width}.png"))
+        search_url = page.url
+        page.reload(wait_until="domcontentloaded")
+        expect(links.first).to_be_visible()
+        links.first.click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
+        if width < 900:
+            page.get_by_role("button", name="검색결과", exact=True).click()
+        expect(page.locator('[data-period-search-status]')).to_have_attribute("data-period-search-status", "matched")
+        pattern = page.locator('#stock-full-chart-results-panel .search-result-row').filter(has=page.locator('input:checked')).first
+        expect(pattern).to_be_visible()
+        pattern.locator('.search-result-disclosure > summary').click()
+        expect(pattern).to_contain_text("점수·매매 반영")
+        expect(pattern.locator(".pattern-schematic").first).to_be_visible()
+        expect(page.get_by_role("button", name="전체 보기", exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="전체 숨김", exact=True)).to_have_count(0)
+        expect(page.get_by_text("일봉 검색 결과입니다.", exact=False)).to_have_count(0)
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"period-search-detail-{width}.png"))
+        if width < 900:
+            page.get_by_role("button", name="정보 패널 접기", exact=True).click()
+        expect(page.locator(f'.chart-pattern-overlay[data-pattern-id="{interval}:{match["id"]}"]').first).to_be_visible()
+        # A period result remains actionable after manually viewing daily candles.
+        page.get_by_role("combobox", name="봉 간격", exact=True).select_option("day")
+        if width < 900:
+            page.get_by_role("button", name="검색결과", exact=True).click()
+        pattern.locator(".search-result-disclosure > summary").click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
+        if width < 900:
+            page.get_by_role("button", name="정보 패널 접기", exact=True).click()
+        expect(page.locator(f'.chart-pattern-overlay[data-pattern-id="{interval}:{match["id"]}"]').first).to_be_visible()
+        original_detail_url = page.url
+        mixed_url = original_detail_url + "&shape=double_bottom&rule=rsi14:>:0:metric:::::2"
+        page.goto(mixed_url, wait_until="domcontentloaded")
+        if width < 900:
+            page.get_by_role("button", name="검색결과", exact=True).click()
+        results_panel = page.locator("#stock-full-chart-results-panel")
+        results_panel.get_by_role("tab", name="일봉 결과", exact=True).click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        results_panel.get_by_role("tab", name="주봉 결과" if interval == "week" else "월봉 결과", exact=True).click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
+        metric_row = results_panel.locator('[data-condition-id="metric:rsi14:>:0:metric:::::2"]')
+        metric_row.locator(".search-result-disclosure > summary").click()
+        metric_row.locator(".search-result-value-link").click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"mixed-result-tabs-{width}.png"))
+        page.goto(original_detail_url, wait_until="domcontentloaded")
+        if width > 900:
+            from urllib.parse import urlsplit, parse_qsl, urlunsplit
+            parsed = urlsplit(page.url)
+            mismatched = dict(parse_qsl(parsed.query)); mismatched["period_source"] = "0" * 64
+            page.goto(urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(mismatched), "")), wait_until="domcontentloaded")
+            expect(page.locator('[data-period-search-status]')).to_have_attribute("data-period-search-status", "unavailable")
+            expect(page.locator('.chart-pattern-overlay')).to_have_count(0)
+        # Clear only this filter: automatic column disappears, query remains.
+        page.goto(search_url, wait_until="domcontentloaded")
+        chip = page.locator('.scanner-chip-row button').filter(has_text="주봉" if interval == "week" else "월봉")
+        chip.click()
+        expect(page.locator('[data-period-pattern]')).to_have_count(0)
+        assert "period_shape=" not in page.url
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        results.append({"width": width, "interval": interval, "code": code, "kind": match["kind"], "stage": match["stage"], "daily_score_preserved": True,
+                        "reload_and_clear": True, "source_and_pattern_linked": True})
+    return results
+
+
+def verify_adx_split_chart(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Independent Wilder values and real two-pane navigation at desktop/mobile."""
+    from playwright.sync_api import expect
+    manifest = _load_object(data_root / "manifest.json")
+    stocks = manifest["chart_history"]["stocks"]
+    code = "005930" if "005930" in stocks else next(iter(stocks))
+    other = "000660" if "000660" in stocks and code != "000660" else next(key for key in stocks if key != code)
+    source = _load_object(data_root.parent / stocks[code]["path"])["candles"]
+    def dmi(period: int, smooth: int) -> dict[str, dict[str, float | None]]:
+        sums = [0.0, 0.0, 0.0]; count = 0; dxs = []; prior = None; average = None; output = {}
+        for bar in source:
+            values = {"ADX": None, "+DI": None, "-DI": None}
+            if prior:
+                up, down = bar["high"] - prior["high"], prior["low"] - bar["low"]
+                sample = [max(bar["high"] - bar["low"], abs(bar["high"] - prior["close"]), abs(bar["low"] - prior["close"])), up if up > down and up > 0 else 0, down if down > up and down > 0 else 0]
+                count += 1
+                sums = [old + value if count <= period else old - old / period + value for old, value in zip(sums, sample)]
+                if count >= period:
+                    positive = 100 * sums[1] / sums[0] if sums[0] else 0
+                    negative = 100 * sums[2] / sums[0] if sums[0] else 0
+                    dx = 100 * abs(positive - negative) / (positive + negative) if positive + negative else 0
+                    dxs.append(dx)
+                    if average is None and len(dxs) == smooth: average = sum(dxs) / smooth
+                    elif average is not None: average = (average * (smooth - 1) + dx) / smooth
+                    values = {"ADX": average, "+DI": positive, "-DI": negative}
+            output[str(bar["date"])] = values; prior = bar
+        return output
+    results = []
+    if evidence_dir: evidence_dir.mkdir(parents=True, exist_ok=True)
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 950 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/stocks/" + code)
+        page.evaluate("localStorage.removeItem('kstock.chart.indicators.v1')")
+        page.reload()
+        page.wait_for_function("document.querySelector('.chart-svg') && !document.querySelector('.chart-history-status')")
+        close = page.get_by_role("button", name="정보 패널 접기", exact=True)
+        if close.count() and close.is_visible(): close.click()
+        primary = page.get_by_role("region", name="가격 차트", exact=True)
+        primary.locator(".chart-indicators-menu > summary").click()
+        primary.get_by_role("searchbox", name="지표 검색", exact=True).fill("ADX")
+        primary.get_by_role("button", name="ADX/DMI 설명·설정", exact=True).click()
+        expect(primary.locator(".chart-indicator-detail")).to_contain_text("상승을 뜻하지 않습니다")
+        primary.get_by_role("button", name="ADX/DMI", exact=True).click()
+        primary.locator(".chart-indicators-menu > summary").click()
+        pane = primary.locator(".chart-indicator-pane").filter(has=page.get_by_role("group", name="ADX 표시값"))
+        expect(pane.locator(".chart-indicator-line")).to_have_count(3)
+        def check_value(field: str, expected: dict) -> str:
+            pane.get_by_role("button", name=field, exact=True).click()
+            title = pane.locator(".chart-indicator-current title").text_content()
+            date = title.split(" · ")[0]
+            actual = _number_from_text(pane.locator(".chart-indicator-current text").text_content())
+            assert abs(actual - expected[date][field]) <= .011, (field, date, actual, expected[date])
+            return date
+        expected = dmi(14, 14)
+        for field in ("ADX", "+DI", "-DI"): check_value(field, expected)
+        pane.locator("svg").focus(); page.keyboard.press("ArrowLeft")
+        date = check_value("ADX", expected)
+        assert date != source[-1]["date"]
+        primary.get_by_role("button", name="일봉 정보 닫기", exact=True).click()
+        if evidence_dir: page.screenshot(path=str(evidence_dir / f"adx-{width}.png"))
+        primary.locator(".chart-indicators-menu > summary").click()
+        primary.locator('input[name="period"]').fill("10")
+        primary.get_by_role("button", name="설정 적용", exact=True).click()
+        primary.locator(".chart-indicators-menu > summary").click()
+        check_value("ADX", dmi(10, 14))
+        primary.get_by_role("button", name="분할", exact=True).click()
+        secondary = page.get_by_role("region", name="비교 차트", exact=True)
+        expect(secondary.get_by_role("combobox", name="비교 봉 간격")).to_have_value("week")
+        expect(primary.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        secondary.get_by_role("combobox", name="비교 봉 간격").select_option("month")
+        expect(secondary.locator(".chart-stock-heading")).to_contain_text("월봉")
+        expect(primary.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        secondary.get_by_role("combobox", name="비교 봉 간격").select_option("week")
+        if width < 900:
+            scroller = page.locator(".stock-chart-panes")
+            scroller.evaluate("e => e.scrollTop = 0")
+            box = primary.locator(".chart-svg").bounding_box()
+            assert box
+            cdp = page.context.new_cdp_session(page)
+            x, y = box["x"] + box["width"] / 2, min(400, box["y"] + box["height"] * .7)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            for delta in (30, 80, 130, 190, 230):
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": max(80, y - delta)}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            page.wait_for_function("document.querySelector('.stock-chart-panes').scrollTop > 40")
+            cdp.detach()
+            scroller.evaluate("e => e.scrollTop = 0")
+        if evidence_dir: page.screenshot(path=str(evidence_dir / f"split-same-stock-{width}.png"))
+        secondary.get_by_label("비교 종목 선택", exact=True).click()
+        secondary.get_by_role("searchbox", name="비교 종목 검색").fill(other)
+        secondary.locator(".chart-comparison-options button").filter(has_text=other).last.click()
+        expect(secondary.locator(".chart-stock-heading")).to_contain_text(other)
+        expect(primary.locator(".chart-stock-heading")).to_contain_text(code)
+        secondary.get_by_role("combobox", name="비교 봉 간격").select_option("day")
+        expect(secondary.locator(".chart-stock-heading")).to_contain_text("일봉")
+        page.wait_for_function("!document.querySelector('.chart-comparison-pane .chart-history-status')")
+        saved = page.evaluate("localStorage.getItem('kstock.chart.indicators.v1')")
+        secondary.locator(".chart-indicators-menu > summary").click()
+        secondary.get_by_role("searchbox", name="지표 검색", exact=True).fill("ADX")
+        secondary.get_by_role("button", name="ADX/DMI", exact=True).click()
+        secondary.locator(".chart-indicators-menu > summary").click()
+        assert page.evaluate("localStorage.getItem('kstock.chart.indicators.v1')") == saved
+        expect(primary.locator(".chart-dmi-readout")).to_be_visible()
+        one, two = primary.bounding_box(), secondary.bounding_box()
+        assert one and two
+        if width > 900: assert two["x"] >= one["x"] + one["width"] - 2
+        else: assert two["y"] >= one["y"] + one["height"] - 2
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+        if evidence_dir: page.screenshot(path=str(evidence_dir / f"split-two-stocks-{width}.png"))
+        secondary.get_by_role("button", name="분할 닫기").click()
+        expect(secondary).to_have_count(0)
+        expect(primary.locator(".chart-dmi-readout")).to_be_visible()
+        expect(primary.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        results.append({"width": width, "code": code, "comparison": other, "independent_values": True, "period_change": True, "pane_isolation": True})
+    page.evaluate("localStorage.removeItem('kstock.chart.indicators.v1')")
+    return results
+
+
+def verify_range_measurement(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Price math from source closes; actual keyboard, pointer and touch interactions."""
+    from datetime import datetime
+    from playwright.sync_api import expect
+    manifest = _load_object(data_root / "manifest.json")
+    available = manifest.get("chart_history", {}).get("stocks", {})
+    code = "005930" if "005930" in available else next(iter(available))
+    history = _load_object(data_root.parent / available[code]["path"])
+    prices = {str(bar["date"]).replace("-", "")[:8]: float(bar["close"]) for bar in history["candles"] if bar.get("close")}
+    results = []
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+    def choose_tool() -> None:
+        page.locator(".chart-drawing-menu > summary").click()
+        page.get_by_role("button", name="차트 구간 측정", exact=True).click()
+    def date_at(node: Any) -> str:
+        digits = re.sub(r"\D", "", node.get_attribute("aria-label"))
+        return "20" + digits if len(digits) == 6 else digits[:8]
+    def verify_value(first: Any, last: Any, interval_count: int) -> str:
+        start, end = date_at(first), date_at(last)
+        first.focus(); page.keyboard.press("Enter")
+        last.focus(); page.keyboard.press("Enter")
+        label = page.locator(".chart-measure-label")
+        expect(label).to_be_visible()
+        delta = prices[end] - prices[start]
+        expected_pct = delta / prices[start] * 100
+        numeric = [_number_from_text(part) for part in re.findall(r"[-+]?\d[\d,]*(?:\.\d+)?", label.locator(".chart-measure-value").text_content())]
+        assert abs(numeric[0] - delta) <= 1, (numeric, delta)
+        assert abs(numeric[1] - expected_pct) <= .011, (numeric, expected_pct)
+        days = abs((datetime.strptime(end, "%Y%m%d") - datetime.strptime(start, "%Y%m%d")).days)
+        expect(label).to_contain_text(f"{interval_count}봉 간격 · {days}일")
+        return label.text_content()
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 950 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/stocks/" + code)
+        page.wait_for_function("!document.querySelector('.chart-history-status')")
+        expect(page.get_by_role("button", name="검색결과", exact=True)).to_have_count(0)
+        expect(page.get_by_role("tab", name="검색결과", exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="RSI(14) 차트 보기", exact=True)).to_have_count(0)
+        for interval in ("일봉", "주봉", "월봉"):
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label=interval)
+            nodes = page.locator(".candle-selectable")
+            expect(nodes.first).to_be_visible()
+            n = nodes.count()
+            start_index, end_index = max(0, n - 30), max(0, n - 4)
+            first, last = nodes.nth(start_index), nodes.nth(end_index)
+            choose_tool()
+            reading = verify_value(first, last, end_index - start_index)
+            box = page.locator(".chart-measure-label").bounding_box()
+            assert box and box["x"] >= -1 and box["x"] + box["width"] <= width + 1, box
+            page.locator(".chart-drawing-menu > summary").focus()
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"measurement-{interval}-{width}.png"))
+            page.get_by_role("button", name="측정 지우기", exact=True).click()
+            expect(page.locator(".chart-range-measure")).to_have_count(0)
+            if interval != "일봉":
+                choose_tool()
+                verify_value(first, nodes.last, n - 1 - start_index)
+                if "마감 전" in page.locator(".chart-period-status").inner_text():
+                    expect(page.locator(".chart-measure-label")).to_contain_text("진행 중인 봉 포함")
+                page.get_by_role("button", name="측정 지우기", exact=True).click()
+            choose_tool()
+            verify_value(last, first, end_index - start_index)
+            choose_tool()
+            verify_value(first, first, 0)
+            page.get_by_role("button", name="측정 지우기", exact=True).click()
+            choose_tool()
+            first.focus(); page.keyboard.press("Enter"); page.keyboard.press("Escape")
+            expect(page.locator(".chart-range-measure")).to_have_count(0)
+            results.append({"width": width, "interval": interval, "reading": reading, "reverse_same_bar_cancel": True})
+        page.get_by_role("combobox", name="봉 간격", exact=True).select_option("day")
+        nodes = page.locator(".candle-selectable")
+        first, last = nodes.nth(max(0, nodes.count() - 35)), nodes.nth(max(0, nodes.count() - 8))
+        a, b = first.bounding_box(), last.bounding_box()
+        assert a and b
+        ax, ay = a["x"] + a["width"] / 2, a["y"] + a["height"] * .55
+        bx, by = b["x"] + b["width"] / 2, b["y"] + b["height"] * .30
+        choose_tool()
+        if width > 900:
+            page.mouse.move(ax, ay); page.mouse.down(); page.mouse.move(bx, by, steps=8); page.mouse.up()
+        else:
+            # Real touch events in the same browser context (no synthetic React events).
+            cdp = page.context.new_cdp_session(page)
+            first_touch = {"x": ax, "y": ay, "id": 0}
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [first_touch]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [first_touch, {"x": bx, "y": by, "id": 1}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": [first_touch]})
+            expect(page.get_by_role("button", name="측정 지우기", exact=True)).to_have_count(0)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": bx, "y": by, "id": 0}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            cdp.detach()
+        expect(page.get_by_role("button", name="측정 지우기", exact=True)).to_be_visible()
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"measurement-pointer-{width}.png"))
+        page.locator(".chart-drawing-menu > summary").click()
+        page.locator('.chart-drawing-menu [aria-label="구간 측정 도움말"]').click()
+        expect(page.get_by_role("tooltip")).to_contain_text("주말·휴일")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"measurement-help-{width}.png"))
+        page.keyboard.press("Escape")
+        page.reload()
+        expect(page.locator(".chart-range-measure")).to_have_count(0)
+        results.append({"width": width, "pointer_drag_or_touch_pair": True, "help": True, "transient_after_reload": True})
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    return results
+
+
+def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Real daily -> weekly/monthly OHLCV, pattern geometry and daily search separation."""
+    from playwright.sync_api import expect
+    results = []
+    manifest = _load_object(data_root / "manifest.json")
+    available = manifest.get("chart_history", {}).get("stocks", {})
+    if not available:
+        return [{"status": "unavailable", "reason": "No published period history; do not claim timeframe UI verification"}]
+    calendar = _load_object(data_root / "chart-analysis.json").get("market_calendar") or {}
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
+        for interval, label, preferred in (("week", "주봉", "005930"), ("month", "월봉", "035420")):
+            code = preferred if preferred in available else next(iter(available))
+            page.goto(base_url.rstrip("/") + "/stocks/" + code)
+            page.get_by_role("combobox", name="봉 간격", exact=True).wait_for()
+            page.wait_for_function("!document.querySelector('.chart-history-status')")
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label=label)
+            expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
+            expect(page.locator(".chart-stock-heading")).to_contain_text(label)
+            if width < 900:
+                page.get_by_role("button", name="차트분석", exact=True).click()
+            panel = page.locator("#stock-full-chart-analysis-panel")
+            expect(panel.locator("[data-timeframe-analysis]")).to_contain_text("점수 미반영")
+            pattern = panel.locator(".search-result-row").first
+            has_pattern = pattern.count() > 0
+            if has_pattern:
+                pattern.locator("input[type=checkbox]").check()
+                pattern.locator(".search-result-disclosure > summary").click()
+                expect(pattern).to_contain_text("점수·매매 반영")
+                expect(pattern).to_contain_text("반영하지 않음")
+            else:
+                expect(panel.locator(".search-results-status").last).to_be_visible()
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"{interval}-pattern-{width}.png"))
+            if width < 900:
+                page.get_by_role("button", name="정보 패널 접기", exact=True).click()
+            if has_pattern:
+                expect(page.locator(".chart-pattern-overlay").first).to_have_attribute("data-pattern-id", re.compile("^" + interval + ":"))
+            # Same-period OHLCV from the published daily source, independently grouped here.
+            manifest = _load_object(data_root / "manifest.json")
+            history = _load_object(data_root.parent / manifest["chart_history"]["stocks"][code]["path"])
+            daily = history["candles"]
+            from datetime import datetime, timedelta
+            last = datetime.strptime(daily[-1]["date"].replace("-", "")[:8], "%Y%m%d")
+            start = last - timedelta(days=last.weekday()) if interval == "week" else last.replace(day=1)
+            bucket = [bar for bar in daily if start.strftime("%Y%m%d") <= bar["date"].replace("-", "")[:8] <= last.strftime("%Y%m%d")]
+            # The pattern may fit an older range. Switching intervals resets to the newest bars.
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option("day")
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label=label)
+            page.locator(".candle-selectable").last.click(force=True)
+            selected = page.locator(".chart-selected-candle")
+            expect(selected).to_be_visible()
+            expected = {"시가": bucket[0]["open"], "고가": max(b["high"] for b in bucket), "저가": min(b["low"] for b in bucket), "종가": bucket[-1]["close"], "거래량": sum(b["volume"] for b in bucket)}
+            for name, value in expected.items():
+                cell = selected.locator(".chart-selected-candle-grid > div").filter(has=page.get_by_text(name, exact=True)).locator("strong")
+                expect(cell).to_have_text(f"{value:,.0f}")
+            import calendar as month_calendar
+            end = start + timedelta(days=6) if interval == "week" else start.replace(day=month_calendar.monthrange(start.year, start.month)[1])
+            final_session = end
+            while final_session.weekday() >= 5 or final_session.strftime("%Y%m%d") in calendar.get("closed_dates", []):
+                final_session -= timedelta(days=1)
+            covered = calendar.get("valid_from", "99999999") <= start.strftime("%Y%m%d") and calendar.get("valid_to", "") >= end.strftime("%Y%m%d")
+            completed = end < last or (covered and final_session <= last)
+            expect(page.locator(".chart-period-status")).to_contain_text("마감" if completed else "마감 전")
+            expect(selected).to_contain_text("마감" if completed else "마감 전")
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"{interval}-values-{width}.png"))
+            page.get_by_role("button", name=label + " 정보 닫기").click()
+            page.locator(".chart-indicators-menu > summary").click()
+            rsi_button = page.locator(".chart-indicator-toggle").filter(has=page.get_by_text("RSI", exact=True))
+            if rsi_button.get_attribute("aria-pressed") != "true":
+                rsi_button.click()
+            page.locator(".chart-indicators-menu > summary").click()
+            # Independent Wilder RSI from aggregate closes, including the published warmup.
+            inputs = {b["date"].replace("-", "")[:8]: b for b in history.get("indicator_history", []) + daily}
+            grouped = {}
+            for day, bar in sorted(inputs.items()):
+                dt = datetime.strptime(day, "%Y%m%d")
+                first = dt - timedelta(days=dt.weekday()) if interval == "week" else dt.replace(day=1)
+                grouped.setdefault(first.strftime("%Y%m%d"), []).append((day, bar["close"]))
+            groups = list(grouped.items())
+            if groups and groups[0][1][0][0] > groups[0][0]:
+                groups = groups[1:]
+            closes = [bars[-1][1] for _, bars in groups]
+            gains = [max(0, right-left) for left, right in zip(closes, closes[1:])]
+            losses = [max(0, left-right) for left, right in zip(closes, closes[1:])]
+            gain, loss = sum(gains[:14])/14, sum(losses[:14])/14
+            for g, l in zip(gains[14:], losses[14:]):
+                gain, loss = (gain*13+g)/14, (loss*13+l)/14
+            expected_rsi = 50 if gain == loss == 0 else 100 if loss == 0 else 100-100/(1+gain/loss)
+            # Clear the hover left by the preceding candle click; latest reading is the comparison target.
+            page.mouse.move(0, 0)
+            readout = page.locator(".chart-indicator-current text").first
+            readout.wait_for()
+            assert abs(float(readout.text_content()) - expected_rsi) <= .011, (interval, readout.text_content(), expected_rsi)
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"{interval}-rsi-{width}.png"))
+
+            hint = page.locator('.chart-interval-controls [aria-label="봉 간격 도움말"]')
+            hint.focus()
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("tooltip")).to_contain_text("검색·점수·매매 판단은 일봉 기준")
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"{interval}-help-{width}.png"))
+            page.keyboard.press("Escape")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Interval controls overflow"
+            page.get_by_role("combobox", name="봉 간격", exact=True).select_option("day")
+            expect(page.locator('.chart-pattern-overlay[data-pattern-id^="week:"], .chart-pattern-overlay[data-pattern-id^="month:"]')).to_have_count(0)
+            results.append({"width": width, "interval": interval, "code": code, "ohlcv": expected, "rsi": expected_rsi, "pattern_selected": has_pattern, "period_completed": completed, "help": True, "daily_isolation": True})
+    return results
+
+
+def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field: str = "rsi14", evidence_dir: Path | None = None) -> dict[str, Any]:
     """Exercise saved search value → detail pane → contextual help at both widths."""
     import base64
     import gzip
     index = _load_object(data_root / "chart-analysis.json")
-    histories = json.loads(gzip.decompress(base64.b64decode(index.get("search_history_payload", ""))))
+    from scripts.public_search_artifact import read_search_histories
+    histories = read_search_histories(data_root, index) or {}
     sample = next(((code, history) for code, history in histories.items()
-                   if history.get("dates") and _finite(history.get("columns", {}).get("rsi14", [None])[-1]) is not None), None)
+                   if history.get("dates") and _finite(history.get("columns", {}).get(field, [None])[-1]) is not None), None)
     if sample is None:
         return {"status": "unavailable", "reason": "No observed RSI in this data generation; do not claim RSI search validation."}
     code, history = sample
-    value = history["columns"]["rsi14"][-1]
-    token = "rsi14:>=:0:metric:::20::2"
+    value = history["columns"][field][-1]
+    token = f"{field}:>=:{0 if field in ('rsi14', 'bbw20') else -1000000000}:metric:::20::2"
     url = base_url.rstrip("/") + "/?" + urlencode({"q": code, "rule": token})
     results = []
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
         page.goto(url, wait_until="domcontentloaded")
+        reading = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        reading.wait_for(state="visible")
+        rounded = float(reading.locator("strong").first.inner_text().replace(",", "").replace("%", ""))
+        tolerance = .51 if field in ("macd", "macd_histogram") else .051
+        if abs(rounded - value) > tolerance:
+            raise RuntimeError("Compact result value no longer represents its raw indicator value")
+        if "충족" not in reading.inner_text():
+            raise RuntimeError("Historical match date was removed from the result row")
+        sort_key = "metric:" + token
+        if width > 900:
+            page.get_by_role("button", name=re.compile(r"^" + ("RSI" if field == "rsi14" else "BBW" if field == "bbw20" else "MACD 막대" if field == "macd_histogram" else "MACD") + r".*정렬$")).click()
+        else:
+            page.get_by_label("종목검색 정렬 기준", exact=True).select_option(sort_key)
+        page.wait_for_function("key => new URLSearchParams(location.search).get('sort') === key", arg=sort_key)
+        page.reload(wait_until="domcontentloaded")
+        reading.wait_for(state="visible")
+        if parse_qs(urlsplit(page.url).query).get("sort") != [sort_key]:
+            raise RuntimeError("Selected indicator sort was lost on reload")
         if width <= 900:
             page.locator(".mobile-research-row").filter(has_text=code).first.locator(":scope > summary").click()
         detail_link = page.locator(f'a[href*="/stocks/{code}"]:visible').first
         detail_link.wait_for(state="visible")
         if token not in parse_qs(urlsplit(detail_link.get_attribute("href") or "").query).get("rule", []):
             raise RuntimeError("RSI scanner-to-detail navigation lost its search condition")
+        if evidence_dir:
+            evidence_dir.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(evidence_dir / f"{field}-{width}-search.png"))
         detail_link.click()
         pane = page.locator(".chart-indicator-pane")
         pane.wait_for(state="visible")
         badge = pane.locator(".chart-indicator-current")
         badge.wait_for(state="visible")
         text = badge.locator("title").text_content() or ""
-        numeric = float(badge.locator("text").text_content() or "nan")
+        numeric = float((badge.locator("text").text_content() or "nan").replace(",", "").replace("%", ""))
         if abs(numeric - value) > 0.02:
-            raise RuntimeError(f"RSI search/chart mismatch for {code}: exported={value}, chart={text}")
+            raise RuntimeError(f"Indicator search/chart mismatch for {code}: exported={value}, chart={text}")
         assert not pane.locator('.chart-indicator-reading, input[type="date"]').count()
         assert not pane.get_by_text("읽는 방법 ⓘ", exact=True).count()
+        page.get_by_role("combobox", name="봉 간격", exact=True).select_option("week")
         if width <= 900:
-            page.get_by_role("button", name=re.compile(r"^검색결과 ·")).click()
+            page.get_by_role("button", name="검색결과", exact=True).click()
         page.get_by_role("tab", name="검색결과", exact=True).click()
         result_row = page.locator(f'[data-condition-id="metric:{token}"]')
         disclosure = result_row.locator(".search-result-disclosure")
@@ -1196,14 +1814,18 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
         if len(choices) > 1:
             past = choices[-1]
             select.select_option(past)
+            from playwright.sync_api import expect
+            expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
             if width <= 900:
                 page.get_by_role("button", name="정보 패널 접기", exact=True).click()
-            expected = history["columns"]["rsi14"][history["dates"].index(past)]
+            expected = history["columns"][field][history["dates"].index(past)]
             page.wait_for_function("""({day,value}) => {
               const badge=document.querySelector('.chart-indicator-current');
               return badge?.querySelector('title')?.textContent.replaceAll('-','').includes(day)
-                && Math.abs(Number(badge?.querySelector('text')?.textContent)-value)<.02;
+                && Math.abs(Number(badge?.querySelector('text')?.textContent.replaceAll(',','').replace('%',''))-value)<.02;
             }""", arg={"day": past, "value": expected})
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"{field}-{width}-detail.png"))
         # Both chart surfaces share hover, click pinning and keyboard selection.
         hits = pane.locator('.chart-indicator-hit')
         target = hits.nth(max(0, hits.count() - 3))
@@ -1229,7 +1851,18 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path) -> di
         results.append({"width": width, "reading": text, "historical_date_selected": choices[-1] if len(choices) > 1 else None,
                         "axis_hover_click_keyboard": True, "redundant_controls_removed": True})
     page.set_viewport_size({"width": 1440, "height": 1000})
-    return {"status": "verified", "code": code, "date": history["dates"][-1], "rsi14": value, "viewports": results}
+    result = {"status": "verified", "code": code, "date": history["dates"][-1], field: value, "viewports": results}
+    if field == "rsi14":
+        result["additional_indicators"] = {key: verify_feature_explanations(page, base_url, data_root, key, evidence_dir)
+                                            for key in ("macd", "macd_histogram", "bbw20")}
+        result["conditional_displays"] = verify_search_driven_displays(page, base_url, code, evidence_dir)
+        result["readability_changelog"] = verify_readability_changelog(page, base_url, evidence_dir)
+        result["timeframes"] = verify_chart_timeframes(page, base_url, data_root, evidence_dir)
+        result["period_pattern_search"] = verify_period_pattern_search(page, base_url, data_root, evidence_dir)
+        result["search_availability"] = verify_search_availability(page, base_url, data_root, evidence_dir)
+        result["range_measurement"] = verify_range_measurement(page, base_url, data_root, evidence_dir)
+        result["adx_split"] = verify_adx_split_chart(page, base_url, data_root, evidence_dir)
+    return result
 
 
 def verify_site(

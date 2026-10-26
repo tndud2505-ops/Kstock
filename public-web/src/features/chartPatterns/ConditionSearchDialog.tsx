@@ -1,3 +1,5 @@
+import { PeriodPatternControls } from "./PeriodPatternControls";
+import { periodFilterLabel, type PeriodPatternFilter } from "./timeframeSearch";
 import { useEffect, useRef, useState } from "react";
 import { PublicInfoHint } from "./ConditionInfoHint";
 import { scannerIndustryLabel } from "../publicComparisonIndustry";
@@ -15,7 +17,7 @@ import { mergeRecommendationRules, ruleIdentity, ruleSources, withSources, recom
 
 export type ConditionSelection = {
   query: string; groupKeys: string[];
-  patternName: string; classicPattern: PatternOptions;
+  patternName: string; classicPattern: PatternOptions; periodPattern?: PeriodPatternFilter | null;
   quickPatternRules: { sourceKey: string; patternName: string }[];
   selectedChartConditions: string[]; metricRules: StoredNumericRule[];
   conditionSources?: ConditionSources;
@@ -166,6 +168,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
   });
   const pattern = selection.classicPattern;
   const patternRows = [
+    ...(selection.periodPattern?.kind ? [{ key: "period-pattern", label: periodFilterLabel(selection.periodPattern), remove: () => setSelection(prev => ({ ...prev, periodPattern: null })) }] : []),
     ...pattern.setups.map(key => ({ key: `setup-${key}`, label: SETUP_LABELS[key], remove: () => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, setups: prev.classicPattern.setups.filter(v => v !== key) } })) })),
     ...pattern.facts.map(key => ({ key: `fact-${key}`, label: `${PATTERN_LABELS[key]} · ${comparison ? 120 : pattern.lookback}봉`, remove: () => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, facts: prev.classicPattern.facts.filter(v => v !== key) } })) })),
     ...(pattern.kind ? [{ key: "pattern", label: `${PATTERN_LABELS[pattern.kind]} · ${comparison ? 120 : pattern.lookback}봉 / 최근 ${pattern.recent}봉`, remove: () => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, kind: "", volume: false } })) }] : []),
@@ -278,8 +281,10 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
             </div>
           {!validEntry(active) && <p className="condition-input-error" role="alert">유효한 값을 입력하세요. 하한은 상한 이하여야 합니다.</p>}
         </div>}
-        {section === "chart" && <PatternFilterPanel embedded comparison={comparison} options={pattern} onChange={classicPattern => setSelection(prev => ({ ...prev, classicPattern }))}
-          legacyName={selection.patternName || undefined} onClearLegacy={() => setSelection(prev => ({ ...prev, patternName: "" }))} />}
+        {section === "chart" && <>
+          <PeriodPatternControls value={selection.periodPattern ?? null} onChange={periodPattern => setSelection(prev => ({ ...prev, periodPattern, classicPattern: periodPattern ? { ...DEFAULT_PATTERN_OPTIONS } : prev.classicPattern }))} />
+          {!selection.periodPattern && <PatternFilterPanel embedded comparison={comparison} options={pattern} onChange={classicPattern => setSelection(prev => ({ ...prev, classicPattern }))}
+          legacyName={selection.patternName || undefined} onClearLegacy={() => setSelection(prev => ({ ...prev, patternName: "" }))} />}</>}
         {count > 0 && <section className="condition-selected" aria-label="선택한 조건">
           <div className="condition-selected-heading"><span>선택한 조건</span><button type="button" onClick={() => {
             setEntries([]); setActiveId(null); setSelection({ query: "", groupKeys: [], patternName: "", classicPattern: { ...DEFAULT_PATTERN_OPTIONS }, quickPatternRules: [], selectedChartConditions: [], conditionSources: {}, metricRules: [], comparisonRules: [], eventRules: [] });

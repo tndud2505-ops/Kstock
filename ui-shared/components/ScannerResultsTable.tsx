@@ -21,6 +21,8 @@ export type ScannerTableLabels = {
 type ScannerHeaderKey = "code" | "name" | "state" | "total" | "pattern";
 
 type TrailingColumn<T extends SignalRowLike> = {
+  showHelpIndicator?: boolean;
+  key?: string;
   header: ReactNode;
   dataLabel: string;
   help?: ReactNode;
@@ -132,7 +134,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
     { key: "total", initialWidth: columnWidths?.total ?? 160, minWidth: Math.min(112, columnWidths?.total ?? 112), maxWidth: 320 },
     { key: "pattern", initialWidth: columnWidths?.pattern ?? 184, minWidth: Math.min(120, columnWidths?.pattern ?? 120), maxWidth: 380 },
     ...trailingColumns.map((column) => ({
-      key: `trailing:${column.dataLabel}`,
+      key: `trailing:${column.key ?? column.dataLabel}`,
       initialWidth: column.initialWidth ?? 150,
       minWidth: column.minWidth ?? 96,
       maxWidth: column.maxWidth ?? 360,
@@ -149,6 +151,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
     content,
     className,
     style,
+    showHelpIndicator,
   }: {
     key: string;
     label: string;
@@ -156,6 +159,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
     content: ReactNode;
     className?: string;
     style?: CSSProperties;
+    showHelpIndicator?: boolean;
   }) => {
     if (!enableColumnResize) return <th className={className} style={style}>{content}</th>;
     const spec = columnSpecs.find((item) => item.key === key);
@@ -165,6 +169,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
         columnKey={key}
         label={label}
         help={help ?? `${label} 열에 표시되는 값입니다.`}
+        showHelpIndicator={showHelpIndicator}
         width={resizable.widthFor(key)}
         minWidth={spec?.minWidth}
         maxWidth={spec?.maxWidth}
@@ -260,9 +265,10 @@ export function ScannerResultsTable<T extends SignalRowLike>({
             {renderHeaderCell({ key: "total", label: labels.total, help: headerHelp?.total, content: renderTotalHeader || labels.total, className: "is-numeric" })}
             {renderHeaderCell({ key: "pattern", label: labels.pattern, help: headerHelp?.pattern, content: renderPatternHeader || labels.pattern })}
             {trailingColumns.map((column) => renderHeaderCell({
-              key: `trailing:${column.dataLabel}`,
+              key: `trailing:${column.key ?? column.dataLabel}`,
               label: column.dataLabel,
               help: column.help,
+              showHelpIndicator: column.showHelpIndicator,
               content: column.header,
               style: column.headerStyle,
               className: column.alignment ? `is-${column.alignment}` : undefined,
@@ -297,7 +303,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
                 </td>
                 <td data-label={labels.pattern}>{renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}</td>
                 {trailingColumns.map((column) => (
-                  <td key={column.dataLabel} data-label={column.dataLabel} style={column.cellStyle} className={column.alignment ? `is-${column.alignment}` : undefined}>
+                  <td key={column.key ?? column.dataLabel} data-label={column.dataLabel} style={column.cellStyle} className={column.alignment ? `is-${column.alignment}` : undefined}>
                     {column.renderCell(row, normalized)}
                   </td>
                 ))}

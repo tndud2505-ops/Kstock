@@ -1,7 +1,7 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
   "last_completed_review_date": "2026-10-22",
-  "last_run_status": "oct22_entry_input_fix_deployed_three_strategy_lanes_verified",
+  "last_run_status": "oct22_atr_setup_fix_deployed_consumed_three_lanes_verified",
   "review_run_count": 53,
   "current_contract": {
     "strategy_history_review": "October20: user requested same-Git ownership for code, strategy and harness docs. Start at strategy-memory-guide.md and operating-system.md#git-managed-strategy-and-operational-truth. Historical correction: long-term state/allocation SELL rules existed before706031fbc; that August1 commit added required price-confirmation/minimum-holding gates without a confirmed production producer. July31 history documents the disabled automatic SELL. Direct user-approval provenance is still under conversation review; do not claim rules never existed or restore/remove gates from this finding alone. Both short-term lanes operate, but scheduler health does not prove complete long-term BUY/SELL. Morning public3d1 recovery completed15:47 with three verified markers. Evening post-close export suffered parent-cgroup OOM19:57; its retry passed export/quality/build/smoke but upload failed23:07 on23992files. Two retained recovery trees contributed13886files; build now excludes only those transaction prefixes and preserves source checkpoints. Real fixture/typecheck passed; new exact-source preparation and deployment remain required. Private8dff unchanged; cycles advance but intermittent health errors and public-data BUY pause remain. See October20 daily history for evidence and pending completion. October21 current execution and authorization are maintained only in oct21_release_recovery; dated failure/approval history is in docs/daily_history/2026-10-21.md.",
@@ -90,20 +90,28 @@
       "alarms": "none created"
     },
     "oct22_atr_setup_calibration": {
-      "status": "tested_rollout_pending",
+      "status": "deployed_and_actual_scan_consumer_verified",
       "limits": {
         "pullback_atr_le": 6.0,
         "breakout_atr_le": 5.6,
         "rebound_atr_block_ge": 4.0
       },
-      "evidence": "551593paired observations,2026holdout;324same-row plans30changes/static ready0to0;48symbol2496signal sensitivity insufficient for edge",
+      "evidence": "E/primary-oct22-atr-trading-normalization.json",
       "unchanged": "standard ATR/stops/sizing/score55/RR1.5/chart/LT/account safeguards",
       "validation": "82tests/54subtests",
-      "rollback": "revert setup ceilings through guarded full source/profile release; preserve account state",
-      "review": "docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md"
+      "rollback": "Guarded restore with BUYfences until cached plans recomputed under restored policy. Backup deploy-20261022T033204Z; preserve account/ledger.",
+      "review": "docs/strategy_reviews/2026-10-22-shortterm-entry-funnel-review.md",
+      "source": "907db0e2e9948da91c59cc2694ed0d0483482ffd",
+      "deployment": "12:31:39–12:37:39 exit0; fourexact/healthy; no brakes; actual cycles/live/sync verified",
+      "longterm": "once12:39:53–12:40:47 exit0; matchingv3plan02ad1745/Oct21/HOLD_NO_ADD8;84ledger and episodes preserved",
+      "consumer_limit": "Resolved: normal refresh12:55:33–12:56:31 rebuilt plans12:56:36; primary12:58independent capture verifies above-old-cap setups. Source/profile summary alone had not invalidated serialized plans.",
+      "actual_runtime": "Realcycle100032/12:58:05, no errors/live48/required14/pendingopen0/BUYpausefalse; both ST enabled/chart ready907 openingwindowclosed; LT current plan8HOLD_NO_ADD; preserved12holdings/832orders/84ledger and SELLepisodes",
+      "actual_examples": "091340 nowbreakout ATR5.05/RR1.03 waits for1.5;030190 breakout RR0.88/score54.54;000590 unchanged RR0.12. Nine observed setups above retired caps; actionable0 remains other-conditions failure.",
+      "public": "morning receipt unchanged; www/apex sourcee521/data3ddabd19/assets50bbc884 preserved; no duplicate full collection/publication",
+      "alarms": "none; all bounded jobs completed"
     }
   },
-  "active_review_task": "No scheduled review. Oct12 authorized operational recovery: private d8a7386 active; actual public4c62 URL/two domains/28 assets verified14:16:57. Canonical Root14:50 data matches production after complete chart-history sync. Follow-up15:07 real RUNNING/cycleOK/live48/48/pending0; today prior10:16 INVENI SELL14@14490 confirmed; post-repair fills0. Preclose rerank190/190 finished14:45:25; expired15m evidence correctly cannot authorize later BUYs. New long18:05 plan/next-session execution remain future proof. Deferred aggregate pool not activated. Disclosure missing/pending/valid-empty now distinguished; static-only reader does not call absentAPI;4276 browser and fivefocused tests passed.",
+  "active_review_task": "No scheduled review or alarm. October22 authorized ATR setup correction deployed on907db0e2e9 and actually consumed by12:56normal scan; primary12:58verified realcycle100032, current source/profile, healthy4services, no brakes/sync errors, preserved account/ledger and current LT plan. Actionable0 is condition-driven, not engine inactivity. Future scheduled orders/fills remain unobserved.",
   "completed_review_tasks": [
     "October19 Astra-reviewed minimal chart metadata/partial-fill/delisting/delay repairs completed full recalculation, guarded private activation, source/profile-matched long-term replan and sealed Cloudflare publication on8dff. Primary verified normal cycles, unchanged trade conditions, ledger/holdings preservation and live site; see October19 history for actual receipts and rollback.",
     "Oct12 authorized operational recovery: private d8a7386 active; actual public4c62 URL/two domains/28 assets verified14:16:57. Canonical Root14:50 data matches production after complete chart-history sync. Follow-up15:07 real RUNNING/cycleOK/live48/48/pending0; today prior10:16 INVENI SELL14@14490 confirmed; post-repair fills0. Preclose rerank190/190 finished14:45:25; expired15m evidence correctly cannot authorize later BUYs. New long18:05 plan/next-session execution remain future proof. Deferred aggregate pool not activated. Disclosure missing/pending/valid-empty now distinguished; static-only reader does not call absentAPI;4276 browser and fivefocused tests passed.",

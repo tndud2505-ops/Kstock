@@ -1,3 +1,4 @@
+import { readPeriodPattern, writePeriodPattern, matchingPeriodPattern, periodFilterLabel, periodStageLabel, PERIOD_NAMES, PERIOD_SEARCH_HELP, type PeriodPatternFilter } from "../../features/chartPatterns/timeframeSearch";
 import { leadLagExplanation, qualityExplanation, penaltyExplanation, weightedScoreExplanation } from "@shared/utils/publicScoreExplanation";
 import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HELP, QUALITY_SCORE_HELP, SHORT_LOAN_PENALTY_HELP } from "@shared/utils/publicChartScoreHelp";
 import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
@@ -8,7 +9,7 @@ import { scannerIndustryLabel, scannerIndustryOptions, matchesScannerIndustries 
 import { mergeRecommendationRules, recommendationKeys, removeRuleSource, ruleSources, withSources, MANUAL_SOURCE, type ConditionSources } from "../../features/chartPatterns/recommendationSelection";
 import { evaluateEventHistory, eventRuleToken, eventRuleLabel, eventCurrentLabel, eventValueLabel, parseEventRule, type SearchEventRule } from "../../features/chartPatterns/searchEvents";
 import { evaluateHistory, satisfies, numericRuleToken, lineRuleToken, tokenTiming, type NumericSearchRule, type LineSearchRule } from "../../features/chartPatterns/searchRuleHistory";
-import { type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
+import { type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator, SCORE_FIELD_OPTIONS, NUMERIC_FIELD_OPTIONS, NUMERIC_FIELD_CONFIG, COMPARISON_FIELD_LABELS, COMPARISON_OPERATOR_LABELS, COMPARISON_OPERATOR_HELP, numericFieldLabel, numericFieldShortLabel, numericResultValueLabel, numericRuleValueLabel, metricChipLabel, comparisonChipLabel } from "../../features/chartPatterns/searchConditionDefinitions";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -88,13 +89,14 @@ type QuickPatternRule = {
   sourceKey: string;
 };
 
-type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty";
+type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty" | `metric:${string}`;
 type SortDirection = "asc" | "desc";
 type ScannerRouteState = {
   query: string;
   groupKeys: string[];
   patternName: string;
   classicPattern: PatternOptions;
+  periodPattern: PeriodPatternFilter | null;
   quickPatternRules: QuickPatternRule[];
   selectedChartConditions: string[];
   conditionSources: ConditionSources;
@@ -359,8 +361,13 @@ function parseRouteRule(value: string, draft = false): NumericRule | null {
   const fallbackOrigin: ConditionOrigin = SCORE_FIELD_OPTIONS.some((option) => option.value === field) ? "score" : "metric";
   const origin = CONDITION_ORIGINS.has(originValue as ConditionOrigin) ? originValue as ConditionOrigin : fallbackOrigin;
   if (!draft && operator === "between" && (!Number.isFinite(tokenTiming(value.split(":"), true).upper) || numeric > tokenTiming(value.split(":"), true).upper!)) return null;
-  return { ...tokenTiming(value.split(":"), true), ...(fallbackOrigin === "score" ? { recentDays: undefined, requireCurrent: false } : {}), field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
+  // RSI has always lived in the dated history, including older short links.
+  return { ...tokenTiming(value.split(":"), true), ...(["rsi14", "macd", "macd_histogram", "bbw20"].includes(field) ? { version: 2 as const } : {}), ...(fallbackOrigin === "score" ? { recentDays: undefined, requireCurrent: false } : {}), field, operator, value: numeric, origin, sourceKey: origin === "quick" && sourceKeyValue ? sourceKeyValue : undefined };
 }
+
+const metricSortKey = (rule: NumericRule): SortKey => `metric:${numericRuleToken(rule)}`;
+const isScoreRule = (rule: NumericRule) => SCORE_FIELD_OPTIONS.some((option) => option.value === rule.field);
+const metricColumnLabel = (rule: NumericRule) => `${numericFieldShortLabel(rule.field)}${["macd", "macd_histogram", "bbw20"].includes(rule.field) ? ` (${NUMERIC_FIELD_CONFIG[rule.field].unit})` : ""}${rule.recentDays ? ` · 최근 ${rule.recentDays}일` : ""}`;
 
 function parseComparisonRule(value: string): ComparisonRule | null {
   const [leftValue, operatorValue, rightValue, withinDaysValue, originValue, sourceKeyValue] = value.split(":");
@@ -418,13 +425,14 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
     groupKeys: uniqueValues(searchParams.getAll("industry").filter(Boolean)),
     patternName: CHART_TYPE_VALUES.includes(routePattern) ? routePattern : "",
     classicPattern: readPatternOptions(searchParams),
+    periodPattern: readPeriodPattern(searchParams),
     quickPatternRules: [...new Map(parsedQuickPatternRules.map(rule => [`${rule.sourceKey}:${rule.patternName}`, rule])).values()],
     selectedChartConditions: parsedChartConditions,
     conditionSources,
     metricRules: mergeRecommendationRules(parsedMetricRules.map(normalizeSources)),
     comparisonRules: mergeRecommendationRules(parsedComparisonRules.map(normalizeSources)),
     eventRules: searchParams.getAll("event").map((raw) => parseEventRule(raw)).filter((rule): rule is SearchEventRule => Boolean(rule)),
-    sortBy: routeSort && ROUTE_SORT_KEYS.has(routeSort) ? routeSort : "total_score",
+    sortBy: routeSort && (ROUTE_SORT_KEYS.has(routeSort) || parsedMetricRules.map(normalizeSources).some(rule => !isScoreRule(rule) && metricSortKey(rule) === routeSort)) ? routeSort : "total_score",
     sortDirection: searchParams.get("order") === "asc" ? "asc" : "desc",
     currentPage: Number.isInteger(routePage) && routePage > 0 ? routePage : 1,
   };
@@ -449,6 +457,7 @@ function writeScannerRouteState(state: ScannerRouteState) {
   if (state.sortDirection === "asc") nextParams.set("order", "asc");
   if (state.currentPage > 1) nextParams.set("page", String(state.currentPage));
   writePatternOptions(nextParams, state.classicPattern);
+  writePeriodPattern(nextParams, state.periodPattern);
   return nextParams;
 }
 
@@ -688,7 +697,8 @@ export function ScannerPage() {
   const [groupKeys, setGroupKeys] = useState(initialRouteState.groupKeys);
   const [patternName, setPatternName] = useState(initialRouteState.patternName);
   const [classicPattern, setClassicPattern] = useState(initialRouteState.classicPattern);
-  const chartSelectionActive = hasChartSelection(classicPattern);
+  const [periodPattern, setPeriodPattern] = useState(initialRouteState.periodPattern);
+  const chartSelectionActive = hasChartSelection(classicPattern) || Boolean(periodPattern?.kind);
   const [quickPatternRules, setQuickPatternRules] = useState<QuickPatternRule[]>(initialRouteState.quickPatternRules);
   const [selectedChartConditions, setSelectedChartConditions] = useState<string[]>(initialRouteState.selectedChartConditions);
   const [conditionSources, setConditionSources] = useState<ConditionSources>(initialRouteState.conditionSources);
@@ -810,6 +820,7 @@ export function ScannerPage() {
     [rows],
   );
   const patternScan = usePatternScan(rows, classicPattern, snapshotMeta?.scanned_at || "", () => { void snapshotQuery.refetch(); }, scoreBasis === "comparison");
+  const searchRows = useMemo(() => patternScan.ready && patternScan.searchAsOf ? rows.filter(row => patternScan.searchCodes.has(row.code)) : rows, [rows, patternScan.ready, patternScan.searchAsOf, patternScan.searchCodes]);
   const effectiveScores = useMemo(() => new Map(rows.map((row) => [row.code,
     effectivePublicScore(row, {
       scoreBasis,
@@ -834,7 +845,35 @@ export function ScannerPage() {
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
   const includeUserScore = userScore.customActive;
-  const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_penalty"] as SortKey[], [includeUserScore]);
+  const resultMetricRules = useMemo(() => metricRules.filter(rule => !isScoreRule(rule)), [metricRules]);
+  const resultMetricLabel = (rule: NumericRule) => resultMetricRules.filter(other => other.field === rule.field).length > 1
+    ? metricChipLabel(rule).replace(/^기존 조건 · /, "").replace(/ · 최신 (일봉|자료) 기준$/, "") : metricColumnLabel(rule);
+  const activeResultMetric = resultMetricRules.find(rule => metricSortKey(rule) === sortBy);
+  const metricHelp = (rule: NumericRule) => {
+    const meaning = ({
+      macd: "12일 EMA에서 26일 EMA를 뺀 가격 차이(원)입니다. 0보다 크면 단기 평균이 위에 있습니다. 수익률은 아닙니다.",
+      macd_histogram: "MACD에서 9일 신호선을 뺀 값(원)입니다. 양수이면 MACD가 신호선 위에 있습니다. 검색은 12·26·9 기준입니다.",
+      rsi14: "14일간 상승·하락 폭으로 계산한 0~100 값입니다. 30·70은 참고 구간이며 매수·매도 신호는 아닙니다.",
+      bbw20: "20일·2배 볼린저 밴드의 폭을 중심선으로 나눈 비율(%)입니다. 작을수록 폭이 좁으며 상승 방향을 뜻하지는 않습니다.",
+    } as Partial<Record<NumericField, string>>)[rule.field] ?? NUMERIC_FIELD_CONFIG[rule.field].detail;
+    return <><p>{meaning}</p><p>{rule.recentDays ? "충족일의 값이며 현재와 다를 수 있습니다." : "최신 일봉 기준입니다."}</p><small>표시만 반올림하며 검색·정렬은 원래 값으로 계산합니다.</small></>;
+  };
+  const metricReadingsByCode = useMemo(() => {
+    const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
+    return new Map(rows.map(row => [row.code, new Map(metricRules.map(rule => {
+      const dated = (rule.version === 2 || rule.recentDays) && !isScoreRule(rule);
+      const match = dated ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).matches[0] : undefined;
+      return [numericRuleToken(rule), {
+        value: dated ? match?.value ?? null : numericValue(row, rule.field, scoreContext),
+        date: match?.date ?? (dated || isScoreRule(rule) ? undefined : row.scanned_at?.slice(0, 10).replace(/-/g, "")),
+      }];
+    }))]));
+  }, [rows, metricRules, patternScan.publishedRows, rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, displayTotalScoreByCode, qualityScoreByCode]);
+  const latestMetricDate = useMemo(() => [...patternScan.publishedRows.values()].reduce((latest, row) => {
+    const day = row.search_history?.dates.at(-1) ?? "";
+    return day > latest ? day : latest;
+  }, ""), [patternScan.publishedRows]);
+  const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_penalty", ...resultMetricRules.map(metricSortKey)] as SortKey[], [includeUserScore, resultMetricRules]);
 
   useEffect(() => {
     // Keep the default scanner order aligned with the active score basis.
@@ -859,7 +898,7 @@ export function ScannerPage() {
     setQuery(routeState.query);
     setGroupKeys(routeState.groupKeys);
     setPatternName(routeState.patternName);
-    setClassicPattern(routeState.classicPattern);
+    setClassicPattern(routeState.classicPattern); setPeriodPattern(routeState.periodPattern);
     setQuickPatternRules(routeState.quickPatternRules);
     setSelectedChartConditions(routeState.selectedChartConditions); setConditionSources(routeState.conditionSources);
     setMetricRules(routeState.metricRules);
@@ -880,7 +919,7 @@ export function ScannerPage() {
       query,
       groupKeys,
       patternName,
-      classicPattern,
+      classicPattern, periodPattern,
       quickPatternRules,
       selectedChartConditions, conditionSources,
       metricRules,
@@ -899,7 +938,7 @@ export function ScannerPage() {
     setSearchParams(nextParams, { replace: true });
   }, [
     currentPage,
-    classicPattern,
+    classicPattern, periodPattern,
     comparisonRules,
     eventRules,
     groupKeys,
@@ -930,7 +969,7 @@ export function ScannerPage() {
       || eventEvaluations.get(row.code)?.some((result) => result.insufficient);
   }).length, [historySearchActive, patternScan.ready, patternScan.publishedRows, rows, metricRules, comparisonRules, eventEvaluations]);
   const baseFilteredRows = useMemo(() => {
-    return [...rows]
+    return [...searchRows]
       .filter((row) => {
         if (!matchesScannerIndustries(row, groupKeys)) return false;
         if (patternName && primaryChartState(row) !== patternName) return false;
@@ -955,6 +994,15 @@ export function ScannerPage() {
       .sort((left, right) => {
         const tieBreak = () => (deferredQuery ? rankSearchMatch(left, deferredQuery, compactQuery, queryVariants)
           - rankSearchMatch(right, deferredQuery, compactQuery, queryVariants) : 0) || left.code.localeCompare(right.code);
+        if (sortBy.startsWith("metric:")) {
+          const token = sortBy.slice("metric:".length);
+          const l = metricReadingsByCode.get(left.code)?.get(token)?.value;
+          const r = metricReadingsByCode.get(right.code)?.get(token)?.value;
+          if (l == null && r == null) return tieBreak();
+          if (l == null) return 1;
+          if (r == null) return -1;
+          return (sortDirection === "asc" ? l - r : r - l) || tieBreak();
+        }
         if (["user_score", "total_score", "chart_type_score", "trend_structure_score"].includes(sortBy)) {
           const map = sortBy === "chart_type_score" ? chartTypeScoreByCode : sortBy === "trend_structure_score" ? trendScoreByCode : displayTotalScoreByCode;
           const l = map.get(left.code), r = map.get(right.code);
@@ -990,11 +1038,15 @@ export function ScannerPage() {
         if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
         return tieBreak();
       });
-  }, [patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, rows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, searchRows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
+  const periodUnavailable = periodPattern?.kind && patternScan.ready ? rows.filter(row => {
+    const saved = patternScan.publishedRows.get(row.code)?.period_patterns?.[periodPattern.interval];
+    return !saved || saved.status !== "ok";
+  }).length : 0;
   const filteredRows = useMemo(() => chartSelectionActive
-    ? baseFilteredRows.filter((row) => patternScan.matches(row.code))
-    : baseFilteredRows, [baseFilteredRows, classicPattern, chartSelectionActive, patternScan.publishedRows]);
+    ? baseFilteredRows.filter((row) => patternScan.matches(row.code) && (!periodPattern?.kind || Boolean(matchingPeriodPattern(patternScan.publishedRows.get(row.code)?.period_patterns, periodPattern))))
+    : baseFilteredRows, [baseFilteredRows, classicPattern, periodPattern, chartSelectionActive, patternScan.publishedRows]);
 
   const paginationResetKey = useMemo(
     () =>
@@ -1003,7 +1055,7 @@ export function ScannerPage() {
         deferredQuery,
         groupKeys,
         patternName,
-        classicPattern,
+        classicPattern, periodPattern,
         quickPatternRules,
         selectedChartConditions, conditionSources,
         metricRules,
@@ -1019,7 +1071,7 @@ export function ScannerPage() {
             }
           : "default",
       }),
-    [scoreBasis, classicPattern, comparisonRules, eventRules, deferredQuery, groupKeys, metricRules, patternName, quickPatternRules, selectedChartConditions, conditionSources, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
+    [scoreBasis, classicPattern, periodPattern, comparisonRules, eventRules, deferredQuery, groupKeys, metricRules, patternName, quickPatternRules, selectedChartConditions, conditionSources, sortBy, sortDirection, userScore.customActive, userScore.mainWeights, userScore.preset, userScore.qualityWeights],
   );
   const previousPaginationResetKeyRef = useRef<string | null>(null);
 
@@ -1033,7 +1085,7 @@ export function ScannerPage() {
     setCurrentPage(1);
   }, [paginationResetKey]);
 
-  const groupCounts = useMemo(() => scannerIndustryOptions(rows), [rows]);
+  const groupCounts = useMemo(() => scannerIndustryOptions(searchRows), [searchRows]);
   const populatedGroups = groupCounts.map((group) => group.value);
   const industryOptions = populatedGroups;
   const selectedTheme = TOPIC_QUICK_SEARCHES.find((topic) => normalizeSearchToken(query) === normalizeSearchToken(topic.query));
@@ -1060,6 +1112,7 @@ export function ScannerPage() {
     setSelectedChartConditions(prev => prev.filter(condition => nextSources[condition].length));
   };
   const activeChips = [
+    periodPattern?.kind ? { key: "period-pattern", label: periodFilterLabel(periodPattern), sourceLabel: "패턴", tone: "chart" as const, clear: () => setPeriodPattern(null) } : null,
     ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "추천 조합", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, setups: prev.setups.filter((value) => value !== setup) })) })),
     ...classicPattern.facts.map((fact) => ({ key: `fact-${fact}`, label: patternChipLabel(fact, { ...classicPattern, lookback: scoreBasis === "comparison" ? 120 : classicPattern.lookback }), sourceLabel: "추세·위치", tone: "chart" as const,
@@ -1129,7 +1182,7 @@ export function ScannerPage() {
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
   const stockChartSearchParams = () => {
-    const params = writePatternOptions(new URLSearchParams(), classicPattern);
+    const params = writePeriodPattern(writePatternOptions(new URLSearchParams(), classicPattern), periodPattern);
     groupKeys.forEach(key => params.append("industry", key));
     if (deferredQuery) params.set("q", deferredQuery);
     quickPatternRules.forEach(rule => params.append("quick_pattern", `${rule.sourceKey}:${rule.patternName}`));
@@ -1146,10 +1199,8 @@ export function ScannerPage() {
   const stockDetailState = (row: PublicSignalRow) => {
     const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
     const values = metricRules.map((rule) => {
-      const dated = (rule.version === 2 || rule.recentDays) && !SCORE_FIELD_OPTIONS.some((f) => f.value === rule.field);
-      const match = dated ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).matches[0] : undefined;
-      const actual = dated ? match?.value ?? null : numericValue(row, rule.field, scoreContext);
-      return { label: metricChipLabel(rule), value: actual === null ? "자료 부족" : `${numericRuleValueLabel(rule.field, actual)}${match ? ` · ${displayPatternDate(match.date)}` : ""}` };
+      const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
+      return { label: metricChipLabel(rule), value: reading?.value == null ? "자료 부족" : `${numericRuleValueLabel(rule.field, reading.value)}${reading.date ? ` · ${displayPatternDate(reading.date)}` : ""}` };
     });
     comparisonRules.forEach((rule) => {
       if (rule.version === 2 || rule.recentDays) {
@@ -1190,12 +1241,22 @@ export function ScannerPage() {
     };
   };
   const stockFullChartPath = (code: string) => {
-    const shapeQuery = stockChartSearchParams().toString();
+    const params = stockChartSearchParams();
+    const match = matchingPeriodPattern(patternScan.publishedRows.get(code)?.period_patterns, periodPattern);
+    if (match) { params.set("period_match", match.id); params.set("period_asof", match.asOf); const source = patternScan.publishedRows.get(code)?.period_source_sha256; if (source) params.set("period_source", source); }
+    const shapeQuery = params.toString();
     return `/stocks/${code}${shapeQuery ? `?${shapeQuery}` : ""}`;
   };
   const stockSelectionHandlers = (row: PublicSignalRow) => {
     const remember = () => { const selected = stockDetailState(row); rememberScannerMatchContext(selected.scannerMatch, selected.from); };
     return { onClick: remember, onAuxClick: remember, onContextMenu: remember };
+  };
+  const renderPeriodPattern = (row: PublicSignalRow) => {
+    const match = matchingPeriodPattern(patternScan.publishedRows.get(row.code)?.period_patterns, periodPattern);
+    return match ? <Link className="cell-stack" data-period-pattern={periodPattern?.interval} to={stockFullChartPath(row.code)} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>
+      <strong>{CLASSIC_PATTERN_LABELS[match.kind]} · {periodStageLabel(match)}</strong>
+      <span className="cell-subtle">{displayPatternDate(match.eventDate)}</span>
+    </Link> : null;
   };
   const renderEventEvidence = (row: PublicSignalRow) => eventRules.length ? <div className="search-event-evidence">
     {eventRules.map((rule, index) => {
@@ -1221,7 +1282,7 @@ export function ScannerPage() {
     setQuery("");
     setGroupKeys([]);
     setPatternName("");
-    setClassicPattern({ ...DEFAULT_PATTERN_OPTIONS });
+    setClassicPattern({ ...DEFAULT_PATTERN_OPTIONS }); setPeriodPattern(null);
     setQuickPatternRules([]);
     setSelectedChartConditions([]);
     setConditionSources({});
@@ -1254,6 +1315,7 @@ export function ScannerPage() {
   };
 
   const mobileSortLabels: Partial<Record<SortKey, string>> = {
+    ...Object.fromEntries(resultMetricRules.map(rule => [metricSortKey(rule), resultMetricLabel(rule)])),
     total_score: currentPrimaryScoreLabel,
     user_score: currentPrimaryScoreLabel,
     rs_score: "선행·후행",
@@ -1353,6 +1415,7 @@ export function ScannerPage() {
               ) : null}
               </div>
               {!snapshotQuery.isLoading ? <PatternProgress scan={patternScan} updatedAt={snapshotMeta?.scanned_at} historyMissing={missingHistoryCount} /> : null}
+              {periodUnavailable > 0 && <p className="cell-subtle" role="status">{PERIOD_NAMES[periodPattern!.interval]} 자료 부족·미확인 {periodUnavailable.toLocaleString()}종목은 제외했습니다.</p>}
             </div>
           )}
           notices={hasDataConnectionIssue && !hasModelDataIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
@@ -1385,7 +1448,7 @@ export function ScannerPage() {
 
         {conditionDialogOpen && <ConditionSearchDialog
           comparison={scoreBasis === "comparison"}
-          initial={{ query, groupKeys, patternName, classicPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
+          initial={{ query, groupKeys, patternName, classicPattern, periodPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
           themes={TOPIC_QUICK_SEARCHES}
           industries={groupCounts.map(item => ({ ...item, label: formatCategoryLabel(item.value) }))}
           presets={CHART_FILTER_PRESETS}
@@ -1393,7 +1456,7 @@ export function ScannerPage() {
           onClose={() => setConditionDialogOpen(false)}
           onApply={value => {
             setQuery(value.query); setGroupKeys(value.groupKeys);
-            setPatternName(value.patternName); setClassicPattern(value.classicPattern);
+            setPatternName(value.patternName); setClassicPattern(value.classicPattern); setPeriodPattern(value.periodPattern ?? null);
             setQuickPatternRules(value.quickPatternRules); setSelectedChartConditions(value.selectedChartConditions); setConditionSources(value.conditionSources ?? {});
             setMetricRules(value.metricRules); setComparisonRules(value.comparisonRules); setEventRules(value.eventRules);
             setCurrentPage(1); setConditionDialogOpen(false);
@@ -1470,14 +1533,20 @@ export function ScannerPage() {
             return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "table")}</div>;
           }}
           renderMobileSummary={(row) => {
+            if (resultMetricRules.length) return <>{periodPattern?.kind ? renderPeriodPattern(row) : null}<span className="scanner-metric-summary">
+              {resultMetricRules.map(rule => {
+                const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
+                return <span key={numericRuleToken(rule)}><PublicInfoHint label={resultMetricLabel(rule)} detail={metricHelp(rule)}><button type="button" className="scanner-metric-help" data-public-info-trigger="true" aria-label={`${resultMetricLabel(rule)} 도움말`}>{resultMetricLabel(rule)} ⓘ</button></PublicInfoHint> {activeResultMetric === rule ? null : <strong>{reading?.value == null ? "자료 부족" : numericResultValueLabel(rule.field, reading.value)}</strong>}{reading?.date && (rule.recentDays || reading.date !== latestMetricDate) ? <small> · {rule.recentDays ? "충족 " : "자료 "}{displayPatternDate(reading.date)}</small> : null}</span>;
+              })}
+            </span></>;
             const sortMetric = sortBy === "rs_score" ? rsDisplayScoreByCode.get(row.code)
               : sortBy === "chart_type_score" ? chartTypeScoreByCode.get(row.code)
               : sortBy === "quality_score" ? qualityScoreByCode.get(row.code)
               : sortBy === "trend_structure_score" ? trendScoreByCode.get(row.code)
               : sortBy === "anomaly_penalty" ? anomalyPenaltyByCode.get(row.code) : undefined;
-            return ["total_score", "user_score"].includes(sortBy)
+            return <>{periodPattern?.kind ? renderPeriodPattern(row) : null}{["total_score", "user_score"].includes(sortBy)
               ? <ChartCharacteristics compact analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />
-              : <span>{mobileSortLabels[sortBy] || formatSortLabel(sortBy)} {sortMetric == null ? "미관측" : `${formatNumber(sortMetric, 1)}점`}</span>;
+              : <span>{mobileSortLabels[sortBy] || formatSortLabel(sortBy)} {sortMetric == null ? "미관측" : `${formatNumber(sortMetric, 1)}점`}</span>}</>;
           }}
           renderMobileBadge={(row) => {
             const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
@@ -1493,11 +1562,15 @@ export function ScannerPage() {
               </>
             );
           }}
-          renderMobilePrimaryMetric={(row) =>
-            userScore.customActive
+          renderMobilePrimaryMetric={(row) => {
+            if (activeResultMetric) {
+              const value = metricReadingsByCode.get(row.code)?.get(numericRuleToken(activeResultMetric))?.value;
+              return value == null ? "자료 부족" : numericResultValueLabel(activeResultMetric.field, value);
+            }
+            return userScore.customActive
               ? (formatNumber(derivedScoreByCode.get(row.code), 1) || "미산출")
-              : (formatNumber(displayTotalScoreByCode.get(row.code), 1) || "미산출")
-          }
+              : (formatNumber(displayTotalScoreByCode.get(row.code), 1) || "미산출");
+          }}
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
               { label: "선행·후행", value: rsDisplayScoreByCode.get(row.code) },
@@ -1551,7 +1624,7 @@ export function ScannerPage() {
               </>
             );
           }}
-          mobilePrimaryLabel={currentPrimaryScoreLabel}
+          mobilePrimaryLabel={activeResultMetric ? resultMetricLabel(activeResultMetric) : currentPrimaryScoreLabel}
           mobileSecondaryLabel="구성 점수"
           renderMobileDetailHref={(row) => stockFullChartPath(row.code)}
           renderMobileTitleLink={(href, row, _normalized, children) => (
@@ -1570,11 +1643,34 @@ export function ScannerPage() {
             </Link>
           )}
           trailingColumns={[
+            ...(periodPattern?.kind ? [{
+              key: "period-pattern", header: `${PERIOD_NAMES[periodPattern.interval]} 패턴`, dataLabel: `${PERIOD_NAMES[periodPattern.interval]} 패턴`,
+              help: PERIOD_SEARCH_HELP, showHelpIndicator: true, initialWidth: 200, minWidth: 160,
+              renderCell: (row: PublicSignalRow) => renderPeriodPattern(row),
+            }] : []),
+            ...resultMetricRules.map(rule => ({
+              key: metricSortKey(rule),
+              header: renderSortHeader(metricSortKey(rule), resultMetricLabel(rule)),
+              dataLabel: resultMetricLabel(rule),
+              alignment: "numeric" as const,
+              help: metricHelp(rule),
+              showHelpIndicator: true,
+              initialWidth: 140,
+              minWidth: 110,
+              renderCell: (row: PublicSignalRow) => {
+                const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
+                return <div className="cell-stack scanner-metric-value">
+                  <strong>{reading?.value == null ? "자료 부족" : numericResultValueLabel(rule.field, reading.value)}</strong>
+                  {reading?.date && (rule.recentDays || reading.date !== latestMetricDate) ? <span className="cell-subtle">{rule.recentDays ? "충족 " : "자료 "}{displayPatternDate(reading.date)}</span> : null}
+                </div>;
+              },
+            })),
             {
               header: renderSortHeader("chart_type_score", "차트 점수"),
               dataLabel: "차트 점수",
               alignment: "numeric",
-              help: CHART_SCORE_HELP,
+              help: <>{CHART_SCORE_HELP}<p>일봉 기준입니다. 주·월봉 패턴 검색으로 점수를 더하지 않습니다.</p></>,
+              showHelpIndicator: true,
               initialWidth: 80,
               minWidth: 80,
               renderCell: (row) => (

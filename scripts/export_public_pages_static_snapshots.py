@@ -800,6 +800,10 @@ def export_bundle(
         from domains.market_data.public_chart_history import export_histories
         chart_history = export_histories(staging, project_root / "cache" / "public-chart-history",
                                          [str(export["code"]) for export in stock_exports])
+        from scripts.precompute_public_period_patterns import attach_period_patterns
+        period_patterns = attach_period_patterns(staging, chart_history)
+        chart_analysis["descriptor"] = period_patterns["descriptor"]
+        chart_analysis["period_patterns"] = period_patterns["receipt"]
         scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
         longterm = json.loads((staging / "longterm-summary.json").read_text(encoding="utf-8"))
         data_as_of = {
@@ -820,6 +824,8 @@ def export_bundle(
             )
         }
         artifact_hashes["data/chart-analysis.json"] = chart_analysis["descriptor"]
+        if chart_analysis.get("search_history"):
+            artifact_hashes[chart_analysis["search_history"]["path"]] = chart_analysis["search_history"]
         manifest = {
             "schema_version": 2,
             "score_model_version": SCORE_MODEL_VERSION,

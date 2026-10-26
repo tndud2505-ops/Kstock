@@ -1,9 +1,9 @@
 import { CHART_SCORE_HELP, TREND_SCORE_HELP, TOTAL_SCORE_HELP, LEAD_LAG_SCORE_HELP, QUALITY_SCORE_HELP } from "@shared/utils/publicChartScoreHelp";
 import { formatNumber } from "@shared/utils/formatters";
-import { RSI_HELP } from "@shared/components/chartIndicators";
+import { RSI_HELP, indicatorValueLabel } from "@shared/components/chartIndicators";
 
 export type NumericField =
-  | "rsi14"
+  | "rsi14" | "macd" | "macd_histogram" | "bbw20"
   | `gap${number}` | `pullback${number}` | `rebound${number}` | `slope${number}`
   | `ma${number}_change_${number}` | `ma${number}_ma${number}_gap_pct`
   | `box${number}_distance` | `box${number}_width` | `range${number}` | `volume${number}_${number}`
@@ -203,6 +203,12 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
 ];
 
 export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
+  { value: "macd", label: "MACD(12·26·9) · 추세", unit: "원", defaultOperator: ">", defaultValue: 0, inputStep: 0.01,
+    detail: "12일 EMA에서 26일 EMA를 뺀 값입니다. 0보다 크면 단기 평균이 장기 평균보다 높습니다. 단위는 원이며 수익률이 아니므로 종목 간 크기를 단순 비교하지 않습니다. 검색은 12·26·9로 고정되며 차트 설정을 바꿔도 검색 조건은 바뀌지 않습니다." },
+  { value: "macd_histogram", label: "MACD 막대(12·26·9) · 신호선 차이", unit: "원", defaultOperator: ">", defaultValue: 0, inputStep: 0.01,
+    detail: "MACD에서 신호선(MACD의 9일 EMA)을 뺀 값입니다. 0보다 크면 MACD가 신호선 위에 있습니다. 최신 값이 양수인 것과 오늘 상향 돌파한 것은 다릅니다. 돌파일은 발생 조건의 0 초과 진입으로 찾습니다. 검색은 12·26·9로 고정되며 매수·매도 신호를 보장하지 않습니다." },
+  { value: "bbw20", label: "BBW(20·2) · 밴드 폭", unit: "%", defaultOperator: "<=", defaultValue: 10, inputStep: 0.1,
+    detail: "(볼린저 상단−하단)÷20일 평균 종가×100입니다. 표준편차 배수는 2로 고정합니다. 값이 작으면 최근 가격 범위가 좁다는 뜻이며 상승·하락 방향을 나타내지 않습니다. 차트 설정을 바꿔도 검색 기준은 20·2입니다." },
   { value: "rsi14", label: "RSI(14) · 상승·하락 강도", unit: "", defaultOperator: "<",
     defaultValue: 30, inputStep: 0.1, detail: RSI_HELP },
   {
@@ -297,8 +303,11 @@ export const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
 export const MA_PERIODS = [5, 20, 60, 120] as const;
 export const RECENT_PERIODS = [3, 5, 10, 20] as const;
 export const HISTORICAL_PRICE_HELP = "최근 기간은 최신 일봉을 포함합니다. 과거 검색의 현재가는 검사하는 해당 거래일의 종가입니다. 여러 조건은 서로 다른 날짜에 충족해도 포함됩니다.";
-export type MetricFamily = "price" | "gap" | "extreme" | "boxDistance" | "spread" | "maChange" | "regression" | "volume" | "atr" | "boxWidth" | "range" | "rsi";
+export type MetricFamily = "price" | "gap" | "extreme" | "boxDistance" | "spread" | "maChange" | "regression" | "volume" | "atr" | "boxWidth" | "range" | "rsi" | "macd" | "macd_histogram" | "bbw";
 export const METRIC_FAMILIES: Array<{ value: MetricFamily; label: string; group: string; defaultField: NumericField }> = [
+  { value: "macd", label: "MACD(12·26·9) · 추세", group: "추세·변화", defaultField: "macd" },
+  { value: "macd_histogram", label: "MACD 막대(12·26·9) · 신호선 차이", group: "추세·변화", defaultField: "macd_histogram" },
+  { value: "bbw", label: "BBW(20·2) · 밴드 폭", group: "거래량·변동폭", defaultField: "bbw20" },
   { value: "rsi", label: "RSI(14) · 상승·하락 강도", group: "추세·변화", defaultField: "rsi14" },
   { value: "price", label: "현재가", group: "가격·위치", defaultField: "current_price" },
   { value: "gap", label: "현재가와 이평선 거리", group: "가격·위치", defaultField: "gap20" },
@@ -319,12 +328,15 @@ export function metricParameters(field: NumericField): { family: MetricFamily; p
     : field === "box_width_pct" || /^box\d+_width/.test(field) ? "boxWidth"
     : field.includes("_gap_pct") ? "spread" : /_(slope|change_)/.test(field) ? "maChange"
     : field.startsWith("slope") ? "regression" : field === "vol_ratio" || field.startsWith("volume") ? "volume"
-    : field.startsWith("range") || field.startsWith("recent_large_drop") ? "range" : field === "atr" ? "atr" : field === "rsi14" ? "rsi" : "price";
+    : field.startsWith("range") || field.startsWith("recent_large_drop") ? "range" : field === "atr" ? "atr" : field === "rsi14" ? "rsi" : field === "macd" || field === "macd_histogram" ? field : field === "bbw20" ? "bbw" : "price";
   return { family, period: numbers[0] ?? (family.startsWith("box") ? 40 : family === "volume" ? 5 : 20), second: numbers[1] ?? (family === "volume" ? 20 : 60), lag: numbers[1] ?? 1, extreme: field.startsWith("rebound") ? "rebound" : "pullback" };
 }
 export function metricField(p: ReturnType<typeof metricParameters>): NumericField {
   const { family, period: n, second: b, lag, extreme } = p;
   switch (family) {
+    case "macd": return "macd";
+    case "macd_histogram": return "macd_histogram";
+    case "bbw": return "bbw20";
     case "rsi": return "rsi14";
     case "price": return "current_price";
     case "gap": return `gap${n}`;
@@ -402,12 +414,25 @@ export function numericFieldLabel(value: NumericField) {
   return NUMERIC_FIELD_OPTIONS.find((item) => item.value === value)?.label || value;
 }
 
+export function numericFieldShortLabel(field: NumericField) {
+  return ({ rsi14: "RSI(14)", macd: "MACD", macd_histogram: "MACD 막대", bbw20: "BBW" } as Partial<Record<NumericField, string>>)[field] ?? numericFieldLabel(field).split(" · ")[0];
+}
+
+export function numericResultValueLabel(field: NumericField, value: number) {
+  if (["macd", "macd_histogram"].includes(field)) return Math.abs(value) >= 1
+    ? value.toLocaleString("ko-KR", { maximumFractionDigits: 0 }) : indicatorValueLabel(value);
+  if (["rsi14", "bbw20"].includes(field)) return Math.abs(value) > 0 && Math.abs(value) < .1
+    ? indicatorValueLabel(value) : value.toLocaleString("ko-KR", { maximumFractionDigits: 1 });
+  return numericRuleValueLabel(field, value);
+}
+
 export function numericRuleDisplayValue(field: NumericField, value: number) {
   return value * (NUMERIC_FIELD_CONFIG[field].inputScale ?? 1);
 }
 
 export function numericRuleValueLabel(field: NumericField, value: number) {
   const config = NUMERIC_FIELD_CONFIG[field];
+  if (["macd", "macd_histogram", "bbw20"].includes(field)) return `${indicatorValueLabel(value)}${config.unit}`;
   const displayValue = numericRuleDisplayValue(field, value);
   const decimals = String(displayValue).split(".")[1]?.length ?? 0;
   const digits = Number.isInteger(displayValue) ? 0 : Math.min(4, Math.max(decimals, config.unit === "배" ? 2 : 1));
@@ -417,7 +442,7 @@ export function numericRuleValueLabel(field: NumericField, value: number) {
 export function metricChipLabel(rule: { field: NumericField; operator: RuleOperator; value: number; upper?: number; recentDays?: number; requireCurrent?: boolean; version?: 2 }) {
   if (rule.operator === "between" || rule.recentDays || rule.version === 2) {
     const criterion = rule.operator === "between" ? `${numericRuleValueLabel(rule.field, rule.value)}~${numericRuleValueLabel(rule.field, rule.upper ?? rule.value)}` : `${numericRuleValueLabel(rule.field, rule.value)} ${OPERATOR_LABELS[rule.operator]}`;
-    return `${rule.recentDays ? "기존 조건 · " : ""}${numericFieldLabel(rule.field)} ${criterion}${rule.recentDays ? ` · 최근 ${rule.recentDays}거래일 내 충족${rule.requireCurrent ? " · 현재도 충족" : ""}` : NUMERIC_FIELD_CONFIG[rule.field].unit === "점" ? " · 최신 자료 기준" : " · 최신 일봉 기준"}`;
+    return `${numericFieldShortLabel(rule.field)} ${criterion}${rule.recentDays ? ` · 최근 ${rule.recentDays}거래일${rule.requireCurrent ? " · 현재도 충족" : ""}` : ""}`;
   }
   if (["gap5", "gap20", "gap60"].includes(rule.field)) {
     const line = `${rule.field.slice(3)}일선`;

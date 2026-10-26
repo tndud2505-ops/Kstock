@@ -344,8 +344,14 @@ function structuralMatches(bars: Bar[], ps: Pivot[]): PatternMatch[] {
 
 /** Prefix-safe: no candle after asOf participates, including right-side confirmation. */
 export function analyzeClassicPatterns(raw: PublicStockCandle[] | undefined, lookback: number = 120, asOf?: string): PatternAnalysis {
+  if (![60, 120, 240].includes(lookback)) return { status: "invalid", reason: "지원하지 않는 분석 기간", bars: 0, asOf: null, matches: [] };
+  return analyzeGeometryWindow(raw, lookback, asOf);
+}
+
+/** Display-only interval analysis; the daily scanner keeps its original windows. */
+export function analyzeGeometryWindow(raw: PublicStockCandle[] | undefined, lookback: number, asOf?: string): PatternAnalysis {
   const fail = (status: PatternAnalysis["status"], reason: string, bars = 0, date: string | null = null): PatternAnalysis => ({ status, reason, bars, asOf: date, matches: [] });
-  if (![60, 120, 240].includes(lookback)) return fail("invalid", "지원하지 않는 분석 기간");
+  if (!Number.isInteger(lookback) || lookback < 40 || lookback > 240) return fail("invalid", "지원하지 않는 분석 기간");
   if (!Array.isArray(raw)) return fail("insufficient", "공개 일봉 없음");
   const cutoff = asOf ? candleDateKey(asOf) : "";
   if (asOf && !cutoff) return fail("invalid", "기준일 형식 오류");

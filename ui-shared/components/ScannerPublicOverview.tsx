@@ -55,9 +55,11 @@ export function ScannerPublicOverview<T extends SignalRowLike>({
   renderTotalCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   renderPatternCell?: (row: T, normalized: PublicSignalRow) => ReactNode;
   trailingColumns?: Array<{
+    key?: string;
     header: ReactNode;
     dataLabel: string;
     help?: ReactNode;
+    showHelpIndicator?: boolean;
     renderCell: (row: T, normalized: PublicSignalRow) => ReactNode;
     initialWidth?: number;
     minWidth?: number;

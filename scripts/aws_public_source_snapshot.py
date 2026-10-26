@@ -12,13 +12,15 @@ PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/', '
 PUBLIC_FILES = frozenset({
     'AI_CONTEXT.md', 'ui-shared/components/StockPriceChart.tsx',
     'ui-shared/components/ChartIndicatorPane.tsx',
+    'ui-shared/components/ChartIndicatorControls.tsx',
     'ui-shared/components/chartIndicators.css',
+    'ui-shared/components/chartTimeframe.ts',
     'ui-shared/components/chartIndicators.ts', 'ui-shared/components/rsiSearchHistory.ts',
     'ui-shared/components/StockIndustryPerformance.tsx',
     'scripts/run_test_suite.py', 'config/wiki_code_rag_scenarios.json',
     'scripts/export_public_pages_static_snapshots.py',
-    'scripts/precompute_public_chart_analysis.py', 'scripts/precompute_public_chart_analysis.mjs',
-    'scripts/public_search_history.py', 'scripts/quarantine_public_pages_dist.py',
+    'scripts/precompute_public_chart_analysis.py', 'scripts/precompute_public_period_patterns.mjs', 'scripts/precompute_public_period_patterns.py', 'scripts/backfill_public_chart_history.py', 'scripts/precompute_public_chart_analysis.mjs',
+    'scripts/public_search_history.py', 'scripts/public_search_artifact.py', 'scripts/quarantine_public_pages_dist.py',
     'scripts/run_linux_morning_pipeline.py', 'scripts/verify_chart_analysis.py',
     'scripts/verify_kstock_public_site_browser.py', 'scripts/public_release_source.py',
     'scripts/aws_public_source_snapshot.py', 'scripts/run_aws_public_source_handoff.py',
@@ -40,10 +42,12 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/PublicControlShell.tsx',
     'ui-shared/components/ScannerResultsTable.tsx',
     # Browser-only comparison controls/types; no execution consumer imports these.
-    'ui-shared/components/PublicParameterSettings.tsx',
+    'ui-shared/components/PublicParameterSettings.tsx', 'ui-shared/components/ScannerPublicOverview.tsx',
     'ui-shared/utils/publicParameterSettings.ts',
     'ui-shared/types/chartComparison.ts', 'ui-shared/utils/publicChartScoreHelp.ts',
     'ui-shared/components/chartViewport.test.mjs', 'ui-shared/components/chartViewport.ts',
+    # Selected-price display arithmetic; no scoring or execution consumer.
+    'ui-shared/utils/chartMeasurement.ts', 'ui-shared/utils/chartMeasurement.test.mjs',
 })
 
 
