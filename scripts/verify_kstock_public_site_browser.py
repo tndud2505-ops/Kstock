@@ -1447,22 +1447,54 @@ def verify_adx_split_chart(page: Any, base_url: str, data_root: Path, evidence_d
         primary.locator(".chart-indicators-menu > summary").click()
         primary.get_by_role("searchbox", name="지표 검색", exact=True).fill("ADX")
         primary.get_by_role("button", name="ADX/DMI 설명·설정", exact=True).click()
-        expect(primary.locator(".chart-indicator-detail")).to_contain_text("상승을 뜻하지 않습니다")
+        expect(primary.locator(".chart-indicator-detail")).to_contain_text("ADX는 추세 강도")
+        expect(primary.get_by_role("spinbutton", name="DI 기간 (봉)", exact=True)).to_have_value("14")
+        expect(primary.get_by_role("spinbutton", name="ADX 평균 기간 (봉)", exact=True)).to_have_value("14")
+        calculation = primary.locator(".chart-indicator-calculation")
+        assert calculation.get_attribute("open") is None
+        calculation.locator("summary").click()
+        expect(calculation.locator("p")).to_be_visible()
+        expect(calculation).to_contain_text("Wilder")
+        calculation.locator("summary").press("Enter")
+        assert calculation.get_attribute("open") is None
+        if evidence_dir: page.screenshot(path=str(evidence_dir / f"adx-help-{width}.png"))
         primary.get_by_role("button", name="ADX/DMI", exact=True).click()
         primary.locator(".chart-indicators-menu > summary").click()
         pane = primary.locator(".chart-indicator-pane").filter(has=page.get_by_role("group", name="ADX 표시값"))
         expect(pane.locator(".chart-indicator-line")).to_have_count(3)
+        def check_readouts(expected: dict) -> str:
+            row = pane.get_by_role("group", name="ADX 표시값")
+            date = row.get_attribute("title")
+            boxes = []
+            for field in ("ADX", "+DI", "-DI"):
+                value = row.get_by_label(f"{field} 값", exact=True)
+                expect(value).to_be_visible()
+                wanted = expected[date][field]
+                if wanted is None:
+                    expect(value).to_have_text("—")
+                else:
+                    actual = _number_from_text(value.text_content())
+                    assert abs(actual - wanted) <= .051, (field, date, actual, wanted)
+                boxes.append(value.bounding_box())
+            assert all(boxes) and max(b["y"] for b in boxes) - min(b["y"] for b in boxes) < 3
+            return date
         def check_value(field: str, expected: dict) -> str:
-            pane.get_by_role("button", name=field, exact=True).click()
+            pane.get_by_role("button", name=f"{field} 오른쪽 축에 표시", exact=True).click()
             title = pane.locator(".chart-indicator-current title").text_content()
             date = title.split(" · ")[0]
             actual = _number_from_text(pane.locator(".chart-indicator-current text").text_content())
             assert abs(actual - expected[date][field]) <= .011, (field, date, actual, expected[date])
             return date
         expected = dmi(14, 14)
+        check_readouts(expected)
+        # Actual pointer motion updates all three values together, without picking a series.
+        pane.locator(".chart-indicator-hit").nth(-3).hover()
+        hovered = check_readouts(expected)
+        assert hovered != source[-1]["date"]
         for field in ("ADX", "+DI", "-DI"): check_value(field, expected)
         pane.locator("svg").focus(); page.keyboard.press("ArrowLeft")
         date = check_value("ADX", expected)
+        assert check_readouts(expected) == date
         assert date != source[-1]["date"]
         primary.get_by_role("button", name="일봉 정보 닫기", exact=True).click()
         if evidence_dir: page.screenshot(path=str(evidence_dir / f"adx-{width}.png"))
@@ -1471,6 +1503,7 @@ def verify_adx_split_chart(page: Any, base_url: str, data_root: Path, evidence_d
         primary.get_by_role("button", name="설정 적용", exact=True).click()
         primary.locator(".chart-indicators-menu > summary").click()
         check_value("ADX", dmi(10, 14))
+        check_readouts(dmi(10, 14))
         primary.get_by_role("button", name="분할", exact=True).click()
         secondary = page.get_by_role("region", name="비교 차트", exact=True)
         expect(secondary.get_by_role("combobox", name="비교 봉 간격")).to_have_value("week")
@@ -1519,7 +1552,7 @@ def verify_adx_split_chart(page: Any, base_url: str, data_root: Path, evidence_d
         expect(secondary).to_have_count(0)
         expect(primary.locator(".chart-dmi-readout")).to_be_visible()
         expect(primary.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
-        results.append({"width": width, "code": code, "comparison": other, "independent_values": True, "period_change": True, "pane_isolation": True})
+        results.append({"width": width, "code": code, "comparison": other, "independent_values": True, "simultaneous_readouts": True, "pointer_date": True, "collapsed_help": True, "period_change": True, "pane_isolation": True})
     page.evaluate("localStorage.removeItem('kstock.chart.indicators.v1')")
     return results
 

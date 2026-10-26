@@ -82,6 +82,7 @@ def prepare() -> Path:
             "command": "explain",
             "output": str(output.parent / "user-brief.md"),
             "instruction": "Show real comparison screenshots inline in the user reply, with what to look at, the difference, benefit and minimum useful change. A saved image path alone is not delivery.",
+            "direct_use": "Record source URL, starting state, action/result steps and restoration with explain. Review relevant official video when available; record its URL, viewed time range and observation. Video/menu presence alone is not an applied-feature test. Reuse recent matching evidence; label unverified or inaccessible scope.",
         },
         "next_action": "Read the skill; verify Aside and current browser/source evidence before choosing work.",
     }
@@ -154,6 +155,21 @@ def explain(args: argparse.Namespace) -> Path:
                       f"![{safe_label}](<{image.as_posix()}>)", ""])
     if not args.shot:
         lines.extend(["캡처 미첨부: 실제 화면 비교는 미검증입니다.", ""])
+    # These are observations supplied by the reviewer, not actions executed or verified by this helper.
+    if any(getattr(args, key, None) for key in ("source_url", "start_state", "step", "restore", "video")):
+        lines.extend(["**직접 사용 기록**" if args.step else "**참고 자료·확인 범위**", ""])
+        if args.source_url:
+            lines.extend([f"확인한 화면: {args.source_url}", ""])
+        if args.start_state:
+            lines.extend([f"시작 상태: {args.start_state}", ""])
+        for action, result in args.step or []:
+            lines.append(f"- {action} → {result}")
+        if args.step:
+            lines.append("")
+        if args.restore:
+            lines.extend([f"원복 확인: {args.restore}", ""])
+        for url, time_range, publisher, observation in args.video or []:
+            lines.extend([f"영상 참고: {url} · 게시자 {publisher} · 확인 구간 {time_range}", observation, ""])
     lines.extend([f"**사용자 이점:** {args.benefit}", "",
                   f"**최소 제안:** {args.minimum}", ""])
     if args.limitation:
@@ -176,6 +192,13 @@ def main() -> int:
     parser.add_argument("--benefit", help="Concrete user benefit")
     parser.add_argument("--minimum", help="Smallest useful proposed change")
     parser.add_argument("--limitation", help="Access, date, source or unverified-scope limitation")
+    parser.add_argument("--source-url", help="Actual site URL used; a link alone does not prove interaction")
+    parser.add_argument("--start-state", help="Observed starting symbol, interval, settings and saved layout state")
+    parser.add_argument("--step", nargs=2, action="append", metavar=("ACTION", "RESULT"),
+                        help="Repeat for actual action and visible result; name TradingView/KSTOCK in ACTION when comparing surfaces")
+    parser.add_argument("--restore", help="Observed restoration outcome, including any unresolved changes")
+    parser.add_argument("--video", nargs=4, action="append", metavar=("URL", "TIME_RANGE", "PUBLISHER", "OBSERVATION"),
+                        help="Optional viewed video URL, time range, manually checked publisher and observation")
     args = parser.parse_args()
     if args.command == "observe" and not args.url:
         parser.error("observe requires --url")
