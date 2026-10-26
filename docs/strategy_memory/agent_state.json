@@ -1,9 +1,26 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-10-22",
-  "last_run_status": "oct22_atr_setup_fix_deployed_consumed_three_lanes_verified",
-  "review_run_count": 53,
+  "last_completed_review_date": "2026-10-26",
+  "last_run_status": "oct26_instances_deployed_profiles_and_longterm_verified_review_gaps_recorded",
+  "review_run_count": 54,
   "current_contract": {
+    "oct26_execution_and_instances": {
+      "status": "deployed_independently_verified_review_complete_with_documented_observation_gaps",
+      "review": "docs/strategy_reviews/2026-10-26-strategy-runtime-and-extensibility-review.md",
+      "source": "b0c938c639aafa2c3eb2baaf404c378fe8a5241f",
+      "deployment_owner": "/root/longterm_review native98933 exit0/source_handoff=ok; consumed receipt, never duplicate",
+      "production": "Public440a6977/sourceb0/dataf07219fa/assets4b8af881; full sealed smoke passed, primary www/apex markers match; four exact sources healthy; all deployment fences absent",
+      "postdeploy_profiles": "Primary found historical expected/active/consumer mismatch despite after-hours audit0. One existing seal-bound premarket/weights apply staged then normal cycle applied c89d18e95b9e6ae3d37c38b6802a3fbcde348f95eefc49b062c9fb764db59cea to all three; consumers_current/policy ready, no orders. Always independently check profile parity after future handoffs, including after hours.",
+      "longterm_final": "Existing active close refresh46027 exit0,21:48 planltp_689035f5b10d96ae87fb3734/current b0/Oct26/c89d/allocation ready; SELL052300x159/093380x99,HOLD5. Next-session intentions, not fills. Primary21:49 preserved all10qty/owners,834orders,85ledger,pending0 and flags.",
+      "scope": "Future short-term owner instances with declared filters; existing legacy/chart only; long-term singleton; no trading-rule, weight, risk or schedule changes",
+      "longterm_today": "238200 SELL9 FILLED2340 versus entry2615: gross realized -2475 before costs. Governing Oct23 non-BUY-rebalance plan required confirmed EXIT9; other7 watch_only. Remaining -350072 at15:13 is cumulative unrealized PnL, not daily loss.",
+      "shortterm_today": "14:33 full scan1981 ->72setups ->20score ->4RR ->0immediate entries. Fresh14:42 preclose47/47live,5pullbacks all score55/RR1.5 failures; account drawdown -428117 beyond -300000 and cycle BUY cap0; selected0/attempt0 before expiry.",
+      "scope_ambiguity": "Upstream candidate drawdown includes LT; final order recheck excludes explicit LT. Documented account sharing does not settle this scope. Preserve policy; all5 also fail independent RR/score gates.",
+      "sell_observation_gap": "143240 retained8shares with entry stop15322; Oct26 low/close15200 but no SELL. Persisted monitor minimum15350 fromOct23 was never lowered to stop for the retained entry; account sync preserves this low. Daily-low time versus15:20 cutoff or unobserved live quotes is unresolved. Do not claim an ignored observed stop, all-day normal trading, or missing cycles from sampled logs.",
+      "evidence": "C:/DeVelop/KIWOM_Data/operational-recovery/2026-10-26/strategy-instances/primary-{longterm-forensic,shortterm-forensic,sell-bounds,monitor-observations}.json",
+      "validation": "339tests/51subtests plus reserved-owner45tests/7subtests; guide PC/mobile; retained full sealed browserQA3161 exit0; independent numeric/causal review",
+      "waiting_policy": "No additional manual market collection. Temporary30-minute automationkstock deleted after verified completion; all other schedules preserved."
+    },
     "strategy_history_review": "October20: user requested same-Git ownership for code, strategy and harness docs. Start at strategy-memory-guide.md and operating-system.md#git-managed-strategy-and-operational-truth. Historical correction: long-term state/allocation SELL rules existed before706031fbc; that August1 commit added required price-confirmation/minimum-holding gates without a confirmed production producer. July31 history documents the disabled automatic SELL. Direct user-approval provenance is still under conversation review; do not claim rules never existed or restore/remove gates from this finding alone. Both short-term lanes operate, but scheduler health does not prove complete long-term BUY/SELL. Morning public3d1 recovery completed15:47 with three verified markers. Evening post-close export suffered parent-cgroup OOM19:57; its retry passed export/quality/build/smoke but upload failed23:07 on23992files. Two retained recovery trees contributed13886files; build now excludes only those transaction prefixes and preserves source checkpoints. Real fixture/typecheck passed; new exact-source preparation and deployment remain required. Private8dff unchanged; cycles advance but intermittent health errors and public-data BUY pause remain. See October20 daily history for evidence and pending completion. October21 current execution and authorization are maintained only in oct21_release_recovery; dated failure/approval history is in docs/daily_history/2026-10-21.md.",
     "market_open_review": "October19 approved chart full-scan metadata fallback, Korean partial-fill remainder counting, official delisting removal and per-stock delay label are deployed on source8dff40c3f. All four AWS services healthy; existing quick private completed12:19:34 with matched account/pending receipts and all BUY fences released. Primary12:37 readback: normal OK cycles, live context14/14,48live quotes, chart worker running, no price/sync/account errors. No forced/test order or reopened chart window. Weights45/10/30/15 and entry/risk conditions unchanged. See docs/daily_history/2026-10-19.md and external market-open-runtime-repair evidence.",
     "longterm_industry_review": "October18 user-approved missing-official-industry repair preserves shared parent classification and existing thresholds. KIND parser/shadow/active now retain industry; existing promotion owner repairs only blanks with exact active identity and code/market binding. Frozen comparison: 189 missing to0, membership1983 unchanged, BUY0 to2, SELL0, seven holdings retained. Sub-industry experiment BUY10 includes five singleton cohorts and is not promoted. Common RS identities also change: normal full scan/publication/close-plan required; numeric RS held fixed in offline comparison. Actual rollout status and rollback: docs/daily_history/2026-10-18.md; analysis: docs/strategy_reviews/2026-10-18-longterm-industry-buy-review.md. Actual full scan/public release98e02363e completed02:41KST. Runtimeb1e318151 all4healthy and activated;12:42:05 close plan ltp_4746c9c7dcfe192f3f792c27 matches current source/profile/October16 session, BUY2/SELL0/HOLD7,24groups/missing0. Holdings/orders/83ledger unchanged; automatic longterm flags enabled and BUYbrakes released. Next open October19 09:01; no postchange order/fill claim. Later runtime changes are minimal deployment-health/token fixes, not new trading rules. October19 superseding runtime receipt: source8dff and12:21:53 plan ltp_ffe84c4588ca808ddda0471a match current sealed profile/October16 session/new1981 membership. BUY1/SELL0/HOLD8; Rayence confirmed BUY95 is now HOLD95 and the other eight actions are unchanged. READY_FOR_NEXT_SESSION is the normal active close-refresh result. All84ledger entries,832orders and12holdings preserved; only valuation/sync fields advanced. Automatic flags enabled; next closeOctober19 18:05 and openOctober20 09:01. Public a6b23ca5 completed12:36:34; three markers and actual browser verified, old delay warning absent. Completion heartbeat kstock-2 paused.",
@@ -111,7 +128,7 @@
       "alarms": "none; all bounded jobs completed"
     }
   },
-  "active_review_task": "No scheduled review or alarm. October22 authorized ATR setup correction deployed on907db0e2e9 and actually consumed by12:56normal scan; primary12:58verified realcycle100032, current source/profile, healthy4services, no brakes/sync errors, preserved account/ledger and current LT plan. Actionable0 is condition-driven, not engine inactivity. Future scheduled orders/fills remain unobserved.",
+  "active_review_task": "No active deployment or temporary alarm. October26 b0 instances release and profile/LT normalization completed; documented143240 quote timing and drawdown-scope review gaps remain, without unauthorized policy changes. See current_contract.oct26_execution_and_instances.",
   "completed_review_tasks": [
     "October26: reviewed production caches and confirmed long-term238200 SELL9 filled, recent legacy083930 stop-loss fill, and late preclose input expiry. Short-term instance extension is implemented without adding/activating trials; long-term multi-instance remains unsupported. Full8030 failed on public browser loading at19:10 and rolled back with exact account receipts/positions/orders/ledger preserved and BUY fences retained. A bounded verifier wait fix and owned full-brake recovery are in progress. Do not repeat the consumed receipt or collect again; user requested automatic refresh and30-minute checks. See dated review/history for actual deployment status.",
     "October19 Astra-reviewed minimal chart metadata/partial-fill/delisting/delay repairs completed full recalculation, guarded private activation, source/profile-matched long-term replan and sealed Cloudflare publication on8dff. Primary verified normal cycles, unchanged trade conditions, ledger/holdings preservation and live site; see October19 history for actual receipts and rollback.",
@@ -372,15 +389,15 @@
     }
   ],
   "daily_project_history": {
-    "path": "docs/daily_history/2026-10-18.md",
-    "last_entry": "October18 official metadata repair fully deployed: public98e02363e verified on3origins; runtimeb1e318151 all4healthy/activated, repaired metadata matches all1983 rows/24parents/0missing.12:42 close plan BUY2 SELL0 HOLD7, current source/profile/session; holdings/orders/83ledger preserved, automaticlongterm flags on and BUYbrakes off. Minimal existing-harness healthwait/token continuity fixes passed94tests/61subtests. See actual receipts/rollback in Oct18 history."
+    "path": "docs/daily_history/2026-10-26.md",
+    "last_entry": "October26 b0 source_handoff98933 exit0/public440a6977, four exacthealthy sources; primary account/profile/consumer/LT close parity verified21:49, no new orders; temporary kstock heartbeat deleted. Detailed daily trading causality and unresolved143240 persisted-observation boundary recorded."
   },
   "critic_verification": {
     "last_task_answered": "Continue the approved four-factor score, source-bound GPT profile and public-simulation-retirement plan through integrated deployment.",
     "last_critique": "Separating numerical factors removes direct duplicated inputs but does not establish independent predictive edge. Bounded GPT weights are an explicitly temporary ranking policy, not backtested profitability. Short/loan penalty remains0 and all existing order, sizing, risk and SELL boundaries remain separate."
   },
-  "last_review_path": "docs/strategy_reviews/2026-10-12-trading-site-root-cause-repair.md",
-  "last_memory_update_date": "2026-10-21",
+  "last_review_path": "docs/strategy_reviews/2026-10-26-strategy-runtime-and-extensibility-review.md",
+  "last_memory_update_date": "2026-10-26",
   "notes": "Compact continuity only. Put detailed evidence and completed history in dated strategy reviews and their index.",
   "chart_structure_research_2026_10_13": {
     "report": "docs/strategy_reviews/2026-10-13-no-symmetric-validation.md",

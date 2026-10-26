@@ -3,14 +3,31 @@
 ## October26 execution review and short-term instance extension
 
 Today’s238200 long-term SELL9 is broker-reconciled FILLED at2,340 via ka10076;
-this supersedes the historical not-deployed wording below. Seven holdings remain
-underwater; one exit is not profitable-edge evidence. Recent short-term evidence
-includes the October23 stop-loss fill and late-window preclose input expiry.
+the2,615 entry makes gross realized PnL−2,475 before fees/tax. The governing
+October23 plan was not BUY-rebalance-due; its confirmed EXIT required all9shares
+and bypassed minimum holding by existing policy. Seven remaining watch-only
+holdings had cumulative unrealized PnL−350,072 at15:13, not today-only loss.
+Short-term preclose had47live quotes,5eligible pullbacks but0selected/attempted:
+all5failed score55/RR1.5, and account drawdown−428,117 exceeded the−300,000
+BUY guard. Cycle BUY permission/cap were also0 before snapshot expiry. Upstream
+drawdown includes LT while final execution excludes explicit LT; this scope
+asymmetry needs policy clarification, not an unapproved risk change.
+143240 retained8shares despite a daily low/close15,200 below its entry-bound
+stop15,322. The crossing time and live monitor quote before15:20 are unresolved;
+do not classify this as a normal no-SELL or as a proved missed executable quote.
+The other two legacy holdings did not cross their stored stop/target daily bounds.
 The implementation separates owner IDs from existing strategy families so future
 short-term instances can share the current coordinator without a fixed pair.
 No new strategy is configured/activated. Long-term remains a singleton. Supported
 filters, common-account competition, exact recovery, tests and deployment state:
 [October26 review](../strategy_reviews/2026-10-26-strategy-runtime-and-extensibility-review.md).
+Actual b0c938c full handoff98933 completed exit0/source_handoff=ok; public440a6977
+and four exact/healthy services independently verified. Historical profile state
+was normalized through one current-seal apply and normal cycle, then active LT
+close refresh46027. Current plan689035f5/Oct26/b0/c89d has allocation ready,
+SELL052300x159/093380x99 and HOLD5 for the next session. No order was submitted by
+these operations; full holdings/owners,834orders/85ledger preserved, pending0,
+deployment fences released. Temporary30-minute monitor deleted.
 
 ## October22 standard ATR setup calibration
 
@@ -29,7 +46,7 @@ Primary12:58verified real-cycle consumption, S&K폴리텍 breakout/RR1.03stillwa
 both ST lanes/current LT plan enabled, no BUY pause or sync/profile errors and
 preserved account/ledger. No actual new submission/fill is claimed.
 
-## October20 industry-state exit implementation — not yet deployed
+## October20 industry-state exit implementation — historical implementation record
 
 Explicit approval: “이거기준으로 구현해줘”, referring to the existing shared
 industry classification and trend/state decisions. Entry scoring60/25/15, parent
@@ -53,8 +70,9 @@ reaches old entries beyond the recent-order window. Fresh buy-eligible recovery
 with resolved stock weakness, or a new `opened_at`, begins a new trim episode;
 missing evidence never resets it. Plan v3 seals evidence and target quantity.
 
-Evidence: contract tests and frozen-input comparison; no actual new SELL and no
-net-return improvement established. The existing1/3/6-month horizon evaluator
+Evidence at implementation time: contract tests and frozen-input comparison; no
+new SELL had yet been observed. October26’s confirmed EXIT fill above supersedes
+that execution status; net-return improvement remains unestablished. The existing1/3/6-month horizon evaluator
 shares sell decisions but explicitly reports `daily_exit_execution_replayed=false`.
 It is not a daily portfolio/fill replay. Industry-strong isolated stock crashes
 and overnight gaps remain outside this state-based protection. Existing cadence
