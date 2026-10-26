@@ -41,6 +41,7 @@ from domains.execution.broker_client_infra import (
 )
 from domains.execution.execution_service_application import ExecutionService
 from domains.execution.strategy_instance_ledger import CHART, LEGACY, _identity as _strategy_order_key, order_owner
+from domains.execution.strategy_registry import resolve_instances
 from domains.execution.preclose_rerank_contract import (
     DEFAULT_MAX_SELECTED,
     DEFAULT_QUOTE_BATCH_SIZE,
@@ -3554,22 +3555,23 @@ class WebShellService:
         self._chart_exit_frames: dict[str, Any] = {}
         registry = getattr(self.client, "_strategy_registry", None)
         if (execution_service is None and isinstance(registry, dict)
-            and registry.get("enabled") is True
-            and any(row.get("id") == CHART for row in registry.get("instances", []))):
-            # Keep legacy BUY identity unchanged (including exact preclose keys).
-            # Scoped services share the original account, settings and lifecycle.
+            and registry.get("enabled") is True):
+            instances = resolve_instances(registry)
+            self.position_service.configure_strategy_instances(registry)
+            # Keep legacy BUY keys and one account's settings/lifecycle unchanged.
             self._strategy_sell_services = tuple(ExecutionService(
                 position_service=self.position_service, risk_service=self.risk_service,
                 broker_client=self.broker_client, order_store=self.order_store,
                 state_store=self.state_store, config=self.execution_service.config,
-                clock=self.execution_service._clock, strategy_instance_id=owner,
-                chart_frame_provider=self._chart_exit_frame if owner == CHART else None,
+                clock=self.execution_service._clock, strategy_instance_id=instance.id,
+                strategy_registry=registry,
+                chart_frame_provider=self._chart_exit_frame if instance.is_chart else None,
                 state_writer=self.execution_service._save_state,
-            ) for owner in (LEGACY, CHART))
+            ) for instance in instances)
         self._chart_decision_worker = (
             chart_live_strategy.ChartDecisionWorker(
                 root=Path(getattr(self.client, "project_root", chart_live_strategy.ROOT)))
-            if self._strategy_sell_services else None
+            if any(service.is_chart_strategy for service in self._strategy_sell_services) else None
         )
         self._last_account_overview: dict[str, Any] | None = None
         self._last_account_error: str | None = None
@@ -3626,17 +3628,25 @@ class WebShellService:
             actions.extend(service.monitor_and_sell(**kwargs))
         return actions
 
-    def _chart_buy_service(self) -> ExecutionService | None:
+    def _strategy_buy_services(self, *, chart: bool) -> tuple[ExecutionService, ...]:
         registry = getattr(getattr(self, "client", None), "_strategy_registry", None)
-        if (not isinstance(registry, dict) or registry.get("enabled") is not True
-            or not any(row.get("id") == CHART and row.get("new_buys") is True
-                       for row in registry.get("instances", []))):
-            return None
-        return next((service for service in getattr(self, "_strategy_sell_services", ())
-                     if service.strategy_instance_id == CHART), None)
+        if not isinstance(registry, dict) or registry.get("enabled") is not True:
+            return ()
+        enabled = {item.id for item in resolve_instances(registry) if item.new_buys and item.is_chart == chart}
+        return tuple(service for service in getattr(self, "_strategy_sell_services", ())
+                     if service.strategy_instance_id in enabled)
+
+    def _chart_buy_service(self) -> ExecutionService | None:
+        # Compatibility accessor for diagnostics; routing uses all consumers.
+        return next(iter(self._strategy_buy_services(chart=True)), None)
+
+    @staticmethod
+    def _scoped_strategy_owner(owner) -> bool:
+        return bool(owner and owner not in {LEGACY, "longterm"})
 
     def _chart_entry_watch(self, reference_candidates: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str | None]:
-        if self._chart_buy_service() is None:
+        services = self._strategy_buy_services(chart=True)
+        if not services:
             return [], "strategy_disabled"
         now = _now_kst()
         config = self.risk_service.config
@@ -3644,11 +3654,14 @@ class WebShellService:
         if not start <= now.hour * 60 + now.minute < start + 4:
             return [], "chart_opening_window_closed"
         payload, error = chart_live_strategy.load_signals(
-            now, root=Path(getattr(self.client, "project_root", chart_live_strategy.ROOT)))
+            now, root=Path(getattr(self.client, "project_root", chart_live_strategy.ROOT)), require_enabled=False)
         if error:
             return [], error
         references = {row.get("code"): row for row in reference_candidates}
-        rows = chart_live_strategy.watch_candidates(payload)
+        source_rows = chart_live_strategy.watch_candidates(payload)
+        rows = [{**row, "engine_id": service.strategy_instance_id}
+                for row in source_rows for service in services
+                if not service.strategy_instance.entry_block(row, check_reward=False)]
         if not rows:
             return [], None
         # Chart signals are independent of the legacy bullish filter. Read
@@ -3680,7 +3693,9 @@ class WebShellService:
         accepted, skipped = [], []
         now = _now_kst()
         config = self.risk_service.config
+        services = {service.strategy_instance_id: service for service in self._strategy_buy_services(chart=True)}
         for row in rows:
+            service = services[row["engine_id"]]
             code = row["code"]
             price = price_map.get(code)
             quote_at = (getattr(self, "_last_live_quote_batch_metadata", {}).get("quoted_at_by_code") or {}).get(code)
@@ -3693,9 +3708,14 @@ class WebShellService:
             else:
                 candidate, reason = chart_live_strategy.entry_candidate(
                     row, price, now,
-                    entry_start_minute=config.buy_start_hour * 60 + config.buy_start_minute)
+                    entry_start_minute=config.buy_start_hour * 60 + config.buy_start_minute,
+                    parameters=service.strategy_instance.parameters)
+            if candidate is not None:
+                reason = service.strategy_instance.entry_block(candidate)
+                if reason:
+                    candidate = None
             if candidate is None:
-                skipped.append({"code": code, "engine_id": CHART, "reason": reason})
+                skipped.append({"code": code, "engine_id": row["engine_id"], "reason": reason})
                 continue
             profile = self.risk_service.build_capital_profile(
                 account_equity=account_equity, available_cash=cash_balance,
@@ -3712,7 +3732,7 @@ class WebShellService:
                                 "trend_pullback": "pullback"}[row["chart_signal"]["family"]],
             }, live_group_context=live_group_context)
             if self._runtime_execution_status(context) != "now":
-                skipped.append({"code": code, "engine_id": CHART,
+                skipped.append({"code": code, "engine_id": row["engine_id"],
                                 "reason": context.get("group_live_block_reason") or "chart_context_brake"})
                 continue
             candidate["suggested_position_pct"] = context["suggested_position_pct"]
@@ -8312,10 +8332,10 @@ class WebShellService:
             # orders bound to currently held chart cycles, using the existing
             # dated-history owner; receipt time is never the fill session.
             chart_entries = {row.get("position_entry_key") for row in holdings
-                             if row.get("engine_id") == CHART and row.get("position_entry_key")}
+                             if self._scoped_strategy_owner(row.get("engine_id")) and row.get("position_entry_key")}
             recovery_dates = set()
             for saved in _strategy_context_order_rows(self.order_store):
-                if (not chart_entries or saved.get("engine_id") != CHART
+                if (not chart_entries or not self._scoped_strategy_owner(saved.get("engine_id"))
                         or saved.get("account_no") != str(getattr(live_account_service, "account_no", None) or resolved_account_no or "").strip()
                         or saved.get("broker_fill_session")):
                     continue
@@ -8362,7 +8382,7 @@ class WebShellService:
         chart_buy_orders = {}
         for saved in _strategy_context_order_rows(self.order_store):
             try:
-                if saved.get("action") == "BUY" and order_owner(saved) == CHART:
+                if saved.get("action") == "BUY" and self._scoped_strategy_owner(order_owner(saved)):
                     chart_buy_orders[_strategy_order_key(saved)] = saved
             except ValueError:
                 continue
@@ -8381,13 +8401,14 @@ class WebShellService:
                 continue
 
             prev = existing_positions.get(code, {})
-            if enriched.get("engine_id") == CHART or prev.get("engine_id") == CHART:
+            if self._scoped_strategy_owner(enriched.get("engine_id")) or self._scoped_strategy_owner(prev.get("engine_id")):
                 entry_key = enriched.get("position_entry_key")
                 exact_buy = chart_buy_orders.get(entry_key, {})
-                if (exact_buy.get("account_no") == synchronized_account_no
+                if (exact_buy.get("engine_id") == enriched.get("engine_id")
+                        and exact_buy.get("account_no") == synchronized_account_no
                         and exact_buy.get("code") == code
                         and exact_buy.get("broker_mode") == "real"
-                        and exact_buy.get("scenario_id")
+                        and (not self.position_service.is_chart_owner(enriched.get("engine_id")) or exact_buy.get("scenario_id"))
                         and (_safe_number(exact_buy.get("broker_confirmed_filled_qty")) or 0) > 0):
                     # Explicit None targets matter for structural pullbacks.
                     for key in ("group_key", "stop_loss", "target_1", "target_2", "atr",
@@ -8465,7 +8486,7 @@ class WebShellService:
             code = str(row.get("code") or "").upper()
             if not code:
                 continue
-            if row.get("engine_id") == CHART:
+            if self._scoped_strategy_owner(row.get("engine_id")):
                 continue  # Quantity alone cannot reconcile a chart order/cycle.
             buy_order = latest_buy_orders.get(code, {})
             partial_fill_context = _under_minimum_partial_fill_context(
@@ -8489,7 +8510,7 @@ class WebShellService:
         for pending in self.order_store.list_pending(200):
             if str(pending.get("action", "")).upper() != "SELL":
                 continue
-            if pending.get("engine_id") == CHART:
+            if self._scoped_strategy_owner(pending.get("engine_id")):
                 continue
             code = str(pending.get("code") or "").upper()
             if code and code not in live_codes:
@@ -11457,7 +11478,7 @@ class WebShellService:
             code = _normalize_symbol_code(pos.get("code"))
             if not code:
                 continue
-            if pos.get("engine_id") == CHART:
+            if self._scoped_strategy_owner(pos.get("engine_id")):
                 # Chart context is restored during exact-account holdings sync.
                 # Startup's latest-symbol/candidate fallback is legacy-only.
                 continue
@@ -12670,10 +12691,22 @@ class WebShellService:
         legacy_top_score = max((float(item.get("runtime_total_score") or item.get("total_score") or 0)
                                 for item in actionable), default=0.0)
         buy_routes = []
-        chart_service = self._chart_buy_service()
-        if chart_service is not None:
-            buy_routes.extend((item, chart_service) for item in chart_entries)
-        buy_routes.extend((item, self.execution_service) for item in actionable)
+        chart_services = {service.strategy_instance_id: service for service in self._strategy_buy_services(chart=True)}
+        buy_routes.extend((item, chart_services[item["engine_id"]]) for item in chart_entries
+                          if item["engine_id"] in chart_services)
+        registry = getattr(self.client, "_strategy_registry", None)
+        legacy_enabled = (not registry or registry.get("enabled") is not True or
+                          any(item.id == LEGACY and item.new_buys for item in resolve_instances(registry)))
+        if legacy_enabled:
+            buy_routes.extend((item, self.execution_service) for item in actionable)
+        # Existing preclose plans bind a single legacy decision identity. A future
+        # adapter must explicitly implement per-instance preclose before using it.
+        if not preclose_snapshot_active:
+            for service in self._strategy_buy_services(chart=False):
+                if service.strategy_instance_id == LEGACY:
+                    continue
+                buy_routes.extend(({**item, "engine_id": service.strategy_instance_id}, service)
+                                  for item in actionable if not service.strategy_instance.entry_block(item))
         if stop_requested_before_orders:
             buy_routes = []
             actionable = []
@@ -12813,8 +12846,8 @@ class WebShellService:
             if cycle_buy_cap <= 0:
                 skipped_buys.append({"code": str(item.get("code") or "").upper(), "reason": market_regime.reason})
                 continue
-            if entry_service is chart_service and chart_reserved_buy_count >= chart_cycle_cap:
-                skipped_buys.append({"code": item["code"], "engine_id": CHART,
+            if entry_service.is_chart_strategy and chart_reserved_buy_count >= chart_cycle_cap:
+                skipped_buys.append({"code": item["code"], "engine_id": entry_service.strategy_instance_id,
                                      "reason": "chart_risk_cycle_limit"})
                 continue
             code = str(item.get("code") or "").upper()
@@ -12872,11 +12905,11 @@ class WebShellService:
                 current_group_count=current_group_count,
                 snapshot_age_minutes=(
                     _age_minutes(item.get("snapshot_scanned_at"))
-                    if entry_service is chart_service else snapshot_age_minutes
+                    if entry_service.is_chart_strategy else snapshot_age_minutes
                 ),
-                actionable_candidates_count=(len(chart_entries) if entry_service is chart_service
+                actionable_candidates_count=(len(chart_entries) if entry_service.is_chart_strategy
                                              else legacy_actionable_count),
-                top_candidate_score=0 if entry_service is chart_service else legacy_top_score,
+                top_candidate_score=0 if entry_service.is_chart_strategy else legacy_top_score,
                 now=_now_kst(),
                 capital_deployment_profile=capital_deployment_profile,
                 minimum_order_notional=minimum_order_notional_krw,
@@ -12925,12 +12958,12 @@ class WebShellService:
                     else None
                 ),
             )
-            if entry_service is chart_service:
-                result["engine_id"] = CHART
+            if entry_service.strategy_instance_id:
+                result["engine_id"] = entry_service.strategy_instance_id
             reservation_notional = 0.0
             if bool(result.get("ok")) or bool(result.get("fill_pending")):
                 reserved_buy_count += 1
-                if entry_service is chart_service:
+                if entry_service.is_chart_strategy:
                     chart_reserved_buy_count += 1
                 reservation_notional = max(
                     0.0,

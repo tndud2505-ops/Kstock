@@ -29,6 +29,67 @@ def chart_row(code="000660"):
 
 
 class PaperEngineTests(unittest.TestCase):
+    def test_multiple_configured_instances_keep_owners_and_sell_after_buy_disable(self):
+        import copy
+        registry = {"enabled": True, "instances": [
+            {"id": LEGACY, "new_buys": True}, {"id": CHART, "new_buys": True},
+            {"id": "chart-strict", "kind": "chart_structure", "new_buys": True,
+             "parameters": {"min_signal_rank": 60, "min_reward_risk": 1.5, "max_gap_pct": 2}},
+            {"id": "pullback-trial", "kind": "existing_shortterm", "new_buys": True,
+             "parameters": {"min_total_score": 65, "allowed_setups": ["pullback"]}},
+        ]}
+        self.account.close()
+        account = PaperStrategyAccount(self.root, initial_cash=4_000_000, now=self.now, registry=registry)
+        self.addCleanup(account.close)
+        self.assertEqual(len(account.services), 4)
+        source = chart_row("000660")
+        original = copy.deepcopy(source)
+        candidate, reason = account.chart_candidate(source, 1000, now=self.now, owner="chart-strict")
+        self.assertIsNone(reason)
+        first = account.evaluate("chart-strict", candidate, 1000, now=self.now, max_order_value=100_000)
+        self.assertTrue(first["ok"], first)
+        second = account.evaluate(LEGACY, legacy_candidate(), 1000, now=self.now, max_order_value=100_000)
+        self.assertTrue(second["ok"], second)
+        third_candidate = legacy_candidate("035420")
+        third_candidate.group_key = "different-group"
+        third = account.evaluate("pullback-trial", third_candidate, 1000, now=self.now, max_order_value=100_000)
+        self.assertTrue(third["ok"], third)
+        self.assertEqual(source, original)
+        report = account.report()
+        self.assertEqual({row["engine_id"] for row in report["holdings"]}, {LEGACY, "chart-strict", "pullback-trial"})
+        self.assertLess(report["overview"]["orderable_cash"], 4_000_000)
+        self.assertTrue(any(row["idempotency_key"].startswith("strategy/chart-strict/") for row in report["fills"]))
+        # Exact same signal consumed by another strategy cannot take its holding.
+        duplicate, _ = account.chart_candidate(source, 1000, now=self.now)
+        blocked = account.evaluate(CHART, duplicate, 1000, now=self.now, max_order_value=100_000)
+        self.assertEqual(blocked["reason"], "strategy_owner_conflict")
+        account.close()
+        registry["instances"][2]["new_buys"] = False
+        restarted = PaperStrategyAccount(self.root, initial_cash=4_000_000, now=self.now, registry=registry)
+        self.addCleanup(restarted.close)
+        self.assertFalse(restarted.evaluate("chart-strict", candidate, 1000, now=self.now)["ok"])
+        sells = restarted.monitor({"000660": 940}, now=self.now + timedelta(minutes=1))
+        self.assertEqual(sells["chart-strict"][0]["reason"], "stop_loss")
+        self.assertIsNone(restarted.positions.get_position("000660"))
+        self.assertIsNotNone(restarted.positions.get_position("035420"))
+
+    def test_registry_filters_are_isolated_and_reject_unknown_authority(self):
+        from domains.execution.strategy_registry import resolve_instances
+        registry = {"instances": [
+            {"id": LEGACY, "new_buys": True},
+            {"id": "strict", "kind": "existing_shortterm", "new_buys": True,
+             "parameters": {"min_total_score": 80, "allowed_setups": ["pullback"]}},
+        ]}
+        base, strict = resolve_instances(registry)
+        self.assertIsNone(base.entry_block(vars(legacy_candidate())))
+        self.assertEqual(strict.entry_block(vars(legacy_candidate())), "strategy_minimum_score")
+        registry["instances"][1]["parameters"]["allowed_setups"].append("breakout")
+        self.assertEqual(strict.parameters["allowed_setups"], ("pullback",))
+        for bad in ({"kind": "longterm"}, {"parameters": {"account_cap": 999999999}},
+                    {"parameters": {"min_total_score": float("nan")}}, {"id": "../elsewhere"}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                resolve_instances({"instances": [registry["instances"][0], {**registry["instances"][1], **bad}]})
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

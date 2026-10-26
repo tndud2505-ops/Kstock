@@ -112,6 +112,65 @@ class _HoldingOnlyAccountService:
 
 
 class LiveHoldingsSyncTests(unittest.TestCase):
+    def test_custom_partial_recovery_requires_exact_owner_account_and_entry(self):
+        owner, code, account = "pullback-trial", "005930", "0000009999"
+        entry = f"strategy/{owner}/entry"
+        with tempfile.TemporaryDirectory() as directory:
+            positions = PositionService(PositionStore(Path(directory) / "positions.json"))
+            positions.configure_strategy_instances({"instances": [
+                {"id": LEGACY, "new_buys": True},
+                {"id": owner, "kind": "existing_shortterm", "new_buys": False}]})
+            positions.replace_positions_from_account([{"code": code, "account_no": account,
+                "engine_id": owner, "position_entry_key": entry, "qty": 8,
+                "avg_price": 1000, "stop_loss": 900, "target_1": 1120}])
+            order = {"code": code, "account_no": account, "engine_id": owner,
+                "position_entry_key": entry, "action": "SELL", "reason": "target_1",
+                "metadata": {"idempotency_key": f"strategy/{owner}/sell-1"},
+                "broker_mode": "real", "status": "PARTIAL", "filled_qty": 2,
+                "broker_confirmed_filled_qty": 2, "order_qty": 5, "order_no": "101",
+                "order_date": "20261014", "broker_fill_observed_at": "2026-10-14T10:00:00+09:00"}
+            for bad in ({"engine_id": CHART}, {"position_entry_key": entry + "-old"},
+                        {"account_no": "0000008888"}, {"broker_confirmed_filled_qty": 0}):
+                self.assertEqual(positions.apply_confirmed_chart_partials([{**order, **bad}], account_no=account), [])
+            self.assertEqual(positions.apply_confirmed_chart_partials([order], account_no=account), [code])
+            restored = positions.get_position(code)
+            self.assertTrue(restored["partial_taken"])
+            self.assertEqual(restored["stop_loss"], 1000)
+
+    def test_custom_shortterm_restart_recovers_exact_risk_context_without_chart_scenario(self):
+        owner, account, code = "pullback-trial", "0000009999", "005930"
+        entry = f"strategy/{owner}/entry"
+        with tempfile.TemporaryDirectory() as directory:
+            service = object.__new__(WebShellService)
+            service.client = object()
+            service.position_service = PositionService(PositionStore(Path(directory) / "positions.json"))
+            service.position_service.configure_strategy_instances({"instances": [
+                {"id": LEGACY, "new_buys": True},
+                {"id": owner, "kind": "existing_shortterm", "new_buys": False}]})
+            service.order_store = OrderStore(Path(directory) / "orders.json")
+            service.order_store.add({"ts": "2026-10-14T09:16:00+09:00", "order_date": "20261014",
+                "account_no": account, "order_no": "100", "code": code, "action": "BUY",
+                "engine_id": owner, "scenario_id": "", "metadata": {"idempotency_key": entry},
+                "broker_mode": "real", "status": "FILLED", "qty": 10, "filled_qty": 10,
+                "broker_confirmed_filled_qty": 10, "fill_pending": False,
+                "stop_loss": 900, "target_1": 1120, "target_2": 1200, "trade_setup": "pullback"})
+            service._load_account_credentials = lambda: ("9999", "", "runtime")
+            service._cached_account_payload = lambda: {"resolved_account_no": account}
+            service._save_state_patch = lambda **kw: None
+            service.state_store = type("State", (), {"load": lambda self: {}})()
+            class Account(_HoldingOnlyAccountService):
+                account_no = account
+                holdings = [{"code": code, "engine_id": owner, "position_entry_key": entry,
+                             "qty": 10, "avg_price": 1000, "current_price": 1100}]
+                def get_recent_order_history(self, order_date=None):
+                    return []
+            with mock.patch.object(_WEB_SHELL_SERVICE_MODULE, "AccountService", Account):
+                result = service._sync_positions_from_live_account()
+            self.assertTrue(result["ok"], result)
+            position = service.position_service.get_position(code)
+            self.assertEqual((position["engine_id"], position["stop_loss"], position["target_2"]), (owner, 900, 1200))
+            self.assertEqual(position["position_entry_key"], entry)
+
     def test_restart_sync_recovers_only_current_chart_entry_and_dated_fill(self) -> None:
         from datetime import datetime, timezone, timedelta
         with tempfile.TemporaryDirectory() as directory:

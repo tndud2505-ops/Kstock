@@ -7,16 +7,17 @@ from typing import Any
 from domains.position.position_logic_domain import compute_unrealized_pct
 from domains.position.position_store_infra import PositionStore
 from domains.execution.strategy_instance_ledger import CHART, LEGACY, _identity, order_owner
+from domains.execution.strategy_registry import BUILTIN_KINDS, resolve_instances
 
 _KST = timezone(timedelta(hours=9))
 
 
-def _snapshot_owner(row: dict[str, Any]) -> str:
+def _snapshot_owner(row: dict[str, Any], known_owners=BUILTIN_KINDS) -> str:
     """Compare account ownership without changing historical execution lanes."""
     label = str(row.get("engine_id") or "")
     if label == "longterm" and row.get("strategy_scope") == "longterm":
         return LEGACY
-    if label not in {"", LEGACY, CHART}:
+    if label and label not in known_owners:
         raise ValueError("position strategy owner conflict: unknown label")
     return label
 
@@ -52,6 +53,19 @@ def _serialized_mutation(method):
 class PositionService:
     def __init__(self, store: PositionStore | None = None) -> None:
         self._store = store or PositionStore()
+        self._strategy_kinds = dict(BUILTIN_KINDS)
+
+    def configure_strategy_instances(self, registry) -> None:
+        kinds = {item.id: item.kind for item in resolve_instances(registry)}
+        for position in self.list_positions():
+            owner = _snapshot_owner(position, kinds)
+            prior = position.get("strategy_kind") or BUILTIN_KINDS.get(owner)
+            if owner and prior and kinds.get(owner) != prior:
+                raise ValueError("held strategy family changed")
+        self._strategy_kinds = kinds
+
+    def is_chart_owner(self, owner) -> bool:
+        return self._strategy_kinds.get(owner) == "chart_structure"
 
     def list_positions(self) -> list[dict[str, Any]]:
         return list(self._store.load().get("positions", {}).values())
@@ -78,15 +92,21 @@ class PositionService:
         scenario_id: str | None = None,
         account_no: str | None = None,
         position_entry_key: str | None = None,
+        strategy_kind: str | None = None,
         target_weight_pct: float | None = None,
     ) -> None:
         db = self._store.load()
         positions = db.setdefault("positions", {})
         key = code.upper()
+        if engine_id and engine_id in self._strategy_kinds:
+            expected_kind = self._strategy_kinds[engine_id]
+            if strategy_kind and strategy_kind != expected_kind:
+                raise ValueError("position strategy family conflict")
+            strategy_kind = expected_kind
         now = datetime.now(_KST).isoformat(timespec="seconds")
         if key in positions:
             prev = positions[key]
-            if engine_id == CHART and account_no and prev.get("account_no") and prev["account_no"] != account_no:
+            if engine_id and engine_id != LEGACY and account_no and prev.get("account_no") and prev["account_no"] != account_no:
                 raise ValueError(f"position account conflict: {key}")
             prev_qty = int(prev.get("qty", 0))
             prev_avg = float(prev.get("avg_price", 0.0))
@@ -112,6 +132,7 @@ class PositionService:
                 prev["strategy_scope"] = str(strategy_scope)
             if engine_id:
                 prev["engine_id"] = str(engine_id)
+                prev["strategy_kind"] = strategy_kind
             if scenario_id:
                 prev["scenario_id"] = str(scenario_id)
             if target_weight_pct is not None:
@@ -144,6 +165,7 @@ class PositionService:
                 "trade_setup": str(trade_setup or ""),
                 "strategy_scope": str(strategy_scope or ""),
                 "engine_id": str(engine_id or ""),
+                "strategy_kind": strategy_kind,
                 "scenario_id": str(scenario_id or ""),
                 "target_weight_pct": float(target_weight_pct) if target_weight_pct is not None else None,
                 "highest_price": float(price),
@@ -156,9 +178,9 @@ class PositionService:
                 "last_observed_session_date": now[:10],
                 "target_1_status": "below_target" if target_1 is not None else "missing_target",
             }
-            if engine_id == CHART and account_no:
+            if engine_id and engine_id != LEGACY and account_no:
                 positions[key]["account_no"] = str(account_no)
-            if engine_id == CHART and position_entry_key:
+            if engine_id and engine_id != LEGACY and position_entry_key:
                 positions[key]["position_entry_key"] = position_entry_key
         self._store.save(db)
 
@@ -192,7 +214,7 @@ class PositionService:
         normalized_reason = reason.upper().replace("_", "").replace("-", "")
         if normalized_reason == "TARGET1" and remaining > 0:
             pos["partial_taken"] = True
-            if pos.get("engine_id") == CHART:
+            if self.is_chart_owner(pos.get("engine_id")):
                 pos.setdefault("chart_partial_session", filled_at.strftime("%Y%m%d"))
             else:
                 pos["stop_loss"] = max(float(pos.get("stop_loss") or 0.0), avg) if avg > 0 else pos.get("stop_loss")
@@ -322,11 +344,11 @@ class PositionService:
             prev = existing.get(code, {})
             # An explicit account projection must not be hidden by stale cached
             # ownership. Validate before saving the replacement snapshot.
-            prior_owner = _snapshot_owner(prev)
-            incoming_owner = _snapshot_owner(row)
+            prior_owner = _snapshot_owner(prev, self._strategy_kinds)
+            incoming_owner = _snapshot_owner(row, self._strategy_kinds)
             if prior_owner and incoming_owner and prior_owner != incoming_owner:
                 raise ValueError(f"position strategy owner conflict: {code}")
-            chart_owned = (prior_owner or incoming_owner) == CHART
+            chart_owned = (prior_owner or incoming_owner) not in {"", LEGACY}
             account_no = str(row.get("account_no") or prev.get("account_no") or "")
             if chart_owned and prev.get("account_no") and account_no != prev["account_no"]:
                 raise ValueError(f"position account conflict: {code}")
@@ -375,6 +397,7 @@ class PositionService:
                 "trade_setup": prev.get("trade_setup", row.get("trade_setup")),
                 "strategy_scope": str(prev.get("strategy_scope") or row.get("strategy_scope") or ""),
                 "engine_id": str(prev.get("engine_id") or row.get("engine_id") or ""),
+                "strategy_kind": prev.get("strategy_kind") or row.get("strategy_kind") or self._strategy_kinds.get(prior_owner or incoming_owner),
                 "scenario_id": str(prev.get("scenario_id") or row.get("scenario_id") or ""),
                 "target_weight_pct": row.get("target_weight_pct", prev.get("target_weight_pct")),
                 "highest_price": prev.get("highest_price", current_price or avg_price),
@@ -434,7 +457,7 @@ class PositionService:
 
     @_serialized_mutation
     def apply_confirmed_chart_partials(self, orders: list[dict[str, Any]], *, account_no: str) -> list[str]:
-        """Restore chart fill sessions only from exact account/cycle evidence.
+        """Restore scoped partials and chart sessions from exact account/cycle evidence.
 
         Dated positive KRX day-order fills establish a session, not a timestamp.
         Old caches without an entry anchor retain the narrower partial-only
@@ -449,12 +472,14 @@ class PositionService:
         for order in orders:
             code = str(order.get("code") or "").upper().strip()
             pos = positions.get(code)
-            if (not pos or pos.get("engine_id") != CHART
+            if (not pos or pos.get("engine_id") in {None, "", LEGACY}
+                    or pos.get("engine_id") not in self._strategy_kinds
                     or pos.get("account_no") != account_no
                     or order.get("account_no") != account_no
-                    or order.get("engine_id") != CHART
+                    or order.get("engine_id") != pos.get("engine_id")
                     or str(order.get("broker_mode") or "").lower() != "real"
-                    or not pos.get("scenario_id") or order.get("scenario_id") != pos["scenario_id"]
+                    or (self.is_chart_owner(pos.get("engine_id")) and
+                        (not pos.get("scenario_id") or order.get("scenario_id") != pos["scenario_id"]))
                     or str(order.get("normalized_status") or order.get("status") or "").upper()
                     not in {"PARTIAL", "FILLED", "CANCELLED", "CANCELED", "EXPIRED"}):
                 continue
@@ -476,7 +501,7 @@ class PositionService:
             fill_session = None
             if entry_key:
                 try:
-                    if (order_owner(order) != CHART or
+                    if (order_owner(order) != pos.get("engine_id") or
                         (action == "BUY" and _identity(order) != entry_key) or
                         (action == "SELL" and order.get("position_entry_key") != entry_key)):
                         continue
@@ -490,6 +515,8 @@ class PositionService:
                 except (ValueError, TypeError):
                     continue
             else:
+                if not self.is_chart_owner(pos.get("engine_id")):
+                    continue  # Custom owners always require the canonical entry key.
                 try:
                     opened = datetime.fromisoformat(pos["opened_at"])
                     if (opened.utcoffset() is None or observed < opened
@@ -498,7 +525,7 @@ class PositionService:
                 except (KeyError, TypeError, ValueError):
                     continue
             changed = False
-            if action == "BUY" and entry_key and fill_session and not pos.get("chart_entry_session"):
+            if self.is_chart_owner(pos.get("engine_id")) and action == "BUY" and entry_key and fill_session and not pos.get("chart_entry_session"):
                 pos["chart_entry_session"] = fill_session
                 changed = True
             if is_partial:
@@ -506,7 +533,12 @@ class PositionService:
                     pos["partial_taken"] = True
                     pos["target_1_status"] = "reached_partial"
                     changed = True
-                if fill_session and (not pos.get("chart_partial_session")
+                if not self.is_chart_owner(pos.get("engine_id")):
+                    stop = max(float(pos.get("stop_loss") or 0), float(pos.get("avg_price") or 0))
+                    if stop > float(pos.get("stop_loss") or 0):
+                        pos["stop_loss"] = stop
+                        changed = True
+                if self.is_chart_owner(pos.get("engine_id")) and fill_session and (not pos.get("chart_partial_session")
                                      or fill_session < pos["chart_partial_session"]):
                     pos["chart_partial_session"] = fill_session
                     changed = True
@@ -549,7 +581,7 @@ class PositionService:
                 elif value is not None and pos.get(key) is None:
                     pos[key] = value
                     changed = True
-            if "partial_taken" in strategy and pos.get("engine_id") != CHART:
+            if "partial_taken" in strategy and not self.is_chart_owner(pos.get("engine_id")):
                 pos["partial_taken"] = bool(strategy.get("partial_taken"))
                 changed = True
             if "highest_price" in strategy and strategy.get("highest_price") is not None:

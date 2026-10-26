@@ -11,6 +11,7 @@ import json
 import re
 import sqlite3
 from typing import Any, Mapping
+from domains.execution.strategy_registry import valid_id, resolve_instance, resolve_instances, BUILTIN_KINDS
 
 LEGACY = "legacy"
 CHART = "chart-no-symmetric-v1"
@@ -23,7 +24,7 @@ def strategy_from_key(key: str) -> str:
     if not key.startswith(PREFIX):
         return LEGACY
     parts = key.split("/", 2)
-    if len(parts) != 3 or parts[1] not in STRATEGIES or not parts[2]:
+    if len(parts) != 3 or not valid_id(parts[1]) or not parts[2]:
         raise ValueError("unknown strategy instance")
     return parts[1]
 
@@ -44,6 +45,8 @@ def initialize(connection: sqlite3.Connection) -> None:
         code TEXT PRIMARY KEY, owner TEXT NOT NULL)""")
     if "entry_key" not in {row[1] for row in connection.execute("PRAGMA table_info(strategy_symbol_owners)")}:
         connection.execute("ALTER TABLE strategy_symbol_owners ADD COLUMN entry_key TEXT")
+    if "kind" not in {row[1] for row in connection.execute("PRAGMA table_info(strategy_symbol_owners)")}:
+        connection.execute("ALTER TABLE strategy_symbol_owners ADD COLUMN kind TEXT")
     connection.execute("""CREATE TABLE IF NOT EXISTS strategy_cash_reservations (
         intent_key TEXT PRIMARY KEY, account TEXT NOT NULL, code TEXT NOT NULL,
         owner TEXT NOT NULL, qty INTEGER NOT NULL, price REAL NOT NULL,
@@ -70,7 +73,7 @@ def order_owner(row: Mapping[str, Any]) -> str:
 
 
 def order_key(owner: str, action: str, identity: Mapping[str, Any]) -> str:
-    if owner not in STRATEGIES or action not in {"sell", "cancel_buy", "cancel_sell"}:
+    if not valid_id(owner) or action not in {"sell", "cancel_buy", "cancel_sell"}:
         raise ValueError("unknown strategy order identity")
     encoded = json.dumps(dict(identity), sort_keys=True, separators=(",", ":"), allow_nan=False)
     return f"strategy/{owner}/{action}-" + hashlib.sha256(encoded.encode()).hexdigest()[:32]
@@ -93,9 +96,22 @@ def holding_owners(connection: sqlite3.Connection, *, account: str) -> dict[str,
             raise ValueError("strategy ownership has no account binding")
     elif bound[0] != account:
         raise ValueError("strategy ownership account mismatch")
-    if any(not re.fullmatch(r"\d{6}", code) or owner not in STRATEGIES for code, owner in owners.items()):
+    if any(not re.fullmatch(r"\d{6}", code) or not valid_id(owner) for code, owner in owners.items()):
         raise ValueError("invalid strategy ownership claim")
     return owners
+
+
+def validate_owner_kinds(connection: sqlite3.Connection, registry) -> None:
+    """A held/reserved owner cannot silently switch its exit behavior on restart."""
+    exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='strategy_symbol_owners'").fetchone()
+    if not exists:
+        return
+    kinds = {item.id: item.kind for item in resolve_instances(registry)} if registry else BUILTIN_KINDS
+    has_kind = "kind" in {row[1] for row in connection.execute("PRAGMA table_info(strategy_symbol_owners)")}
+    for owner, stored in connection.execute("SELECT owner, " + ("kind" if has_kind else "NULL") + " FROM strategy_symbol_owners"):
+        prior = stored or BUILTIN_KINDS.get(owner)
+        if prior is None or kinds.get(owner) != prior:
+            raise ValueError("held strategy owner missing or family changed; retain its sell monitor")
 
 
 def holding_entry_keys(connection: sqlite3.Connection, *, account: str) -> dict[str, str]:
@@ -112,8 +128,8 @@ def holding_entry_keys(connection: sqlite3.Connection, *, account: str) -> dict[
         row = connection.execute("""SELECT r.account, r.code, r.owner, r.side, r.baseline_qty,
             j.status FROM strategy_cash_reservations r JOIN rest_pilot_order_intents j
             ON j.idempotency_key=r.intent_key WHERE r.intent_key=?""", (key,)).fetchone()
-        if (not row or tuple(row[:5]) != (account, code, CHART, "buy", 0)
-                or owners.get(code) != CHART or strategy_from_key(key) != CHART):
+        if (not row or tuple(row[:5]) != (account, code, owners.get(code), "buy", 0)
+                or owners.get(code) == LEGACY or strategy_from_key(key) != owners.get(code)):
             raise ValueError("position entry identity conflicts with canonical journal")
         if row[5] not in {"REJECTED", "NOT_SENT"}:
             result[code] = key
@@ -226,9 +242,11 @@ def admit(
     if registry is not None:
         instances = [r for r in registry.get("instances", []) if r.get("id") == owner]
         if registry.get("enabled") is not True or len(instances) != 1:
-            raise ValueError("strategy registry disabled or unknown instance")
+            raise ValueError("strategy registry disabled or unknown strategy instance")
+        resolve_instance(owner, registry)
         if intent.side.lower() == "buy" and instances[0].get("new_buys") is not True:
             raise ValueError("strategy new buys disabled")
+    validate_owner_kinds(connection, registry)
     live = reconcile(connection, account=account, holdings=list(state["holdings"]), orders=orders)
     claims = dict(connection.execute("SELECT code, owner FROM strategy_symbol_owners").fetchall())
     code, side = intent.code, intent.side.lower()
@@ -294,10 +312,10 @@ def admit(
     notional = number(intent.qty) * number(intent.price)
     if notional <= 0 or notional > min(cap - deployed - pending, cash - pending):
         raise ValueError("shared_account_cash_or_capital_limit")
-    if owner == CHART and code in live:
+    if owner != LEGACY and code in live:
         raise ValueError("chart position already exists")
-    connection.execute("INSERT OR IGNORE INTO strategy_symbol_owners (code, owner, entry_key) VALUES (?, ?, ?)",
-                       (code, owner, intent.idempotency_key if owner == CHART else None))
+    connection.execute("INSERT OR IGNORE INTO strategy_symbol_owners (code, owner, entry_key, kind) VALUES (?, ?, ?, ?)",
+                       (code, owner, intent.idempotency_key if owner != LEGACY else None, resolve_instance(owner, registry).kind))
     if not existing_reservation:
         connection.execute("INSERT INTO strategy_cash_reservations VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'buy', ?)",
                            (intent.idempotency_key, account, code, owner, intent.qty, intent.price, intent.qty, int(number(live.get(code, {}).get("qty", 0)))))

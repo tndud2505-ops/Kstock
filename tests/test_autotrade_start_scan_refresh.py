@@ -3009,7 +3009,7 @@ class ChartCycleCompositionTests(unittest.TestCase):
         s.order_store = SimpleNamespace(list_pending=lambda limit: [], realized_pnl_today=lambda: 0)
         s.position_service = SimpleNamespace(list_positions=lambda: [])
         s.risk_service = web_shell_service.RiskService()
-        registry = {"enabled": True, "instances": [{"id": web_shell_service.CHART, "new_buys": True}]}
+        registry = {"enabled": True, "instances": [{"id": "legacy", "new_buys": True}, {"id": web_shell_service.CHART, "new_buys": True}]}
         s.client = SimpleNamespace(is_connected=lambda: True, _strategy_registry=registry)
         self.chart_pending = False
 
@@ -3019,10 +3019,14 @@ class ChartCycleCompositionTests(unittest.TestCase):
                 pending = owner == web_shell_service.CHART and self.chart_pending
                 return {"ok": not pending, "fill_pending": pending, "qty": 100,
                         "price": 1000, "code": kwargs["candidate"].code, "cash_delta": -100000}
-            return SimpleNamespace(strategy_instance_id=owner, config=SimpleNamespace(max_new_buys_per_cycle=2),
+            from domains.execution.strategy_registry import resolve_instance
+            instance = resolve_instance(owner) if owner else None
+            return SimpleNamespace(strategy_instance_id=owner, strategy_instance=instance,
+                                   is_chart_strategy=bool(instance and instance.is_chart), config=SimpleNamespace(max_new_buys_per_cycle=2),
                                    evaluate_and_buy=buy, monitor_and_sell=lambda **kw: [],
                                    _consecutive_stop_loss_count=lambda: 0)
 
+        self.executor = executor
         s.execution_service = executor(None)
         s._strategy_sell_services = (executor("legacy"), executor(web_shell_service.CHART))
         s._apply_pending_candidate_weights_at_cycle_boundary = lambda state: (state, {})
@@ -3078,6 +3082,38 @@ class ChartCycleCompositionTests(unittest.TestCase):
         snapshot_loader = patch.object(web_shell_service, "load_snapshot_json", return_value=None)
         self.snapshot_loader = snapshot_loader.start()
         self.addCleanup(snapshot_loader.stop)
+
+    def test_additional_consumers_use_shared_producer_filters_and_cycle_budget(self):
+        import copy
+        from domains.execution.strategy_registry import resolve_instance
+        registry = self.service.client._strategy_registry
+        registry["instances"][1]["new_buys"] = False
+        registry["instances"].extend([
+            {"id": "chart-trial", "kind": "chart_structure", "new_buys": True},
+            {"id": "chart-strict", "kind": "chart_structure", "new_buys": True,
+             "parameters": {"min_signal_rank": 80}},
+        ])
+        consumers = list(self.service._strategy_sell_services)
+        for owner in ("chart-trial", "chart-strict"):
+            service = self.executor(web_shell_service.CHART)
+            service.strategy_instance_id = owner
+            service.strategy_instance = resolve_instance(owner, registry)
+            def buy(owner=owner, **kwargs):
+                self.calls.append((owner, kwargs))
+                return {"ok": True, "qty": 100, "price": 1000,
+                        "code": kwargs["candidate"].code, "cash_delta": -100000}
+            service.evaluate_and_buy = buy
+            consumers.append(service)
+        self.service._strategy_sell_services = tuple(consumers)
+        original = copy.deepcopy(self.payload)
+        watched, error = self.service._chart_entry_watch(self.references)
+        self.assertIsNone(error)
+        self.assertEqual([row["engine_id"] for row in watched], ["chart-trial"])
+        result = self.service.run_autotrade_cycle()
+        self.assertEqual([owner for owner, _ in self.calls], ["chart-trial", None])
+        self.assertEqual(len(result["buy_actions"]), 2)
+        self.assertEqual(self.payload, original)
+        self.assertEqual(self.calls[1][1]["available_cash"], self.calls[0][1]["available_cash"] - 100000)
 
     def test_chart_signal_outside_legacy_candidates_uses_full_scan_metadata(self):
         self.references[:] = [row for row in self.references if row["code"] != "000660"]
@@ -3144,7 +3180,8 @@ class ChartCycleCompositionTests(unittest.TestCase):
                                     (self.now - timedelta(minutes=3)).isoformat() if blocked == "old_quote"
                                     else self.now.isoformat())
                 self.references[1]["group_key"] = "" if blocked == "group" else "chips"
-                self.service.client._strategy_registry["instances"][0]["new_buys"] = blocked != "disabled"
+                next(item for item in self.service.client._strategy_registry["instances"]
+                     if item["id"] == web_shell_service.CHART)["new_buys"] = blocked != "disabled"
                 self.loader.return_value = ({"frames": {}, "names": {}}, "worker heartbeat stale") if blocked == "stale" else (self.payload, None)
                 self.service.run_autotrade_cycle()
                 self.assertNotIn(web_shell_service.CHART, [owner for owner, _ in self.calls])

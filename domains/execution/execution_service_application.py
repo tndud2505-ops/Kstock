@@ -17,6 +17,7 @@ from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestPilotOrder
 from domains.execution.order_logic_domain import build_order_plan, in_entry_range, existing_position_top_up_context
 from domains.execution.order_store_infra import OrderStore
 from domains.execution import strategy_instance_ledger
+from domains.execution.strategy_registry import resolve_instance
 from domains.longterm.execution_policy_domain import is_shortterm_owned
 from domains.position.position_service_application import PositionService
 from domains.recommendation import chart_live_strategy
@@ -104,12 +105,14 @@ class ExecutionService:
         state_store: AutoTradeStateStore | None = None,
         config: EngineConfig | None = None,
         strategy_instance_id: str | None = None,
+        strategy_registry: dict[str, Any] | None = None,
         clock: Callable[[], datetime] | None = None,
         chart_frame_provider: Callable[[str, datetime], dict[str, Any] | None] | None = None,
         state_writer: Callable[..., None] | None = None,
     ) -> None:
-        if strategy_instance_id not in {None, "legacy", "chart-no-symmetric-v1"}:
-            raise ValueError("unknown strategy instance")
+        self.strategy_instance = (resolve_instance(strategy_instance_id, strategy_registry)
+                                  if strategy_instance_id else None)
+        self.is_chart_strategy = bool(self.strategy_instance and self.strategy_instance.is_chart)
         self._clock = clock or (lambda: datetime.now(_KST))
         self._chart_frame_provider = chart_frame_provider
         self._state_writer = state_writer
@@ -790,6 +793,7 @@ class ExecutionService:
         if strategy_context:
             for key in (
                 "engine_id",
+                "strategy_kind",
                 "scenario_id",
                 "position_opened_at",
                 "position_entry_key",
@@ -891,7 +895,7 @@ class ExecutionService:
         return round(width, 4)
 
     def _dynamic_stop_price(self, *, pos: dict[str, Any], now: datetime | None) -> float | None:
-        if self.strategy_instance_id == strategy_instance_ledger.CHART:
+        if self.is_chart_strategy:
             current = now or self._clock()
             frame = None
             if self._chart_frame_provider:
@@ -1120,15 +1124,22 @@ class ExecutionService:
         is_preclose_entry = self._is_pullback_preclose_candidate(candidate=candidate, current_price=float(current_price), now=now)
         if self._engine_state not in _ACTIVE_ENGINE_STATES:
             return {"ok": False, "reason": "Autotrade engine is not active."}
+        if self.strategy_instance:
+            if not self.strategy_instance.new_buys:
+                return {"ok": False, "reason": "strategy new buys disabled"}
+            block = self.strategy_instance.entry_block(vars(candidate))
+            if block:
+                return {"ok": False, "reason": block}
         risk_target = getattr(candidate, "target_1", None)
-        if self.strategy_instance_id == strategy_instance_ledger.CHART:
+        if self.is_chart_strategy:
             # Recheck chart geometry and the opening window at the execution
             # boundary, including cycles whose quote/account IO ran too long.
             prepared, error = chart_live_strategy.entry_candidate(
                 {"chart_signal": getattr(candidate, "chart_signal", None)},
                 current_price, now or self._clock(),
                 entry_start_minute=self.risk_service.config.buy_start_hour * 60
-                + self.risk_service.config.buy_start_minute)
+                + self.risk_service.config.buy_start_minute,
+                parameters=self.strategy_instance.parameters if self.strategy_instance else None)
             if error:
                 return {"ok": False, "reason": error}
             if self.broker.mode == "real" and not chart_live_strategy.quote_is_fresh(
@@ -1219,8 +1230,8 @@ class ExecutionService:
         if (self.strategy_instance_id and existing_position is not None
             and (existing_position.get("engine_id") or "legacy") != self.strategy_instance_id):
             return {"ok": False, "reason": "strategy_owner_conflict"}
-        if self.strategy_instance_id == strategy_instance_ledger.CHART and existing_position is not None:
-            # The chart policy owns one entry/stop/event until flat. Legacy's
+        if self.strategy_instance_id not in {None, strategy_instance_ledger.LEGACY} and existing_position is not None:
+            # Each additional instance owns one entry/stop/event until flat. Legacy's
             # minimum-notional top-up must not replace that position cycle.
             return {"ok": False, "reason": "Position already exists for this symbol."}
         top_up_context = self._existing_position_top_up_context(
@@ -1616,20 +1627,21 @@ class ExecutionService:
                 ),
             }
         if self.strategy_instance_id:
-            if self.strategy_instance_id == "chart-no-symmetric-v1":
+            if self.is_chart_strategy:
                 from domains.recommendation.chart_live_strategy import event_order_key
-                key = event_order_key(candidate)
+                key = event_order_key(candidate, instance_id=self.strategy_instance_id)
             else:
-                key = f"strategy/legacy/buy-{candidate.code}-{int((now or self._clock()).timestamp()*1000000)}"
+                key = f"strategy/{self.strategy_instance_id}/buy-{candidate.code}-{int((now or self._clock()).timestamp()*1000000)}"
             broker_submit_kwargs["idempotency_key"] = key
-        if self.strategy_instance_id == strategy_instance_ledger.CHART and self.broker.mode == "real":
+        if self.is_chart_strategy and self.broker.mode == "real":
             submit_at = self._clock()
             if not chart_live_strategy.quote_is_fresh(getattr(candidate, "quote_at", None), submit_at):
                 return {"ok": False, "reason": "chart_live_quote_stale_or_missing"}
             _, error = chart_live_strategy.entry_candidate(
                 {"chart_signal": candidate.chart_signal}, current_price, submit_at,
                 entry_start_minute=self.risk_service.config.buy_start_hour * 60
-                + self.risk_service.config.buy_start_minute)
+                + self.risk_service.config.buy_start_minute,
+                parameters=self.strategy_instance.parameters if self.strategy_instance else None)
             if error:
                 return {"ok": False, "reason": error}
         order = self.broker.place_buy(
@@ -1651,8 +1663,9 @@ class ExecutionService:
             "preclose_entry": is_preclose_entry,
         }
         if self.strategy_instance_id:
-            strategy_context.update(engine_id=self.strategy_instance_id, scenario_id=getattr(candidate, "scenario_id", ""))
-        if self.strategy_instance_id == strategy_instance_ledger.CHART:
+            strategy_context.update(engine_id=self.strategy_instance_id, strategy_kind=self.strategy_instance.kind,
+                                    scenario_id=getattr(candidate, "scenario_id", ""))
+        if self.strategy_instance_id and self.strategy_instance_id != strategy_instance_ledger.LEGACY:
             strategy_context["position_entry_key"] = broker_submit_kwargs["idempotency_key"]
         if is_preclose_entry:
             strategy_context.update(
@@ -1771,7 +1784,7 @@ class ExecutionService:
             target_2=candidate.target_2,
             atr=getattr(candidate, "atr", None),
             trade_setup=getattr(candidate, "trade_setup", None),
-            **({"engine_id": self.strategy_instance_id, "scenario_id": getattr(candidate, "scenario_id", ""),
+            **({"engine_id": self.strategy_instance_id, "strategy_kind": self.strategy_instance.kind, "scenario_id": getattr(candidate, "scenario_id", ""),
                 "strategy_scope": "shortterm",
                 "position_entry_key": broker_submit_kwargs.get("idempotency_key"),
                 "account_no": order.metadata.get("account_no") if isinstance(order.metadata, dict) else None}
@@ -1982,7 +1995,7 @@ class ExecutionService:
                 )
                 continue
 
-            if (self.strategy_instance_id == strategy_instance_ledger.CHART
+            if (self.is_chart_strategy
                     and dynamic_stop is not None and cur > float(dynamic_stop)):
                 sessions = chart_live_strategy.completed_holding_sessions(updated_pos, current_time)
                 if sessions is not None and sessions >= 20:

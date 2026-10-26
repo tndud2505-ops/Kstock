@@ -195,7 +195,7 @@ class RealSellSafetyTests(unittest.TestCase):
             root = Path(directory)
             now = datetime(2026, 10, 14, 10, 0, tzinfo=_KST)
             client = type("Client", (), {"_strategy_registry": {
-                "enabled": True, "instances": [{"id": "legacy"}, {"id": CHART, "new_buys": False}],
+                "enabled": True, "instances": [{"id": "legacy", "new_buys": True}, {"id": CHART, "new_buys": False}],
             }, "project_root": root})()
             positions = PositionService(PositionStore(root / "positions.json"))
             orders = OrderStore(root / "orders.json")

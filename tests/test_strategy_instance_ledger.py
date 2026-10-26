@@ -13,6 +13,20 @@ REGISTRY = {"enabled": True, "instances": [{"id": s, "new_buys": True} for s in 
 
 
 class StrategyLedgerTests(unittest.TestCase):
+    def test_configured_owner_kind_survives_restart_and_cannot_be_reassigned(self):
+        from domains.execution.strategy_instance_ledger import validate_owner_kinds
+        registry = {"enabled": True, "instances": [*REGISTRY["instances"],
+            {"id": "chart-trial", "kind": "chart_structure", "new_buys": True}]}
+        self.reserve(self.intent("chart-trial"), registry=registry)
+        with closing(self.connect()) as connection:
+            registry["instances"][-1]["new_buys"] = False
+            validate_owner_kinds(connection, registry)
+            registry["instances"][-1]["kind"] = "existing_shortterm"
+            with self.assertRaisesRegex(ValueError, "family changed"):
+                validate_owner_kinds(connection, registry)
+            with self.assertRaisesRegex(ValueError, "missing"):
+                validate_owner_kinds(connection, REGISTRY)
+
     def test_entry_anchor_survives_fill_restart_and_changes_only_after_flat(self):
         first = self.intent(CHART, qty=10, suffix="first-entry")
         self.reserve(first)

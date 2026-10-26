@@ -197,12 +197,14 @@ def watch_candidates(payload):
                                        -float(r["chart_signal"].get("turnover",0)),r["code"]))
 
 
-def entry_candidate(row, price, now: datetime, *, entry_start_minute=9*60+1):
+def entry_candidate(row, price, now: datetime, *, entry_start_minute=9*60+1, parameters=None):
     """First opening minutes use a real quote and a limit order, not a fake open fill.
 
     This is a separately versioned live adaptation. Existing account risk and
     order-size limits apply after these structural conditions.
     """
+    parameters = parameters or {}
+    gap_multiplier = 1 + parameters.get("max_gap_pct", 3) / 100
     current = now.astimezone(KST)
     minute = current.hour*60+current.minute
     if not entry_start_minute <= minute < entry_start_minute+4:
@@ -224,7 +226,7 @@ def entry_candidate(row, price, now: datetime, *, entry_start_minute=9*60+1):
         return None, "invalid_geometry"
     stop, targets = s["stop"], s["targets"]
     if price<=max(stop,s["boundary"]):return None,"invalidated_quote"
-    if price>s["reference_close"]*1.03:return None,"gap_chase"
+    if price>s["reference_close"]*gap_multiplier:return None,"gap_chase"
     if price>=targets[0]:return None,"first_obstacle_consumed"
     risk=price*1.002-stop*.998001
     reward=targets[0]*.998001-price*1.002
@@ -235,7 +237,7 @@ def entry_candidate(row, price, now: datetime, *, entry_start_minute=9*60+1):
     first=None if family=="trend_pullback" else targets[0]
     # One objective means full liquidation; target2 is checked before target1.
     last=None if family=="trend_pullback" else second or first
-    result={**row,"entry_min":max(stop,s["boundary"]),"entry_max":min(s["reference_close"]*1.03,targets[0]),
+    result={**row,"entry_min":max(stop,s["boundary"]),"entry_max":min(s["reference_close"]*gap_multiplier,targets[0]),
             "stop_loss":stop,"target_1":first,"target_2":last,"risk_reward_1":reward/risk,
             "trade_setup":"chart_"+family,"chart_rank":s.get("rank"),
             "scenario_id":s["event_id"],"suggested_position_pct":None,"vol_ratio":None,
@@ -244,9 +246,12 @@ def entry_candidate(row, price, now: datetime, *, entry_start_minute=9*60+1):
     return result,None
 
 
-def event_order_key(candidate):
+def event_order_key(candidate, *, instance_id=STRATEGY_ID):
+    from domains.execution.strategy_registry import valid_id
+    if not valid_id(instance_id):
+        raise ValueError("invalid strategy order identity")
     identity=f"{candidate.code}:{candidate.chart_signal['signal_date']}:{candidate.scenario_id}"
-    return f"strategy/{STRATEGY_ID}/buy-"+hashlib.sha256(identity.encode()).hexdigest()[:32]
+    return f"strategy/{instance_id}/buy-"+hashlib.sha256(identity.encode()).hexdigest()[:32]
 
 
 def structural_stop(position, frame, *, partial_before_session):

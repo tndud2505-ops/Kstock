@@ -24,6 +24,7 @@ from domains.execution.kiwoom_rest_execution_adapter import (
 )
 from domains.execution.order_store_infra import OrderStore
 from domains.execution import strategy_instance_ledger
+from domains.execution.strategy_registry import resolve_instances
 from domains.execution.longterm_plan_identity import longterm_plan_identity
 from scripts.market_data_lifecycle import latest_completed_session_date
 from domains.execution.preclose_rerank_contract import (
@@ -331,10 +332,11 @@ class RestLivePilotOrderJournal:
         connection.execute("PRAGMA synchronous = FULL")
         return connection
 
-    def strategy_holding_owners(self, *, account: str) -> dict[str, str]:
+    def strategy_holding_owners(self, *, account: str, registry=None) -> dict[str, str]:
         connection = self._connect()
         try:
             connection.execute("BEGIN")
+            strategy_instance_ledger.validate_owner_kinds(connection, registry)
             return strategy_instance_ledger.holding_owners(connection, account=account)
         finally:
             connection.close()
@@ -1441,9 +1443,12 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             rows = super().get_account_holdings(account_no=account_no, password=password)
             # Persisted ownership survives a disabled/missing admission registry.
             # Otherwise a lost position cache can relabel chart holdings as legacy.
-            owners = self.order_journal.strategy_holding_owners(account=self.intended_account_no)
+            owners = self.order_journal.strategy_holding_owners(account=self.intended_account_no, registry=self._strategy_registry)
             entry_keys = self.order_journal.strategy_holding_entry_keys(account=self.intended_account_no)
             if self._strategy_registry is not None or owners:
+                known = {item.id for item in resolve_instances(self._strategy_registry)} if self._strategy_registry else strategy_instance_ledger.STRATEGIES
+                if set(owners.values()) - known:
+                    raise RuntimeError("held strategy owner is missing from registry; retain its sell monitor")
                 projected = []
                 for row in rows:
                     if _normalize_account(row.get("account_no")) != self.intended_account_no:
@@ -1451,7 +1456,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                     code = _normalize_symbol(row.get("code"))
                     projected.append({**row, "engine_id": owners.get(code, strategy_instance_ledger.LEGACY),
                                       **({"position_entry_key": entry_keys.get(code, "")}
-                                         if owners.get(code) == strategy_instance_ledger.CHART else {})})
+                                         if owners.get(code) not in {None, strategy_instance_ledger.LEGACY} else {})})
                 rows = projected
             self._record_readiness("holdings")
             return rows
@@ -2017,7 +2022,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         owners = (
             strategy_instance_ledger.holding_owners(connection, account=self.intended_account_no)
             if connection is not None else
-            self.order_journal.strategy_holding_owners(account=self.intended_account_no)
+            self.order_journal.strategy_holding_owners(account=self.intended_account_no, registry=self._strategy_registry)
         )
         return owners.get(intent.code, strategy_instance_ledger.LEGACY) == strategy_instance_ledger.LEGACY
 
@@ -2229,13 +2234,9 @@ def _load_strategy_composition(project_root: Path, env: Mapping[str, str]) -> tu
     instances = registry.get("instances")
     if not isinstance(instances, list) or not instances:
         raise ValueError("strategy registry requires instances")
-    seen = set()
-    for instance in instances:
-        if (not isinstance(instance, dict)
-            or instance.get("id") not in strategy_instance_ledger.STRATEGIES
-            or instance["id"] in seen or type(instance.get("new_buys")) is not bool):
-            raise ValueError("invalid or duplicate strategy instance authority")
-        seen.add(instance["id"])
+    resolved = resolve_instances(registry)
+    if strategy_instance_ledger.LEGACY not in {item.id for item in resolved}:
+        raise ValueError("legacy ownership monitor is required")
     capital = strategy_instance_ledger.number(
         env.get(capital_source) or registry.get("planning_capital_default_krw", 50_000_000)
     )

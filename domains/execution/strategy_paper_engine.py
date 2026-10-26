@@ -21,6 +21,7 @@ from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestOrderInten
 from domains.execution.kiwoom_rest_execution_factory import RestLivePilotOrderJournal, _PendingAuthorization, _ProcessFileLock
 from domains.execution.order_store_infra import OrderStore
 from domains.execution import strategy_instance_ledger as ledger
+from domains.execution.strategy_registry import resolve_instances
 from domains.position.position_service_application import PositionService
 from domains.position.position_store_infra import PositionStore
 from domains.recommendation import chart_live_strategy as chart
@@ -78,7 +79,10 @@ class _PaperExecution(ExecutionService):
 
 class PaperStrategyAccount:
     """One isolated account, two existing ExecutionService consumers, zero HTTP."""
-    def __init__(self, root: Path, *, initial_cash: float, now):
+    def __init__(self, root: Path, *, initial_cash: float, now, registry=None):
+        self.registry = registry or {"enabled": True, "instances": [
+            {"id": owner, "new_buys": True} for owner in (ledger.LEGACY, ledger.CHART)]}
+        self.instances = {item.id: item for item in resolve_instances(self.registry)}
         now = _kst(now)
         cash = ledger.number(initial_cash)
         self.root = Path(root).resolve()
@@ -105,15 +109,16 @@ class PaperStrategyAccount:
             c.commit()
         self.position_store = PositionStore(self.root / "positions.json")
         self.positions = PositionService(self.position_store)
+        self.positions.configure_strategy_instances(self.registry)
         self.orders = _PaperOrderStore(self.root / "orders.json", lambda: self.now)
         self.recover_positions()
         self.services = {}
-        for owner in (ledger.LEGACY, ledger.CHART):
+        for owner in self.instances:
             broker = _PaperBroker(self, owner)
             service = _PaperExecution(position_service=self.positions, risk_service=RiskService(),
                                       broker_client=broker, order_store=self.orders,
                                       state_store=AutoTradeStateStore(self.root / (owner + ".json")),
-                                      strategy_instance_id=owner, clock=lambda: self.now,
+                                      strategy_instance_id=owner, strategy_registry=self.registry, clock=lambda: self.now,
                                       chart_frame_provider=lambda code, now: self.frames.get(code))
             service.start("paper")
             self.services[owner] = service
@@ -128,8 +133,11 @@ class PaperStrategyAccount:
 
     def recover_positions(self):
         with closing(self.journal._connect()) as c:
+            ledger.validate_owner_kinds(c, self.registry)
             positions = {r[0]: json.loads(r[1]) for r in c.execute("SELECT code, payload FROM paper_holdings")}
             fills = [json.loads(r[0]) for r in c.execute("SELECT payload FROM paper_fills ORDER BY seq")]
+        if {row.get("engine_id") for row in positions.values()} - set(self.instances):
+            raise ValueError("held strategy owner missing from paper registry")
         self.position_store.save({"positions": positions})
         self.orders._save({"orders": [{**r, "ts": r["at"], "action": r["side"].upper(),
                             "status": "FILLED", "broker_mode": "paper", "fill_pending": False,
@@ -142,7 +150,7 @@ class PaperStrategyAccount:
 
     def fill(self, owner, side, code, qty, price, key, context):
         # The journal key, account mutation, ownership and fill are one commit.
-        if (owner not in ledger.STRATEGIES or ledger.strategy_from_key(key) != owner
+        if (owner not in self.instances or ledger.strategy_from_key(key) != owner
                 or side not in {"buy", "sell"} or not chart.positive(price)
                 or ledger.number(qty) <= 0 or not ledger.number(qty).is_integer()):
             raise ValueError("invalid paper fill identity or amounts")
@@ -156,7 +164,7 @@ class PaperStrategyAccount:
             state = self.snapshot(c)
             ledger.admit(c, intent=intent, account=PAPER_ACCOUNT, state=state, orders=[],
                          planning_capital=PLANNING_CAPITAL,
-                         registry={"enabled": True, "instances": [{"id": s, "new_buys": True} for s in ledger.STRATEGIES]})
+                         registry=self.registry)
             old = next((r for r in state["holdings"] if r["code"] == code), None)
             old_qty = int((old or {}).get("qty", 0))
             prior_cost = old_qty * float((old or {}).get("avg_price", 0))
@@ -166,6 +174,7 @@ class PaperStrategyAccount:
             if remaining:
                 position = dict(old or context)
                 position.update(code=code, qty=remaining, sellable_qty=remaining, engine_id=owner,
+                                strategy_kind=self.instances[owner].kind,
                                 strategy_scope="shortterm", last_price=price,
                                 avg_price=(prior_cost + qty*price)/remaining if side == "buy" else old["avg_price"])
                 position.setdefault("opened_at", self.now.isoformat())
@@ -220,11 +229,12 @@ class PaperStrategyAccount:
             self.recover_positions()
             return result
 
-    def chart_candidate(self, row, price, *, now):
+    def chart_candidate(self, row, price, *, now, owner=ledger.CHART):
         now = _kst(now)
-        risk = self.services[ledger.CHART].risk_service
+        risk = self.services[owner].risk_service
         candidate, reason = chart.entry_candidate(row, price, now,
-            entry_start_minute=risk.config.buy_start_hour*60+risk.config.buy_start_minute)
+            entry_start_minute=risk.config.buy_start_hour*60+risk.config.buy_start_minute,
+            parameters=self.instances[owner].parameters)
         if candidate is None:
             return None, reason
         with closing(self.journal._connect()) as c:
@@ -271,5 +281,5 @@ class PaperStrategyAccount:
             fills = [json.loads(r[0]) for r in c.execute("SELECT payload FROM paper_fills ORDER BY seq")]
         return {"mode": "isolated_shared_account_paper", "orders_authorized": False,
                 "fill_model": "immediate full quote fill; fees and slippage excluded",
-                "planning_capital_by_strategy": {s: PLANNING_CAPITAL for s in (ledger.LEGACY,ledger.CHART)},
+                "planning_capital_by_strategy": {s: PLANNING_CAPITAL for s in self.instances},
                 "shared_account_ceiling": PLANNING_CAPITAL, **state, "fills": fills}
