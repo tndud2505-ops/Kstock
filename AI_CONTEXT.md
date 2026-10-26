@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## October27 — ADX reading refinement and direct-reference workflow
+
+ADX/DMI and split charts are live through b0c938c. The user then approved
+simultaneous ADX/+DI/−DI readings, precise DI/ADX period names and collapsed
+calculation help; desktop/mobile site checks passed. See the October26 history
+for its release receipt.
+
+For new chart interactions, apply the evolution skill's actual TradingView use
+and restoration procedure, review relevant official video when available, and
+carry actions/results/captures plus viewed URL/time range into the existing
+feature-agent explain brief. Video/menu presence is not an applied-feature test.
+Reuse recent valid evidence for small refinements; preserve research-only scope.
+
 ## October26 — strategy instances deployed and trading review completed
 
 User clarified: prepare for future additional short-term strategies; do not add

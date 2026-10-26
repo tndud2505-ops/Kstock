@@ -161,6 +161,25 @@ parity as unverified. Do not run publication or implementation tests during a
 read-only comparison. A later user-selected implementation follows the existing
 project completion and release rules, not an automatic escalation of this run.
 
+### Direct reference before recommending a UI
+
+For a new or materially changed chart interaction, use the real TradingView
+feature through Aside: add/apply it, change a meaningful setting, inspect its
+numeric/date behavior and available hide/remove controls, then restore the
+starting state. Verify the actual indicator/plot identity rather than relying
+on similar translated names. Compare the same user action in KSTOCK and inspect
+the returned captures yourself. Reuse recent evidence when the feature and
+interaction are unchanged; a copy edit does not require another full tour.
+
+Open relevant official help and, when available, its demonstration video.
+Inspect the actual playback and record the publisher, URL, viewed time range
+and behavior observed. A thumbnail, title or transcript alone is not video
+viewing. If playback is unavailable or no relevant video is found, record that
+limit and continue the direct site test. Video is supporting evidence, never
+a substitute for applying the feature. Do not fabricate a viewed clip or make
+video availability a deployment blocker. Preserve account/layout state under
+the existing restoration rules.
+
 ## Daily report and continuation
 
 ### Explain with the actual screen
@@ -177,7 +196,14 @@ the corresponding claim unverified; continue useful research.
 
 Reuse `scripts/run_kstock_feature_agent.py explain` to package reviewed images:
 `--title`, `--finding`, repeated `--shot LABEL IMAGE CAPTION`, `--benefit`,
-`--minimum`, optional `--date` and `--limitation`. It writes the existing day's
+`--minimum`, optional `--date` and `--limitation`. Include actual-use observations
+with `--source-url`, `--start-state`, repeated `--step ACTION RESULT` (name
+TradingView/KSTOCK in the action when mixing surfaces) and
+`--restore`. If a relevant video was viewed, include repeated
+`--video URL TIME_RANGE PUBLISHER OBSERVATION`; verify the publisher yourself and record
+inaccessible/unviewed scope in `--limitation`. These fields package reviewer
+observations and do not make `observe()`'s one-shot snapshot an interaction test.
+It writes the existing day's
 `tmp/feature-evolution/YYYY-MM-DD/user-brief.md` with absolute image embeds.
 Read that file and include its images and explanation in the final reply
 (or in the meaningful heartbeat notification before its required XML block).

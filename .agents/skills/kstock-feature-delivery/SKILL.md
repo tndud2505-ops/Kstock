@@ -20,8 +20,11 @@ Choose placement by the decision:
 
 - Search criterion and example: beside its input, with `PublicInfoHint`.
 - Selected-date value and unit: beside the chart or oscillator that depicts it.
-  Reuse the right-axis value badge and shared hover/click date; avoid a duplicate
-  reading row or separate date-navigation controls unless explicitly requested.
+  Reuse the right-axis value badge and shared hover/click date. For related lines
+  that users need to compare together (ADX/+DI/−DI), put all readings in the
+  existing pane legend, following one date without extra clicks. Keep the axis
+  selection optional, missing values as dashes, and small nonzero values visible.
+  Avoid a separate reading panel or duplicate date-navigation controls.
 - Why this stock matched: existing search-results row, with the saved match date.
 - Candidate / confirmed / ended state and actual score inclusion: existing
   pattern analysis row. A visible drawing does not establish score inclusion.
@@ -37,6 +40,21 @@ changing another control must not save all search-added indicators as manual cho
 Multiple search indicators remain visible when focusing one result's date.
 Help should explain what the number means, its unit/date and relevant limitation;
 keep source plumbing out of the product.
+
+For multi-parameter indicators use precise input names (DI period versus ADX
+averaging period). Lead help with what the values mean; keep calculation details
+in a closed disclosure. Reuse `verify_adx_split_chart` for simultaneous readings,
+shared pointer/selected date, independent numeric evidence, settings and
+keyboard/touch help at desktop/mobile widths. Do not change formulas to match
+a screenshot from a different feed or seed history.
+
+Before copying a new TradingView interaction, follow the evolution skill's
+direct-reference procedure: actual application and observed result, official
+help/video when available, and restoration. Carry the source/captures and any
+video URL/time range into the dated report and existing `explain` brief. Reuse
+valid recent evidence for small refinements. This reference check informs the
+existing site harness; it is not a second release framework or permission to
+implement unselected daily recommendations.
 
 Keep result labels short. Put fixed periods, meaning and units in the existing
 header help; use a unit in the column label where needed instead of repeating it
