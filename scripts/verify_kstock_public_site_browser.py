@@ -1329,7 +1329,9 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
             page.screenshot(path=str(evidence_dir / f"period-filter-{width}.png"))
         dialog.get_by_role("button", name="검색에 적용", exact=True).click()
         links = page.locator(f'a[data-period-pattern="{interval}"]:visible')
-        expect(links.first).to_be_visible()
+        # A cold sealed-data load uses the harness's bounded page timeout.
+        # Playwright expect() otherwise uses its separate five-second default.
+        links.first.wait_for(state="visible")
         href = links.first.get_attribute("href") or ""
         assert f"/stocks/{code}" in href and "period_source=" in href and "period_match=" in href
         if width > 900:
@@ -1342,7 +1344,7 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
             page.screenshot(path=str(evidence_dir / f"period-search-{width}.png"))
         search_url = page.url
         page.reload(wait_until="domcontentloaded")
-        expect(links.first).to_be_visible()
+        links.first.wait_for(state="visible")
         links.first.click()
         expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
         if width < 900:
