@@ -51,3 +51,30 @@ test('Appending future candles does not rewrite past values or mutate the source
   assert.equal(validIndicatorConfig({...settings.macd, fast: 26, slow: 12}), false);
   assert.equal(validIndicatorConfig({...settings.bb, period: 2.5}), false);
 });
+
+test('DMI Wilder sums, directional reversal and independent ADX warmup', () => {
+  const settings = defaultIndicatorSettings();
+  settings.adx.period = settings.adx.signal = 2;
+  const input = [[10,8,9],[11,9,10],[12,10,11],[11,8,9],[10,7,8]].map(([high,low,close], i) => ({ date: String(i), high,low,close }));
+  const values = calculateChartIndicators(input, settings);
+  assert.equal(values.get('1').plusDi, null);
+  near(values.get('2').plusDi, 50); near(values.get('2').minusDi, 0);
+  assert.equal(values.get('2').adx, null);
+  near(values.get('3').plusDi, 20); near(values.get('3').minusDi, 40); near(values.get('3').adx, 200 / 3);
+  near(values.get('4').plusDi, 100 / 11); near(values.get('4').minusDi, 400 / 11); near(values.get('4').adx, 190 / 3);
+  const prefix = calculateChartIndicators(input.slice(0, 4), settings);
+  assert.deepEqual(values.get('3'), prefix.get('3'));
+  settings.adx.signal = 1;
+  near(calculateChartIndicators(input, settings).get('2').adx, 100);
+});
+test('DMI flat OHLC is zero, ties have no DM, missing OHLC restarts only DMI', () => {
+  const settings = defaultIndicatorSettings(); settings.adx.period = settings.adx.signal = 2;
+  const input = Array.from({length: 12}, (_, i) => ({ date: String(i), high: 10, low: 10, close: 10 }));
+  input[5].high = null;
+  const values = calculateChartIndicators(input, settings);
+  near(values.get('3').adx, 0); near(values.get('4').plusDi, 0);
+  for (const i of [5, 6, 7, 8]) assert.equal(values.get(String(i)).adx, null);
+  near(values.get('9').adx, 0);
+  const tie = calculateChartIndicators([{date:'a',high:10,low:8,close:9},{date:'b',high:11,low:7,close:9},{date:'c',high:12,low:6,close:9}], settings).get('c');
+  near(tie.plusDi, 0); near(tie.minusDi, 0);
+});

@@ -1,4 +1,5 @@
 import { readPeriodPattern, matchingPeriodPattern, periodFilterLabel } from "../../features/chartPatterns/timeframeSearch";
+import { SplitChartPane } from "../../features/chartPatterns/SplitChartPane";
 import { aggregateChart, dateInPeriod, INTERVAL_LABELS, type ChartInterval, type PeriodCandle } from "@shared/components/chartTimeframe";
 import { analyzeTimeframePatterns } from "../../features/chartPatterns/timeframePatterns";
 import { useMarketSession } from "../../features/chartPatterns/useMarketSession";
@@ -236,6 +237,7 @@ export function PublicStockFullChartView({
   const detail = normalizePublicStockDetail(detailData);
   const [periodSearch] = useState(() => readPeriodPattern(new URLSearchParams(searchQuery)));
   const [interval, setInterval] = useState<ChartInterval>(() => periodSearch?.interval ?? "day");
+  const [splitChart, setSplitChart] = useState(false);
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const [requestedIndicator, setRequestedIndicator] = useState<SearchIndicatorRequest | undefined>(() => {
     const fields = [...new Set([...originalSearch.getAll("rule"), ...originalSearch.getAll("event")].map(searchIndicatorField).filter((field): field is SearchIndicatorField => Boolean(field)))];
@@ -488,9 +490,10 @@ export function PublicStockFullChartView({
     >
       <DetailAdBanner stockCode={code} className="mobile-chart-bottom-ad" />
       <div
-        className={`stock-full-chart-layout${infoOpen ? "" : " is-info-collapsed"}${isInfoRailResizing ? " is-info-rail-resizing" : ""}`}
+        className={`stock-full-chart-layout${splitChart ? " is-split" : ""}${infoOpen ? "" : " is-info-collapsed"}${isInfoRailResizing ? " is-info-rail-resizing" : ""}`}
         style={{ "--stock-full-chart-rail-width": `${infoRailWidth}px`, ...Object.fromEntries(Object.entries(evidenceLineColors).map(([key, value]) => [`--chart-${key}-color`, value])) } as CSSProperties}
       >
+        <div className={`stock-chart-panes${splitChart ? " is-split" : ""}`}>
         <section className="stock-full-chart-canvas" aria-label="가격 차트">
           {chartReady ? (
             <>
@@ -521,6 +524,8 @@ export function PublicStockFullChartView({
                     </select>
                     <PublicInfoHint label="봉 간격" detail="주봉은 한 주, 월봉은 한 달의 첫 시가·최고가·최저가·마지막 종가와 거래량 합계입니다. 이동평균과 보조지표의 기간은 선택한 봉 수입니다. 패턴은 마감된 봉으로 다시 찾으며 진행 중인 봉은 제외합니다. 주·월봉 패턴도 검색할 수 있으며, 지표 검색·점수·매매 판단은 일봉 기준입니다. 자료가 짧으면 지표나 패턴이 나오지 않을 수 있습니다.">ⓘ</PublicInfoHint>
                   </div>
+                  <button type="button" className="chart-split-toggle" aria-pressed={splitChart} onClick={() => { setSplitChart(value => !value); if (!splitChart) setInfoOpen(false); }}>분할</button>
+                  <PublicInfoHint label="분할 차트" detail="같은 종목의 다른 봉이나 다른 종목을 나란히 봅니다. 비교 차트 위에서 종목과 봉을 고르세요. 가격 축·확대·지표는 각 차트에서 따로 조절하며, 가격을 같은 비율로 맞춘 수익률 비교는 아닙니다. 모바일은 위아래로 표시합니다. 검색결과와 차트분석은 원래 종목에 연결됩니다. 비교 화면 설정은 닫으면 초기화됩니다.">ⓘ</PublicInfoHint>
                 </>}
                 plotLegend={<>
                   <div className="chart-stock-heading"><strong>{detail?.name || chart?.name || code}</strong><span>{detail?.code || chart?.code || code} · {INTERVAL_LABELS[interval]}</span></div>
@@ -547,6 +552,8 @@ export function PublicStockFullChartView({
             </div>
           )}
         </section>
+        {splitChart && <SplitChartPane primaryCode={code} primaryName={detail?.name || chart?.name || code} primaryChart={displayChart || chart} primaryHistoryStatus={historyStatus} onPrimaryRetry={onHistoryRetry} calendar={publishedPattern.marketCalendar} mobile={isMobileChart} onClose={() => setSplitChart(false)} />}
+        </div>
 
         {infoOpen ? (
           <div

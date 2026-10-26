@@ -357,6 +357,7 @@ export function StockPriceChart({
   toolbarStart,
   plotLegend,
   requestedIndicator,
+  persistPreferences = true,
 }: {
   candleLabel?: string;
   chart: PublicStockChart | null | undefined;
@@ -380,6 +381,7 @@ export function StockPriceChart({
   toolbarStart?: ReactNode;
   plotLegend?: ReactNode;
   requestedIndicator?: SearchIndicatorRequest;
+  persistPreferences?: boolean;
 }) {
   const overlayClipId = `pattern-clip-${useId().replace(/:/g, "")}`;
   const [hoveredMark, setHoveredMark] = useState<string | null>(null);
@@ -417,7 +419,7 @@ export function StockPriceChart({
   ], technicalSettings), [chart?.indicator_history, candles, technicalSettings]);
   const showBands = technicalSettings.bb.added && technicalSettings.bb.visible;
   const showVolume = technicalSettings.volume.added && technicalSettings.volume.visible;
-  const oscillatorKinds = (["rsi", "macd", "bbw"] as OscillatorKind[]).filter((kind) => technicalSettings[kind].added && technicalSettings[kind].visible);
+  const oscillatorKinds = (["rsi", "macd", "bbw", "adx"] as OscillatorKind[]).filter((kind) => technicalSettings[kind].added && technicalSettings[kind].visible);
   const shownOscillator = oscillatorKinds.includes(activeOscillator) ? activeOscillator : oscillatorKinds[0];
   const [lineColors, setLineColors] = useState<Record<ChartColorTargetKey, string>>(
     () => (workspaceMode ? readChartLineColors() : { ...DEFAULT_LINE_COLORS }),
@@ -456,9 +458,9 @@ export function StockPriceChart({
   const dragMovedRef = useRef(false);
   const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showVolume, showBands ? technicalValues : undefined, mobileMode, padding, workspaceMode, minimumBars), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showVolume, showBands, technicalValues, mobileMode, padding, workspaceMode, minimumBars]);
   useEffect(() => {
-    if (!workspaceMode) return;
+    if (!workspaceMode || !persistPreferences) return;
     try { window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, chartType); } catch { /* Browser storage is optional. */ }
-  }, [chartType, workspaceMode]);
+  }, [chartType, workspaceMode, persistPreferences]);
   useEffect(() => {
     const controls = chartControlsRef.current;
     const closeOtherMenus = (event: Event) => {
@@ -764,22 +766,22 @@ export function StockPriceChart({
   }, [annotations, annotationsEnabled, stockCode]);
 
   useEffect(() => {
-    if (!workspaceMode) return;
+    if (!workspaceMode || !persistPreferences) return;
     try {
       window.localStorage.setItem(CHART_LINE_COLORS_STORAGE_KEY, JSON.stringify(lineColors));
     } catch {
       // 색상 저장소를 사용할 수 없어도 차트 표시 자체는 계속 동작한다.
     }
-  }, [lineColors, workspaceMode]);
+  }, [lineColors, workspaceMode, persistPreferences]);
 
   const changeTechnicalSettings = (next: IndicatorSettings) => {
     const added = oscillatorKinds.length === 0 ? null : activeOscillator;
-    const newlyVisible = (["rsi", "macd", "bbw"] as OscillatorKind[]).find((key) => next[key].added && next[key].visible && (!technicalSettings[key].added || !technicalSettings[key].visible));
+    const newlyVisible = (["rsi", "macd", "bbw", "adx"] as OscillatorKind[]).find((key) => next[key].added && next[key].visible && (!technicalSettings[key].added || !technicalSettings[key].visible));
     if (newlyVisible) setActiveOscillator(newlyVisible);
     else if (added) setActiveOscillator(added);
     setTechnicalSettings(next);
     manualTechnicalSettings.current = retainManualIndicatorChanges(manualTechnicalSettings.current, technicalSettings, next);
-    try { window.localStorage.setItem(INDICATOR_STORAGE_KEY, JSON.stringify(manualTechnicalSettings.current)); } catch { /* Optional browser preference. */ }
+    try { if (persistPreferences) window.localStorage.setItem(INDICATOR_STORAGE_KEY, JSON.stringify(manualTechnicalSettings.current)); } catch { /* Optional browser preference. */ }
   };
 
   useEffect(() => {
@@ -1483,7 +1485,7 @@ export function StockPriceChart({
           </svg>
         ) : null}
         </div>
-        {chartView ? (workspaceMode ? oscillatorKinds : shownOscillator ? [shownOscillator] : []).map(kind => <ChartIndicatorPane key={kind} kinds={workspaceMode ? [kind] : oscillatorKinds} kind={kind} readoutField={kind === "macd" && requestedIndicator?.focus === "macd_histogram" ? "histogram" : undefined} paneCount={workspaceMode ? oscillatorKinds.length : 1} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={date => { setHoverDate(null); setHoverY(null); setSelectedCandleDate(date); }} />) : null}
+        {chartView ? (workspaceMode ? oscillatorKinds : shownOscillator ? [shownOscillator] : []).map(kind => <ChartIndicatorPane key={kind} persistPreferences={persistPreferences} kinds={workspaceMode ? [kind] : oscillatorKinds} kind={kind} readoutField={kind === "macd" && requestedIndicator?.focus === "macd_histogram" ? "histogram" : undefined} paneCount={workspaceMode ? oscillatorKinds.length : 1} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={date => { setHoverDate(null); setHoverY(null); setSelectedCandleDate(date); }} />) : null}
       </div>
       {slopeDetail ? <RegressionSlopeDialog slope={slopeDetail.slope} steps={slopeDetail.steps} onClose={() => setSlopeDetail(null)} /> : null}
 

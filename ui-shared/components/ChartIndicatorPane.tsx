@@ -9,7 +9,8 @@ function readPaneRatio(): number | null {
     return typeof value === "number" && Number.isFinite(value) && value > 0 && value < 1 ? value : null;
   } catch { return null; }
 }
-export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings, cursorDate, onSelect, plotWidth, plotLeft, plotRight, paneCount = 1, readoutField }: {
+export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings, cursorDate, onSelect, plotWidth, plotLeft, plotRight, paneCount = 1, readoutField, persistPreferences = true }: {
+  persistPreferences?: boolean;
   readoutField?: "histogram";
   kinds: OscillatorKind[]; kind: OscillatorKind; onKindChange: (kind: OscillatorKind) => void;
   points: IndicatorPoint[]; settings: IndicatorSettings; cursorDate: string | null; onSelect: (date: string) => void;
@@ -21,6 +22,7 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const [svgHeight, setSvgHeight] = useState(122);
   const [stageHeight, setStageHeight] = useState(0);
   const [paneRatio, setPaneRatio] = useState(readPaneRatio);
+  const [dmiField, setDmiField] = useState<"adx" | "plusDi" | "minusDi">("adx");
   const resize = useRef<{ pointerId: number; startY: number; height: number; ratio: number | null } | null>(null);
   const defaultHeight = width <= 600 ? 120 : 144;
   const minHeight = paneCount > 1 ? 84 : 112;
@@ -32,12 +34,12 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
     const ratio = Math.min(maxHeight, Math.max(minHeight, value)) / stageHeight;
     setPaneRatio(ratio);
     if (resize.current) resize.current.ratio = ratio;
-    if (persist) {
+    if (persist && persistPreferences) {
       try { window.localStorage.setItem(PANE_SIZE_KEY, JSON.stringify(ratio)); } catch { /* Optional preference. */ }
     }
   }
   function finishResize() {
-    if (resize.current?.ratio != null) {
+    if (persistPreferences && resize.current?.ratio != null) {
       try { window.localStorage.setItem(PANE_SIZE_KEY, JSON.stringify(resize.current.ratio)); } catch { /* Optional preference. */ }
     }
     resize.current = null;
@@ -63,9 +65,9 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const x = (value: number) => value / plotWidth * width;
   const step = points.length > 1 ? points[1].x - points[0].x : plotWidth - plotLeft - plotRight;
   const config = settings[kind];
-  const fields = kind === "macd" ? ["macd", "signal", "histogram"] as const : [kind] as const;
+  const fields = kind === "macd" ? ["macd", "signal", "histogram"] as const : kind === "adx" ? ["adx", "plusDi", "minusDi"] as const : [kind] as const;
   const numbers = points.flatMap((point) => fields.map((key) => point.values?.[key]).filter((value): value is number => value != null && Number.isFinite(value)));
-  const min = kind === "rsi" ? 0 : Math.min(0, ...numbers), max = kind === "rsi" ? 100 : Math.max(...numbers, kind === "bbw" ? 1 : 0);
+  const min = kind === "rsi" || kind === "adx" ? 0 : Math.min(0, ...numbers), max = kind === "rsi" || kind === "adx" ? 100 : Math.max(...numbers, kind === "bbw" ? 1 : 0);
   const span = Math.max(max - min, 0.000001);
   const plotBottom = svgHeight - 8;
   const y = (value: number) => 15 + (max - value) / span * Math.max(1, plotBottom - 15);
@@ -73,11 +75,14 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   const focus = cursor ?? points[points.length - 1];
   const text = (value: number | null | undefined) => value == null ? "—" : indicatorValueLabel(value);
   const axisText = (value: number) => `${indicatorValueLabel(value)}${kind === "bbw" ? "%" : ""}`;
-  const focusValue = focus?.values?.[readoutField ?? kind];
-  const readoutName = readoutField === "histogram" ? "MACD 막대" : INDICATOR_NAMES[kind];
+  const focusValue = focus?.values?.[kind === "adx" ? dmiField : readoutField ?? kind];
+  const dmiNames = { adx: "ADX", plusDi: "+DI", minusDi: "-DI" };
+  const dmiColors = { adx: config.color, plusDi: "#16825f", minusDi: "#d54b45" };
+  const readoutName = kind === "adx" ? dmiNames[dmiField] : readoutField === "histogram" ? "MACD 막대" : INDICATOR_NAMES[kind];
+  const readoutColor = kind === "adx" ? dmiColors[dmiField] : config.color;
   const focusY = focusValue == null || !Number.isFinite(focusValue) ? null : y(focusValue);
   const axisX = x(plotWidth - plotRight);
-  const ticks = [...new Set(kind === "rsi" ? [100, 70, 50, 30, 0] : kind === "bbw" ? [max, max / 2, 0] : [max, 0, min])];
+  const ticks = [...new Set(kind === "rsi" ? [100, 70, 50, 30, 0] : kind === "adx" ? [100, 50, 25, 20, 0] : kind === "bbw" ? [max, max / 2, 0] : [max, 0, min])];
   const labelTicks: number[] = [];
   for (const value of ticks) {
     if ((focusY === null || Math.abs(y(value) - focusY) >= 16) && labelTicks.every((tick) => Math.abs(y(tick) - y(value)) >= 14)) labelTicks.push(value);
@@ -103,16 +108,17 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
       onLostPointerCapture={finishResize}
       onDoubleClick={(event) => {
         event.stopPropagation(); setPaneRatio(null);
-        try { window.localStorage.removeItem(PANE_SIZE_KEY); } catch { /* Optional preference. */ }
+        try { if (persistPreferences) window.localStorage.removeItem(PANE_SIZE_KEY); } catch { /* Optional preference. */ }
       }}
       onKeyDown={(event) => {
         const next = event.key === "ArrowUp" ? (paneHeight ?? defaultHeight) + 20 : event.key === "ArrowDown" ? (paneHeight ?? defaultHeight) - 20 : event.key === "Home" ? minHeight : event.key === "End" ? maxHeight : null;
         if (next !== null) { event.preventDefault(); event.stopPropagation(); changeHeight(next, true); }
       }} />
-    <div className="chart-indicator-pane-head" onPointerDown={(event) => event.stopPropagation()}>
-      {kinds.length === 1 ? <span>{readoutName}</span> : <select aria-label="보조 지표 선택" value={kind} onChange={(event) => onKindChange(event.target.value as OscillatorKind)}>
+    <div className="chart-indicator-pane-head" onPointerDown={(event) => event.stopPropagation()} onPointerMove={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}>
+      {kinds.length > 1 ? <select aria-label="보조 지표 선택" value={kind} onChange={(event) => onKindChange(event.target.value as OscillatorKind)}>
         {kinds.map((key) => <option key={key} value={key}>{INDICATOR_NAMES[key]}</option>)}
-      </select>}
+      </select> : kind !== "adx" ? <span>{readoutName}</span> : null}
+      {kind === "adx" ? <div className="chart-dmi-readout" role="group" aria-label="ADX 표시값">{(["adx", "plusDi", "minusDi"] as const).map(field => <button key={field} type="button" aria-pressed={dmiField === field} style={{ color: dmiColors[field] }} onClick={() => setDmiField(field)}>{dmiNames[field]}</button>)}</div> : null}
     </div>
     <svg ref={svgRef} className="chart-indicator-svg" viewBox={`0 0 ${width} ${svgHeight}`} preserveAspectRatio="none" role="img" tabIndex={0} aria-label={`${INDICATOR_NAMES[kind]} 보조 차트. 좌우 방향키로 날짜 선택`} onKeyDown={(event) => {
       const current = Math.max(0, points.findIndex((point) => point.date === focus?.date));
@@ -131,10 +137,11 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
       }) : null}
       <path className="chart-indicator-line" stroke={config.color} d={path(kind)} />
       {kind === "macd" ? <path className="chart-indicator-line is-signal" stroke="#c07716" d={path("signal")} /> : null}
+      {kind === "adx" ? <><path className="chart-indicator-line" stroke={dmiColors.plusDi} d={path("plusDi")} /><path className="chart-indicator-line" stroke={dmiColors.minusDi} d={path("minusDi")} /></> : null}
       {focusY !== null && focusValue != null ? <g className="chart-indicator-current" pointerEvents="none">
         <title>{`${focus.date} · ${readoutName} ${text(focusValue)}${kind === "bbw" ? "%" : ""}`}</title>
-        <line className="chart-indicator-current-guide" stroke={config.color} x1={x(plotLeft)} x2={axisX} y1={focusY} y2={focusY} />
-        <circle cx={x(focus.x)} cy={focusY} r="2.5" fill={config.color} />
+        <line className="chart-indicator-current-guide" stroke={readoutColor} x1={x(plotLeft)} x2={axisX} y1={focusY} y2={focusY} />
+        <circle cx={x(focus.x)} cy={focusY} r="2.5" fill={readoutColor} />
         <rect x={axisX + 3} y={focusY - 10} width={Math.max(1, width - axisX - 6)} height="20" rx="2" />
         <text x={axisX + (width - axisX) / 2} y={focusY + 4} textAnchor="middle">{axisText(focusValue)}</text>
       </g> : null}

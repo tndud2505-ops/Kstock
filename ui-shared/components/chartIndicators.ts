@@ -1,6 +1,6 @@
 import type { PublicStockCandle } from "../types/publicStocks";
 
-export type IndicatorKind = "volume" | "bb" | "rsi" | "macd" | "bbw";
+export type IndicatorKind = "volume" | "bb" | "rsi" | "macd" | "bbw" | "adx";
 export type OscillatorKind = Exclude<IndicatorKind, "bb" | "volume">;
 export const SEARCH_INDICATORS = { rsi14: "rsi", macd: "macd", macd_histogram: "macd", bbw20: "bbw" } as const;
 export type SearchIndicatorField = keyof typeof SEARCH_INDICATORS;
@@ -16,9 +16,9 @@ export function searchIndicatorField(token: string): SearchIndicatorField | unde
 }
 export type IndicatorConfig = { added: boolean; visible: boolean; period: number; deviation: number; fast: number; slow: number; signal: number; color: string };
 export type IndicatorSettings = Record<Exclude<IndicatorKind, "volume">, IndicatorConfig> & { volume: Pick<IndicatorConfig, "added" | "visible"> };
-export type IndicatorValues = { upper: number | null; middle: number | null; lower: number | null; bbw: number | null; rsi: number | null; macd: number | null; signal: number | null; histogram: number | null };
-export const INDICATOR_NAMES: Record<IndicatorKind, string> = { volume: "거래량", bb: "볼린저 밴드", rsi: "RSI", macd: "MACD", bbw: "밴드 폭(BBW)" };
-export const INDICATOR_KINDS: IndicatorKind[] = ["volume", "bb", "rsi", "macd", "bbw"];
+export type IndicatorValues = { upper: number | null; middle: number | null; lower: number | null; bbw: number | null; rsi: number | null; macd: number | null; signal: number | null; histogram: number | null; adx: number | null; plusDi: number | null; minusDi: number | null };
+export const INDICATOR_NAMES: Record<IndicatorKind, string> = { volume: "거래량", bb: "볼린저 밴드", rsi: "RSI", macd: "MACD", bbw: "밴드 폭(BBW)", adx: "ADX/DMI" };
+export const INDICATOR_KINDS: IndicatorKind[] = ["volume", "bb", "rsi", "macd", "bbw", "adx"];
 export const INDICATOR_STORAGE_KEY = "kstock.chart.indicators.v1";
 export const rsiHelp = (period = 14) => `RSI는 종가의 상승폭과 하락폭을 비교한 0~100 지표입니다. ${period}거래일 Wilder 평균을 사용하며 첫 값에는 ${period + 1}개 종가가 필요합니다. 30 미만은 과매도, 70 초과는 과매수 참고 구간이며 추세가 강하면 오래 머물 수 있습니다. 매수·매도 지시나 상승확률이 아닙니다. 검색은 RSI(14)로 고정되며 차트에서 기간을 바꿔도 검색 조건은 바뀌지 않습니다.`;
 export const RSI_HELP = rsiHelp();
@@ -28,7 +28,7 @@ export function rsiReading(value: number | null | undefined) {
 }
 export function defaultIndicatorSettings(): IndicatorSettings {
   const base = { added: false, visible: true, period: 20, deviation: 2, fast: 12, slow: 26, signal: 9 };
-  return { volume: { added: true, visible: true }, bb: { ...base, color: "#6476ba" }, rsi: { ...base, period: 14, color: "#7c4bd1" }, macd: { ...base, color: "#286fd9" }, bbw: { ...base, color: "#16825f" } };
+  return { volume: { added: true, visible: true }, bb: { ...base, color: "#6476ba" }, rsi: { ...base, period: 14, color: "#7c4bd1" }, macd: { ...base, color: "#286fd9" }, bbw: { ...base, color: "#16825f" }, adx: { ...base, period: 14, signal: 14, color: "#7756b5" } };
 }
 /** Search adds a temporary view; it must never become a saved preference. */
 export function withSearchIndicators(manual: IndicatorSettings, fields: SearchIndicatorField[] = []): IndicatorSettings {
@@ -82,6 +82,38 @@ function ema(period: number) {
     return average;
   };
 }
+/** Wilder average seeded by a full arithmetic mean; missing inputs restart it. */
+function wilder(period: number) {
+  let count = 0, total = 0, average: number | null = null;
+  return (value: number | null): number | null => {
+    if (value === null) { count = 0; total = 0; average = null; return null; }
+    if (average === null) { total += value; count++; if (count === period) average = total / period; }
+    else average = (average * (period - 1) + value) / period;
+    return average;
+  };
+}
+function directionalMovement(period: number, smoothing: number) {
+  const tr = wilder(period), plus = wilder(period), minus = wilder(period), adx = wilder(smoothing);
+  let previous: { high: number; low: number; close: number } | null = null;
+  return (bar: PublicStockCandle) => {
+    const { high, low, close } = bar;
+    const valid = typeof high === "number" && Number.isFinite(high) && typeof low === "number" && Number.isFinite(low)
+      && typeof close === "number" && Number.isFinite(close) && close > 0 && low >= 0 && low <= close && high >= close;
+    if (!valid || !previous) {
+      tr(null); plus(null); minus(null); adx(null);
+      previous = valid ? { high, low, close } : null;
+      return { adx: null, plusDi: null, minusDi: null };
+    }
+    const up = high - previous.high, down = previous.low - low;
+    const range = tr(Math.max(high - low, Math.abs(high - previous.close), Math.abs(low - previous.close)));
+    const positive = plus(up > down && up > 0 ? up : 0), negative = minus(down > up && down > 0 ? down : 0);
+    previous = { high, low, close };
+    const plusDi = range === null || positive === null ? null : range === 0 ? 0 : 100 * positive / range;
+    const minusDi = range === null || negative === null ? null : range === 0 ? 0 : 100 * negative / range;
+    const dx = plusDi === null || minusDi === null ? null : plusDi + minusDi === 0 ? 0 : 100 * Math.abs(plusDi - minusDi) / (plusDi + minusDi);
+    return { plusDi, minusDi, adx: adx(dx) };
+  };
+}
 function bollinger(closes: number[], config: IndicatorConfig) {
   if (closes.length < config.period) return null;
   const window = closes.slice(-config.period);
@@ -94,11 +126,12 @@ function bollinger(closes: number[], config: IndicatorConfig) {
 export function calculateChartIndicators(candles: PublicStockCandle[], settings: IndicatorSettings): Map<string, IndicatorValues> {
   const result = new Map<string, IndicatorValues>();
   const fast = ema(settings.macd.fast), slow = ema(settings.macd.slow), signal = ema(settings.macd.signal);
+  const dmi = directionalMovement(settings.adx.period, settings.adx.signal);
   let closes: number[] = [], previous: number | null = null;
   let gains = 0, losses = 0, changes = 0, avgGain: number | null = null, avgLoss: number | null = null;
   for (const candle of candles) {
     const close = typeof candle.close === "number" && Number.isFinite(candle.close) && candle.close > 0 ? candle.close : null;
-    const values: IndicatorValues = { upper: null, middle: null, lower: null, bbw: null, rsi: null, macd: null, signal: null, histogram: null };
+    const values: IndicatorValues = { upper: null, middle: null, lower: null, bbw: null, rsi: null, macd: null, signal: null, histogram: null, ...dmi(candle) };
     const fastValue = fast(close), slowValue = slow(close);
     values.macd = fastValue === null || slowValue === null ? null : fastValue - slowValue;
     values.signal = signal(values.macd);
