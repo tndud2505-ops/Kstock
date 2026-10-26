@@ -1329,9 +1329,7 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
             page.screenshot(path=str(evidence_dir / f"period-filter-{width}.png"))
         dialog.get_by_role("button", name="검색에 적용", exact=True).click()
         links = page.locator(f'a[data-period-pattern="{interval}"]:visible')
-        # A cold sealed-data load uses the harness's bounded page timeout.
-        # Playwright expect() otherwise uses its separate five-second default.
-        links.first.wait_for(state="visible")
+        expect(links.first).to_be_visible()
         href = links.first.get_attribute("href") or ""
         assert f"/stocks/{code}" in href and "period_source=" in href and "period_match=" in href
         if width > 900:
@@ -1344,7 +1342,7 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
             page.screenshot(path=str(evidence_dir / f"period-search-{width}.png"))
         search_url = page.url
         page.reload(wait_until="domcontentloaded")
-        links.first.wait_for(state="visible")
+        expect(links.first).to_be_visible()
         links.first.click()
         expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
         if width < 900:
@@ -1876,12 +1874,15 @@ def verify_site(
     profile: str = "ui-fast",
 ) -> dict[str, Any]:
     try:
-        from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
+        from playwright.sync_api import expect, sync_playwright, TimeoutError as PlaywrightTimeoutError
     except ImportError as exc:
         raise RuntimeError(
             r"Playwright is required: .\.venv\Scripts\python.exe -m pip install playwright"
         ) from exc
 
+    # Assertion waits have their own default; share the configured bounded
+    # loading budget with page operations, including cold sealed-data reads.
+    expect.set_options(timeout=timeout_ms)
     scan = _load_object(data_root / "scan-snapshot.json")
     manifest = _load_object(data_root / "manifest.json")
     rows = [row for row in scan.get("rows", []) if isinstance(row, dict)]
