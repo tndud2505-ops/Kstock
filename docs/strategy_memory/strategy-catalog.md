@@ -1,5 +1,17 @@
 # KIWOM Strategy Catalog
 
+## October26 execution review and short-term instance extension
+
+Today’s238200 long-term SELL9 is broker-reconciled FILLED at2,340 via ka10076;
+this supersedes the historical not-deployed wording below. Seven holdings remain
+underwater; one exit is not profitable-edge evidence. Recent short-term evidence
+includes the October23 stop-loss fill and late-window preclose input expiry.
+The implementation separates owner IDs from existing strategy families so future
+short-term instances can share the current coordinator without a fixed pair.
+No new strategy is configured/activated. Long-term remains a singleton. Supported
+filters, common-account competition, exact recovery, tests and deployment state:
+[October26 review](../strategy_reviews/2026-10-26-strategy-runtime-and-extensibility-review.md).
+
 ## October22 standard ATR setup calibration
 
 User explicitly authorized correction and deployment. Legacy pullback/breakout

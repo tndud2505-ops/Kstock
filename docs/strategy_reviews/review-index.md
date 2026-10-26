@@ -1,8 +1,14 @@
 # Strategy Review Index
 
-Updated at: 2026-10-18 KST
+Updated at: 2026-10-26 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
+
+October26 [strategy execution and future short-term instances](2026-10-26-strategy-runtime-and-extensibility-review.md)
+confirms recent short-term stop and long-term state-exit fills, documents the late
+preclose input gap, and adds configurable short-term consumers without activating
+new trials. Long-term remains single-instance; profitability is not established.
+The dated daily history records validation and the actual deployment status.
 
 October18 [long-term industry BUY6→0 review](2026-10-18-longterm-industry-buy-review.md)
 separates four missing-classification self-peers from two diluted game signals.

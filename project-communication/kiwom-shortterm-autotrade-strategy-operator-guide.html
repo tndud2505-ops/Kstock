@@ -428,6 +428,23 @@
           <div class="callout warn"><strong>런타임 값 우선</strong>최근 로컬 기록이나 AWS private 환경이 <code>seed_30m/current_safe</code> 등 다른 프로필을 선택할 수 있으므로 이 표를 현재 서버 상태로 단정하지 않는다.</div>
         </section>
 
+        <section id="strategy-instances" data-group="운영" data-tab="여러 전략 추가">
+          <div class="eyebrow">2026-10-26 · 단기 확장 구조</div>
+          <h2>전략을 추가해도 주문·계좌 관리는 한곳에서</h2>
+          <p>지금은 기존 두 전략을 유지한다. 새 시험 전략을 켜는 작업은 아니다.</p>
+          <table>
+            <thead><tr><th>분리하는 것</th><th>함께 지키는 것</th></tr></thead>
+            <tbody>
+              <tr><td>전략 이름·진입 조건·주문 기록</td><td>계좌 현금·위험한도·일일/회차 매수 한도</td></tr>
+              <tr><td>전략별 보유 종목과 매도 관리</td><td>한 종목은 청산·정산 전까지 한 전략이 소유</td></tr>
+              <tr><td>점수·손익비·패턴/셋업 필터</td><td>시세와 차트 신호 계산은 재사용</td></tr>
+            </tbody>
+          </table>
+          <p>매수를 꺼도 보유분의 매도 관리는 계속한다. 보유 중인 전략을 지우거나 다른 종류로 바꿀 수 없다.</p>
+          <p class="note">공용 계좌에서 전략끼리 경쟁한다. 독립 모의계좌의 수익률 비교가 아니며, 새 계산법·매도 규칙은 별도 구현이 필요하다. 장기 다중 실행은 아직 지원하지 않는다.</p>
+          <p class="doc-status">구현·검증 범위와 실제 배포 상태: <a href="../docs/strategy_reviews/2026-10-26-strategy-runtime-and-extensibility-review.md">10월26일 리뷰</a></p>
+        </section>
+
         <section data-group="개요" data-tab="큰 흐름">
           <div class="eyebrow">Operating Flow</div>
           <h2>후보가 바로 주문이 되는 게 아니다. 주문 직전까지 여러 번 막힌다</h2>

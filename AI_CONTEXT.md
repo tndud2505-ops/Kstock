@@ -1,5 +1,15 @@
 # KIWOM AI Context
 
+## October26 — strategy review and extensibility in progress
+
+User clarified: prepare for future additional short-term strategies; do not add
+or activate trials now. Current two IDs/flags stay intact. Registry-driven
+consumers separate owner identity and family, sharing account limits and one
+chart producer. Long-term remains singleton. See today’s strategy review/history
+for local validation, supported filters, recovery and actual deployment status.
+Passive production evidence confirms today’s long-term238200 SELL9 FILLED;
+remaining holdings are underwater, so this is execution proof, not edge proof.
+
 ## October26 — timeframe search navigation released
 
 Current public product is3b6a32cf85, Pagesf0f06672, with unchanged data195b1aa3.

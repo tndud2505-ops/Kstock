@@ -143,6 +143,9 @@ and intent/implementation/deployment evidence distinction are defined once in
 - `domains/recommendation/`: ranking, trade plan, preclose entry logic.
 - `domains/analysis_gateway/`: autotrade-facing candidate view models.
 - `domains/execution/`: order execution and intraday execution decisions.
+- `domains/execution/strategy_registry.py`: configured short-term instance identity,
+  supported entry filters and fixed implementation families; shared account ownership
+  remains in `strategy_instance_ledger.py`.
 - `domains/risk/`: exposure/risk decisions.
 - `domains/events/`: news/disclosure/event summaries.
 - `domains/market_data/`: read-only market-data provider boundary. Kiwoom REST
