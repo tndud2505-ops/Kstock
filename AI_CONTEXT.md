@@ -1,33 +1,62 @@
 # KIWOM AI Context
 
-## October26 — strategy review and extensibility in progress
+## October27 — ADX reading refinement and direct-reference workflow
+
+ADX/DMI and split charts are live through b0c938c. The user then approved
+simultaneous ADX/+DI/−DI readings, precise DI/ADX period names and collapsed
+calculation help; desktop/mobile site checks passed. See the October26 history
+for its release receipt.
+
+For new chart interactions, apply the evolution skill's actual TradingView use
+and restoration procedure, review relevant official video when available, and
+carry actions/results/captures plus viewed URL/time range into the existing
+feature-agent explain brief. Video/menu presence is not an applied-feature test.
+Reuse recent valid evidence for small refinements; preserve research-only scope.
+
+## October26 — strategy instances deployed and trading review completed
 
 User clarified: prepare for future additional short-term strategies; do not add
 or activate trials now. Current two IDs/flags stay intact. Registry-driven
 consumers separate owner identity and family, sharing account limits and one
 chart producer. Long-term remains singleton. See today’s strategy review/history
-for local validation, supported filters, recovery and actual deployment status.
-Passive production evidence confirms today’s long-term238200 SELL9 FILLED;
-remaining holdings are underwater, so this is execution proof, not edge proof.
-The8030 full handoff failed at the sealed public browser check and rolled back
-at19:12: prior private907/publisher11b8 are healthy, exact account receipts match,
-10positions/834orders/85LT ledger entries are preserved, BUY fences retained.
-The failing period-pattern assertion saw loading, not an empty result; fix7415e509
-uses the existing bounded page timeout. Same sealed-dist PC/mobile period flows
-passed with source/pattern and daily-score preservation, no page errors.
-No duplicate execution of the consumed prepared receipt. Use the existing owned
-full-brake recovery with newly sealed inputs only after targeted verification.
-User requires automatic data refresh and30-minute checks; do not collect again.
-The second3dbe18b attempt also rolled back at20:18 after a different implicit5s
-browser assertion hit loading. All prior images/holdings/orders/ledger remain
-preserved and chart live producer is ready on907; BUY fences remain engaged.
-The common expect timeout now uses the existing page budget. Full retained-dist
-browser QA3161 passed: all full-profile checks, prior failing desktop/mobile
-paths, no runtime writes or gate warnings. New sealed recovery is pending.
+for supported filters, recovery and evidence. Actual full deploymentb0c938c
+completed native98933 exit0/source_handoff=ok. Public440a6977 has October26 data
+f07219fa/assets4b8af881, including approved ADX/DMI and split charts;
+primary www/apex markers match. All four services are
+exact b0/healthy; existing2registry rows,10positions with full qty/owners,
+834orders/85LTledger are preserved, pending0 and all deployment fences released.
+Chart live producer is ready/current source/current session. Previous8030/3dbe
+failed on implicit5s browser waits and rolled back; the common expect/page
+budget fix passed retained and actual full sealed browser checks. Consumed
+receipts remain historical and must not be rerun.
+Independent postdeploy verification caught old expected/active/consumer profile
+state left by rollback. One existing premarket/weights apply using the validated
+b0 seal, followed by its normal cycle boundary, made all three match c89d18e9
+with policy ready/consumers_current=true and no orders. Normal active LT close
+refresh46027 completed21:48:26: planltp_689035f5b10d96ae87fb3734/current b0 and
+October26/c89d profile, allocation ready, SELL159of052300/SELL99of093380/HOLD5.
+These are next-session intentions, not fills. Primary21:49 verified unchanged
+holdings/orders/ledger, flags and profile parity. No test order or new strategy.
+User requires automatic data refresh; do not start extra collection. Temporary
+30-minute automationkstock was deleted after completion; other schedules stay.
+
+Substantive October26 forensics: LT238200 entry2,615→exit2,340 on9shares gives
+gross−2,475 before fees/tax; the governing October23 non-rebalance plan correctly
+required SELL9. Other7 were watch-only. ST14:33full scan had72setups→20score→4RR,
+none immediately ready. Fresh14:42preclose had47/47quotes and5pullbacks, all below
+score55/RR1.5; account drawdown−428,117 versus−300,000 and cycle BUY cap0 also
+blocked, with0attempts. Freshness expiry was later, not the cause of that zero.
+Upstream drawdown includes LT; final execution excludes explicit LT. Preserve
+policy while recording the scope ambiguity. 143240 stop15,322 versus daily
+low/close15,200 with8shares unliquidated is an unresolved protective-SELL concern:
+the eligible live-quote crossing time is not retained. Do not call all trading
+normal, but do not infer a skipped cycle from600-second log samples. Source data,
+entry/exit comparison and missing evidence are in today’s detailed review.
 
 ## October26 — timeframe search navigation released
 
-Current public product is3b6a32cf85, Pagesf0f06672, with unchanged data195b1aa3.
+At this earlier release, public product was3b6a32cf85, Pagesf0f06672, data195b1aa3;
+the completed b0 full release above supersedes that deployment identity.
 Chart and filter use one compact timeframe selector; weekly/monthly patterns use
 diagrams. Pattern results group by the searched timeframe, using tabs only for
 multiple groups. Activating a pattern restores its own timeframe; numeric daily
@@ -44,8 +73,9 @@ Pagesbba9ffde, preserving production data195b1aa3. Existing full sealed harness
 and primary www/apex checks,8measurement cases and PC/mobile patch notes passed.
 Installed public publisher27869ce/main retains the feature on future scheduled
 releases; private processes/config remain unchanged. See October26 daily history.
-Only this feature is complete; purpose-selected indicators and split charts await
-the next user selection. Do not re-recommend measurement as missing.
+At that earlier point only measurement was complete. ADX/DMI and split charts
+have since shipped in the b0 full release above. Do not re-recommend released
+features as missing; the other owner's later ADX refinements remain separate.
 
 ## October25 — research memory and separate Git commits
 

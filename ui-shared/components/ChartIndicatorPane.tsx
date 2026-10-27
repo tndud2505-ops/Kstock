@@ -1,5 +1,5 @@
 import { INDICATOR_NAMES, indicatorPath, indicatorValueLabel, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 export type IndicatorPoint = { date: string; x: number; values: IndicatorValues | undefined };
 const PANE_SIZE_KEY = "kstock.chart.indicator-pane-ratio.v1";
@@ -17,6 +17,7 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
   plotWidth: number; plotLeft: number; plotRight: number; paneCount?: number;
 }) {
   const paneRef = useRef<HTMLDivElement>(null);
+  const readoutId = useId();
   const svgRef = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(plotWidth);
   const [svgHeight, setSvgHeight] = useState(122);
@@ -118,7 +119,15 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
       {kinds.length > 1 ? <select aria-label="보조 지표 선택" value={kind} onChange={(event) => onKindChange(event.target.value as OscillatorKind)}>
         {kinds.map((key) => <option key={key} value={key}>{INDICATOR_NAMES[key]}</option>)}
       </select> : kind !== "adx" ? <span>{readoutName}</span> : null}
-      {kind === "adx" ? <div className="chart-dmi-readout" role="group" aria-label="ADX 표시값">{(["adx", "plusDi", "minusDi"] as const).map(field => <button key={field} type="button" aria-pressed={dmiField === field} style={{ color: dmiColors[field] }} onClick={() => setDmiField(field)}>{dmiNames[field]}</button>)}</div> : null}
+      {kind === "adx" ? <div className="chart-dmi-readout" role="group" aria-label="ADX 표시값" aria-description={focus?.date} title={focus?.date}>
+        {(["adx", "plusDi", "minusDi"] as const).map(field => {
+          const value = focus?.values?.[field];
+          const reading = value == null || !Number.isFinite(value) ? "—" : value !== 0 && Math.abs(value) < .1 ? indicatorValueLabel(value) : value.toFixed(1);
+          return <button key={field} type="button" aria-label={`${dmiNames[field]} 오른쪽 축에 표시`} aria-describedby={`${readoutId}-${field}`} aria-pressed={dmiField === field} style={{ color: dmiColors[field] }} onClick={() => setDmiField(field)}>
+            {dmiNames[field]} <output id={`${readoutId}-${field}`} aria-label={`${dmiNames[field]} 값`} aria-live="off">{reading}</output>
+          </button>;
+        })}
+      </div> : null}
     </div>
     <svg ref={svgRef} className="chart-indicator-svg" viewBox={`0 0 ${width} ${svgHeight}`} preserveAspectRatio="none" role="img" tabIndex={0} aria-label={`${INDICATOR_NAMES[kind]} 보조 차트. 좌우 방향키로 날짜 선택`} onKeyDown={(event) => {
       const current = Math.max(0, points.findIndex((point) => point.date === focus?.date));

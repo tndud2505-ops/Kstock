@@ -77,6 +77,9 @@
   .chart-indicator-pane-head { gap: 0.3rem; font-size: 0.64rem; }
   .chart-band-reading { font-size: 0.59rem; }
 }
-.chart-dmi-readout { display: flex; align-items: center; gap: 8px; }
-.chart-dmi-readout button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 3px 6px; font: inherit; cursor: pointer; }
+.chart-dmi-readout { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 12px; }
+.chart-dmi-readout button { min-height: 28px; background: none; border: 0; border-bottom: 2px solid transparent; padding: 3px 2px; font: inherit; cursor: pointer; }
+.chart-dmi-readout output { font-variant-numeric: tabular-nums; font-weight: 650; }
 .chart-dmi-readout button[aria-pressed=true] { border-bottom-color: currentColor; font-weight: 700; }
+.chart-indicator-calculation { margin: 0 0 0.7rem; }
+.chart-indicator-calculation summary { width: fit-content; cursor: pointer; color: #425773; }
