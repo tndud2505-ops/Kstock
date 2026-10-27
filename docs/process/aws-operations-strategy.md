@@ -243,6 +243,25 @@ it never silently rebinds the prior weights to a new source. Choosing the same
 numbers after a successful current-context AI review remains a valid decision.
 Regression owner: `tests/test_candidate_score_deployment_profile.py`.
 
+October 27 user-approved rule: a fresh GPT review is required when scoring
+changes, not for every source release. A sealed profile is bound to its
+scoring calculation identity (`calculation_id`, the hash of
+`shared.analysis.chart_factors.SOURCE_PATHS`), the premarket config fingerprint
+and the score model version; its `source_commit` is provenance. Validation
+accepts another revision only when that revision's scoring files hash to the
+identity recorded in the reviewed completed-session context. For a release
+that leaves all three unchanged, `--reuse-installed-profile` carries the
+installed seal without GPT review or the completed-session wait; it refuses any
+scoring/config/model change, which must use the normal preparation. It does not
+skip upload, exact-target, BUY fence, pending-reconciliation or activation gates.
+The chart-pattern TS files under `public-web/src/features/chartPatterns/` are
+scoring files, so editing them is a scoring change.
+
+Publication (`scripts/public_release_source.py::verify_remote_main`) now accepts
+a commit contained in the actual remote main, not only its exact head. The
+image Git directory is read-only, so the probe fetches main into a temporary
+repository that borrows its objects; any probe failure still blocks publication.
+
 For an explicitly weight-preserving source release, the same local handoff accepts
 `--retain-candidate-weights`. It still requires successful current-context GPT review; a valid
 proposal is recorded separately, while the current validated numeric selection and

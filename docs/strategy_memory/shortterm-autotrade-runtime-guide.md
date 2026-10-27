@@ -21,8 +21,11 @@ and cannot enter BUY ranking. Pattern names/search combinations add no score.
 The legacy compound `pattern_score` remains for setup compatibility, not the new
 weighted total. Legacy `rs`/`pattern` weights are readable but cannot become a new seal.
 
-Every Git source release requires successful local GPT selection using only latest completed
+A source release that changes scoring (calculation identity, premarket config or
+score model version) requires successful local GPT selection using only latest completed
 session market strength, industry breadth, candidate distribution and data health.
+Since October27 a release with unchanged scoring may reuse the installed seal
+(`--reuse-installed-profile`); see `docs/process/aws-operations-strategy.md`.
 Weights are multiples of5, sum100 and stay in the table's bounds. The seal records
 source commit, score model `candidate-four-factor-v2`, decision data fingerprint,
 reference date, weights and reasons. Account cash/holdings are not sent to GPT.
