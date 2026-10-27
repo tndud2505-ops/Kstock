@@ -157,6 +157,29 @@ def test_deployment_profile_rejects_source_commit_mismatch() -> None:
         )
 
 
+def test_reviewed_profile_follows_unchanged_scoring_across_source_commits(monkeypatch) -> None:
+    from copy import deepcopy
+    from domains.strategy_parameters.deployment_profile import _validate_deployment_score_profile
+    from scripts import generate_candidate_score_deployment_profile as generator
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context:
+                        {**_proposal(), "generator_model": "gpt-test"})
+    reviewed = generator.generate_deployment_profile(_decision_scan(), source_commit=SOURCE_COMMIT, now=GENERATED_AT)
+    # A later revision with the same scoring files keeps the reviewed weights.
+    accepted = validate_deployment_score_profile(reviewed, expected_source_commit="b" * 40,
+                                                 require_decision_context=True)
+    assert accepted["source_commit"] == SOURCE_COMMIT
+    # A revision whose scoring files differ must not inherit them.
+    with pytest.raises(ValueError, match="source commit mismatch"):
+        _validate_deployment_score_profile(reviewed, expected_source_commit="b" * 40,
+                                           expected_calculation_id="c" * 64)
+    stale = deepcopy(reviewed)
+    stale["decision_context"]["data_status"]["calculation_id"] = "d" * 64
+    stale["decision_data_fingerprint"] = generator._fingerprint(stale["decision_context"])
+    stale["profile_fingerprint"] = generator._fingerprint({k: v for k, v in stale.items() if k != "profile_fingerprint"})
+    with pytest.raises(ValueError, match="source commit mismatch"):
+        validate_deployment_score_profile(stale, expected_source_commit="b" * 40)
+
+
 def test_current_seal_unifies_longterm_board_after_stale_active_profile(tmp_path, monkeypatch) -> None:
     from domains.strategy_parameters.runtime_profile import load_runtime_profile
 

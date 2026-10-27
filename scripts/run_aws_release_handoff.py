@@ -464,14 +464,7 @@ def deployment_input_reader_command(container: str, image: str, source: str) -> 
             image, "-c", source, "/app"]
 
 
-def prepare_local_deployment_profile(
-    *, project_root: Path, workspace: Path, target_commit: str,
-    ssh_host: str, ssh_key: Path, remote_project_root: str,
-    retain_candidate_weights: bool = False,
-) -> dict[str, Any]:
-    from scripts.generate_candidate_score_deployment_profile import generate_deployment_profile, rebuild_decision_snapshot
-    from domains.strategy_parameters.deployment_profile import write_sealed_deployment_score_profile
-
+def _require_exact_clean_target(project_root: Path, target_commit: str) -> None:
     head = _run(["git", "rev-parse", "HEAD"], cwd=project_root, timeout=30).stdout.strip()
     if head != target_commit:
         raise RuntimeError("local GPT generation requires the exact checked-out target commit")
@@ -482,6 +475,98 @@ def prepare_local_deployment_profile(
     if _run(["git", "ls-files", "--others", "--exclude-standard", "--", *source_paths],
             cwd=project_root, timeout=30).stdout.strip():
         raise RuntimeError("source deployment cannot use untracked implementation files")
+
+
+def _calculation_identity_at(project_root: Path, commit: str) -> str:
+    """Hash the target revision's scoring files exactly as scoring_identity()."""
+    from shared.analysis.chart_factors import SOURCE_PATHS
+    digest = hashlib.sha256()
+    for name in SOURCE_PATHS:
+        result = subprocess.run(["git", "show", f"{commit}:{name}"], cwd=project_root,
+                                capture_output=True, timeout=30, check=False)
+        if result.returncode:
+            raise RuntimeError("target calculation source is unavailable")
+        digest.update(name.encode())
+        digest.update(result.stdout.replace(b"\r\n", b"\n"))
+    return digest.hexdigest()
+
+
+def _public_api_reader(ssh_host: str, ssh_key: Path) -> tuple[str, str]:
+    # The public reader shares the market cache but has no broker credentials.
+    containers = _remote(["sudo", "-n", "docker", "ps", "--filter", "label=com.docker.compose.project=kstock",
+                          "--filter", "label=com.docker.compose.service=public-api", "--format", "{{.ID}}"],
+                         ssh_host=ssh_host, ssh_key=ssh_key, timeout=30).stdout.split()
+    if len(containers) != 1 or not re.fullmatch(r"[0-9a-f]{12,64}", containers[0]):
+        raise RuntimeError("deployment inputs require one running public-api service")
+    image = _remote(["sudo", "-n", "docker", "inspect", "--format", "{{.Image}}", containers[0]],
+                    ssh_host=ssh_host, ssh_key=ssh_key, timeout=30).stdout.strip()
+    return containers[0], image
+
+
+def _publish_deployment_profile(sealed: dict[str, Any], *, workspace: Path, ssh_host: str,
+                                ssh_key: Path, remote_project_root: str) -> str:
+    from domains.strategy_parameters.deployment_profile import write_sealed_deployment_score_profile
+    local_path = workspace / "candidate-score-profile.json"
+    write_sealed_deployment_score_profile(sealed, local_path)
+    inbox = f"{remote_project_root}/tmp/candidate-score-profiles/{sealed['profile_fingerprint']}"
+    _remote(["python3", "-c", _REMOTE_MKDIR_SCRIPT, f"{remote_project_root}/tmp", inbox],
+            ssh_host=ssh_host, ssh_key=ssh_key, timeout=30)
+    destination = f"{inbox}/profile.json"
+    _publish_one_remote_file(local_path=local_path,
+        remote_partial=f"{destination}.partial-{uuid.uuid4().hex[:8]}", remote_final=destination,
+        expected_sha256=_sha256_file(local_path), ssh_host=ssh_host, ssh_key=ssh_key)
+    return destination
+
+
+_READ_INSTALLED_PROFILE = """import json,sys
+from pathlib import Path
+path=Path(sys.argv[1])/'cache/candidate_score_deployment_profile.json'
+if not path.is_file() or path.stat().st_size>1048576: raise SystemExit('missing or oversized installed profile')
+print(json.dumps(json.loads(path.read_text(encoding='utf-8'))))
+"""
+
+
+def prepare_reused_deployment_profile(
+    *, project_root: Path, workspace: Path, target_commit: str,
+    ssh_host: str, ssh_key: Path, remote_project_root: str,
+) -> dict[str, Any]:
+    """Carry the installed sealed profile to a release with unchanged scoring.
+
+    No GPT review and no completed-session snapshot are needed: the weights
+    were already reviewed for this exact scoring calculation. A release that
+    changes any scoring file, config or model version is refused here and must
+    use the normal preparation.
+    """
+    from domains.strategy_parameters.deployment_profile import _validate_deployment_score_profile
+    _require_exact_clean_target(project_root, target_commit)
+    container, image = _public_api_reader(ssh_host, ssh_key)
+    result = _remote(deployment_input_reader_command(container, image, _READ_INSTALLED_PROFILE),
+                     ssh_host=ssh_host, ssh_key=ssh_key, timeout=120)
+    installed = json.loads(result.stdout)
+    calculation_id = _calculation_identity_at(project_root, target_commit)
+    try:
+        sealed = _validate_deployment_score_profile(
+            installed, expected_source_commit=target_commit, require_decision_context=True,
+            expected_calculation_id=calculation_id)
+    except ValueError as exc:
+        raise RuntimeError("installed profile cannot be reused for this target; prepare normally") from exc
+    destination = _publish_deployment_profile(sealed, workspace=workspace, ssh_host=ssh_host,
+                                              ssh_key=ssh_key, remote_project_root=remote_project_root)
+    return {"remote_path": destination, "profile_fingerprint": sealed["profile_fingerprint"],
+            "reference_trading_date": sealed["reference_trading_date"],
+            "reused_installed_profile": True, "reviewed_source_commit": sealed["source_commit"],
+            "calculation_id": calculation_id,
+            "weights": sealed["weights"], "selection_status": sealed.get("selection_status")}
+
+
+def prepare_local_deployment_profile(
+    *, project_root: Path, workspace: Path, target_commit: str,
+    ssh_host: str, ssh_key: Path, remote_project_root: str,
+    retain_candidate_weights: bool = False,
+) -> dict[str, Any]:
+    from scripts.generate_candidate_score_deployment_profile import generate_deployment_profile, rebuild_decision_snapshot
+
+    _require_exact_clean_target(project_root, target_commit)
     read_inputs = """import json,sys,math,re
 from pathlib import Path
 import pandas as pd
@@ -514,16 +599,9 @@ try: previous_data=json.loads(previous.read_text(encoding='utf-8')) if previous.
 except (ValueError,OSError): previous_data=None
 print(json.dumps({'snapshot_text':snapshot_text, 'daily_bars':bars, 'previous_profile':previous_data},allow_nan=False))
 """
-    # The public reader shares the market cache but has no broker credentials.
     # Resolve its running Compose identity before deserializing trusted daily caches.
-    containers = _remote(["sudo", "-n", "docker", "ps", "--filter", "label=com.docker.compose.project=kstock",
-                          "--filter", "label=com.docker.compose.service=public-api", "--format", "{{.ID}}"],
-                         ssh_host=ssh_host, ssh_key=ssh_key, timeout=30).stdout.split()
-    if len(containers) != 1 or not re.fullmatch(r"[0-9a-f]{12,64}", containers[0]):
-        raise RuntimeError("deployment inputs require one running public-api service")
-    image = _remote(["sudo", "-n", "docker", "inspect", "--format", "{{.Image}}", containers[0]],
-                    ssh_host=ssh_host, ssh_key=ssh_key, timeout=30).stdout.strip()
-    result = _remote(deployment_input_reader_command(containers[0], image, read_inputs),
+    container, image = _public_api_reader(ssh_host, ssh_key)
+    result = _remote(deployment_input_reader_command(container, image, read_inputs),
                      ssh_host=ssh_host, ssh_key=ssh_key, timeout=180)
     inputs = json.loads(result.stdout)
     decision_bytes = rebuild_decision_snapshot(inputs["snapshot_text"].encode("utf-8"), inputs["daily_bars"])
@@ -531,15 +609,8 @@ print(json.dumps({'snapshot_text':snapshot_text, 'daily_bars':bars, 'previous_pr
     sealed = generate_deployment_profile(decision_bytes,
         source_commit=target_commit, previous=inputs.get("previous_profile"),
         retain_previous_weights=retain_candidate_weights)
-    local_path = workspace / "candidate-score-profile.json"
-    write_sealed_deployment_score_profile(sealed, local_path)
-    inbox = f"{remote_project_root}/tmp/candidate-score-profiles/{sealed['profile_fingerprint']}"
-    _remote(["python3", "-c", _REMOTE_MKDIR_SCRIPT, f"{remote_project_root}/tmp", inbox],
-            ssh_host=ssh_host, ssh_key=ssh_key, timeout=30)
-    destination = f"{inbox}/profile.json"
-    _publish_one_remote_file(local_path=local_path,
-        remote_partial=f"{destination}.partial-{uuid.uuid4().hex[:8]}", remote_final=destination,
-        expected_sha256=_sha256_file(local_path), ssh_host=ssh_host, ssh_key=ssh_key)
+    destination = _publish_deployment_profile(sealed, workspace=workspace, ssh_host=ssh_host,
+                                              ssh_key=ssh_key, remote_project_root=remote_project_root)
     return {"remote_path": destination, "profile_fingerprint": sealed["profile_fingerprint"],
             "reference_trading_date": sealed["reference_trading_date"],
             "preparation_session": (sealed["deployment_review"]["reference_trading_date"]
@@ -688,6 +759,7 @@ def run_release_handoff(
     mode: str,
     extra_options: Sequence[str],
     retain_candidate_weights: bool = False,
+    reuse_installed_profile: bool = False,
     prepared_dir: Path | None = None,
 ) -> dict[str, Any]:
     root = Path(project_root).resolve()
@@ -699,6 +771,8 @@ def run_release_handoff(
     )
     if mode not in {"full", "stage-only"}:
         raise ValueError("release handoff mode is invalid")
+    if retain_candidate_weights and reuse_installed_profile:
+        raise ValueError("reuse-installed-profile and retain-candidate-weights are exclusive")
     if not key.is_file():
         raise ValueError("SSH key is missing")
     target_commit = _resolve_target_commit(root, target_ref)
@@ -717,11 +791,17 @@ def run_release_handoff(
             ssh_key=key,
             remote_project_root=remote_project_root,
         )
-        deployment_profile = prepare_local_deployment_profile(
-            project_root=root, workspace=workspace, target_commit=target_commit,
-            ssh_host=ssh_host, ssh_key=key, remote_project_root=remote_project_root,
-            retain_candidate_weights=retain_candidate_weights,
-        )
+        if reuse_installed_profile:
+            deployment_profile = prepare_reused_deployment_profile(
+                project_root=root, workspace=workspace, target_commit=target_commit,
+                ssh_host=ssh_host, ssh_key=key, remote_project_root=remote_project_root,
+            )
+        else:
+            deployment_profile = prepare_local_deployment_profile(
+                project_root=root, workspace=workspace, target_commit=target_commit,
+                ssh_host=ssh_host, ssh_key=key, remote_project_root=remote_project_root,
+                retain_candidate_weights=retain_candidate_weights,
+            )
         bundle = prepare_git_bundle(
             project_root=root,
             target_ref=target_ref,
@@ -805,7 +885,10 @@ def validate_prepared_handoff(receipt: Path, expected_sha256: str) -> dict[str, 
         if path.resolve().parent != receipt.parent or _sha256_file(path) != digest:
             raise ValueError("prepared artifact sha256 mismatch")
     profile = prepared["deployment_profile"]
-    if str(profile.get("preparation_session", profile["reference_trading_date"])).replace("-", "") != latest_completed_session_date(datetime.now(KST)):
+    # A reused profile is bound to its scoring calculation, not to a session.
+    if profile.get("reused_installed_profile") is not True and str(
+            profile.get("preparation_session", profile["reference_trading_date"])
+    ).replace("-", "") != latest_completed_session_date(datetime.now(KST)):
         raise ValueError("prepared market session expired; prepare again before deployment")
     _validate_connection_values(ssh_host=prepared["ssh_host"],
         remote_project_root=prepared["remote_project_root"], target_ref=prepared["target_ref"])
@@ -869,6 +952,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--prepared-sha256", help="expected SHA-256 of the prepared receipt")
     parser.add_argument("--retain-candidate-weights", action="store_true",
                         help="attempt local GPT review but retain the validated current numeric weights for an explicitly weight-preserving release")
+    parser.add_argument("--reuse-installed-profile", action="store_true",
+                        help="reuse the installed sealed profile without GPT review when the target's scoring files, config and model version are unchanged")
     parser.add_argument(
         "--preflight-only",
         action="store_true",
@@ -917,6 +1002,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 mode=args.mode,
                 extra_options=args.handoff_options,
                 retain_candidate_weights=args.retain_candidate_weights,
+                reuse_installed_profile=args.reuse_installed_profile,
                 prepared_dir=args.prepared_dir,
             )
     except Exception as exc:

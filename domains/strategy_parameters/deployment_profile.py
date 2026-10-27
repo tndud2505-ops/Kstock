@@ -139,7 +139,21 @@ def _validate_deployment_score_profile(
     if not re.fullmatch(r"[0-9a-f]{40}", source_commit):
         raise ValueError("deployment score profile source commit is invalid")
     if expected_source_commit and source_commit != expected_source_commit:
-        raise ValueError("deployment score profile source commit mismatch")
+        # The sealed weights were reviewed for a scoring calculation, not for a
+        # whole repository revision. Another revision may use them only when
+        # its scoring files hash to the identity recorded in the reviewed
+        # completed-session context. The source commit remains provenance.
+        reviewed_context = payload.get("decision_context")
+        reviewed_identity = (
+            (reviewed_context.get("data_status") or {}).get("calculation_id")
+            if isinstance(reviewed_context, dict) else None
+        )
+        current_identity = expected_calculation_id
+        if current_identity is None:
+            from shared.analysis.chart_factors import scoring_identity
+            current_identity = scoring_identity()
+        if not reviewed_identity or reviewed_identity != current_identity:
+            raise ValueError("deployment score profile source commit mismatch")
     date.fromisoformat(str(payload.get("reference_trading_date") or ""))
     for key in ("decision_data_fingerprint", "proposal_fingerprint"):
         if not re.fullmatch(r"[0-9a-f]{64}", str(payload.get(key) or "")):

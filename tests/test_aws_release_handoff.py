@@ -13,6 +13,71 @@ import pytest
 from scripts import run_aws_release_handoff as handoff
 
 
+def test_reused_installed_profile_skips_session_expiry_and_refuses_changed_scoring(monkeypatch, tmp_path):
+    from scripts import generate_candidate_score_deployment_profile as generator
+    from shared.analysis.chart_factors import scoring_identity
+    from tests.test_candidate_score_deployment_profile import _decision_scan, _proposal, GENERATED_AT
+    monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context:
+                        {**_proposal(), "generator_model": "gpt-test"})
+    installed = generator.generate_deployment_profile(_decision_scan(), source_commit="a" * 40, now=GENERATED_AT)
+    target = "b" * 40
+    published = []
+    monkeypatch.setattr(handoff, "_require_exact_clean_target", lambda root, commit: None)
+    monkeypatch.setattr(handoff, "_public_api_reader", lambda host, key: ("a" * 12, "sha256:" + "b" * 64))
+    monkeypatch.setattr(handoff, "_remote", lambda *a, **kw: subprocess.CompletedProcess([], 0, json.dumps(installed), ""))
+    monkeypatch.setattr(handoff, "_publish_deployment_profile",
+                        lambda sealed, **kw: published.append(sealed) or "/tmp/inbox/profile.json")
+    monkeypatch.setattr(handoff, "_calculation_identity_at", lambda root, commit: scoring_identity())
+    record = handoff.prepare_reused_deployment_profile(
+        project_root=tmp_path, workspace=tmp_path, target_commit=target,
+        ssh_host="ubuntu@example.invalid", ssh_key=tmp_path / "k", remote_project_root="/home/ubuntu/Kstock")
+    assert record["reused_installed_profile"] is True
+    assert record["profile_fingerprint"] == installed["profile_fingerprint"]
+    assert record["reviewed_source_commit"] == "a" * 40
+    assert published == [installed]
+    monkeypatch.setattr(handoff, "_calculation_identity_at", lambda root, commit: "c" * 64)
+    with pytest.raises(RuntimeError, match="prepare normally"):
+        handoff.prepare_reused_deployment_profile(
+            project_root=tmp_path, workspace=tmp_path, target_commit=target,
+            ssh_host="ubuntu@example.invalid", ssh_key=tmp_path / "k", remote_project_root="/home/ubuntu/Kstock")
+
+    # The reused record has an old reference date and no preparation session,
+    # yet the prepared receipt still executes once with unchanged identity.
+    key = tmp_path / "key.pem"
+    key.write_text("test")
+    events = []
+    monkeypatch.setattr(handoff, "_resolve_target_commit", lambda *a: target)
+    monkeypatch.setattr(handoff, "prepare_deployment_holdings_goal_receipt", lambda **kw: {"status": "ok"})
+    def reused(**kw):
+        (kw["workspace"] / "candidate-score-profile.json").write_text("sealed test profile")
+        return {"remote_path": "/tmp/profile.json", "reference_trading_date": "2000-01-01",
+                "reused_installed_profile": True}
+    monkeypatch.setattr(handoff, "prepare_reused_deployment_profile", reused)
+    monkeypatch.setattr(handoff, "prepare_local_deployment_profile",
+                        lambda **kw: pytest.fail("normal GPT preparation must not run"))
+    def bundle(**kw):
+        path = kw["output_root"] / "code.bundle"
+        path.write_bytes(b"sealed test bundle")
+        return path
+    monkeypatch.setattr(handoff, "prepare_git_bundle", bundle)
+    monkeypatch.setattr(handoff, "upload_and_verify_git_bundle", lambda **kw: "/tmp/kstock-"+"a"*12+"-"+"b"*64+".bundle")
+    monkeypatch.setattr(handoff, "prepare_source_handoff_script", lambda **kw: {"remote_path": "/tmp/script.sh", "sha256": "b"*64})
+    monkeypatch.setattr(handoff, "invoke_remote_source_handoff", lambda **kw: events.append(kw))
+    monkeypatch.setattr(handoff, "remove_remote_git_bundle", lambda *a, **kw: None)
+    with pytest.raises(ValueError, match="exclusive"):
+        handoff.run_release_handoff(project_root=tmp_path, ssh_host="ubuntu@example.invalid", ssh_key=key,
+            remote_project_root="/home/ubuntu/Kstock", target_ref="refs/heads/main", mode="full",
+            extra_options=[], retain_candidate_weights=True, reuse_installed_profile=True,
+            prepared_dir=tmp_path / "unused")
+    result = handoff.run_release_handoff(project_root=tmp_path, ssh_host="ubuntu@example.invalid", ssh_key=key,
+        remote_project_root="/home/ubuntu/Kstock", target_ref="refs/heads/main", mode="full",
+        extra_options=[], reuse_installed_profile=True, prepared_dir=tmp_path / "prepared")
+    assert not events
+    executed = handoff.execute_prepared_handoff(Path(result["prepared_receipt"]), result["prepared_sha256"])
+    assert executed["source_handoff_invoked"] is True
+    assert len(events) == 1
+
+
 def test_prepare_and_operator_execution_preserve_identity_and_never_activate_during_prepare(monkeypatch, tmp_path):
     from scripts.market_data_lifecycle import KST, latest_completed_session_date
     from datetime import datetime

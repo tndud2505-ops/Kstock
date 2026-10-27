@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 from typing import Mapping
 
 PUBLIC_GIT_PATH = Path('/opt/kstock/public-source.git')
@@ -37,15 +38,72 @@ def public_git_environment(project_root: Path, environment: Mapping[str, str]) -
 
 
 def verify_remote_main(project_root: Path, branch: str, commit: str, *, git_environment=None) -> None:
-    """Do not trust a stale, read-only origin/main ref as proof of current main."""
+    """Require a commit that the actual remote main contains.
+
+    A stale, read-only origin/main ref is not proof. The commit may equal the
+    current remote head or be one of its ancestors, so later pushes to main
+    (for example documentation) do not block publishing an already promoted
+    revision. Any probe failure fails closed.
+    """
     result = subprocess.run(
         ['git', 'ls-remote', '--exit-code', 'origin', f'refs/heads/{branch}'],
         cwd=project_root, env=git_environment, capture_output=True, text=True,
         encoding='utf-8', errors='replace', timeout=30, check=False,
     )
     expected = f'{commit}\trefs/heads/{branch}'
-    if result.returncode or result.stdout.strip() != expected:
+    observed = result.stdout.strip() if not result.returncode else ''
+    if observed == expected:
+        return
+    parts = observed.split('\t')
+    head = parts[0] if len(parts) == 2 and parts[1] == f'refs/heads/{branch}' else ''
+    if not re.fullmatch(r'[0-9a-f]{40}', head) or not re.fullmatch(r'[0-9a-f]{40}', commit) \
+            or not _remote_main_contains(project_root, branch, commit, git_environment):
         raise RuntimeError('Production Pages source is not the verified current remote main; promote the public source before publishing')
+
+
+def _remote_main_contains(project_root: Path, branch: str, commit: str, git_environment=None) -> bool:
+    """Fetch remote main into a throwaway repository and test ancestry.
+
+    The image-owned Git directory is read-only, so the probe borrows its
+    objects through alternates. The local commit is advertised as the only
+    negotiation tip, which keeps the download to the newer main history.
+    """
+    base = dict(git_environment if git_environment is not None else os.environ)
+
+    def git(args, environment):
+        return subprocess.run(['git', *args], cwd=project_root, env=environment, capture_output=True,
+                              text=True, encoding='utf-8', errors='replace', timeout=120, check=False)
+
+    try:
+        common = git(['rev-parse', '--git-common-dir'], base)
+        url = git(['remote', 'get-url', 'origin'], base)
+        if common.returncode or url.returncode or not url.stdout.strip():
+            return False
+        objects = (Path(project_root) / common.stdout.strip()).resolve() / 'objects'
+        if not objects.is_dir():
+            return False
+        with tempfile.TemporaryDirectory(prefix='kstock-main-probe-') as temporary:
+            probe = {key: value for key, value in base.items() if key not in {
+                'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+                'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR'}}
+            probe['GIT_DIR'] = temporary
+            if git(['init', '--bare', '--quiet', temporary], probe).returncode:
+                return False
+            alternates = Path(temporary) / 'objects' / 'info' / 'alternates'
+            # Write bytes: a CRLF line ending would become part of the path.
+            alternates.write_bytes((objects.as_posix() + '\n').encode('utf-8'))
+            if git(['update-ref', 'refs/kstock/probe-base', commit], probe).returncode:
+                return False
+            fetched_ref = f'refs/kstock/remote-{branch}'
+            if git(['fetch', '--no-tags', '--quiet', url.stdout.strip(),
+                    f'+refs/heads/{branch}:{fetched_ref}'], probe).returncode:
+                return False
+            fetched = git(['rev-parse', '--verify', f'{fetched_ref}^{{commit}}'], probe)
+            if fetched.returncode or not re.fullmatch(r'[0-9a-f]{40}', fetched.stdout.strip()):
+                return False
+            return git(['merge-base', '--is-ancestor', commit, fetched.stdout.strip()], probe).returncode == 0
+    except Exception:  # Any probe failure must keep publication blocked.
+        return False
 
 
 def public_calculation_environment(project_root: Path, environment: Mapping[str, str]) -> dict[str, str]:

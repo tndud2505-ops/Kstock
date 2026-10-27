@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1596,6 +1597,39 @@ class PublicOnlySourceSnapshotTest(unittest.TestCase):
             with mock.patch("scripts.public_release_source.subprocess.run", return_value=result):
                 with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
                     verify_remote_main(Path("."), "main", "a" * 40)
+
+    def test_remote_main_probe_accepts_ancestor_and_rejects_unpushed_commit(self):
+        from scripts.public_release_source import verify_remote_main
+        if shutil.which("git") is None:
+            self.skipTest("git is unavailable")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            origin, work = root / "origin.git", root / "work"
+            environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            environment.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+                               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+            def git(*args, cwd=work):
+                return subprocess.run(["git", *args], cwd=cwd, env=environment, check=True,
+                                      capture_output=True, text=True).stdout.strip()
+            git("init", "--bare", "--quiet", "-b", "main", str(origin), cwd=root)
+            git("clone", "--quiet", str(origin), str(work), cwd=root)
+            git("checkout", "--quiet", "-B", "main")
+            def commit(message):
+                (work / "note.txt").write_text(message, encoding="utf-8")
+                git("add", "note.txt")
+                git("commit", "--quiet", "-m", message)
+                return git("rev-parse", "HEAD")
+            released = commit("released")
+            git("push", "--quiet", "origin", "main")
+            commit("docs pushed during the release")
+            git("push", "--quiet", "origin", "main")
+            # The released revision is behind remote main but still contained.
+            git("checkout", "--quiet", released)
+            verify_remote_main(work, "main", released, git_environment=environment)
+            git("checkout", "--quiet", "main")
+            unpushed = commit("never pushed")
+            with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
+                verify_remote_main(work, "main", unpushed, git_environment=environment)
 
 
 class PublicAnomalyReuseProbeTest(unittest.TestCase):
