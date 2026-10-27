@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconcile the KSTOCK public smoke browser after service recreation
+
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=30
+AccuracySec=5
+Unit=kstock-public-browser.service
+
+[Install]
+WantedBy=timers.target

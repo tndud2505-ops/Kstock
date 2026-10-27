@@ -147,6 +147,17 @@ def _browser_launch_args() -> list[str]:
 
 
 def _launch_browser(playwright: Any) -> Any:
+    global LAST_BROWSER_LOCATION
+    endpoint = _isolated_browser_endpoint()
+    if endpoint:
+        try:
+            browser = _connect_isolated_browser(playwright, endpoint)
+            print("kstock_browser=isolated", file=sys.stderr)
+            LAST_BROWSER_LOCATION = "isolated"
+            return browser
+        except Exception as exc:  # noqa: BLE001 - the local browser remains the fallback.
+            print(f"kstock_browser=local-fallback reason={type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
+    LAST_BROWSER_LOCATION = "local-fallback" if endpoint else "local"
     errors: list[str] = []
     for kwargs in (
         {"headless": True, "channel": "msedge"},
@@ -158,6 +169,43 @@ def _launch_browser(playwright: Any) -> Any:
         except Exception as exc:  # noqa: BLE001 - keep all browser fallback evidence.
             errors.append(f"{kwargs}: {type(exc).__name__}: {exc}")
     raise RuntimeError("; ".join(errors))
+
+
+ISOLATED_BROWSER_MARKER = ROOT / "tmp" / "public_browser_sidecar.json"
+LAST_BROWSER_LOCATION = "not-launched"
+
+
+def _isolated_browser_endpoint(marker: Path | None = None) -> str | None:
+    """Return the host-managed browser endpoint when the server provides one.
+
+    The host reconciler (scripts/reconcile_public_browser.py) runs Chromium in
+    its own container and memory ceiling, sharing the public-api network
+    namespace so the sealed preview stays on 127.0.0.1. Other machines have no
+    marker and keep launching a local browser.
+    """
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        payload = json.loads((marker or ISOLATED_BROWSER_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    endpoint = str(payload.get("endpoint") or "") if isinstance(payload, dict) else ""
+    return endpoint if re.fullmatch(r"ws://127\.0\.0\.1:\d{2,5}/", endpoint) else None
+
+
+def _connect_isolated_browser(playwright: Any, endpoint: str, *, wait_seconds: float = 90.0,
+                              sleep: Callable[[float], None] = time.sleep,
+                              clock: Callable[[], float] = time.monotonic) -> Any:
+    # A deployment recreates public-api; the reconciler then needs up to one
+    # timer interval to rejoin the new network namespace.
+    deadline = clock() + wait_seconds
+    while True:
+        try:
+            return playwright.chromium.connect(endpoint, timeout=15000)
+        except Exception:
+            if clock() >= deadline:
+                raise
+        sleep(5)
 
 
 def _public_industry_keys(rows: list[dict[str, Any]]) -> set[str]:
@@ -1945,6 +1993,7 @@ def verify_site(
 
     with sync_playwright() as playwright:
         browser = _launch_browser(playwright)
+        checks["browser_location"] = LAST_BROWSER_LOCATION
         context = browser.new_context(viewport={"width": 1440, "height": 1000})
         context.route("**/kas/static/ba.min.js", lambda route: route.fulfill(
             status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */"))

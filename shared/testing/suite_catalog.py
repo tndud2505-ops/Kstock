@@ -216,6 +216,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_production_source_guard_stat_contract",
         "test_prune_kstock_docker_artifacts",
         "test_prune_kstock_deploy_backups",
+        "test_public_browser_sidecar",
         "test_order_store_infra",
         "test_real_scan_script",
         "test_repo_bootstrap_contract",

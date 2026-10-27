@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep the KSTOCK public smoke browser outside the trading memory pool
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Installed copy, independent of checkout changes during a source handoff.
+ExecStart=/usr/bin/python3 /usr/local/lib/kstock/reconcile_public_browser.py
+TimeoutStartSec=120
