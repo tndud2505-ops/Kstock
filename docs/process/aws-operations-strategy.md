@@ -1487,6 +1487,15 @@ under the aggregate parent. Public/trading APIs have OOM score -500, scheduler
 -250 and morning analysis +500; preference does not guarantee uninterrupted
 trading. Both the checkout `.env` and external `runtime.env` select this order:
 
+October 27 correction (repository intent, not yet applied in production): on
+an equal score the kernel kills the larger RSS, which is normally trading-api,
+so the public API must not tie the engine. The prepared order is trading-api
+-500, scheduler -250, public-api 0, analysis +500. Production reads the external
+`memory-pool.compose.json`; edit it immediately before a guarded full handoff,
+keep the previous file, and restore that file together with any rollback. Do
+not add a strict ordering check to `kstock_memory_pool.py`: the boot drop-in
+runs it and would stop the public pipeline while the installed file is old.
+
 1. `/home/ubuntu/Kstock/compose.yaml`
 2. `/home/ubuntu/.config/kstock/public-source.compose.json`
 3. `/home/ubuntu/.config/kstock/recovery-memory-preserve.compose.json`
