@@ -25,7 +25,11 @@ LABEL = "kstock.public-browser"
 PROJECT = "kstock"
 DEFAULT_MARKER = Path("/home/ubuntu/Kstock/tmp/public_browser_sidecar.json")
 LOCK_PATH = Path("/run/kstock-public-browser.lock")
-MEMORY = "1g"
+# October 28: the full sealed smoke reached the1g ceiling (chrome anon RSS ~890MB
+# when killed). The host has ~7.8GB and the trading pool is capped at ~3.4GB, so
+# 2g stays well inside host memory; oom-score-adj 1000 still makes Chromium the
+# first host-level victim before any KSTOCK service.
+MEMORY = "2g"
 
 Docker = Callable[..., subprocess.CompletedProcess]
 
@@ -53,14 +57,14 @@ def _sidecar(docker: Docker) -> dict[str, Any] | None:
     item = json.loads(result.stdout)[0]
     labels = item["Config"].get("Labels") or {}
     return {"running": bool(item["State"]["Running"]), "network": labels.get(f"{LABEL}.network"),
-            "image": labels.get(f"{LABEL}.image")}
+            "image": labels.get(f"{LABEL}.image"), "memory": labels.get(f"{LABEL}.memory")}
 
 
 def plan(api: dict | None, pipeline: dict | None, sidecar: dict | None) -> str:
     if not api or not pipeline:
         return "remove" if sidecar else "idle"
     if (sidecar and sidecar["running"] and sidecar["network"] == api["id"]
-            and sidecar["image"] == pipeline["image"]):
+            and sidecar["image"] == pipeline["image"] and sidecar.get("memory") == MEMORY):
         return "keep"
     return "replace"
 
@@ -68,6 +72,7 @@ def plan(api: dict | None, pipeline: dict | None, sidecar: dict | None) -> str:
 def run_arguments(api_id: str, image: str) -> list[str]:
     return ["run", "-d", "--name", NAME,
             "--label", f"{LABEL}=1", "--label", f"{LABEL}.network={api_id}", "--label", f"{LABEL}.image={image}",
+            "--label", f"{LABEL}.memory={MEMORY}",
             "--network", f"container:{api_id}",
             "--memory", MEMORY, "--memory-swap", MEMORY, "--oom-score-adj", "1000",
             "--pids-limit", "512", "--cpus", "1", "--shm-size", "256m", "--restart", "no",

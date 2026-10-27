@@ -14,10 +14,11 @@ PIPELINE = {"id": "b" * 64, "image": "sha256:" + "2" * 64}
 
 
 def test_plan_follows_public_api_namespace_and_pipeline_image():
-    current = {"running": True, "network": API["id"], "image": PIPELINE["image"]}
+    current = {"running": True, "network": API["id"], "image": PIPELINE["image"], "memory": sidecar.MEMORY}
     assert sidecar.plan(API, PIPELINE, current) == "keep"
     assert sidecar.plan({**API, "id": "c" * 64}, PIPELINE, current) == "replace"  # public-api recreated
     assert sidecar.plan(API, {**PIPELINE, "image": "sha256:" + "3" * 64}, current) == "replace"  # new release
+    assert sidecar.plan(API, PIPELINE, {**current, "memory": None}) == "replace"  # older ceiling
     assert sidecar.plan(API, PIPELINE, {**current, "running": False}) == "replace"
     assert sidecar.plan(API, PIPELINE, None) == "replace"
     assert sidecar.plan(None, PIPELINE, current) == "remove"
@@ -28,7 +29,8 @@ def test_sidecar_runs_outside_the_pool_with_its_own_ceiling():
     args = sidecar.run_arguments(API["id"], PIPELINE["image"])
     assert "--cgroup-parent" not in args
     assert args[args.index("--network") + 1] == f"container:{API['id']}"
-    assert args[args.index("--memory") + 1] == args[args.index("--memory-swap") + 1] == "1g"
+    assert args[args.index("--memory") + 1] == args[args.index("--memory-swap") + 1] == "2g"
+    assert f"{sidecar.LABEL}.memory=2g" in args
     assert args[args.index("--oom-score-adj") + 1] == "1000"
     assert args[-4:] == ["--port", "3311", "--host", "127.0.0.1"]
 
@@ -50,7 +52,8 @@ class FakeDocker:
         if args[:2] == ("inspect", sidecar.NAME):
             if self.sidecar_network is None:
                 return subprocess.CompletedProcess(args, 1, "", "No such object")
-            labels = {f"{sidecar.LABEL}.network": self.sidecar_network, f"{sidecar.LABEL}.image": PIPELINE["image"]}
+            labels = {f"{sidecar.LABEL}.network": self.sidecar_network, f"{sidecar.LABEL}.image": PIPELINE["image"],
+                      f"{sidecar.LABEL}.memory": sidecar.MEMORY}
             return ok(json.dumps([{"State": {"Running": True}, "Config": {"Labels": labels}}]))
         if args[0] == "logs":
             return ok("Listening on ws://127.0.0.1:3311/\n")
