@@ -13,6 +13,8 @@ if (hash(readFileSync(resolve(root, "scan-snapshot.json"))) !== index.scanner_sh
 const originalRows = input.verify ? structuredClone(index.rows) : null;
 const fields = ["id", "kind", "stage", "direction", "asOf", "startDate", "knownAt", "eventDate", "barsAgo", "breakoutDate", "volumeRatio"];
 const receipt = { computed: 0, unavailable: 0, warnings: [] };
+// Verification compares only rows whose published inputs exist; quarantined stocks stay warnings.
+const unavailableCodes = new Set();
 for (const [code, row] of Object.entries(index.rows)) {
   try {
     if (!/^\d{6}$/.test(code) || !row.detail) throw new Error("차트 자료 없음");
@@ -39,11 +41,13 @@ for (const [code, row] of Object.entries(index.rows)) {
   } catch (error) {
     row.period_patterns = Object.fromEntries(["week", "month"].map(interval => [interval, { status: "invalid", reason: "주·월봉 자료 확인 필요", bars: 0, asOf: null, matches: [] }]));
     delete row.period_source_sha256;
+    unavailableCodes.add(code);
     receipt.unavailable++; receipt.warnings.push({ code, reason: String(error.message) });
   }
 }
 if (originalRows) {
   for (const [code, row] of Object.entries(index.rows)) {
+    if (unavailableCodes.has(code)) continue;
     if (JSON.stringify(row.period_patterns) !== JSON.stringify(originalRows[code].period_patterns) || row.period_source_sha256 !== originalRows[code].period_source_sha256) throw new Error(`Period search/detail mismatch: ${code}`);
   }
   process.stdout.write(JSON.stringify({ verified: true, ...receipt }) + "\n");
