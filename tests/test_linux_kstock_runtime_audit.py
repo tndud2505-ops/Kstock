@@ -17,12 +17,60 @@ from scripts.audit_linux_kstock_runtime import (
     _journal_summary,
     _pipeline_status_paths,
     _pipeline_summary,
+    _runtime_profile_parity,
     _strategy_runtime_phase,
     build_report,
 )
 
 
 class LinuxKstockRuntimeAuditTests(unittest.TestCase):
+    def test_profile_parity_reports_rollback_leftover_and_accepts_applied_profile(self) -> None:
+        now = datetime(2026, 10, 26, 12, 40, tzinfo=timezone.utc)
+        # October 26 after rollback: today's expectation from an earlier
+        # prepare, an older active profile and no consumer application.
+        leftover = _runtime_profile_parity(
+            {
+                "runtime_parameter_profile_fingerprint": "5789" * 16,
+                "runtime_parameter_consumer_profile_fingerprint": None,
+                "premarket_expected_runtime_profile_fingerprint": "4ccd" * 16,
+                "premarket_expected_runtime_profile_session_date": "2026-10-26",
+                "premarket_parameter_policy_status": "profile_fingerprint_mismatch",
+            },
+            now,
+        )
+        self.assertEqual(
+            leftover["mismatch_reasons"],
+            [
+                "consumer_differs_from_active",
+                "active_differs_from_expected",
+                "policy_status_profile_fingerprint_mismatch",
+            ],
+        )
+        applied = _runtime_profile_parity(
+            {
+                "runtime_parameter_profile_fingerprint": "c89d" * 16,
+                "runtime_parameter_consumer_profile_fingerprint": "c89d" * 16,
+                "premarket_expected_runtime_profile_fingerprint": "c89d" * 16,
+                "premarket_expected_runtime_profile_session_date": "2026-10-26",
+                "premarket_parameter_policy_status": "ready",
+            },
+            now,
+        )
+        self.assertEqual(applied["mismatch_reasons"], [])
+        # Before the next premarket apply, yesterday's expectation is history.
+        overnight = _runtime_profile_parity(
+            {
+                "runtime_parameter_profile_fingerprint": "c89d" * 16,
+                "runtime_parameter_consumer_profile_fingerprint": "c89d" * 16,
+                "premarket_expected_runtime_profile_fingerprint": "4ccd" * 16,
+                "premarket_expected_runtime_profile_session_date": "2026-10-25",
+                "premarket_parameter_policy_status": "ready",
+            },
+            now,
+        )
+        self.assertEqual(overnight["mismatch_reasons"], [])
+        self.assertFalse(_runtime_profile_parity({}, now)["available"])
+
     def test_cache_publication_does_not_replace_collection_health(self) -> None:
         for collection_status in ("ok", "failed", None):
             with self.subTest(collection_status=collection_status):

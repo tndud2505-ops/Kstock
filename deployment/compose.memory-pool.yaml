@@ -4,12 +4,19 @@
 # exact-source admission. Add this LAST, after any public-source override.
 # The parent slice caps the SUM; child ceilings intentionally overlap.
 # Requires container recreation. docker update cannot change cgroup_parent.
+# OOM preference: trading-api is the most protected process, then the
+# scheduler, then the public API, and the analysis pipeline is sacrificed
+# first. The public API must not tie the trading engine: on a tie the kernel
+# kills the larger RSS, which is normally trading-api.
+# Production reads the installed external memory-pool.compose.json; apply a
+# change there immediately before the guarded full handoff and keep a copy of
+# the previous file to restore if that handoff rolls back.
 services:
   public-api:
     cgroup_parent: kstock.slice
     mem_limit: 3397m
     memswap_limit: 3397m
-    oom_score_adj: -500
+    oom_score_adj: 0
   trading-api:
     cgroup_parent: kstock.slice
     mem_limit: 3397m

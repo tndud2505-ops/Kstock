@@ -202,6 +202,42 @@ def _same_kst_date(value: Any, now: datetime) -> bool:
     return parsed is not None and parsed.date() == now.astimezone(KST).date()
 
 
+_READY_PROFILE_POLICY_STATUSES = {"ready", "fallback_ready"}
+
+
+def _runtime_profile_parity(state: Mapping[str, Any], now: datetime) -> dict[str, Any]:
+    """Compare the persisted runtime profile identities of the trading API.
+
+    A rollback or an interrupted apply can leave the active, consumer and
+    expected profiles apart while every service stays healthy. The engine
+    already withholds BUY consumers in that state, so the audit reports it
+    instead of failing the deployment.
+    """
+    active = str(state.get("runtime_parameter_profile_fingerprint") or "").strip()
+    consumer = str(state.get("runtime_parameter_consumer_profile_fingerprint") or "").strip()
+    expected = ""
+    session = str(state.get("premarket_expected_runtime_profile_session_date") or "").strip()
+    if session == now.astimezone(KST).date().isoformat():
+        expected = str(state.get("premarket_expected_runtime_profile_fingerprint") or "").strip()
+    policy_status = str(state.get("premarket_parameter_policy_status") or "").strip()
+    reasons: list[str] = []
+    if active:
+        if consumer != active:
+            reasons.append("consumer_differs_from_active")
+        if expected and expected != active:
+            reasons.append("active_differs_from_expected")
+        if policy_status and policy_status not in _READY_PROFILE_POLICY_STATUSES:
+            reasons.append(f"policy_status_{policy_status}")
+    return {
+        "available": bool(active),
+        "active": active[:16] or None,
+        "consumer": consumer[:16] or None,
+        "expected_today": expected[:16] or None,
+        "policy_status": policy_status or None,
+        "mismatch_reasons": reasons,
+    }
+
+
 def _strategy_runtime_phase(now: datetime) -> dict[str, Any]:
     current = now.astimezone(KST)
     clock = current.timetz().replace(tzinfo=None)
@@ -921,6 +957,9 @@ def build_report(
             critical_failures.append("candidate_weight_optimization_failed")
         else:
             warnings.append("candidate_weight_optimization_failed")
+    profile_parity = _runtime_profile_parity(autotrade, current)
+    if profile_parity["mismatch_reasons"]:
+        warnings.append("runtime_profile_consumer_mismatch")
 
     raw_context_brake = autotrade.get("context_brake_enabled")
     context_brake_state_available = isinstance(raw_context_brake, bool)
@@ -1271,6 +1310,7 @@ def build_report(
                 "optimization_status": autotrade.get("last_candidate_weight_optimization_status"),
                 "optimization_error": autotrade.get("last_candidate_weight_optimization_error"),
             },
+            "profile_parity": profile_parity,
             "ctx": {
                 "state_available": context_brake_state_available if autotrade else False,
                 "brake_enabled": context_brake_enabled if context_brake_state_available else None,
