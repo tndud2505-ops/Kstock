@@ -272,6 +272,30 @@ prepare_log="$STALE_ACCOUNT_REPORT"
             with self.assertRaisesRegex(RuntimeError, "counters reset"):
                 memory_pool.check(ROOT, before=before)
 
+    def test_memory_pool_runtime_accepts_compose_omitted_zero_oom_score(self) -> None:
+        budget = memory_pool.host_budget("MemTotal: 8388608 kB\n")
+        scores = {"public-api": 0, "trading-api": -500, "morning-pipeline": 500, "trading-scheduler": -250}
+        services = {}
+        for name in memory_pool.SERVICES:
+            services[name] = {"cgroup_parent": "kstock.slice", "mem_limit": budget, "memswap_limit": budget}
+            if scores[name]:
+                services[name]["oom_score_adj"] = scores[name]  # docker compose config drops zero
+        config = {"name": "kstock", "services": services}
+        inspected = [{"Id": name, "RestartCount": 0,
+                      "Config": {"Labels": {"com.docker.compose.service": name, "com.docker.compose.project": "kstock"}},
+                      "State": {"Running": True, "Health": {"Status": "healthy"}, "Pid": index + 10},
+                      "HostConfig": {"CgroupParent": "kstock.slice", "Memory": budget, "MemorySwap": budget,
+                                     "OomScoreAdj": scores[name]}}
+                     for index, name in enumerate(memory_pool.SERVICES)]
+        def read_text(path, *args, **kwargs):
+            return "0::/kstock.slice/docker.scope\n" if str(path).endswith("cgroup") else "MemTotal: 8388608 kB\n"
+        with patch.object(memory_pool, "command", side_effect=[
+                json.dumps(config), json.dumps({"CgroupDriver": "systemd", "CgroupVersion": "2"}),
+                "\n".join(memory_pool.SERVICES), json.dumps(inspected)]), \
+             patch.object(memory_pool.Path, "read_text", autospec=True, side_effect=read_text), \
+             patch.object(memory_pool, "read_parent", return_value={"events": {"oom": 0}}):
+            self.assertTrue(memory_pool.check(ROOT, runtime=True)["pool_runtime_verified"])
+
     def test_memory_pool_process_selection_and_boot_guard_rollback(self) -> None:
         git = shutil.which("git")
         bash = (str(Path(git).parents[1] / "bin" / "bash.exe")

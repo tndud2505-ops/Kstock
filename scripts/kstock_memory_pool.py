@@ -108,7 +108,9 @@ def check(root: Path, *, runtime: bool = False, before: dict | None = None,
             if not state["Running"] or state.get("Health", {}).get("Status") != "healthy":
                 raise RuntimeError(f"Pool service is not healthy: {name}")
             if (actual.get("CgroupParent") != "kstock.slice" or actual["Memory"] != budget
-                or actual["MemorySwap"] != budget or actual["OomScoreAdj"] != expected["oom_score_adj"]):
+                # Compose omits a zero oom_score_adj from its normalized config.
+                or actual["MemorySwap"] != budget
+                or actual["OomScoreAdj"] != int(expected.get("oom_score_adj", 0))):
                 raise RuntimeError(f"Installed pool settings differ: {name}")
             lines = Path(f'/proc/{state["Pid"]}/cgroup').read_text().splitlines()
             paths = [line[3:] for line in lines if line.startswith("0::")]
