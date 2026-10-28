@@ -12,6 +12,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import time as wall_clock
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -197,9 +198,122 @@ def _safe_fetch(fetch: Callable[[str, int], Any], url: str, timeout: int) -> tup
         return None, str(exc)
 
 
+# The public scan snapshot is a large static file behind a CDN. Right after a
+# Pages upload its first read can exceed one short timeout; a single transient
+# read must not roll back an otherwise verified deployment. Every attempt still
+# has to return real rows, and exhausting them remains a critical finding.
+_PUBLIC_SITE_FETCH_ATTEMPTS = ((30, 0.0), (45, 1.0), (60, 2.0))
+
+
+def _fetch_public_site(
+    fetch: Callable[[str, int], Any],
+    url: str,
+    *,
+    sleep: Callable[[float], None] = wall_clock.sleep,
+) -> tuple[Any | None, str | None, int]:
+    error: str | None = None
+    for attempt, (timeout, delay) in enumerate(_PUBLIC_SITE_FETCH_ATTEMPTS, start=1):
+        if delay:
+            sleep(delay)
+        payload, error = _safe_fetch(fetch, url, timeout)
+        if error is None and isinstance(payload, dict) and isinstance(payload.get("rows"), list) and payload["rows"]:
+            return payload, None, attempt
+        error = error or "public scan snapshot has no rows"
+    return None, error, len(_PUBLIC_SITE_FETCH_ATTEMPTS)
+
+
 def _same_kst_date(value: Any, now: datetime) -> bool:
     parsed = _iso(value)
     return parsed is not None and parsed.date() == now.astimezone(KST).date()
+
+
+_DECISION_PRICE_LOOKBACK_DAYS = 5
+
+
+def _positive_price(value: Any) -> float | None:
+    try:
+        number = abs(float(str(value).replace(",", "")))
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _quote_freshness_report(project_root: Path, current: datetime) -> dict[str, Any]:
+    """Summarize today's ka10001 quotes rejected as not today's traded price."""
+    day = current.astimezone(KST).date().isoformat()
+    rejected: dict[str, dict[str, Any]] = {}
+    recovered: set[str] = set()
+    for name in (f"{day}.jsonl", f"{day}.critical.jsonl"):
+        path = project_root / "cache" / "runtime-events" / name
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            if '"kiwoom_rest_quote"' not in line:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+            code = str(payload.get("code") or "")[-6:]
+            if record.get("event") == "stale_quote_rejected" and code:
+                rejected.setdefault(code, {"status": payload.get("status"), "at": record.get("ts")})
+            elif record.get("event") == "quote_recovered_after_stale" and code:
+                recovered.add(code)
+    return {
+        "session_date": day,
+        "rejected_count": len(rejected),
+        "recovered_count": len(recovered & set(rejected)),
+        "unrecovered_codes": sorted(code for code in rejected if code not in recovered)[:20],
+    }
+
+
+def _decision_price_range_findings(project_root: Path, current: datetime) -> list[dict[str, Any]]:
+    """Orders whose decision price lies outside that session's traded high/low.
+
+    A real traded price of the day cannot be outside the day's range, so such an
+    order was decided on a stale quote. This is a review warning, never a gate;
+    a session without a collected daily candle is skipped.
+    """
+    payload = _read_json(project_root / "cache" / "orders.json") or {}
+    rows = payload.get("orders")
+    rows = list(rows.values()) if isinstance(rows, dict) else list(rows or [])
+    cutoff = (current - timedelta(days=_DECISION_PRICE_LOOKBACK_DAYS)).date()
+    ranges: dict[str, dict[str, tuple[float, float]]] = {}
+    findings: list[dict[str, Any]] = []
+    for order in rows:
+        if not isinstance(order, dict):
+            continue
+        action = str(order.get("action") or "").upper()
+        price = _positive_price(order.get("price"))
+        decided_at = _iso(order.get("ts"))
+        code = str(order.get("code") or "").strip()[-6:]
+        if action not in {"BUY", "SELL"} or price is None or decided_at is None or not code.isdigit():
+            continue
+        if decided_at.date() < cutoff:
+            continue
+        if code not in ranges:
+            chart = _read_json(project_root / "public-web" / "public" / "data" / "stocks" / f"{code}-chart.json") or {}
+            by_date: dict[str, tuple[float, float]] = {}
+            for candle in chart.get("candles") or []:
+                if not isinstance(candle, dict):
+                    continue
+                low, high = _positive_price(candle.get("low")), _positive_price(candle.get("high"))
+                if low and high and high >= low:
+                    by_date[str(candle.get("date") or "").replace("-", "")[:8]] = (low, high)
+            ranges[code] = by_date
+        session = ranges[code].get(decided_at.strftime("%Y%m%d"))
+        if session is None:
+            continue
+        low, high = session
+        if price < low or price > high:
+            findings.append({
+                "code": code, "action": action, "decided_at": decided_at.isoformat(timespec="seconds"),
+                "price": price, "session_low": low, "session_high": high, "reason": order.get("reason"),
+            })
+    return findings[:20]
 
 
 _READY_PROFILE_POLICY_STATUSES = {"ready", "fallback_ready"}
@@ -603,7 +717,9 @@ def build_report(
     longterm_state = _read_json(project_root / "cache" / "longterm_engine_state.json") or {}
     longterm_error = None if longterm_state else "persisted long-term engine state is missing or invalid"
 
-    public_scan, public_scan_error = _safe_fetch(fetch, f"{public_origin.rstrip('/')}/data/scan-snapshot.json", 20)
+    public_scan, public_scan_error, public_scan_attempts = _fetch_public_site(
+        fetch, f"{public_origin.rstrip('/')}/data/scan-snapshot.json"
+    )
     public_scan = public_scan if isinstance(public_scan, dict) else {}
     public_rows = public_scan.get("rows") if isinstance(public_scan.get("rows"), list) else []
     public_snapshot_meta = public_scan.get("snapshot") if isinstance(public_scan.get("snapshot"), dict) else {}
@@ -960,6 +1076,10 @@ def build_report(
     profile_parity = _runtime_profile_parity(autotrade, current)
     if profile_parity["mismatch_reasons"]:
         warnings.append("runtime_profile_consumer_mismatch")
+    quote_freshness = _quote_freshness_report(project_root, current)
+    quote_freshness["decision_price_outside_session_range"] = _decision_price_range_findings(project_root, current)
+    if quote_freshness["decision_price_outside_session_range"]:
+        warnings.append("decision_price_outside_session_range")
 
     raw_context_brake = autotrade.get("context_brake_enabled")
     context_brake_state_available = isinstance(raw_context_brake, bool)
@@ -1361,10 +1481,12 @@ def build_report(
             "external_scheduler_owner_verified": trading_scheduler_owner_verified,
             "overall_schedule_proven": linux_longterm_schedule_complete,
         },
+        "quote_freshness": quote_freshness,
         "public_site": {
             "origin": public_origin,
             "ok": site_ok,
             "error": public_scan_error,
+            "attempts": public_scan_attempts,
             "scanned_at": public_scanned_at,
             "age_hours": public_age_hours,
             "row_count": len(public_rows),

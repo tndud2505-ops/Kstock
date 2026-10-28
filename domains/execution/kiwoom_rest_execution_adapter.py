@@ -132,6 +132,45 @@ def _first_number(payload: Mapping[str, Any], *keys: str, absolute: bool = False
     return None
 
 
+STALE_QUOTE_STATUSES = frozenset({"not_traded_today", "outside_today_range"})
+
+
+def _quote_freshness(payload: Mapping[str, Any], price: float | None, *, observed_at: datetime) -> dict[str, Any]:
+    """Classify a ka10001 quote with its own same-day fields only.
+
+    Right after the open, ka10001 can still return a previous traded value as
+    cur_prc before today's first regular trade is reflected. An explicit zero
+    for today's volume or open, or a price outside the reported same-day
+    high/low, is therefore not today's traded price. Missing or malformed
+    fields keep the previous behavior so an unknown schema never blocks a stop.
+    """
+    volume = _first_number(payload, "trde_qty", absolute=True)
+    open_price = _first_number(payload, "open_pric", absolute=True)
+    high = _first_number(payload, "high_pric", absolute=True)
+    low = _first_number(payload, "low_pric", absolute=True)
+    base = _first_number(payload, "base_pric", absolute=True)
+    if price is None or price <= 0:
+        status = "no_price"
+    elif volume == 0 or open_price == 0:
+        status = "not_traded_today"
+    elif high is not None and low is not None and high >= low > 0 and not (low <= price <= high):
+        status = "outside_today_range"
+    elif volume is None and open_price is None and high is None and low is None:
+        status = "unverified"
+    else:
+        status = "today_traded"
+    return {
+        "status": status,
+        "price": price,
+        "volume": volume,
+        "open": open_price,
+        "high": high,
+        "low": low,
+        "base": base,
+        "observed_at": observed_at.astimezone(KST).isoformat(timespec="seconds"),
+    }
+
+
 def _normalize_code(value: Any) -> str:
     text = _text(value).upper()
     if text.startswith("A") and len(text) == 7:
@@ -341,6 +380,8 @@ class KiwoomRestExecutionAdapter:
         self._token: str | None = None
         self._token_expires_at: datetime | None = None
         self._auth_lock = threading.Lock()
+        self._quote_evidence: dict[str, dict[str, Any]] = {}
+        self._quote_event_keys: set[tuple[str, str, str]] = set()
 
     def __repr__(self) -> str:
         return (
@@ -649,7 +690,44 @@ class KiwoomRestExecutionAdapter:
         ):
             return self._market_data_client.get_current_price(normalized)
         payload, _ = self._post_api("ka10001", STOCK_INFO_PATH, {"stk_cd": normalized})
-        return _first_number(payload, "cur_prc", "current_price", "lastprice", absolute=True)
+        price = _first_number(payload, "cur_prc", "current_price", "lastprice", absolute=True)
+        evidence = _quote_freshness(payload, price, observed_at=self._now())
+        self._record_quote_evidence(normalized, evidence)
+        if evidence["status"] in STALE_QUOTE_STATUSES:
+            # Not today's traded price: report no live price so every consumer
+            # keeps its existing "no live quote" behavior and retries next cycle.
+            return None
+        return price
+
+    def get_quote_evidence(self, code: str) -> dict[str, Any] | None:
+        evidence = self._quote_evidence.get(_normalize_code(code))
+        return dict(evidence) if evidence else None
+
+    def _record_quote_evidence(self, code: str, evidence: dict[str, Any]) -> None:
+        previous = self._quote_evidence.get(code)
+        self._quote_evidence[code] = evidence
+        session_date = str(evidence.get("observed_at") or "")[:10]
+        status = str(evidence.get("status") or "")
+        if status in STALE_QUOTE_STATUSES:
+            event = "stale_quote_rejected"
+        elif previous and previous.get("status") in STALE_QUOTE_STATUSES:
+            event = "quote_recovered_after_stale"
+        else:
+            return
+        key = (session_date, code, event if event != "stale_quote_rejected" else status)
+        if key in self._quote_event_keys:
+            return
+        self._quote_event_keys.add(key)
+        try:
+            from common.debug_utils import append_runtime_event
+
+            append_runtime_event(
+                "kiwoom_rest_quote",
+                event,
+                {"code": code, "severity": "WARN" if event == "stale_quote_rejected" else "INFO", **evidence},
+            )
+        except Exception:
+            pass
 
     def get_current_prices(self, codes: list[str]) -> dict[str, float | None]:
         normalized_codes = [_normalize_code(code) for code in codes]

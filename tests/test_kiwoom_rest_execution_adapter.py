@@ -634,6 +634,43 @@ class KiwoomRestExecutionReadTest(unittest.TestCase):
         self.assertEqual(session.calls[1]["url"], "https://api.kiwoom.com/api/dostk/stkinfo")
         self.assertEqual(session.calls[1]["json"], {"stk_cd": "005930"})
 
+    def test_current_price_rejects_a_quote_that_has_not_traded_today(self) -> None:
+        import json as _json
+        import os as _os
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+        from unittest.mock import patch as _patch
+
+        before_open = {"return_code": 0, "cur_prc": "15,200", "trde_qty": "0", "open_pric": "0",
+                       "high_pric": "0", "low_pric": "0", "base_pric": "16,190"}
+        traded = {"return_code": 0, "cur_prc": "+15,700", "trde_qty": "1,250", "open_pric": "+15,700",
+                  "high_pric": "+15,700", "low_pric": "+15,700", "base_pric": "16,190"}
+        with _tempfile.TemporaryDirectory() as events, _patch.dict(_os.environ, {"KSTOCK_RUNTIME_EVENT_DIR": events}):
+            adapter, _ = _adapter([_token_response(), _FakeResponse(before_open), _FakeResponse(before_open),
+                                   _FakeResponse(traded)])
+            self.assertIsNone(adapter.get_current_price("143240"))
+            self.assertEqual(adapter.get_quote_evidence("143240")["status"], "not_traded_today")
+            self.assertEqual(adapter.get_current_prices(["143240"]), {"143240": None})
+            self.assertEqual(adapter.get_current_price("143240"), 15_700.0)  # next cycle recovers
+            self.assertEqual(adapter.get_quote_evidence("143240")["status"], "today_traded")
+            records = [_json.loads(line) for path in _Path(events).glob("*.jsonl")
+                       for line in path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([r["event"] for r in records], ["stale_quote_rejected", "quote_recovered_after_stale"])
+        self.assertEqual(records[0]["payload"]["code"], "143240")
+        self.assertEqual(records[0]["severity"], "WARN")
+
+    def test_current_price_rejects_a_price_outside_todays_range_and_keeps_unknown_schema(self) -> None:
+        outside = {"return_code": 0, "cur_prc": "15,200", "trde_qty": "3,000", "open_pric": "15,700",
+                   "high_pric": "15,900", "low_pric": "15,370"}
+        unknown = {"return_code": 0, "cur_prc": "15,200"}
+        malformed = {"return_code": 0, "cur_prc": "15,200", "trde_qty": "", "open_pric": "n/a"}
+        adapter, _ = _adapter([_token_response(), _FakeResponse(outside), _FakeResponse(unknown), _FakeResponse(malformed)])
+        self.assertIsNone(adapter.get_current_price("143240"))
+        self.assertEqual(adapter.get_quote_evidence("143240")["status"], "outside_today_range")
+        self.assertEqual(adapter.get_current_price("143240"), 15_200.0)
+        self.assertEqual(adapter.get_quote_evidence("143240")["status"], "unverified")
+        self.assertEqual(adapter.get_current_price("143240"), 15_200.0)
+
     def test_current_price_reuses_execution_token_when_daily_delegate_is_present(self) -> None:
         class _DailyClient:
             def get_current_price(self, _code: str) -> float:

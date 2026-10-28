@@ -549,6 +549,62 @@ class LinuxKstockRuntimeAuditTests(unittest.TestCase):
         self.assertIn("scheduler_not_running", report["critical_failures"])
         self.assertIn("public_site_snapshot_unavailable", report["critical_failures"])
 
+    def test_public_site_read_retries_a_transient_timeout(self) -> None:
+        from scripts import audit_linux_kstock_runtime as audit
+
+        calls: list[int] = []
+
+        def flaky(url: str, timeout: int):
+            calls.append(timeout)
+            if len(calls) < 3:
+                raise OSError("The read operation timed out")
+            return {"snapshot": {"scanned_at": "2026-10-28T06:39:01+09:00"}, "rows": [{"code": "005930"}]}
+
+        payload, error, attempts = audit._fetch_public_site(
+            flaky, "https://site/data/scan-snapshot.json", sleep=lambda _: None
+        )
+        self.assertIsNone(error)
+        self.assertEqual((attempts, len(payload["rows"])), (3, 1))
+        self.assertEqual(calls, [30, 45, 60])
+
+        payload, error, attempts = audit._fetch_public_site(
+            lambda url, timeout: {"rows": []}, "https://site/data/scan-snapshot.json", sleep=lambda _: None
+        )
+        self.assertIsNone(payload)
+        self.assertEqual((error, attempts), ("public scan snapshot has no rows", 3))
+
+    def test_quote_freshness_reports_stale_rejections_and_out_of_range_decisions(self) -> None:
+        import tempfile
+        from scripts import audit_linux_kstock_runtime as audit
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "cache" / "runtime-events").mkdir(parents=True)
+            (root / "public-web" / "public" / "data" / "stocks").mkdir(parents=True)
+            events = [
+                {"ts": "2026-10-27T09:00:02+09:00", "module": "kiwoom_rest_quote", "event": "stale_quote_rejected",
+                 "payload": {"code": "143240", "status": "not_traded_today"}},
+                {"ts": "2026-10-27T09:01:02+09:00", "module": "kiwoom_rest_quote", "event": "quote_recovered_after_stale",
+                 "payload": {"code": "143240", "status": "today_traded"}},
+                {"ts": "2026-10-27T09:00:03+09:00", "module": "kiwoom_rest_quote", "event": "stale_quote_rejected",
+                 "payload": {"code": "205500", "status": "not_traded_today"}},
+            ]
+            (root / "cache" / "runtime-events" / "2026-10-27.jsonl").write_text(
+                "\n".join(json.dumps(item) for item in events) + "\n", encoding="utf-8")
+            (root / "cache" / "orders.json").write_text(json.dumps({"orders": [
+                {"code": "143240", "action": "SELL", "price": 15200.0, "reason": "stop_loss", "ts": "2026-10-27T09:00:37+09:00"},
+                {"code": "035600", "action": "BUY", "price": 9000.0, "ts": "2026-10-27T10:00:00+09:00"},
+                {"code": "052300", "action": "SELL", "price": None, "ts": "2026-10-27T09:01:19+09:00"},
+            ]}), encoding="utf-8")
+            for code, low, high in (("143240", 15370, 15900), ("035600", 8800, 9100)):
+                (root / "public-web" / "public" / "data" / "stocks" / f"{code}-chart.json").write_text(json.dumps(
+                    {"candles": [{"date": "20261027", "open": low, "high": high, "low": low, "close": high}]}), encoding="utf-8")
+            now = datetime(2026, 10, 27, 18, 0, tzinfo=audit.KST)
+            summary = audit._quote_freshness_report(root, now)
+            findings = audit._decision_price_range_findings(root, now)
+        self.assertEqual((summary["rejected_count"], summary["recovered_count"], summary["unrecovered_codes"]), (2, 1, ["205500"]))
+        self.assertEqual([(f["code"], f["price"], f["session_low"]) for f in findings], [("143240", 15200.0, 15370.0)])
+
     def test_live_order_requirement_turns_unconfirmed_flag_into_failure(self) -> None:
         temporary, root = self._root()
         self.addCleanup(temporary.cleanup)
