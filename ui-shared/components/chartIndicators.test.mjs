@@ -42,6 +42,23 @@ test('Flat prices are finite, gaps restart warmup, and paths do not bridge gaps'
   for (const value of Object.values(values.get('50'))) assert.equal(value, null);
   assert.equal(indicatorPath([{x:0,value:1},{x:1,value:null},{x:2,value:2}], (v) => v), 'M0.00,1.00 M2.00,2.00');
 });
+test('No-trade bars publish no momentum reading and trading resumes from the kept averages', () => {
+  const settings = defaultIndicatorSettings();
+  const traded = Array.from({length: 40}, (_, i) => ({ date: String(i), close: 1000 - i * 5, volume: 1000 }));
+  const halted = Array.from({length: 30}, (_, i) => ({ date: String(40 + i), close: 805, volume: 0 }));
+  const resumed = [{ date: '70', close: 820, volume: 500 }];
+  const values = calculateChartIndicators([...traded, ...halted, ...resumed], settings);
+  near(values.get('39').rsi, 0);
+  for (const field of ['rsi', 'macd', 'signal', 'histogram', 'bbw', 'adx']) assert.equal(values.get('69')[field], null, field);
+  assert.ok(values.get('69').middle > 0, 'price overlay stays');
+  assert.ok(values.get('70').rsi > 0 && values.get('70').rsi < 100);
+  // A whole series without trades never reaches the 0/0 = 50 reading a search could match.
+  const allHalted = calculateChartIndicators(Array.from({length: 40}, (_, i) => ({ date: String(i), close: 994, volume: 0 })), settings);
+  assert.ok([...allHalted.values()].every((value) => value.rsi === null && value.macd === null && value.bbw === null));
+  // A trade at an unchanged price keeps the ordinary flat reading.
+  const flatTraded = calculateChartIndicators(Array.from({length: 40}, (_, i) => ({ date: String(i), close: 994, volume: 10 })), settings);
+  assert.equal(flatTraded.get('39').rsi, 50);
+});
 test('Appending future candles does not rewrite past values or mutate the source', () => {
   const input = candles(Array.from({length:90}, (_, i) => 100 + i / 3 + Math.sin(i) * 5));
   const original = structuredClone(input), settings = defaultIndicatorSettings();

@@ -20,7 +20,7 @@ export type IndicatorValues = { upper: number | null; middle: number | null; low
 export const INDICATOR_NAMES: Record<IndicatorKind, string> = { volume: "거래량", bb: "볼린저 밴드", rsi: "RSI", macd: "MACD", bbw: "밴드 폭(BBW)", adx: "ADX/DMI" };
 export const INDICATOR_KINDS: IndicatorKind[] = ["volume", "bb", "rsi", "macd", "bbw", "adx"];
 export const INDICATOR_STORAGE_KEY = "kstock.chart.indicators.v1";
-export const rsiHelp = (period = 14) => `RSI는 종가의 상승폭과 하락폭을 비교한 0~100 지표입니다. ${period}거래일 Wilder 평균을 사용하며 첫 값에는 ${period + 1}개 종가가 필요합니다. 30 미만은 과매도, 70 초과는 과매수 참고 구간이며 추세가 강하면 오래 머물 수 있습니다. 매수·매도 지시나 상승확률이 아닙니다. 검색은 RSI(14)로 고정되며 차트에서 기간을 바꿔도 검색 조건은 바뀌지 않습니다.`;
+export const rsiHelp = (period = 14) => `RSI는 종가의 상승폭과 하락폭을 비교한 0~100 지표입니다. ${period}거래일 Wilder 평균을 사용하며 첫 값에는 ${period + 1}개 종가가 필요합니다. 30 미만은 과매도, 70 초과는 과매수 참고 구간이며 추세가 강하면 오래 머물 수 있습니다. 매수·매도 지시나 상승확률이 아닙니다. 검색은 RSI(14)로 고정되며 차트에서 기간을 바꿔도 검색 조건은 바뀌지 않습니다. 거래가 없는 날(거래정지 등)은 값을 표시하지 않고 검색에서도 제외합니다.`;
 export const RSI_HELP = rsiHelp();
 export function rsiReading(value: number | null | undefined) {
   return value == null || !Number.isFinite(value) ? "자료 부족"
@@ -122,7 +122,13 @@ function bollinger(closes: number[], config: IndicatorConfig) {
   return { middle, upper: middle + deviation, lower: middle - deviation, width: middle === 0 ? null : 2 * deviation / middle * 100 };
 }
 
-/** Calculate on retained history, before viewport slicing. Gaps restart warmup. */
+/** Indicator outputs hidden on a bar with no trade (explicit zero volume, unchanged close). */
+const NO_TRADE_FIELDS = ["bbw", "rsi", "macd", "signal", "histogram", "adx", "plusDi", "minusDi"] as const;
+
+/** Calculate on retained history, before viewport slicing. Gaps restart warmup.
+ * A bar with explicit zero volume and an unchanged close (trading halt or no
+ * trade that day) keeps the running averages but publishes no indicator value,
+ * so a halted stock neither shows a frozen pre-halt reading nor matches a search. */
 export function calculateChartIndicators(candles: PublicStockCandle[], settings: IndicatorSettings): Map<string, IndicatorValues> {
   const result = new Map<string, IndicatorValues>();
   const fast = ema(settings.macd.fast), slow = ema(settings.macd.slow), signal = ema(settings.macd.signal);
@@ -153,6 +159,9 @@ export function calculateChartIndicators(candles: PublicStockCandle[], settings:
         if (changes === period) { avgGain = gains / period; avgLoss = losses / period; }
       } else { avgGain = (avgGain * (period - 1) + gain) / period; avgLoss = (avgLoss * (period - 1) + loss) / period; }
       if (avgGain !== null && avgLoss !== null) values.rsi = avgGain === 0 && avgLoss === 0 ? 50 : avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+    }
+    if (candle.volume === 0 && previous !== null && close === previous) {
+      for (const field of NO_TRADE_FIELDS) values[field] = null;
     }
     previous = close;
     result.set(candle.date, values);
