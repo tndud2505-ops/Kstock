@@ -604,6 +604,11 @@ Required inputs:
 
 - current price per held symbol
 - in real mode, live quote is required when `require_live_prices=True`
+- since October28 a ka10001 quote counts as live only when it is today's traded
+  price: explicit zero same-day volume/open or a price outside the reported
+  same-day high/low returns no price, so the symbol is skipped this cycle and
+  retried next cycle; unknown fields keep the previous behavior
+  (`domains/execution/kiwoom_rest_execution_adapter.py::_quote_freshness`)
 
 Per-position flow:
 
