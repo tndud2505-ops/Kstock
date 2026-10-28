@@ -578,6 +578,40 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             self.assertEqual(payload["reused_count"], 1)
             self.assertEqual(payload["refresh_mode"], "append")
 
+    def test_same_session_capture_is_refreshed_once_and_kept_when_refresh_fails(self) -> None:
+        for fail in (False, True):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as temp_dir:
+                root = Path(temp_dir)
+                universe = root / "manual.json"
+                cache_root = root / "cache" / "daily"
+                report = root / "report.json"
+                env_file = root / "kiwoom.rest.env"
+                universe.write_text(json.dumps([{"code": "005930", "name": "A"}, {"code": "000660", "name": "B"}]), encoding="utf-8")
+                env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+                _write_daily_cache(cache_root / "005930.pkl", end_date="20260715")
+                _write_daily_cache(cache_root / "000660.pkl", end_date="20260715")
+                same_session = datetime(2026, 7, 15, 16, 25, tzinfo=longterm_refresh.KST).timestamp()
+                next_morning = datetime(2026, 7, 16, 6, 25, tzinfo=longterm_refresh.KST).timestamp()
+                os.utime(cache_root / "005930.pkl", (same_session, same_session))
+                os.utime(cache_root / "000660.pkl", (next_morning, next_morning))
+                client = _FakeRestClient(cache_root, fail_codes={"005930"} if fail else None)
+                argv = ["refresh_public_longterm_daily_via_rest.py", "--env-file", str(env_file), "--universe-path",
+                        str(universe), "--cache-root", str(cache_root), "--end-date", "20260715", "--report",
+                        str(report), "--max-insufficient-history", "0", "--max-failures", "0"]
+                with (
+                    mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client),
+                    mock.patch.object(sys, "argv", argv),
+                ):
+                    self.assertEqual(longterm_refresh.main(), 0)
+                payload = json.loads(report.read_text(encoding="utf-8"))
+                self.assertEqual(client.daily_calls, [("005930", "20260715", True)])
+                self.assertEqual(payload["failure_count"], 0)
+                if fail:
+                    self.assertEqual((payload["reused_count"], payload["provisional_refreshed_count"]), (2, 0))
+                    self.assertEqual(payload["provisional_kept"][0]["code"], "005930")
+                else:
+                    self.assertEqual((payload["reused_count"], payload["refreshed_count"], payload["provisional_refreshed_count"]), (1, 1, 1))
+
     def test_force_full_refresh_bypasses_a_valid_current_cache(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

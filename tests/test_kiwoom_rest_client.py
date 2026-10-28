@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import tempfile
 import traceback
@@ -637,6 +638,30 @@ class KiwoomRestMarketDataClientTest(unittest.TestCase):
 
             self.assertEqual(len(transport.calls), 1)
             pd.testing.assert_frame_equal(actual, expected)
+
+    def test_refresh_records_a_revised_stored_bar_without_blocking(self) -> None:
+        transport = _FakeTransport()
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp)
+            client = KiwoomRestMarketDataClient(transport, cache_dir=cache_dir)
+            client.get_daily("005930", "20260715", force_refresh=True)
+            self.assertIsNone(client.last_daily_revisions)  # first fill has nothing to compare
+            client.get_daily("005930", "20260715", force_refresh=True)
+            self.assertIsNone(client.last_daily_revisions)  # identical refresh is not a revision
+            stored = pd.read_pickle(cache_dir / "005930.pkl")
+            stored.loc[stored["date"] == "20260714", ["close", "volume"]] = [70180.0, 1100.0]  # provisional capture
+            stored.to_pickle(cache_dir / "005930.pkl")
+
+            frame = client.get_daily("005930", "20260715", force_refresh=True)
+
+            self.assertEqual(frame.loc[frame["date"] == "20260714", "close"].item(), 70000)
+            revision = client.last_daily_revisions
+            self.assertEqual((revision["code"], revision["count"]), ("005930", 1))
+            self.assertEqual(revision["latest"][0], {"date": "20260714", "changes": {
+                "close": [70180.0, 70000.0], "volume": [1100.0, 1200.0]}})
+            lines = [json.loads(line) for path in (cache_dir / "revisions").glob("*.jsonl")
+                     for line in path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([(line["code"], line["count"], line["basis"]) for line in lines], [("005930", 1, "KRX")])
 
     def test_failed_refresh_preserves_last_valid_cache(self) -> None:
         transport = _FakeTransport()

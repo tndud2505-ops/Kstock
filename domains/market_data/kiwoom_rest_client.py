@@ -616,6 +616,30 @@ def _numeric(value: Any, *, absolute: bool = False) -> float | None:
     return abs(result) if absolute else result
 
 
+_DAILY_REVISION_FIELDS = ("open", "high", "low", "close", "volume")
+
+
+def _daily_bar_revisions(cached: pd.DataFrame, fresh: pd.DataFrame) -> list[dict[str, Any]]:
+    """Stored dates whose OHLCV the provider now reports differently."""
+    fields = [name for name in _DAILY_REVISION_FIELDS if name in cached.columns and name in fresh.columns]
+    if "date" not in cached.columns or "date" not in fresh.columns or not fields:
+        return []
+    old = cached.assign(date=cached["date"].astype(str)).drop_duplicates("date", keep="last").set_index("date")
+    new = fresh.assign(date=fresh["date"].astype(str)).drop_duplicates("date", keep="last").set_index("date")
+    revisions: list[dict[str, Any]] = []
+    for date in sorted(set(old.index) & set(new.index)):
+        changes = {}
+        for name in fields:
+            before, after = old.at[date, name], new.at[date, name]
+            if pd.isna(before) and pd.isna(after):
+                continue
+            if pd.isna(before) or pd.isna(after) or abs(float(before) - float(after)) > 1e-9:
+                changes[name] = [None if pd.isna(before) else float(before), None if pd.isna(after) else float(after)]
+        if changes:
+            revisions.append({"date": date, "changes": changes})
+    return revisions
+
+
 class KiwoomRestMarketDataClient:
     """Duck-typed market-data client for existing scanner and research services."""
 
@@ -623,6 +647,7 @@ class KiwoomRestMarketDataClient:
         self.transport = transport
         self.cache_dir = Path(cache_dir or Path(__file__).resolve().parents[2] / "cache" / "daily")
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.last_daily_revisions: dict[str, Any] | None = None
         self._stock_by_code: dict[str, dict[str, Any]] = {}
         self._foreign_source_cache: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
 
@@ -694,6 +719,7 @@ class KiwoomRestMarketDataClient:
         normalized_code = self._normalize_code(code)
         end_date = str(end_yyyymmdd or datetime.now(KST).strftime("%Y%m%d"))
         cache_path = self.cache_dir / f"{normalized_code}.pkl"
+        self.last_daily_revisions = None
         cached = self._read_daily_cache(cache_path)
         if (
             not force_refresh
@@ -712,10 +738,29 @@ class KiwoomRestMarketDataClient:
         frame = self._normalize_daily_rows(rows)
         if frame.empty or len(frame) < 2:
             raise KiwoomRestApiError(-1, f"ka10081 returned insufficient daily rows for {normalized_code}")
+        revisions: list[dict[str, Any]] = []
         if cached is not None and force_refresh:
+            revisions = _daily_bar_revisions(cached, frame)
             frame = self._merge_daily_frames(cached, frame)
         self._write_daily_cache_atomic(cache_path, frame)
+        if revisions:
+            self.last_daily_revisions = {"code": normalized_code, "end_date": end_date,
+                                         "count": len(revisions), "latest": revisions[-3:]}
+            self._append_daily_revision_log(self.last_daily_revisions)
         return frame
+
+    def _append_daily_revision_log(self, record: dict[str, Any]) -> None:
+        """Append-only evidence that a stored bar changed; never a collection gate."""
+        try:
+            observed = datetime.now(KST)
+            path = self.cache_dir / "revisions" / f"{observed.date().isoformat()}.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            line = json.dumps({"observed_at": observed.isoformat(timespec="seconds"),
+                               "api": "ka10081", "basis": "KRX", **record}, ensure_ascii=False)
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(line + "\n")
+        except (OSError, TypeError, ValueError):
+            pass
 
     def get_public_chart_history(self, code: str, end_date: str, start_date: str, *, warmup: int = 300) -> tuple[list[dict], bool, int]:
         """Read an isolated archive prefix; never write the shared daily cache."""

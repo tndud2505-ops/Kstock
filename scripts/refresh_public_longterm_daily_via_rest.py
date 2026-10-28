@@ -275,6 +275,21 @@ def _redacted_error(exc: Exception, client: Any) -> str:
     return message
 
 
+def _captured_on_bar_session(cache_path: Path, as_of_date: str | None) -> bool:
+    """A cache written on its latest bar's own session day may predate after-hours.
+
+    Such a bar is refreshed once on the next collection; a later write (next day)
+    is final and reused as before. A failed refresh keeps the valid cache.
+    """
+    if not as_of_date:
+        return False
+    try:
+        written = datetime.fromtimestamp(cache_path.stat().st_mtime, tz=KST)
+    except OSError:
+        return False
+    return written.strftime("%Y%m%d") == str(as_of_date)
+
+
 def _is_insufficient_history_error(message: str) -> bool:
     """Classify a valid REST response with no usable candle rows separately from transport/API failures."""
     normalized = str(message or "").lower()
@@ -423,6 +438,9 @@ def main() -> int:
     quarantined: list[dict[str, str]] = []
     failures: list[dict[str, str]] = []
     insufficient_history: list[dict[str, Any]] = []
+    provisional_refreshed = 0
+    provisional_kept: list[dict[str, str]] = []
+    bar_revisions: list[dict[str, Any]] = []
     started_at = datetime.now(KST).isoformat()
 
     for index, code in enumerate(codes, start=1):
@@ -432,7 +450,8 @@ def main() -> int:
             target_as_of=args.end_date,
             min_rows=args.min_rows,
         )
-        if not args.force_full_refresh and assessment.state == "reused":
+        provisional = assessment.state == "reused" and _captured_on_bar_session(cache_path, assessment.as_of_date)
+        if not args.force_full_refresh and assessment.state == "reused" and not provisional:
             reused += 1
         else:
             if assessment.quarantine_required and cache_path.is_file():
@@ -450,6 +469,9 @@ def main() -> int:
                 )
             try:
                 frame = client.get_daily(code, args.end_date, force_refresh=True)
+                revision = getattr(client, "last_daily_revisions", None)
+                if isinstance(revision, dict) and revision.get("code") == code:
+                    bar_revisions.append(revision)
                 returned_rows = int(len(frame)) if hasattr(frame, "__len__") else 0
                 if returned_rows < args.min_rows:
                     insufficient_history.append({"code": code, "rows": returned_rows})
@@ -478,9 +500,16 @@ def main() -> int:
                             f"reason={post_refresh.reason}"
                         )
                     refreshed += 1
+                    provisional_refreshed += int(provisional)
             except Exception as exc:
                 error = _redacted_error(exc, client)
-                if _is_insufficient_history_error(error):
+                if provisional and assess_daily_cache(
+                    cache_path, target_as_of=args.end_date, min_rows=args.min_rows
+                ).state == "reused":
+                    # A same-day capture stays valid; the next collection tries again.
+                    reused += 1
+                    provisional_kept.append({"code": code, "error": error})
+                elif _is_insufficient_history_error(error):
                     fallback_seeded = _seed_cache_from_public_chart(code, cache_path, min_rows=args.min_rows, target_as_of=args.end_date)
                     public_chart_fallback += int(fallback_seeded)
                     insufficient_history.append(
@@ -543,6 +572,10 @@ def main() -> int:
         "accounted_count": accounted_count,
         "refreshed_count": refreshed,
         "reused_count": reused,
+        "provisional_refreshed_count": provisional_refreshed,
+        "provisional_kept": provisional_kept[:50],
+        "bar_revision_symbol_count": len(bar_revisions),
+        "bar_revisions": bar_revisions[:50],
         "quarantined_count": len(quarantined),
         "quarantined": quarantined,
         "quarantine_retention": {
