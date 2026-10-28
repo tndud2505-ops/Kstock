@@ -19,6 +19,10 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+# One node run covers the whole universe. The 2-vCPU host is shared with the
+# chart strategy worker and other services, so 180 seconds was exceeded on
+# 2026-10-28 without any data error; the stage timeout remains the outer bound.
+WHOLE_UNIVERSE_NODE_TIMEOUT_SECONDS = 900
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from shared.analysis.chart_setups import evaluate_chart_setups
@@ -162,7 +166,7 @@ def precompute_chart_analysis(data_root: Path, *, previous_root: Path | None = N
         result = subprocess.run(
             [node, "--experimental-strip-types", str(ROOT / "scripts/precompute_public_chart_analysis.mjs")],
             stdin=handoff, text=True, encoding="utf-8",
-            capture_output=True, timeout=180, cwd=ROOT, check=False,
+            capture_output=True, timeout=WHOLE_UNIVERSE_NODE_TIMEOUT_SECONDS, cwd=ROOT, check=False,
         )
     if result.returncode:
         raise RuntimeError(f"Chart analysis failed (exit {result.returncode}): {result.stderr[-3000:]}")

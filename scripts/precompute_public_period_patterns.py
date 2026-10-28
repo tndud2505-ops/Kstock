@@ -7,13 +7,17 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+# One node run covers the whole universe. The 2-vCPU host is shared with the
+# chart strategy worker and other services, so 180 seconds was exceeded on
+# 2026-10-28 without any data error; the stage timeout remains the outer bound.
+WHOLE_UNIVERSE_NODE_TIMEOUT_SECONDS = 900
 
 
 def attach_period_patterns(data_root: Path, chart_history: dict, *, verify: bool = False) -> dict:
     result = subprocess.run([shutil.which("node") or "node", "--experimental-strip-types",
         str(ROOT / "scripts/precompute_public_period_patterns.mjs")],
         input=json.dumps({"data_root": str(data_root.resolve()), "chart_history": chart_history, "verify": verify}),
-        capture_output=True, text=True, encoding="utf-8", cwd=ROOT, timeout=180, check=False)
+        capture_output=True, text=True, encoding="utf-8", cwd=ROOT, timeout=WHOLE_UNIVERSE_NODE_TIMEOUT_SECONDS, check=False)
     if result.returncode:
         raise RuntimeError(f"Period pattern export failed: {result.stderr[-2000:]}")
     return json.loads(result.stdout)
