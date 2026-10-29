@@ -1,4 +1,6 @@
 import { PageMeta } from "../../app/PageMeta";
+const noTradeIndicatorImage = new URL("../../assets/changelog/2026-10-29-no-trade-indicators.png", import.meta.url).href;
+const patternLegendImage = new URL("../../assets/changelog/2026-10-29-pattern-legend.png", import.meta.url).href;
 const adxImage = new URL("../../assets/changelog/2026-10-26-adx.png", import.meta.url).href;
 const splitChartImage = new URL("../../assets/changelog/2026-10-26-split-chart.png", import.meta.url).href;
 const patternNavigationImage = new URL("../../assets/changelog/2026-10-26-pattern-navigation.png", import.meta.url).href;
@@ -8,6 +10,13 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-10-29",
+    changes: [
+      { title: "거래가 없는 날은 보조지표 값을 비워 표시", image: noTradeIndicatorImage, alt: "거래정지 종목 현대사료 차트의 RSI·MACD 칸에 거래가 없는 기간이라 표시하지 않는다는 안내가 나온 화면", description: "거래정지처럼 거래량이 0이고 가격이 그대로인 날은 RSI·MACD·밴드 폭·ADX 값을 표시하지 않고, 지표 검색 결과에서도 제외합니다. 차트 칸에는 값을 비운 이유를 함께 보여 줍니다." },
+      { title: "같은 패턴은 차트 범례 하나로 표시", image: patternLegendImage, alt: "NHN벅스 차트에서 검색한 역헤드앤숄더가 범례 하나로 표시되고 차트분석 목록에도 같은 항목이 켜진 화면", description: "검색결과와 차트분석이 같은 패턴을 가리키면 범례가 하나로 합쳐집니다. 어느 쪽에서 끄거나 켜도 차트의 그림과 범례가 함께 바뀝니다." },
+    ],
+  },
   {
     date: "2026-10-26",
     preview: false,

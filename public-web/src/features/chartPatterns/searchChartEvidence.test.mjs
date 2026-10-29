@@ -89,6 +89,20 @@ test("resistance evidence explains the saved mean without moving its observed an
   assert.equal(JSON.stringify(match), before);
 });
 
+test("a searched shape shares the saved event id with the chart-analysis entry", () => {
+  const points = [{ date: candles[2].date, price: 120, label: "고점" }, { date: candles[12].date, price: 122, label: "고점" }];
+  const guide = { label: "저항선", from: { ...points[0], price: 121 }, to: { date: candles[19].date, price: 121, label: "저항선" } };
+  const match = { id: "saved:resistance", kind: "resistance", stage: "structure", direction: "neutral", barsAgo: 0,
+    asOf: candles[19].date, eventDate: candles[19].date, points, trace: points, guides: [guide], breakout: null, volumeRatio: null };
+  const item = build({ candles }, facts, { ...analysis, matches: [match] }, { ...options, facts: ["resistance"] }, new URLSearchParams()).items[0];
+  assert.equal(item.id, "pattern:resistance");
+  assert.equal(item.overlay.id, "saved:resistance");
+  assert.equal(item.overlay.search, true);
+  const metric = build({ candles }, facts, analysis, options, new URLSearchParams("rule=rsi14:<:30"),
+    { history: { dates: candles.slice(-1).map(c => c.date), columns: { rsi14: [25] } } }).items[0];
+  assert.equal(metric.overlay.id, metric.id);
+});
+
 test("short RSI links use published dated values and preserve missing observations", () => {
   const history = { dates: candles.slice(-3).map(c => c.date), columns: { rsi14: [28, 24, 25] } };
   const short = build({ candles }, facts, analysis, options, new URLSearchParams("rule=rsi14:<:30"), { history }).items[0];

@@ -1,7 +1,7 @@
 import { INDICATOR_NAMES, indicatorPath, indicatorValueLabel, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
 import { useEffect, useId, useRef, useState } from "react";
 
-export type IndicatorPoint = { date: string; x: number; values: IndicatorValues | undefined };
+export type IndicatorPoint = { date: string; x: number; values: IndicatorValues | undefined; noTrade?: boolean };
 const PANE_SIZE_KEY = "kstock.chart.indicator-pane-ratio.v1";
 function readPaneRatio(): number | null {
   try {
@@ -155,7 +155,7 @@ export function ChartIndicatorPane({ kinds, kind, onKindChange, points, settings
         <text x={axisX + (width - axisX) / 2} y={focusY + 4} textAnchor="middle">{axisText(focusValue)}</text>
       </g> : null}
       {cursor ? <line className="chart-selection-guide" x1={x(cursor.x)} x2={x(cursor.x)} y1="8" y2={plotBottom + 5} /> : null}
-      {numbers.length === 0 ? <text className="chart-indicator-empty" x={width / 2} y={svgHeight / 2} textAnchor="middle">계산할 과거 봉이 부족합니다</text> : null}
+      {numbers.length === 0 ? <text className="chart-indicator-empty" x={width / 2} y={svgHeight / 2} textAnchor="middle">{points.length && points.every(point => point.noTrade) ? "거래가 없는 기간(거래정지 등)이라 표시하지 않습니다" : "계산할 과거 봉이 부족합니다"}</text> : null}
       {points.map((point) => <rect key={point.date} className="chart-indicator-hit" x={x(point.x - step / 2)} y="0" width={x(step)} height={plotBottom + 6} aria-hidden="true" />)}
     </svg>
   </div>;
