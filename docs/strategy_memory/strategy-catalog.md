@@ -1,5 +1,56 @@
 # KIWOM Strategy Catalog
 
+## Approved entry quantity and long-term risk policy
+
+User agreement: 2026-10-29. These are approved operating values, not statistically
+optimal values. Deployment and live evidence are recorded separately in
+[October 30 history](../daily_history/2026-10-30.md).
+
+| Strategy / entry type | Quantity multiplier | Change |
+| --- | ---: | --- |
+| legacy pullback (눌림) | 0.40 | 1.00 → 0.40 |
+| legacy breakout (돌파) | 0.45 | 0.90 → 0.45 |
+| legacy rebound (반등) | 0.45 | unchanged |
+| chart short-term | existing policy | evidence/analysis only |
+| long-term | existing allocation/sizing | added risk gates below |
+
+Multipliers scale the existing quantity calculation; they are not shares of
+account capital. All three legacy types remain eligible. Reduced sizing must
+not be lifted back to an order minimum. An insufficient order is skipped with
+its reason; existing cash, exposure, risk, top-up limits and short-term SELL
+rules remain authoritative. Preclose's existing additional scale is unchanged.
+Canonical constants: `domains/execution/entry_evidence.py`.
+
+Long-term keeps its industry/stock recovery/liquidity selection and ordinary
+rebalance. On completed daily bars, **63-session return ≥30% OR 21-session
+return ≥20%** holds new/add BUY. Both must be strictly below their thresholds
+to release a selected waitlist candidate. Missing/stale/incomplete data,
+nontrading gaps and unverified adjustment basis are unknown and hold BUY.
+
+The existing daily close owner reviews only the ordinary rebalance's selected
+waitlist and current eligibility. A release can produce a next-session BUY
+between rebalances. Execution recalculates holdings, current budget and pending
+orders; it does not reuse the old quantity or create a new selection timer.
+The next ordinary rebalance supersedes the prior selection.
+
+A valid `trade_decision=exit` **AND** current price versus current average entry
+≤−15% adds an independent full-exit confirmation and minimum-holding exception.
+`watch`/−20% is not this exit; `exit`/−10% follows the existing confirmations.
+Existing confirmed price-weakness exits remain effective. Next-session execution
+rechecks owner, quantity, average entry, quote, pending SELL and sellable shares.
+If loss recovered above −15% and the older confirmation is also false, it skips
+a loss-only SELL. No intraday stop service is introduced.
+
+Policy source: `domains/longterm/entry_risk_policy.py`;
+decision/execution: `rebalance_logic_domain.py` and `engine_service_application.py`.
+Long-term identity v4 seals this policy, source facts and wait history; old plans
+are not relabelled. Normal close regeneration supplies the current source plan.
+
+[Entry evidence and performance contract](entry-evidence-and-performance.md)
+owns immutable records, order links, outcome calculations and review commands.
+[Corrected October 29 review](../strategy_reviews/2026-10-29-strategy-performance-and-score-alignment-review.md)
+owns the historical evidence and its unresolved ledger differences.
+
 ## October26 execution review and short-term instance extension
 
 Today’s238200 long-term SELL9 is broker-reconciled FILLED at2,340 via ka10076;

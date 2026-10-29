@@ -1,5 +1,15 @@
 # KIWOM Wiki
 
+## 매수 근거와 성과를 읽는 순서
+
+기존 단기는 반등·눌림·돌파를, 차트 단기는 별도 패턴 신호를 사용한다.
+장기는 산업·종목 회복과 배분을 사용한다. 세 전략의 후보와 실제 체결을
+혼동하지 않도록 [근거·성과 계약](../docs/strategy_memory/entry-evidence-and-performance.md)에서
+기록과 계산 경로를 찾는다. 정확한 배수·장기 조건은
+[전략 원본](../docs/strategy_memory/strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy),
+과거 집계 정정은 [10월29일 리뷰](../docs/strategy_reviews/2026-10-29-strategy-performance-and-score-alignment-review.md),
+실제 적용 단계는 [10월30일 기록](../docs/daily_history/2026-10-30.md)을 따른다.
+
 추가 화면 정정: 기준 설정은 차트 / 추세·가격 위치 / 선행·후행 / 공매도·대차 / 품질 순서다. 네 점수 비중 100%와 별도 감점을 구분하며 검색표에도 차트 점수를 독립 표시한다.
 
 This wiki is the navigation layer for humans and agents.

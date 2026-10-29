@@ -2,20 +2,70 @@
   "version": 1,
   "scenarios": [
     {
+      "id": "entry-evidence-average-cost-review",
+      "query": "trading review entry evidence average cost performance",
+      "expected_route": "trading-strategy-review-agent",
+      "expected_docs_any": [
+        "docs/strategy_memory/entry-evidence-and-performance.md"
+      ],
+      "expected_code_any": [
+        "domains/execution/entry_performance.py",
+        "domains/execution/entry_evidence.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_entry_performance.py",
+        "tests/test_entry_evidence_contract.py"
+      ],
+      "expected_scripts_any": [
+        "scripts/review_entry_evidence.py"
+      ]
+    },
+    {
+      "id": "longterm-runup-waitlist-risk",
+      "query": "longterm engine runup waiting candidate entry risk",
+      "expected_route": "automation-readiness-long-term-engine",
+      "expected_docs_any": [
+        "docs/strategy_memory/entry-evidence-and-performance.md",
+        "docs/strategy_memory/strategy-catalog.md"
+      ],
+      "expected_code_any": [
+        "domains/longterm/entry_risk_policy.py",
+        "domains/longterm/engine_service_application.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_longterm_entry_risk.py"
+      ]
+    },
+    {
       "id": "public-five-year-viewing-boundary",
       "query": "public stock detail chart history five year ui",
       "expected_route": "web-ui",
-      "expected_docs_any": ["docs/process/modules/public-web-service/IMPLEMENTATION.md"],
-      "expected_code_any": ["public-web/src/pages/public/StockDetailPage.tsx"],
-      "expected_tests_any": ["tests/test_public_five_year_history.py"]
+      "expected_docs_any": [
+        "docs/process/modules/public-web-service/IMPLEMENTATION.md"
+      ],
+      "expected_code_any": [
+        "public-web/src/pages/public/StockDetailPage.tsx"
+      ],
+      "expected_tests_any": [
+        "tests/test_public_five_year_history.py"
+      ]
     },
     {
       "id": "daily-leadlag-simulation-agreement",
       "query": "simulation daily leadlag score cache replay surface",
-      "expected_route": "short-term-simulation-replay-public-summary",
-      "expected_docs_any": ["docs/strategy_memory/strategy-catalog.md", "docs/process/task-validation-matrix.md"],
-      "expected_code_any": ["domains/recommendation/simulation_service.py", "domains/rs/daily_lead_lag_cache.py"],
-      "expected_tests_any": ["tests/test_shortterm_simulation_service.py", "tests/test_public_api_contract.py"]
+      "expected_route": "internal-short-term-simulation-replay",
+      "expected_docs_any": [
+        "docs/strategy_memory/strategy-catalog.md",
+        "docs/process/task-validation-matrix.md"
+      ],
+      "expected_code_any": [
+        "domains/recommendation/simulation_service.py",
+        "domains/rs/daily_lead_lag_cache.py"
+      ],
+      "expected_tests_any": [
+        "tests/test_shortterm_simulation_service.py",
+        "tests/test_public_api_contract.py"
+      ]
     },
     {
       "id": "strategy-pullback-edit",
@@ -215,7 +265,7 @@
     {
       "id": "simulation-public-summary",
       "query": "shortterm simulation summary api route",
-      "expected_route": "short-term-simulation-replay-public-summary",
+      "expected_route": "internal-short-term-simulation-replay",
       "expected_docs_any": [
         "docs/process/modules/public-web-service/IMPLEMENTATION.md",
         "docs/strategy_memory/shortterm-autotrade-runtime-guide.md"
@@ -287,15 +337,15 @@
       ]
     },
     {
-      "id": "web-methodology-layout",
-      "query": "methodology industry page layout update",
+      "id": "web-longterm-workspace-layout",
+      "query": "longterm stock workspace explorer public ui",
       "expected_route": "web-ui",
       "expected_docs_any": [
         "docs/process/modules/public-web-service/IMPLEMENTATION.md"
       ],
       "expected_code_any": [
-        "public-web/src/pages/public/MethodologyPage.tsx",
-        "ui-shared/components/LongTermIndustryDetailPage.tsx"
+        "ui-shared/components/LongTermIndustryExplorer.tsx",
+        "ui-shared/components/LongTermStockWorkspace.tsx"
       ],
       "expected_tests_any": [
         "tests/test_shared_public_ui_contract.py"

@@ -47,6 +47,24 @@ disclosures, official events, KRX/Kiwoom facts, or public evidence claims.
 
 ## Evidence To Inspect
 
+Read `docs/strategy_memory/entry-evidence-and-performance.md` when linking
+entry facts, candidates, fills or type performance. Use the existing private
+SQLite store and `scripts/review_entry_evidence.py`; preserve the configured
+research root. Never reconstruct historical scores/industry states from current
+data. Keep observed facts and restored-order-only facts separate.
+
+Use completed average-cost holding episodes for win rate/PF; show partial exits,
+missing BUY, unknown type, mixed-type allocation estimates and ledger residuals.
+Candidate 1/5/10-session returns (long-term also21/63/126) are not trade PnL.
+Pending/missing values stay null. Name the benchmark's actual kind and basis.
+Report gross, actual known costs and the existing40bp estimate separately.
+
+Present strategy → entry type → observed score/conditions → fills → outcomes →
+recommendation. Include the current multiplier, capital-share period/denominator,
+sample/missing-data limits and reconsideration condition. Insufficient evidence
+means maintain. Never apply policy changes from a review. Respect an explicit
+solo-work request: apply the review lenses yourself without subagents.
+
 Prefer the smallest relevant set. Common evidence paths:
 
 - `cache/orders.json`

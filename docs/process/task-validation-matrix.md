@@ -38,6 +38,32 @@ for durable docs.
 
 ## Test Suite Lanes
 
+### Entry evidence and long-term risk bundle
+
+Run `python scripts/run_test_suite.py entry-evidence`. It reuses
+`FOCUSED_TEST_BUNDLES` and the existing runner; no new service, timer or approval
+gate exists. The contract is
+[EntryEvidenceV1 / average-cost outcomes](../strategy_memory/entry-evidence-and-performance.md).
+
+| Boundary | Verified with synthetic/frozen inputs | Still needs runtime evidence |
+| --- | --- | --- |
+| All three strategy BUY / top-up | Durable fact before transport; failure sends no BUY; independent SELL; REST reservation and Gateway intent references | First normal accepted/partial/filled/cancelled order after release |
+| Long-term risk | Exact21/63-session thresholds, OR hold/AND release, unknown/stale basis, non-rebalance release, fresh holdings/budget/pending, exit/loss recovery, identity v4 | Current-source close plan and ordinary next-session result |
+| Actual performance | Average cost, partial/cancel/add/mixed/reentry, cumulative dedup, missing BUY/type/ledger/cost distinctions | Reconciliation of incomplete historical original records |
+| Candidate outcomes | Pending/null, session/basis checks, matching benchmark only, deduplicated samples/groups | Mature future horizons and benchmark coverage |
+| Retention/privacy | Immutable rows, restart/sync references, log-cleanup survival, online WAL backup, public boundary rejection | Deployment backup receipt, live DB health and source rollback evidence |
+| Existing evening owner | Configured root, completion marker, persistence-failure retry without order API | First ordinary scheduled outcome receipt |
+
+October30 Windows run:742passed,5skipped,128subtests. Skips require Bash/Linux
+permissions or symlink support; they are not claimed as passed. See daily history
+for target-host syntax/deployment evidence. FastAPI deprecation warnings are
+unrelated. The wider unchanged `test_linux_trading_scheduler.py` has45failures
+and39passes on the clean original2a92513c24 checkout too, primarily obsolete
+weekly-selection/profile fixtures. These were reproduced, not weakened or
+silently marked skipped. The focused bundle selects the changed evening-owner
+contract; full-repository green status is not claimed.
+
+
 ### Isolated chart research
 
 Use `tests/test_run_chart_validation.py` (safety),

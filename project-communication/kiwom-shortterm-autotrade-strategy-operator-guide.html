@@ -316,7 +316,7 @@
         width: calc(100% - var(--sidebar) - 18px) !important;
       }
 
-      @media (max-width: 860px) {
+      @media (max-width: 900px) {
         .reveal {
           width: 100vw;
         }
@@ -329,22 +329,7 @@
           font-size: 18px;
         }
 
-        .reveal .slides {
-          margin-right: 0 !important;
-          width: min(320px, calc(100vw - 32px)) !important;
-          max-width: min(320px, calc(100vw - 32px)) !important;
-          left: 12px !important;
-          top: 96px !important;
-          transform: none !important;
-        }
-
-        .reveal .slides section {
-          width: min(320px, calc(100vw - 32px)) !important;
-          max-width: min(320px, calc(100vw - 32px)) !important;
-          left: 0 !important;
-          top: 0 !important;
-          transform: none !important;
-        }
+        .reveal .slides { margin-right: 0; }
 
         .reveal h1 {
           font-size: 1.08em;
@@ -389,6 +374,30 @@
           grid-template-columns: 1fr;
         }
       }
+
+      /* Keep Reveal's measured width equal to its actual slide box. */
+      .reveal .slides { width: var(--guide-slide-width) !important; max-width: none !important; }
+      .reveal .entry-guide { box-sizing: border-box; overflow-wrap: anywhere; }
+      .reveal .entry-guide h2 { font-size: 1.25em; line-height: 1.25; }
+      .reveal .entry-guide > p { font-size: 0.65em; line-height: 1.55; }
+      .reveal .entry-guide > p.doc-status { font-size: 0.44em; }
+      .reveal .entry-guide table { width: 100%; table-layout: fixed; font-size: 0.64em; }
+      .reveal .entry-guide th, .reveal .entry-guide td { padding: 10px 12px; font-size: 1em; vertical-align: top; }
+      .reveal .entry-guide .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+      .reveal .entry-guide .panel h3 { font-size: 0.75em; }
+      .reveal .entry-guide .panel p { font-size: 0.62em; line-height: 1.6; }
+      .controls { right: 14px !important; }
+      .progress { width: 100% !important; }
+      @media (max-width: 900px) {
+        .reveal .entry-guide { height: 100%; overflow-y: auto !important; padding: 18px 12px 80px; }
+        .reveal .entry-guide h2 { font-size: 25px; }
+        .reveal .entry-guide > p, .reveal .entry-guide .panel p { font-size: 17px; }
+        .reveal .entry-guide .panel h3 { font-size: 20px; }
+        .reveal .entry-guide > p.doc-status { font-size: 13px; }
+        .reveal .entry-guide table { display: table; font-size: 14px; }
+        .reveal .entry-guide th, .reveal .entry-guide td { padding: 8px 6px; overflow-wrap: anywhere; }
+        .reveal .entry-guide .split { grid-template-columns: 1fr; }
+      }
     </style>
   </head>
   <body>
@@ -407,7 +416,7 @@
             목표는 “왜 안 사는지”, “사면 얼마로 사는지”, “매도가 안 맞으면 어떻게 하는지”, “부분체결 왕복매매를 어떻게 막는지”를 한눈에 보는 것이다.
             서버 전체 운영·데이터·장기 전략 경계는 <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a>을 기준으로 한다.
           </p>
-          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-09-16 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a> · 실제 상태: 최신 runtime audit</p>
+          <p class="doc-status"><strong>현재 전문 가이드</strong> · 최종 검토 2026-10-30 · 운영 정본: <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a> · 실제 상태: 최신 runtime audit</p>
           <div class="strip-grid">
             <div class="fact-card">
               <span>코드 기본 프로필</span>
@@ -426,6 +435,35 @@
             </div>
           </div>
           <div class="callout warn"><strong>런타임 값 우선</strong>최근 로컬 기록이나 AWS private 환경이 <code>seed_30m/current_safe</code> 등 다른 프로필을 선택할 수 있으므로 이 표를 현재 서버 상태로 단정하지 않는다.</div>
+        </section>
+
+        <section class="entry-guide" id="entry-quantity-policy" data-group="매수 근거" data-tab="두 단기·세 유형">
+          <div class="eyebrow">2026-10-29 승인 · 수량 정책</div>
+          <h2>기존 단기의 세 유형을 유지하며, 매수 수량을 조절합니다</h2>
+          <table>
+            <thead><tr><th>전략·유형</th><th>매수 수량 배수</th><th>운영 의미</th></tr></thead>
+            <tbody>
+              <tr><td>기존 단기 · 눌림</td><td><strong>0.40</strong></td><td>지지선 부근 진입 조건 유지</td></tr>
+              <tr><td>기존 단기 · 돌파</td><td><strong>0.45</strong></td><td>돌파·추격 제한 유지</td></tr>
+              <tr><td>기존 단기 · 반등</td><td><strong>0.45</strong></td><td>기존 배수 유지</td></tr>
+              <tr><td>차트 단기</td><td>기존 정책 유지</td><td>별도 패턴·구조 신호 사용</td></tr>
+            </tbody>
+          </table>
+          <p>배수는 기존 수량 계산에 곱하는 값입니다. 전체 자금의 40%·45%를 배분한다는 뜻이 아닙니다. 최소 주문금액에 못 미치면 이유를 남기고 건너뜁니다.</p>
+          <p class="note">최소금액을 맞추려고 줄인 수량을 다시 늘리지 않습니다. 예산·위험 한도·기존 단기 매도 규칙은 유지합니다. 이 값이 최적이거나 수익 개선이 입증됐다는 뜻은 아닙니다.</p>
+          <p class="doc-status">정확한 정책: <a href="../docs/strategy_memory/strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy">전략 원본</a> · 실제 반영 단계: <a href="../docs/daily_history/2026-10-30.md">운영 기록</a></p>
+        </section>
+
+        <section class="entry-guide" id="entry-evidence-flow" data-group="매수 근거" data-tab="주문 전 기록">
+          <div class="eyebrow">당시 사실 보존</div>
+          <h2>신규·추가 매수 전에 판단 근거를 먼저 저장합니다</h2>
+          <div class="split">
+            <div class="panel"><h3>무엇을 남기나</h3><p>전략·매수 유형, 당시 점수와 가중치, 자료 기준일, 가격·목표·손절, 조건별 통과 여부와 수량 조정 이유를 남깁니다. 차트는 실제 패턴 근거를 사용합니다.</p></div>
+            <div class="panel"><h3>저장이 실패하면</h3><p>해당 매수만 보류하고 원인을 남깁니다. 기존 보유분의 매도 처리는 계속합니다. 후보·보류·주문 접수·실제 체결은 구분합니다.</p></div>
+          </div>
+          <p>후보 → 판단 → 주문 의도 → 실제 체결 → 보유 → 매도 → 손익을 연결합니다. 반복 조회는 새 성과 표본이 아니며, 나중의 결과로 과거 사실을 고치지 않습니다.</p>
+          <p class="note">근거와 계좌·체결 자료는 비공개입니다. 일반 로그 정리·재시작 뒤에도 보존하고, 배포 복구 시에도 새 원장을 과거 파일로 되돌리지 않습니다.</p>
+          <p class="doc-status"><a href="../docs/strategy_memory/entry-evidence-and-performance.md">보존·분석 계약</a> · 일반 실거래가 아직 없으면 새 체결 연결은 운영 미확인입니다.</p>
         </section>
 
         <section id="strategy-instances" data-group="운영" data-tab="여러 전략 추가">
@@ -1044,19 +1082,18 @@
 
     <script src="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.js"></script>
     <script>
-      const compactViewport = window.matchMedia("(max-width: 860px)").matches;
-
+      function guideDimensions() {
+        const compact = window.matchMedia("(max-width: 900px)").matches;
+        const width = compact ? window.innerWidth - 24 : 1060;
+        document.documentElement.style.setProperty("--guide-slide-width", width + "px");
+        return { width, height: compact ? window.innerHeight - 24 : 760,
+          center: !compact, maxScale: 1, margin: compact ? 0.015 : 0.045 };
+      }
       Reveal.initialize({
-        hash: true,
-        controls: true,
-        progress: true,
-        center: true,
-        transition: "slide",
-        width: compactViewport ? Math.min(320, Math.max(300, window.innerWidth - 32)) : 1060,
-        height: 760,
-        maxScale: 1.0,
-        margin: compactViewport ? 0.02 : 0.05,
+        hash: true, controls: true, progress: true, transition: "slide",
+        scrollActivationWidth: null, ...guideDimensions(),
       }).then(() => {
+        window.addEventListener("resize", () => Reveal.configure(guideDimensions()));
         const sections = Array.from(document.querySelectorAll(".slides > section"));
         const tabsRoot = document.getElementById("slide-tabs");
 

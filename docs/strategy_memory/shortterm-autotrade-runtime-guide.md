@@ -1,6 +1,24 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-10-07 KST
+## Immutable BUY evidence
+
+`ExecutionService.evaluate_and_buy` records final sizing, conditions and source
+facts, then binds the existing intent key before broker BUY. REST reservations
+and Gateway requests carry the same references; fill sync preserves them.
+A storage failure blocks only the affected BUY, including a permitted top-up.
+SELL monitoring is independent. The
+[record/calculation contract](entry-evidence-and-performance.md) owns schema,
+private storage, backup and the difference between a candidate return and a fill.
+
+Legacy keeps all three entry types with the
+[approved quantity coefficients](strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy).
+Its minimum allocation/one-share uplift cannot undo the reduction. Below-minimum
+new orders and top-ups beyond the reduced budget are skipped. Chart quantity,
+entry window, gap, net reward/risk and structural exits retain existing behavior.
+Chart pattern facts are recorded without treating compatibility four-factor
+zeroes as observed scores.
+
+Last updated: 2026-10-30 KST
 
 ## Approved four-factor deployment contract
 
@@ -328,7 +346,7 @@ Runtime brakes:
 
 - if `context_weakening_score >= 50`, breakout is forced to `wait`
 - live-group breakdown can block new breakout entries completely
-- order sizing also reduces breakout with strategy multiplier `0.9`
+- order sizing uses the approved legacy breakout multiplier in the catalog
 
 Order connection:
 
@@ -776,9 +794,7 @@ Inputs that can reduce size:
 - `risk_reward_1 < 2.0`
 - same-group penalty
 - strategy multiplier
-  - `pullback = 1.0`
-  - `breakout = 0.9`
-  - `rebound = 0.45`
+  - legacy types use the [approved catalog coefficients](strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy)
 - volume heat penalty
 - drawdown penalty
 - capital profile

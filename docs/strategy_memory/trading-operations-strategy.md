@@ -1,6 +1,19 @@
 # Trading Operations Strategy
 
-Last updated: 2026-10-13
+## Entry evidence and existing close owners
+
+Every strategy's new/add BUY persists its immutable fact and intent link before
+broker transport. Storage failure holds that BUY and records the cause; SELL
+continues through the existing path. The evidence database never authorizes an
+order. [Record contract](entry-evidence-and-performance.md) owns this boundary.
+
+The existing long-term close event now also reviews selected runup waitlists;
+the next-session event recomputes quantity after release. The existing 20:30
+outcome event updates candidate and fill performance under its current completion
+marker/retry owner. No new timer or service is added. Policy values and the
+conditional loss exit are in the [strategy catalog](strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy).
+
+Last updated: 2026-10-30
 
 ## Meaning
 
@@ -181,7 +194,7 @@ the target/cap columns; `risk_off` still zeroes new BUY capacity.
 - Final quantity is the minimum of strategy allocation, stop-risk quantity,
   broker cash, daily/5/20-session remaining capacity, gateway limits and the
   hard `1,000,000 KRW` general-order ceiling.
-- Pullback/breakout/rebound/preclose multipliers remain `1.0/0.9/0.45/0.5`.
+- Legacy quantity multipliers follow the [approved catalog](strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy). The separate preclose scale remains `0.5`; neither coefficient is a capital allocation ratio.
   Exposure targets and position counts can only cap the result; they cannot
   raise a reduced order.
 - Regime minimums `100,000/200,000/300,000 KRW` are economic filters. A smaller

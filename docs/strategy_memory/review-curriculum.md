@@ -1,5 +1,17 @@
 # Review Curriculum
 
+## Entry evidence follow-up
+
+Use the [original-fact and outcome contract](entry-evidence-and-performance.md)
+to review approved policy changes prospectively. Separate observed new-policy
+episodes from original-order-only historical restorations. First resolve the
+legacy ledger residual, missing BUY/cost fields and one remaining-quantity
+mismatch described in the corrected October29 review. Then compare type/score/
+condition groups across non-overlapping cohorts and multiple market conditions,
+with actual costs or clearly labelled estimates. No elapsed-week or fixed small
+sample count proves edge; insufficient evidence means maintain the approved
+multiplier. This research does not apply policies automatically.
+
 Last updated: 2026-07-31
 
 This file contains only open hypotheses and the next bounded review work.

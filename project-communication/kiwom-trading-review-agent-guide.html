@@ -380,7 +380,7 @@
           목표: 증거 / 전략 / 실행 / 추천을 분리.
           전체 시스템의 현재 운영 계약은 <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a>에서 먼저 확인한다.
         </p>
-        <p class="doc-status"><strong>현재 리뷰 가이드</strong> · 최종 검토 2026-08-03 · 정본: <code>AGENTS.md</code> · <code>docs/process/operating-system.md</code> · <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a></p>
+        <p class="doc-status"><strong>현재 리뷰 가이드</strong> · 최종 검토 2026-10-30 · 정본: <code>AGENTS.md</code> · <code>docs/process/operating-system.md</code> · <a href="kstock-operations-data-trading-handbook.html">종합 운영 핸드북</a></p>
         <div class="grid">
           <div class="card ok">
             <h3>먼저 보는 것</h3>
@@ -395,6 +395,34 @@
             <p>증거 없이 단정하지 않고<br />바로 실거래 로직을 바꾸지 않는다.</p>
           </div>
         </div>
+      </section>
+
+      <section class="slide" id="entry-review">
+        <div class="eyebrow">근거와 실제 체결</div>
+        <h2>당시 사실을 보존하고, 실제 체결로 손익을 연결합니다</h2>
+        <p>기존 단기는 눌림·돌파·반등, 차트 단기는 별도 패턴, 장기는 산업·종목 회복 판단을 남깁니다. 모든 신규·추가 매수는 주문 전에 근거 저장을 완료합니다.</p>
+        <div class="grid two">
+          <div class="card"><h3>저장 실패</h3><p>해당 매수만 보류합니다. 다른 종목과 기존 매도 관리는 계속하며 주문 실패도 후보와 연결해 남깁니다.</p></div>
+          <div class="card"><h3>원본 누락</h3><p>과거 점수·산업 상태가 없으면 확인 불가입니다. 현재 자료로 메우지 않습니다. 차트의 호환용 0점도 성과 점수가 아닙니다.</p></div>
+        </div>
+        <p>후보 → 판단 → 주문 의도 → 실제 체결 → 보유 건 → 매도 → 손익. 근거는 비공개로 보존하고, 반복 조회를 새 표본으로 세지 않습니다.</p>
+        <p class="doc-status"><a href="../docs/strategy_memory/entry-evidence-and-performance.md">기록·분석 원본</a> · <a href="kstock-operations-data-trading-handbook.html#/longterm-entry-risk">장기 급등 대기·조건부 청산</a></p>
+      </section>
+
+      <section class="slide" id="performance-review">
+        <div class="eyebrow">성과와 제안</div>
+        <h2>후보 수익률과 실현·평가손익을 따로 검토합니다</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>대상</th><th>계산·표시</th></tr></thead>
+          <tbody>
+            <tr><td>후보</td><td>1·5·10거래일, 장기21·63·126거래일. 미도래·결측은0%로 처리하지 않음.</td></tr>
+            <tr><td>실제 매매</td><td>실제 체결의 평균원가. 실현·평가·합계와 비용 전/실제 비용/40bp 추정을 구분.</td></tr>
+            <tr><td>승률·PF</td><td>완전히 종료된 확인 가능 보유 건. 부분 매도·매수 누락·유형 미확인 별도.</td></tr>
+          </tbody>
+        </table></div>
+        <p>전략 → 유형 → 당시 점수·조건 → 체결 → 성과 → 배수 의견 순으로 보고합니다. 현재 배수, 실제 투입금액 비중의 기간·분모, 표본·누락·비용, 재검토 조건을 함께 적습니다.</p>
+        <p>표본이 부족하면 유지 의견을 냅니다. 자동 배수 적용은 하지 않습니다. 과거77개는 완전 청산 거래가 아닌 매칭 진입 묶음이었습니다. 일반 실거래가 없으면 새 연결은 운영 미확인입니다.</p>
+        <p class="doc-status"><a href="../docs/strategy_reviews/2026-10-29-strategy-performance-and-score-alignment-review.md">정정 리뷰</a> · <a href="../docs/daily_history/2026-10-30.md">승인·테스트·배포·실거래 단계</a></p>
       </section>
 
       <section class="slide" id="s2">
@@ -454,7 +482,7 @@
 
       <section class="slide" id="s4">
         <div class="eyebrow">Review Board</div>
-        <h2>리뷰는 역할을 나눠서 한다</h2>
+        <h2>네 관점으로 검토합니다. 단독 작업 요청 시 한 사람이 모두 확인합니다</h2>
         <div class="grid two">
           <div class="card">
             <h3>전략 엣지 비평</h3>
@@ -554,6 +582,8 @@
     <nav aria-label="슬라이드 이동">
       <h2>거래 리뷰 가이드</h2>
       <button class="tab active" data-target="s1">목적</button>
+      <button class="tab" data-target="entry-review">매수 당시 근거</button>
+      <button class="tab" data-target="performance-review">성과와 배수 의견</button>
       <button class="tab" data-target="s2">트리거</button>
       <button class="tab" data-target="s3">읽는 파일</button>
       <button class="tab" data-target="s4">리뷰 역할</button>

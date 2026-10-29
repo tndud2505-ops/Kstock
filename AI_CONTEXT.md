@@ -1,5 +1,25 @@
 # KIWOM AI Context
 
+## October 30 — approved entry evidence and risk implementation
+
+Solo implementation in `codex/longterm-runup-loss-guard`; no delegated agents.
+The October29 agreement includes legacy quantity reductions and long-term
+completed-session runup holds, daily selected-waitlist review and conditional
+exit/loss confirmation. Exact policy belongs in the
+[strategy catalog](docs/strategy_memory/strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy).
+Immutable private BUY facts and actual average-cost analysis are defined in
+[the record contract](docs/strategy_memory/entry-evidence-and-performance.md).
+
+The corrected [October29 review](docs/strategy_reviews/2026-10-29-strategy-performance-and-score-alignment-review.md)
+withdraws “77 fully closed trades” and unsupported causal claims. Historical
+entry states remain unknown where original evidence is absent. A ledger residual
+remains unresolved. Preserve old/new evidence and never restore trading ledgers
+to an old backup during rollback.
+
+Implementation/testing, Git publication, AWS receipts and normal live-fill
+confirmation are separate states. Use [October30 history](docs/daily_history/2026-10-30.md)
+for their latest evidence. A unit pass or preflight is not deployment proof.
+
 ## October27 — ADX reading refinement and direct-reference workflow
 
 ADX/DMI and split charts are live through b0c938c. The user then approved

@@ -2,6 +2,16 @@
 
 Newest entries first.
 
+## 2026-10-30
+
+### type: entry-evidence-performance-routing
+
+Added routes for immutable BUY facts, actual-fill/average-cost episodes, selected
+long-term waitlist review, corrected historical statistics and retained DBs.
+Exact policies/calculations stay in their owning docs and code. Updated the
+existing Code GraphRAG scenarios; deployment and normal live-fill proof remain
+separate from document completion.
+
 ## 2026-10-04
 
 ### type: public-history-boundary-routing

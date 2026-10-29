@@ -1,5 +1,34 @@
 # AWS Operations Strategy
 
+## Entry evidence preservation
+
+The existing full source handoff now takes a SQLite online backup of the private
+EntryEvidenceV1 store **after** engine quiescence, broker/local pending
+reconciliation and the existing order-journal backup, **before** activation.
+The store resolves `KIWOM_STRATEGY_RESEARCH_JOURNAL_ROOT`, including the existing
+`linux_autotrade.env` setting; trading-api reads only that path key from the
+read-only mount. Default: `cache/strategy_parameter_research_journal/entry_evidence.sqlite3`.
+
+The rollback directory holds `entry-evidence-backup.json` and, when present,
+`entry_evidence.forensic.sqlite3` with private permissions. Python SQLite backup
+includes committed WAL pages and checks integrity. An absent pre-migration store
+is reported as absent. Existing runtime logs/cache replacement do not rotate this DB.
+
+Rollback restores prior executable source/policy and preserves the **current**
+evidence DB, orders, fills, holdings and intent journals. The forensic snapshot
+is investigation evidence, never an automatic account-state restore. Prior code
+ignores additive reference fields; normal SELL still uses its original ledger.
+
+For this approved release use `run_aws_release_handoff.py --retain-candidate-weights`
+with the exact branch ref and existing full-handoff gates. This retains verified
+numeric weights after the standard tool-free model review. Do not substitute
+`--reuse-installed-profile`. Afterward compare actual source, active/consumer
+profile fingerprints and newly generated long-term identity v4; inspect
+`review_entry_evidence.py --status` and a normal close/candidate capture.
+Keep pre-existing pauses intact. No validation BUY is permitted.
+[Contract](../strategy_memory/entry-evidence-and-performance.md) and
+[release evidence](../daily_history/2026-10-30.md) own the detailed checks.
+
 ## Prepared operator handoff (October 15)
 
 For the user's requested final-command workflow, the existing

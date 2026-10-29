@@ -231,6 +231,30 @@
       @media print {
         .slide-sidebar { display: none; }
       }
+
+      /* Keep Reveal's measured width equal to its actual slide box. */
+      .reveal .slides { width: var(--guide-slide-width) !important; max-width: none !important; }
+      .reveal .entry-guide { overflow-wrap: anywhere; }
+      .reveal .entry-guide h2 { font-size: 1.25em; line-height: 1.25; }
+      .reveal .entry-guide > p { font-size: 0.65em; line-height: 1.55; }
+      .reveal .entry-guide > p.doc-status { font-size: 0.44em; }
+      .reveal .entry-guide table { width: 100%; table-layout: fixed; font-size: 0.64em; }
+      .reveal .entry-guide th, .reveal .entry-guide td { padding: 10px 12px; font-size: 1em; vertical-align: top; }
+      .reveal .entry-guide .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+      .reveal .entry-guide .panel h3 { font-size: 0.75em; }
+      .reveal .entry-guide .panel p { font-size: 0.62em; line-height: 1.6; }
+      .controls { right: 14px !important; }
+      .progress { width: 100% !important; }
+      @media (max-width: 900px) {
+        .reveal .entry-guide { height: 100%; overflow-y: auto !important; padding: 18px 12px 80px; }
+        .reveal .entry-guide h2 { font-size: 25px; }
+        .reveal .entry-guide > p, .reveal .entry-guide .panel p { font-size: 17px; }
+        .reveal .entry-guide .panel h3 { font-size: 20px; }
+        .reveal .entry-guide > p.doc-status { font-size: 13px; }
+        .reveal .entry-guide table { display: table; font-size: 14px; }
+        .reveal .entry-guide th, .reveal .entry-guide td { padding: 8px 6px; overflow-wrap: anywhere; }
+        .reveal .entry-guide .split { grid-template-columns: 1fr; }
+      }
     </style>
   </head>
   <body>
@@ -246,13 +270,83 @@
           <div class="eyebrow">KSTOCK / Operations & Strategy</div>
           <h1>서버는 데이터를 만들고,<br /><span class="accent">엔진은 조건을 통과한 주문만 실행한다.</span></h1>
           <p class="lead">AWS 단독 실전 실행, 로컬 중복 차단, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
-          <p class="doc-status"><strong>현재 종합 가이드</strong> · 2026-09-09 통합 배포·소비자 일치 확인 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
+          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-10-30 · 배포·실거래 확인은 최신 운영 기록 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
           <div class="metric-row">
             <div class="metric"><span>공통 계산 종목</span><strong>활성 목록 수</strong><small>장전 로드한 활성 목록에서 동적 산출 · 일봉 append/repair</small></div>
             <div class="metric"><span>동일 종목 계약</span><strong>공개 지표 공통</strong><small>종목검색·선행후행·공매도·산업군</small></div>
             <div class="metric"><span>정적 배포</span><strong>Cloudflare</strong><small>AWS 중단 중에도 마지막 정상본 유지</small></div>
             <div class="metric"><span>운영 시나리오</span><strong>43개</strong><small>정상·실패·복구·매매</small></div>
           </div>
+        </section>
+
+        <section class="entry-guide" id="entry-quantity-policy" data-group="매수 근거" data-tab="두 단기·세 유형">
+          <div class="eyebrow">2026-10-29 승인 · 수량 정책</div>
+          <h2>기존 단기의 세 유형을 유지하며, 매수 수량을 조절합니다</h2>
+          <table>
+            <thead><tr><th>전략·유형</th><th>매수 수량 배수</th><th>운영 의미</th></tr></thead>
+            <tbody>
+              <tr><td>기존 단기 · 눌림</td><td><strong>0.40</strong></td><td>지지선 부근 진입 조건 유지</td></tr>
+              <tr><td>기존 단기 · 돌파</td><td><strong>0.45</strong></td><td>돌파·추격 제한 유지</td></tr>
+              <tr><td>기존 단기 · 반등</td><td><strong>0.45</strong></td><td>기존 배수 유지</td></tr>
+              <tr><td>차트 단기</td><td>기존 정책 유지</td><td>별도 패턴·구조 신호 사용</td></tr>
+            </tbody>
+          </table>
+          <p>배수는 기존 수량 계산에 곱하는 값입니다. 전체 자금의 40%·45%를 배분한다는 뜻이 아닙니다. 최소 주문금액에 못 미치면 이유를 남기고 건너뜁니다.</p>
+          <p class="note">최소금액을 맞추려고 줄인 수량을 다시 늘리지 않습니다. 예산·위험 한도·기존 단기 매도 규칙은 유지합니다. 이 값이 최적이거나 수익 개선이 입증됐다는 뜻은 아닙니다.</p>
+          <p class="doc-status">정확한 정책: <a href="../docs/strategy_memory/strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy">전략 원본</a> · 실제 반영 단계: <a href="../docs/daily_history/2026-10-30.md">운영 기록</a></p>
+        </section>
+
+        <section class="entry-guide" id="entry-evidence-flow" data-group="매수 근거" data-tab="주문 전 기록">
+          <div class="eyebrow">당시 사실 보존</div>
+          <h2>신규·추가 매수 전에 판단 근거를 먼저 저장합니다</h2>
+          <div class="split">
+            <div class="panel"><h3>무엇을 남기나</h3><p>전략·매수 유형, 당시 점수와 가중치, 자료 기준일, 가격·목표·손절, 조건별 통과 여부와 수량 조정 이유를 남깁니다. 차트는 실제 패턴 근거를 사용합니다.</p></div>
+            <div class="panel"><h3>저장이 실패하면</h3><p>해당 매수만 보류하고 원인을 남깁니다. 기존 보유분의 매도 처리는 계속합니다. 후보·보류·주문 접수·실제 체결은 구분합니다.</p></div>
+          </div>
+          <p>후보 → 판단 → 주문 의도 → 실제 체결 → 보유 → 매도 → 손익을 연결합니다. 반복 조회는 새 성과 표본이 아니며, 나중의 결과로 과거 사실을 고치지 않습니다.</p>
+          <p class="note">근거와 계좌·체결 자료는 비공개입니다. 일반 로그 정리·재시작 뒤에도 보존하고, 배포 복구 시에도 새 원장을 과거 파일로 되돌리지 않습니다.</p>
+          <p class="doc-status"><a href="../docs/strategy_memory/entry-evidence-and-performance.md">보존·분석 계약</a> · 일반 실거래가 아직 없으면 새 체결 연결은 운영 미확인입니다.</p>
+        </section>
+
+        <section class="entry-guide" id="longterm-entry-risk" data-group="매수 근거" data-tab="장기 급등 대기">
+          <div class="eyebrow">기존 장 마감 계획 안에서 검토</div>
+          <h2>장기는 급등한 후보를 보류하고 매일 다시 확인합니다</h2>
+          <table>
+            <thead><tr><th>완료 일봉 기준</th><th>신규·추가 매수</th></tr></thead>
+            <tbody>
+              <tr><td>63거래일 +30% 이상 <strong>또는</strong> 21거래일 +20% 이상</td><td>보류</td></tr>
+              <tr><td>63거래일 +30% 미만 <strong>그리고</strong> 21거래일 +20% 미만</td><td>다른 자격·위험 조건도 통과해야 재검토 가능</td></tr>
+              <tr><td>자료 부족·오래됨·가격 조정 기준 불일치</td><td>판정 불가로 보류</td></tr>
+            </tbody>
+          </table>
+          <p>기존 리밸런싱에서 선정한 대기 목록을 장 마감에 검토합니다. 해제되면 다음 장에 현재 예산·보유수량·미체결을 다시 계산합니다. 오래된 수량을 그대로 주문하지 않습니다.</p>
+          <p class="note">보류 해제는 의무 매수가 아닙니다. 기존 산업·종목 선별과 배분 구조를 유지하며, 별도 전 종목 선별이나 타이머를 만들지 않습니다.</p>
+        </section>
+
+        <section class="entry-guide" id="longterm-loss-exit" data-group="매수 근거" data-tab="장기 조건부 청산">
+          <div class="eyebrow">현재 평균 매수가와 유효한 판단</div>
+          <h2>장기 청산 판단과 −15% 이하 손실을 함께 확인합니다</h2>
+          <table>
+            <thead><tr><th>장기 판단·현재 손익</th><th>이번 조건의 동작</th></tr></thead>
+            <tbody>
+              <tr><td>유효한 청산(exit) · −16%</td><td>최소 보유 기간과 별도로 전량 청산 확인</td></tr>
+              <tr><td>관찰(watch) · −20%</td><td>이 조건만으로 전량 매도하지 않음</td></tr>
+              <tr><td>청산(exit) · −10%</td><td>기존 청산 확인 조건에 따라 판단</td></tr>
+            </tbody>
+          </table>
+          <p>다음 장 실행 직전에 실제 소유권·수량·평균 매수가·현재가·기존 매도를 다시 확인합니다. 손실이 −15%보다 회복했고 기존 청산 확인도 없으면 손실 조건만으로 만든 매도를 건너뜁니다.</p>
+          <p class="note">기존 가격 약세 청산과 최소 보유 예외는 유지합니다. 장중 상시 고정 손절을 추가한 것이 아니며, 승인된 위험 조건의 수익 개선은 아직 입증되지 않았습니다.</p>
+        </section>
+
+        <section class="entry-guide" id="candidate-versus-trade" data-group="매수 근거" data-tab="후보와 실제 손익">
+          <div class="eyebrow">성과 단위</div>
+          <h2>후보의 이후 주가와 실제 체결 손익을 구분합니다</h2>
+          <div class="split">
+            <div class="panel"><h3>후보 성과</h3><p>당시 기준가격에서 1·5·10거래일 뒤의 주가 변화입니다. 장기는 21·63·126거래일도 봅니다. 기간 미도래·결측은 0%가 아닌 대기·확인 불가입니다.</p></div>
+            <div class="panel"><h3>실제 매매 성과</h3><p>실제 체결만 평균원가로 연결해 실현·평가·합계를 계산합니다. 승률과 PF는 완전히 끝난 보유 건으로 계산하며 부분 매도·유형 미확인·매수 누락은 따로 봅니다.</p></div>
+          </div>
+          <p>비용 전 금액, 확인된 실제 비용, 공통 40bp 가정 비용을 구분합니다. 여러 유형이 한 보유 건에 섞이면 잔여수량 비례 배분을 추정값으로 표시합니다.</p>
+          <p class="note">표본과 원장 대조가 부족하면 배수 유지 의견을 냅니다. 성과 보고서가 배수나 가중치를 자동으로 바꾸지 않습니다. 테스트 통과와 일반 실거래 확인도 별개입니다.</p>
         </section>
 
         <section data-group="개요" data-tab="전체 시스템">
@@ -570,9 +664,9 @@
           <table>
             <thead><tr><th>전략</th><th>핵심 구조</th><th>주요 제약</th><th>크기 성격</th></tr></thead>
             <tbody>
-              <tr><td>Pullback</td><td>MA20·지지선 근처의 상승 추세 눌림</td><td>gap20 -2.5~4.5, ATR≤3, pullback 2~12</td><td>기본 1.0배, 우선순위 1</td></tr>
-              <tr><td>Breakout</td><td>박스 상단 근접·거래량 확인 돌파</td><td>bullish≥60, ATR≤2.8, 과도한 이격 차단</td><td>0.9배, 최종 runtime은 CTX≥58이면 대기</td></tr>
-              <tr><td>Rebound</td><td>EARLY_TURN 또는 20일 반등 회복</td><td>고ATR·gap20≥7 추격 금지</td><td>0.45배, 가장 방어적</td></tr>
+              <tr><td>Pullback</td><td>MA20·지지선 근처의 상승 추세 눌림</td><td>gap20 -2.5~4.5, Wilder ATR≤6.0, pullback 2~12</td><td>0.40배, 유형 유지</td></tr>
+              <tr><td>Breakout</td><td>박스 상단 근접·거래량 확인 돌파</td><td>bullish≥60, Wilder ATR≤5.6, 과도한 이격 차단</td><td>0.45배, 최종 runtime은 CTX≥58이면 대기</td></tr>
+              <tr><td>Rebound</td><td>EARLY_TURN 또는 20일 반등 회복</td><td>고ATR·gap20≥7 추격 금지</td><td>0.45배 유지</td></tr>
               <tr><td>Preclose rerank</td><td>13:50 준비 후 14:40 현재가로 전체 후보 재등급</td><td>선정 후보 현재가 100%·스냅샷 15분·15:15 마감·CTX&lt;58</td><td>pullback만 0.5배, 최대 2종목·그룹당 1종목</td></tr>
               <tr><td>Breakdown</td><td>약세·붕괴 추종 구조 계산</td><td>long-only 엔진</td><td>관찰 전용, 주문 없음</td></tr>
             </tbody>
@@ -899,18 +993,18 @@
 
     <script src="https://cdn.jsdelivr.net/npm/reveal.js@6.0.1/dist/reveal.js"></script>
     <script>
-      const narrowLayout = window.matchMedia("(max-width: 900px)").matches;
+      function guideDimensions() {
+        const compact = window.matchMedia("(max-width: 900px)").matches;
+        const width = compact ? window.innerWidth - 24 : 1120;
+        document.documentElement.style.setProperty("--guide-slide-width", width + "px");
+        return { width, height: compact ? window.innerHeight - 24 : 760,
+          center: !compact, maxScale: 1, margin: compact ? 0.015 : 0.045 };
+      }
       Reveal.initialize({
-        hash: true,
-        controls: true,
-        progress: true,
-        center: !narrowLayout,
-        scrollActivationWidth: null,
-        transition: "slide",
-        width: narrowLayout ? 390 : 1120,
-        height: narrowLayout ? 844 : 760,
-        margin: 0.045,
+        hash: true, controls: true, progress: true, transition: "slide",
+        scrollActivationWidth: null, ...guideDimensions(),
       }).then(() => {
+        window.addEventListener("resize", () => Reveal.configure(guideDimensions()));
         const sections = Array.from(document.querySelectorAll(".slides > section"));
         const tabsRoot = document.getElementById("slide-tabs");
         let lastGroup = "";

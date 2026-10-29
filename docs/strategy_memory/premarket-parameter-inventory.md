@@ -1,6 +1,21 @@
 # Premarket Trading Parameter Inventory
 
-Last updated: 2026-10-07 KST
+## Entry policy versus ranking weights
+
+The October 29 [approved quantity/risk policy](strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy)
+is separate from the four candidate-score weights, account allocation and
+long-term score/profile weights. This task preserves those weight values and
+the public settings UI. A source release uses the existing
+`--retain-candidate-weights` path: a fresh tool-free model review is required by
+the existing harness, but the adopted numeric weights remain the verified prior
+selection. `--reuse-installed-profile` is not a substitute.
+
+Persist actual consumed weights, calculation/model version, source session and
+profile fingerprints in the [entry fact](entry-evidence-and-performance.md)
+before BUY. Performance reports only recommend a future multiplier; they never
+apply weights or exclude a type automatically.
+
+Last updated: 2026-10-30 KST
 
 status: `shared_four_factor_v2; fresh_ai_selection_required_per_source_release`
 

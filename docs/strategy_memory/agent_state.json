@@ -4,6 +4,18 @@
   "last_run_status": "oct26_instances_deployed_profiles_and_longterm_verified_review_gaps_recorded",
   "review_run_count": 54,
   "current_contract": {
+    "entry_evidence_20261030": {
+      "status": "implemented_tested_release_pending",
+      "agreement": "2026-10-29 user authorized implementation, tests, docs, main and existing AWS handoff; solo work",
+      "contract": "docs/strategy_memory/entry-evidence-and-performance.md",
+      "policy": "docs/strategy_memory/strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy",
+      "review": "docs/strategy_reviews/2026-10-29-strategy-performance-and-score-alignment-review.md",
+      "verification": "742 passed, 5 environment skips, 128 subtests; original scheduler suite separately reproduces 45 pre-existing failures",
+      "historical_limits": "Frozen 2026-10-29 11:16 KST; original-order-only restoration; legacy average-cost/ledger residual -21439 unresolved; absent historical entry states remain unknown",
+      "release_evidence": "docs/daily_history/2026-10-30.md",
+      "normal_live_fill_confirmation": "not_yet_observed_no_trial_orders",
+      "rollback": "Restore executable source/policy, preserve current evidence DB and authoritative order/fill/holding ledgers"
+    },
     "oct26_execution_and_instances": {
       "status": "deployed_independently_verified_review_complete_with_documented_observation_gaps",
       "review": "docs/strategy_reviews/2026-10-26-strategy-runtime-and-extensibility-review.md",

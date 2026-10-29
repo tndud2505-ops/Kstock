@@ -1,6 +1,6 @@
 # Autonomous Review Agent Protocol
 
-Last updated: 2026-06-06
+Last updated: 2026-10-30
 
 This file defines the trading review agent. The canonical operating structure
 still lives in:
@@ -37,6 +37,19 @@ For long-term recommendation, news, disclosure, or official evidence review,
 also read `docs/research/source-registry.md`.
 
 ## Daily Review Duties
+
+Use [EntryEvidenceV1 and average-cost review](../strategy_memory/entry-evidence-and-performance.md)
+for candidate → decision → intent → actual fill → holding episode → SELL → PnL.
+Report candidate horizons separately from realized/unrealized money. Closed
+episode statistics exclude missing BUY, unknown type and unreconciled episodes.
+Mixed types use proportional remaining quantities and are marked allocation
+estimates. Distinguish actual costs, gross amounts and the existing 40 bp estimate.
+
+Each multiplier recommendation states the current value, actual invested-capital
+share with period/denominator, sample count, known/missing original facts,
+policy mixing/cost limits and a review/rollback condition. Insufficient evidence
+means maintain. Recommend only; never auto-apply or infer causality from a score
+correlation. Earlier matched-entry groups are not closed-trade counts.
 
 - Inspect runtime evidence such as orders, positions, latest scan, and bounded
   results from `scripts/search_runtime_events.py`. Never load a whole runtime

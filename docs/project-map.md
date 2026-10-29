@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-09-08
+Last updated: 2026-10-30
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -386,6 +386,13 @@ Rules:
 
 ### Automation / Readiness / Long-Term Engine
 
+Runup / waiting-candidate / conditional loss-exit changes use
+`domains/longterm/entry_risk_policy.py`, `domains/longterm/rebalance_logic_domain.py`,
+`domains/longterm/engine_service_application.py` and
+`tests/test_longterm_entry_risk.py`. Read
+`docs/strategy_memory/entry-evidence-and-performance.md` and the approved policy
+section in `docs/strategy_memory/strategy-catalog.md` before editing those paths.
+
 Read first:
 
 - `docs/strategy_memory/strategy-catalog.md`
@@ -635,6 +642,8 @@ Trigger phrases:
 
 Read first:
 
+- `docs/strategy_memory/entry-evidence-and-performance.md` for immutable original facts, actual fills and average-cost episodes
+
 - project-local `kiwom-trading-review-agent` skill when present
 - `docs/process/autonomous-review-agent-protocol.md`
 - `docs/strategy_memory/strategy-catalog.md`
@@ -644,7 +653,17 @@ Read first:
 - `docs/research/source-registry.md` for long-term, news, disclosure, or
   official evidence claims
 
+Likely code:
+
+- `domains/execution/entry_evidence.py`
+- `domains/execution/entry_performance.py`
+- `tests/test_entry_evidence_contract.py`
+- `tests/test_entry_performance.py`
+- `tests/test_entry_evidence_scheduler.py`
+
 Useful review tools:
+
+- `scripts/review_entry_evidence.py`: private reproducible performance report, original-order-only restoration and online SQLite backup.
 
 - `scripts/run_strategy_replay_report.py`: fixture replay report.
 - `scripts/review_market_context_alignment.py`: snapshot versus market context

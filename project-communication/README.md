@@ -1,6 +1,17 @@
 # Project Communication
 
-Last rechecked: 2026-10-07 KST
+## October30 entry-evidence guide update
+
+The three current guides explain the two short-term strategies, quantity
+coefficients versus capital allocation, BUY-only holds on evidence failure,
+long-term runup waitlist review and conditional loss exit, and candidate returns
+versus actual realized/unrealized PnL. They link the
+[record contract](../docs/strategy_memory/entry-evidence-and-performance.md)
+and [deployment/live-proof status](../docs/daily_history/2026-10-30.md).
+The pages contain operating rules and synthetic examples, not private order
+payloads. Normal live fills are needed for post-release end-to-end confirmation.
+
+Last rechecked: 2026-10-30 KST
 
 The whole-system and short-term guides describe the October7 shared geometric
 chart/trend factors, fixed 120 completed candles, neutral/unavailable distinctions
