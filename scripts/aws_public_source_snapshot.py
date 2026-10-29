@@ -60,9 +60,17 @@ def run(args, *, cwd=None, data=None) -> str:
 
 
 def validate_public_paths(paths: list[str]) -> None:
-    forbidden = [p for p in paths if p not in PUBLIC_FILES and not p.startswith(PUBLIC_PREFIXES)]
+    forbidden = [p for p in paths if not is_public_path(p)]
     if forbidden:
         raise RuntimeError('Not a public-only source change; ordinary approved source handoff required: ' + ', '.join(forbidden[:12]))
+
+
+def is_public_path(path: str) -> bool:
+    # Agent skill notes are documentation that other chats commit between
+    # releases; nothing under .agents is imported or built. Executable files
+    # there remain private-source changes.
+    return (path in PUBLIC_FILES or path.startswith(PUBLIC_PREFIXES)
+            or (path.startswith('.agents/skills/') and path.endswith('.md')))
 
 
 def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, baseline: str, directory: Path, *, public_projection: bool = False) -> dict:
@@ -86,7 +94,7 @@ def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, base
     if public_projection:
         # Install public paths from approved main while keeping all other blobs
         # byte-for-byte at the active runtime. Never label this mixed tree as main.
-        retained = [p for p in paths if p not in PUBLIC_FILES and not p.startswith(PUBLIC_PREFIXES)]
+        retained = [p for p in paths if not is_public_path(p)]
         paths = [p for p in paths if p not in retained]
         environment = dict(os.environ, GIT_INDEX_FILE=str(directory / 'projection.index'),
                            GIT_AUTHOR_NAME='Kstock public publisher', GIT_AUTHOR_EMAIL='publisher@localhost',

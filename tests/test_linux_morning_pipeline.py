@@ -1573,8 +1573,10 @@ class PublicOnlySourceSnapshotTest(unittest.TestCase):
                                "domains/market_data/kiwoom_rest_client.py",
                                "scripts/refresh_public_chart_history.py",
                                "scripts/run_linux_autotrade_scheduler.py"])
+        validate_public_paths([".agents/skills/kstock-feature-evolution/references/tradingview-aside-playbook.md"])
         for path in ("domains/orders/submit.py", "shared/analysis/price_features.py", "compose.yaml",
-                     "Dockerfile", "linux_autotrade.env", "scripts/run_linux_trading_scheduler.py"):
+                     "Dockerfile", "linux_autotrade.env", "scripts/run_linux_trading_scheduler.py",
+                     ".agents/skills/kstock-feature-evolution/scripts/run.py"):
             with self.subTest(path=path), self.assertRaisesRegex(RuntimeError, "Not a public-only source change"):
                 validate_public_paths([path])
 
