@@ -16,9 +16,18 @@ entry states remain unknown where original evidence is absent. A ledger residual
 remains unresolved. Preserve old/new evidence and never restore trading ledgers
 to an old backup during rollback.
 
-Implementation/testing, Git publication, AWS receipts and normal live-fill
-confirmation are separate states. Use [October30 history](docs/daily_history/2026-10-30.md)
-for their latest evidence. A unit pass or preflight is not deployment proof.
+Code2b6a019bad/docs e7cf464896 reached main and the normal full AWS handoff
+completed on e7cf464896 at00:44KST. Four exact-source services are healthy.
+Independent readback repaired stale consumer/session bindings through the existing
+API and normal cycle: expected/active/consumer/seal59a86a08 match, policy ready.
+Normal close produced the verified v4 planltp_72060f1bc8c86fb073273f6a on current
+source/profile and completed October29 data; SELL3/HOLD_NO_ADD2 are intentions.
+Actual private DB has2077facts/2031candidate samples across all three owners,
+14119events and a verified online backup;12036future horizons remain pending.
+No trial order was sent and normal new entry/fill/SELL confirmation remains open.
+Use [October30 history](docs/daily_history/2026-10-30.md) for receipts, maintenance
+warnings and preserved account/holdings/pending evidence. Later documentation-only
+receipts may advance main without restarting or redeploying the e7 runtime.
 
 ## October27 — ADX reading refinement and direct-reference workflow
 
