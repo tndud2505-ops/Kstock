@@ -1,8 +1,13 @@
 # Strategy Review Index
 
-Updated at: 2026-10-26 KST
+Updated at: 2026-10-29 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
+
+October29 [strategy performance and score alignment](2026-10-29-strategy-performance-and-score-alignment-review.md)
+measures legacy (77 closed entries, 21% wins, PF0.60), chart (first fill only) and long-term
+(−6.7%p vs market, entries after sharp run-ups). Exit variants did not help; the four-factor
+score shows no significant next-day separation. Site weights are browser-only. Proposals only.
 
 October26 [strategy execution and future short-term instances](2026-10-26-strategy-runtime-and-extensibility-review.md)
 confirms recent short-term stop and long-term state-exit fills, documents the late
