@@ -317,7 +317,9 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
   }));
   return { items: items.map((item, index) => ({ ...item,
     group: item.group || (item.id.startsWith("metric:") && NUMERIC_FIELD_CONFIG[item.id.split(":")[1] as NumericField]?.unit === "점" ? "scores" : item.id.startsWith("compare:") && item.id.includes(":cross_") ? "events" : "general"),
-    overlay: item.overlay ? { ...item.overlay, id: item.id,
+    // A searched shape keeps its saved event id, so the detail page draws one
+    // legend entry when chart analysis lists the same event.
+    overlay: item.overlay ? { ...item.overlay, id: item.patternKind && item.overlay.id ? item.overlay.id : item.id,
       color: item.overlay.color || item.overlay.measurements?.[0]?.color || item.overlay.slope?.color || item.overlay.paths[0]?.color || colors[index % colors.length],
       colorLineKey: item.overlay.measurements?.[0]?.lineKey || item.overlay.paths[0]?.lineKey,
       search: true } : null })), deferred };

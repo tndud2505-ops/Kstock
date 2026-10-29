@@ -492,7 +492,7 @@ export function StockPriceChart({
     observer.observe(element);
     return () => observer.disconnect();
   }, [workspaceMode]);
-  const indicatorPoints = useMemo(() => (chartView?.plotted || []).map((bar) => ({ date: bar.date, x: bar.x, values: technicalValues.get(bar.date) })), [chartView, technicalValues]);
+  const indicatorPoints = useMemo(() => (chartView?.plotted || []).map((bar) => ({ date: bar.date, x: bar.x, values: technicalValues.get(bar.date), noTrade: bar.volume === 0 && (bar.previousClose == null || bar.previousClose === numberOrNull(bar.close)) })), [chartView, technicalValues]);
   const cursorDate = hoverDate ?? selectedCandleDate;
   const cursorCandle = chartView?.plotted.find((bar) => bar.date === cursorDate);
   const cursorY = hoverDate ? hoverY : cursorCandle?.closeY ?? null;
