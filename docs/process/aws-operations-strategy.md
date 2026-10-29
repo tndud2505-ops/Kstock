@@ -168,6 +168,11 @@ not a full-main runtime deployment and never advances the shared checkout or
 private services. Rollback remains the saved prior publisher image and Compose
 configuration. Ordinary scheduling stays06:20/16:20 with19:00 reconciliation.
 
+Markdown agent skill notes under `.agents/skills/` count as public documentation
+for the public-only path check (October29 `13fec53846`), so other chats' notes
+alone no longer force a projection. Executable files there stay private. The
+handoff runs from the AWS checkout, so this applies after the next full deploy.
+
 Until a projected commit is integrated into canonical main history, ordinary
 UI/full-release ancestor checks cannot use it as their ancestry base. Scheduled
 data-only publication from the installed image remains independent. When
