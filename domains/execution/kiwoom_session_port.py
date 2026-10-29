@@ -80,6 +80,7 @@ class KiwoomSessionPort(Protocol):
         screen_no: str = "8200",
         rqname: str | None = None,
         order_no: str = "",
+        entry_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         ...
 
@@ -178,6 +179,7 @@ class InProcessKiwoomSessionAdapter:
         screen_no: str = "8200",
         rqname: str | None = None,
         order_no: str = "",
+        entry_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return dict(
             self._client.submit_stock_order(

@@ -149,6 +149,7 @@ class BrokerClient:
         price: float,
         idempotency_key: str | None = None,
         pilot_context: Any | None = None,
+        entry_context: dict[str, Any] | None = None,
     ) -> OrderResult:
         return self._place_order(
             side="buy",
@@ -157,6 +158,7 @@ class BrokerClient:
             price=price,
             idempotency_key=idempotency_key,
             pilot_context=pilot_context,
+            entry_context=entry_context,
         )
 
     def place_sell(
@@ -236,6 +238,7 @@ class BrokerClient:
         hoga: str | None = None,
         idempotency_key: str | None = None,
         pilot_context: Any | None = None,
+        entry_context: dict[str, Any] | None = None,
     ) -> OrderResult:
         if qty <= 0:
             return OrderResult(ok=False, order_id="", fill_price=price, filled_qty=0, reason="Order quantity must be positive.", status="REJECTED")
@@ -249,6 +252,7 @@ class BrokerClient:
                 reason="paper_fill",
                 status="FILLED",
                 submitted_price=price,
+                metadata={**(entry_context or {}), "idempotency_key": idempotency_key},
             )
         normalized_hoga = str(hoga or self.default_hoga)
         requested_price = 0 if normalized_hoga == "03" else int(round(float(price or 0)))
@@ -264,6 +268,7 @@ class BrokerClient:
             hoga=normalized_hoga,
             idempotency_key=idempotency_key,
             pilot_context=pilot_context,
+            entry_context=entry_context,
         )
 
     def _submit_real_order(
@@ -280,6 +285,7 @@ class BrokerClient:
         hoga: str | None = None,
         idempotency_key: str | None = None,
         pilot_context: Any | None = None,
+        entry_context: dict[str, Any] | None = None,
     ) -> OrderResult:
         if self.client is None or self.account_context_provider is None:
             return OrderResult(ok=False, order_id="", fill_price=0.0, filled_qty=0, reason="Real broker client is not configured.", status="REJECTED")
@@ -290,6 +296,7 @@ class BrokerClient:
                     account_no="", code=code, side=side, qty=qty, price=price,
                     hoga=str(hoga or self.default_hoga), order_no=order_no,
                     idempotency_key=idempotency_key,
+                    entry_context=entry_context,
                 )
                 try:
                     context = self.account_context_provider(side=side, order_intent=readiness_intent) or {}
@@ -338,10 +345,15 @@ class BrokerClient:
                 submit_kwargs["rqname"] = effective_idempotency_key
             if is_rest_execution:
                 submit_kwargs["pilot_context"] = pilot_context
+            if entry_context:
+                submit_kwargs["entry_context"] = dict(entry_context)
             result = self.client.submit_stock_order(
                 **submit_kwargs,
             )
             result = dict(result)
+            if entry_context:
+                result.update(entry_context)
+                result.setdefault("idempotency_key", effective_idempotency_key)
             # Persist the exact account/quantity identity used at the broker
             # boundary.  The order store needs these fields to bind a later
             # ka10075/ka10076 row to this one submitted intent without falling

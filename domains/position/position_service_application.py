@@ -94,6 +94,7 @@ class PositionService:
         position_entry_key: str | None = None,
         strategy_kind: str | None = None,
         target_weight_pct: float | None = None,
+        entry_evidence_ids: list[str] | None = None,
     ) -> None:
         db = self._store.load()
         positions = db.setdefault("positions", {})
@@ -182,6 +183,9 @@ class PositionService:
                 positions[key]["account_no"] = str(account_no)
             if engine_id and engine_id != LEGACY and position_entry_key:
                 positions[key]["position_entry_key"] = position_entry_key
+        if entry_evidence_ids:
+            positions[key]["entry_evidence_ids"] = sorted(set(
+                positions[key].get("entry_evidence_ids") or []).union(entry_evidence_ids))
         self._store.save(db)
 
     @_serialized_mutation
@@ -395,6 +399,8 @@ class PositionService:
                 "unrealized_pnl": row.get("unrealized_pnl", prev.get("unrealized_pnl")),
                 "atr": prev.get("atr", row.get("atr")),
                 "trade_setup": prev.get("trade_setup", row.get("trade_setup")),
+                "entry_evidence_ids": sorted(set(prev.get("entry_evidence_ids") or []).union(
+                    row.get("entry_evidence_ids") or [])),
                 "strategy_scope": str(prev.get("strategy_scope") or row.get("strategy_scope") or ""),
                 "engine_id": str(prev.get("engine_id") or row.get("engine_id") or ""),
                 "strategy_kind": prev.get("strategy_kind") or row.get("strategy_kind") or self._strategy_kinds.get(prior_owner or incoming_owner),

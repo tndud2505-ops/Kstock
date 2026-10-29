@@ -3812,6 +3812,19 @@ finally:
     source.close()
 PY
   fi
+  # Forensic online backup, using the target container's configured research
+  # root. Rollback switches source only; never restore ledgers/evidence in time.
+  evidence_backup_name="entry-evidence-forensic.${STAMP}.sqlite3"
+  docker compose run --rm --no-deps -T --entrypoint python trading-api \
+    scripts/review_entry_evidence.py --project-root /app \
+    --backup "/app/tmp/$evidence_backup_name" \
+    >"$backup_path/entry-evidence-backup.json" 2>>"$LOG_PATH"
+  chmod 600 "$backup_path/entry-evidence-backup.json"
+  if [[ -f "$PROJECT_ROOT/tmp/$evidence_backup_name" ]]; then
+    sudo install -m 600 -o "$(id -un)" -g "$(id -gn)" \
+      "$PROJECT_ROOT/tmp/$evidence_backup_name" "$backup_path/entry_evidence.forensic.sqlite3"
+    sudo rm -f -- "$PROJECT_ROOT/tmp/$evidence_backup_name"
+  fi
   for state_path in \
     "$PROJECT_ROOT/cache/autotrade_state.json" \
     "$PROJECT_ROOT/tmp/autotrade_state.json"; do

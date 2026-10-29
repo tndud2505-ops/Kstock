@@ -108,6 +108,12 @@ REQUIRED_SCAN_FIELDS = {
     "leader_rs_value",
 }
 FORBIDDEN_PUBLIC_TRADING_FIELDS = {
+    "entry_evidence_id",
+    "entry_evidence_ids",
+    "entry_decision_id",
+    "entry_intent_id",
+    "entry_context",
+    "holding_episode_id",
     "access_token",
     "account_no",
     "account_number",

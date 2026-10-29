@@ -24,8 +24,10 @@ from .state_cycle_domain import (
     TRADE_DECISION_WATCH_ONLY,
     normalize_trade_decision,
     trade_decision_allows_new_buy,
+    trade_decision_weight_multiplier,
     trim_sell_qty,
 )
+from .entry_risk_policy import ENTRY_RISK_POLICY, loss_exit_confirmation
 
 
 def _candidate_lookup(board: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -125,13 +127,18 @@ def _sell_guard_snapshot(
     confirmed_exit = bool(trade_decision == TRADE_DECISION_EXIT and price_trigger_confirmed
                           and price_evidence.get("policy_version") == PRICE_SELL_POLICY
                           and price_evidence.get("data_ready") is True)
+    loss_evidence = loss_exit_confirmation(candidate, position,
+        source_session_date=str(candidate.get("price_as_of_date") or ""))
+    loss_confirmed = loss_evidence["loss_exit_confirmed"]
     return {
         "explicit_trim_or_exit": explicit_state,
         "trade_decision": trade_decision,
         "holding_sessions": held_sessions,
         "minimum_holding_sessions": minimum_holding_sessions,
         "minimum_holding_period_met": holding_period_met,
-        "minimum_holding_exempt": confirmed_exit,
+        "minimum_holding_exempt": confirmed_exit or loss_confirmed,
+        "loss_exit_evidence": loss_evidence,
+        "loss_exit_confirmed": loss_confirmed,
         "plan_state_price": state_price,
         "plan_holding_price": holding_price,
         "plan_price_confirmed": price_confirmed,
@@ -141,9 +148,9 @@ def _sell_guard_snapshot(
         "score_only_sell_allowed": False,
         "eligible": bool(
             explicit_state
-            and (holding_period_met or confirmed_exit)
+            and (holding_period_met or confirmed_exit or loss_confirmed)
             and price_confirmed
-            and price_trigger_confirmed
+            and (price_trigger_confirmed or loss_confirmed)
         ),
     }
 
@@ -155,13 +162,14 @@ def _state_sell_guard(guard: dict[str, Any]) -> tuple[bool, str]:
         return False, "minimum_holding_evidence_missing"
     if not guard["minimum_holding_period_met"] and not guard["minimum_holding_exempt"]:
         return False, "minimum_holding_period_not_met"
-    if not guard["plan_price_trigger_confirmed"]:
+    if not guard["plan_price_trigger_confirmed"] and not guard.get("loss_exit_confirmed"):
         return False, f"{guard['plan_price_trigger_key']}_not_confirmed"
     if not guard["plan_price_confirmed"]:
         return False, "price_confirmed_state_missing"
     return True, (
         "state_trim_reduce"
         if guard["trade_decision"] == TRADE_DECISION_TRIM_HOLD
+        else "state_exit_loss_confirmed" if guard.get("loss_exit_confirmed") and not guard["plan_price_trigger_confirmed"]
         else "state_exit"
     )
 
@@ -176,6 +184,7 @@ def build_rebalance_plan(
     minimum_holding_sessions: int | None = None,
     rebalance_due: bool = True,
     sell_episodes: dict[str, dict[str, Any]] | None = None,
+    waiting_candidates: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     scenario = _primary_scenario(board)
     candidate_by_code = _candidate_lookup(board)
@@ -193,8 +202,41 @@ def build_rebalance_plan(
         and current_holding_qty(row) > 0
     }
     allocations = [item for item in list(scenario.get("allocations") or []) if isinstance(item, dict)]
+    previous_waiting = {code: dict(row) for code, row in (waiting_candidates or {}).items()
+                        if isinstance(row, dict)}
+    waiting = {} if rebalance_due else dict(previous_waiting)
     if not rebalance_due:
         allocations = []
+        # Reuse the original selected basket. The ordinary scenario evaluator
+        # supplies current eligibility; no fresh universe selection is added.
+        eligible_codes = set(scenario.get("eligible_codes") or [])
+        for code, pending in waiting.items():
+            if pending.get("state") in {"completed", "superseded"}:
+                continue
+            executed_target = int(pending.get("execution_target_qty") or 0)
+            if executed_target > 0 and current_holding_qty(owned_by_code.get(code)) >= executed_target:
+                pending.update(state="completed", reason="confirmed_holding_reached_wait_target",
+                               reviewed_session=board.get("source_session_date"))
+                continue
+            if pending.get("scenario_id") != scenario.get("scenario_id"):
+                pending.update(state="superseded", reason="scenario_changed")
+                continue
+            if code not in eligible_codes or code not in candidate_by_code:
+                pending.update(state="waiting", reason="current_scenario_eligibility_failed",
+                               reviewed_session=board.get("source_session_date"))
+                continue
+            current = candidate_by_code[code]
+            selected = pending["allocation"]
+            selected_multiplier = float(selected.get("trade_weight_multiplier") or
+                trade_decision_weight_multiplier(selected.get("trade_decision")) or 1.0)
+            current_multiplier = trade_decision_weight_multiplier(current.get("trade_decision"))
+            weight = float(selected.get("target_weight_pct") or selected.get("paper_weight_pct") or 0)
+            allocations.append({**pending["allocation"],
+                "target_weight_pct": weight * min(1.0, current_multiplier / selected_multiplier),
+                "reference_price": current.get("close"),
+                "trade_decision": current.get("trade_decision"),
+                "portfolio_score_action": current.get("portfolio_score_action"),
+                "industry_state": current.get("industry_state"), "stock_state": current.get("stock_state")})
     max_single_weight_pct = float(scenario.get("max_single_weight_pct") or 10.0)
     resolved_budget_ratio = max(
         0.0,
@@ -310,6 +352,29 @@ def build_rebalance_plan(
             action = "HOLD_NO_ADD"
             desired_qty = current_qty
             reason = "score_or_target_change_cannot_sell"
+        guard = dict(candidate.get("runup_guard") or {
+            "policy_version": ENTRY_RISK_POLICY, "state": "unknown",
+            "buy_allowed": False, "reason": "daily_evidence_missing"})
+        buy_eligible = (trade_decision_allows_new_buy(trade_decision)
+                        and portfolio_score_action == "add")
+        if buy_eligible and guard.get("buy_allowed") is not True:
+            action, qty, desired_qty = "HOLD_NO_ADD" if current_qty else "SKIP", 0, current_qty
+            reason = str(guard.get("reason") or "runup_unknown")
+            old = {} if rebalance_due else previous_waiting.get(code) or {}
+            waiting[code] = {**old, "code": code, "scenario_id": scenario.get("scenario_id"),
+                "selected_session": old.get("selected_session") if not rebalance_due else board.get("source_session_date"),
+                "selection_candidate_id": old.get("selection_candidate_id") or candidate.get("candidate_id"),
+                "allocation": old.get("allocation") or {**allocation, "trade_decision": trade_decision},
+                "state": "waiting", "reason": reason,
+                "reviewed_session": board.get("source_session_date"), "runup_guard": guard}
+        released = bool(not rebalance_due and code in previous_waiting and buy_eligible
+                        and guard.get("buy_allowed") is True)
+        if released:
+            # Next-session recovery always recalculates this quantity from the
+            # current account, even when the close allocation was ready.
+            action, qty, reason = "HOLD", 0, "runup_wait_released_recheck_at_execution"
+            waiting[code].update(state="released_pending_execution", reason=reason,
+                                reviewed_session=board.get("source_session_date"), runup_guard=guard)
         actions.append(
             {
                 "action": action,
@@ -334,6 +399,9 @@ def build_rebalance_plan(
                 "industry_state": allocation.get("industry_state") or candidate.get("industry_state"),
                 "stock_state": allocation.get("stock_state") or candidate.get("stock_state"),
                 "reason": reason,
+                "runup_guard": guard,
+                "waitlist_released": released,
+                "wait_history": waiting.get(code),
             }
         )
 
@@ -436,6 +504,8 @@ def build_rebalance_plan(
         "generated_at": board.get("generated_at"),
         "rebalance_due": rebalance_due,
         "sell_policy_version": PRICE_SELL_POLICY,
+        "entry_risk_policy_version": ENTRY_RISK_POLICY,
+        "waiting_candidates": waiting,
         "sell_episodes": episodes,
         "strategy_scope": LONGTERM_STRATEGY_SCOPE,
         "engine_budget_pct": round(engine_budget_pct, 4),

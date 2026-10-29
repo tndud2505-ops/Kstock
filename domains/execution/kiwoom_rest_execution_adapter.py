@@ -317,6 +317,7 @@ class KiwoomRestOrderIntent:
     order_no: str
     idempotency_key: str
     pilot_context: KiwoomRestPilotOrderContext | None = None
+    entry_context: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -763,6 +764,7 @@ class KiwoomRestExecutionAdapter:
         rqname: str | None = None,
         order_no: str = "",
         pilot_context: KiwoomRestPilotOrderContext | None = None,
+        entry_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if not self.config.live_orders_enabled:
             return self._blocked_order(
@@ -878,6 +880,7 @@ class KiwoomRestExecutionAdapter:
             order_no=_text(order_no),
             idempotency_key=idempotency_key,
             pilot_context=pilot_context,
+            entry_context=dict(entry_context) if entry_context else None,
         )
         if self._order_authorizer is None:
             return self._blocked_order(
@@ -925,6 +928,7 @@ class KiwoomRestExecutionAdapter:
             "cash_only": True,
             "authorization_id": authorized_intent.authorization_id,
             "body": dict(body),
+            "entry_context": dict(entry_context or {}),
         }
         try:
             reserved = self._idempotency_guard(idempotency_key, reservation)

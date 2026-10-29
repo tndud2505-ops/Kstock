@@ -4118,6 +4118,19 @@ class LinuxTradingScheduler:
             return
         try:
             payload = collect_pending_preclose_outcomes(project_root=self.root)
+            from domains.execution.entry_performance import update_entry_outcomes
+            # Same close job, same marker and retry owner; no additional timer.
+            try:
+                from domains.execution.entry_evidence import EntryEvidenceStore
+                entry_report = update_entry_outcomes(project_root=self.root,
+                    as_of=latest_completed_session_date(now),
+                    store=EntryEvidenceStore(self.research_journal_root / "entry_evidence.sqlite3"))
+                payload["entry_evidence_outcomes"] = {
+                    "ok": True, "candidate_samples": entry_report["candidate_sample_count"],
+                    "fill_count": entry_report["fill_count"], "reconciliation_status": entry_report["reconciliation"]["status"]}
+            except Exception as exc:
+                payload["entry_evidence_outcomes"] = {"ok": False, "error": type(exc).__name__}
+                payload["ok"] = False
             pending_count = int(payload.get("pending_count") or 0)
             result = {
                 "ok": bool(payload.get("ok")),

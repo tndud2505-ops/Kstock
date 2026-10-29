@@ -1138,6 +1138,7 @@ class KiwoomSessionGateway:
             "limit_price": limit_price,
             "hoga": str(request.get("hoga") or "00").strip() or "00",
             "order_no": str(request.get("order_no") or "").strip(),
+            "entry_context": dict(request.get("entry_context") or {}),
         }
 
     def _order_signature(self, request: dict[str, Any]) -> tuple[str, str, str]:
@@ -1316,6 +1317,7 @@ class KiwoomSessionGateway:
             status=status,
             request_id=str(entry.get("request_id") or ""),
             idempotency_key=str(entry.get("idempotency_key") or ""),
+            entry_context=dict((entry.get("request") or {}).get("entry_context") or {}),
             broker_response=dict(entry.get("broker_response") or {}),
             reason=entry.get("reason"),
             submitted=effective_submitted,

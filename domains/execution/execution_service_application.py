@@ -4,6 +4,7 @@ import math
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Callable
 
 from domains.execution.autotrade_state_store_infra import AutoTradeStateStore
@@ -16,6 +17,10 @@ from domains.execution.broker_client_infra import (
 from domains.execution.kiwoom_rest_execution_adapter import KiwoomRestPilotOrderContext
 from domains.execution.order_logic_domain import build_order_plan, in_entry_range, existing_position_top_up_context
 from domains.execution.order_store_infra import OrderStore
+from domains.execution.entry_evidence import (
+    EntryEvidenceStore, LEGACY_MULTIPLIERS, LEGACY_QUANTITY_POLICY,
+    REFERENCE_FIELDS, build_evidence, capture_buy_decision, evidence_path,
+)
 from domains.execution import strategy_instance_ledger
 from domains.execution.strategy_registry import resolve_instance
 from domains.longterm.execution_policy_domain import is_shortterm_owned
@@ -109,6 +114,7 @@ class ExecutionService:
         clock: Callable[[], datetime] | None = None,
         chart_frame_provider: Callable[[str, datetime], dict[str, Any] | None] | None = None,
         state_writer: Callable[..., None] | None = None,
+        entry_evidence_store: EntryEvidenceStore | None = None,
     ) -> None:
         self.strategy_instance = (resolve_instance(strategy_instance_id, strategy_registry)
                                   if strategy_instance_id else None)
@@ -121,6 +127,9 @@ class ExecutionService:
         self.risk_service = risk_service
         self.broker = broker_client or BrokerClient()
         self.order_store = order_store or OrderStore()
+        order_path = Path(self.order_store.path)
+        self.entry_evidence_store = entry_evidence_store or EntryEvidenceStore(
+            lambda: evidence_path(order_path.parent.parent, cache_root=order_path.parent))
         self.state_store = state_store or AutoTradeStateStore()
         self.config = config or EngineConfig()
         self._hard_max_new_buys_per_cycle = min(
@@ -399,6 +408,8 @@ class ExecutionService:
 
     def _strategy_multiplier(self, trade_setup: str) -> float:
         normalized = str(trade_setup or "").lower()
+        if not self.is_chart_strategy:
+            return LEGACY_MULTIPLIERS.get(normalized, 0.0)
         if normalized == "pullback":
             return 1.0
         if normalized == "breakout":
@@ -736,6 +747,8 @@ class ExecutionService:
         }
         if name:
             payload["name"] = name
+        if order.filled_qty > 0 and order.fill_price > 0:
+            payload.update(filled_qty=int(order.filled_qty), fill_price=float(order.fill_price))
         if order.submitted_price is not None:
             payload["submitted_price"] = order.submitted_price
         if order.broker_response_code is not None:
@@ -791,8 +804,14 @@ class ExecutionService:
             identity_metadata["identity_error"] = "; ".join(identity_errors)
             payload["metadata"] = identity_metadata
         if strategy_context:
+            for key in REFERENCE_FIELDS:
+                if strategy_context.get(key):
+                    payload[key] = strategy_context[key]
+            if strategy_context.get("entry_intent_id"):
+                payload["intent_idempotency_key"] = strategy_context["entry_intent_id"]
             for key in (
                 "engine_id",
+                "entry_evidence_ids",
                 "strategy_kind",
                 "scenario_id",
                 "position_opened_at",
@@ -1095,6 +1114,7 @@ class ExecutionService:
             )
         return actions
 
+    @capture_buy_decision
     def evaluate_and_buy(
         self,
         *,
@@ -1447,6 +1467,7 @@ class ExecutionService:
             minimum_order_notional=None if existing_top_up_allowed else effective_minimum_order_notional,
             max_order_qty=max_order_qty,
             max_order_value=effective_max_order_value,
+            allow_minimum_uplift=self.is_chart_strategy,
         )
         order_plan = {
             **order_plan,
@@ -1644,12 +1665,6 @@ class ExecutionService:
                 parameters=self.strategy_instance.parameters if self.strategy_instance else None)
             if error:
                 return {"ok": False, "reason": error}
-        order = self.broker.place_buy(
-            code=candidate.code,
-            qty=qty,
-            price=current_price,
-            **broker_submit_kwargs,
-        )
         strategy_context = {
             "strategy_scope": "shortterm",
             "group_key": getattr(candidate, "group_key", ""),
@@ -1682,6 +1697,43 @@ class ExecutionService:
             strategy_context["existing_position_notional"] = order_plan.get("existing_position_notional")
             strategy_context["minimum_position_notional"] = order_plan.get("minimum_position_notional")
             strategy_context["target_position_notional_after_buy"] = order_plan.get("target_position_notional_after_buy")
+        # Persist final sizing and the current decision before ANY broker call.
+        # Failure is local to this BUY; monitor_and_sell has no evidence dependency.
+        try:
+            runtime = self.state_store.load()
+            evidence = build_evidence(candidate,
+                owner=self.strategy_instance_id or "legacy",
+                current_price=current_price,
+                entry_kind="add" if existing_position else "new",
+                context={key: runtime.get(key) for key in (
+                    "candidate_score_weights", "score_model", "deployment_score_identity",
+                    "runtime_parameter_profile_fingerprint", "runtime_parameter_consumer_profile_fingerprint")},
+                decision="buy", reason="rule_engine_buy",
+                conditions={"preflight": {"state": "pass", "evidence": preflight},
+                            "entry_range": {"state": "pass"},
+                            "risk_and_budget": {"state": "pass"},
+                            **({"chart_gap": {"state": "pass", "price": current_price},
+                                "chart_cost_rr": {"state": "pass", "net_rr": candidate.risk_reward_1},
+                                "chart_entry_time": {"state": "pass", "checked_at": (now or self._clock()).isoformat()}}
+                               if self.is_chart_strategy else {})},
+                sizing={**order_plan, "final_qty": qty,
+                        "quantity_policy": LEGACY_QUANTITY_POLICY if not self.is_chart_strategy else "unchanged_chart_policy",
+                        "strategy_multiplier": self._strategy_multiplier(str(getattr(candidate, "trade_setup", "") or "")) or 1.0})
+            refs = self.entry_evidence_store.record(evidence, observed_at=now or self._clock())
+            intent_key = broker_submit_kwargs.setdefault("idempotency_key",
+                f"entry-buy-{candidate.code}-{int((now or self._clock()).timestamp()*1000000)}")
+            refs = self.entry_evidence_store.bind_intent(refs, intent_key, observed_at=now or self._clock())
+            strategy_context.update(refs)
+            for key, value in refs.items():
+                setattr(candidate, key, value)
+            broker_submit_kwargs["entry_context"] = refs
+        except Exception as exc:
+            logging.getLogger(__name__).warning("BUY evidence persistence failed for %s: %s", candidate.code, exc)
+            return {"ok": False, "code": candidate.code, "reason": "entry_evidence_persistence_failed",
+                    "entry_evidence_error": type(exc).__name__, "order_plan": order_plan,
+                    "status": "BLOCKED", "fill_pending": False}
+        order = self.broker.place_buy(
+            code=candidate.code, qty=qty, price=current_price, **broker_submit_kwargs)
         if not order.ok and order.fill_pending:
             self._record_order(
                 action="BUY",
@@ -1784,6 +1836,7 @@ class ExecutionService:
             target_2=candidate.target_2,
             atr=getattr(candidate, "atr", None),
             trade_setup=getattr(candidate, "trade_setup", None),
+            entry_evidence_ids=[strategy_context["entry_evidence_id"]],
             **({"engine_id": self.strategy_instance_id, "strategy_kind": self.strategy_instance.kind, "scenario_id": getattr(candidate, "scenario_id", ""),
                 "strategy_scope": "shortterm",
                 "position_entry_key": broker_submit_kwargs.get("idempotency_key"),
@@ -2082,6 +2135,7 @@ class ExecutionService:
             )
             return
         sell_context = {
+            "entry_evidence_ids": list(pos.get("entry_evidence_ids") or []),
             "scenario_id": pos.get("scenario_id"),
             "position_opened_at": pos.get("opened_at"),
             "position_entry_key": pos.get("position_entry_key"),

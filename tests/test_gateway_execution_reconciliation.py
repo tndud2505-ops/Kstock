@@ -22,7 +22,7 @@ class _ReconcilingBroker:
     def set_mode(self, mode: str) -> None:
         self.mode = mode
 
-    def place_buy(self, *, code: str, qty: int, price: float) -> OrderResult:
+    def place_buy(self, *, code: str, qty: int, price: float, **kwargs) -> OrderResult:
         return OrderResult(
             ok=False,
             order_id="buy-request-1",
@@ -56,7 +56,7 @@ class _RejectedBuyBroker:
     def set_mode(self, mode: str) -> None:
         self.mode = mode
 
-    def place_buy(self, *, code: str, qty: int, price: float) -> OrderResult:
+    def place_buy(self, *, code: str, qty: int, price: float, **kwargs) -> OrderResult:
         return OrderResult(
             ok=False,
             order_id="reject-buy-1",
@@ -102,7 +102,7 @@ def _candidate() -> AutoTradeCandidateView:
         risk_reward_1=1.8,
         risk_reward_2=2.6,
         warning_text="",
-        suggested_position_pct=10.0,
+        suggested_position_pct=25.0,  # Preserve the original post-multiplier notional.
         atr=1000.0,
         gap20=1.0,
         vol_ratio=1.0,
@@ -117,8 +117,8 @@ class GatewayExecutionReconciliationTests(unittest.TestCase):
 
             result = service.evaluate_and_buy(
                 candidate=_candidate(),
-                available_cash=2_000_000.0,
-                account_equity=2_000_000.0,
+                available_cash=5_000_000.0,
+                account_equity=5_000_000.0,
                 current_price=71000.0,
                 current_group_count=0,
                 snapshot_age_minutes=10.0,
@@ -161,8 +161,8 @@ class GatewayExecutionReconciliationTests(unittest.TestCase):
 
             result = service.evaluate_and_buy(
                 candidate=_candidate(),
-                available_cash=2_000_000.0,
-                account_equity=2_000_000.0,
+                available_cash=5_000_000.0,
+                account_equity=5_000_000.0,
                 current_price=71000.0,
                 current_group_count=0,
                 snapshot_age_minutes=10.0,
@@ -190,8 +190,8 @@ class GatewayExecutionReconciliationTests(unittest.TestCase):
 
             result = service.evaluate_and_buy(
                 candidate=_candidate(),
-                available_cash=2_000_000.0,
-                account_equity=2_000_000.0,
+                available_cash=5_000_000.0,
+                account_equity=5_000_000.0,
                 current_price=71000.0,
                 current_group_count=0,
                 snapshot_age_minutes=10.0,

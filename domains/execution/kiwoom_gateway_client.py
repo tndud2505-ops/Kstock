@@ -320,10 +320,11 @@ class KiwoomGatewayClient:
         screen_no: str = "8200",
         rqname: str | None = None,
         order_no: str = "",
+        entry_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         status = self.gateway_status(refresh=True)
         gateway_session_id = str(status.get("session_id") or "").strip()
-        idempotency_key = "broker-{session}-{side}-{code}-{ts}-{nonce}".format(
+        idempotency_key = str(rqname or "") or "broker-{session}-{side}-{code}-{ts}-{nonce}".format(
             session=gateway_session_id or "unknown",
             side=str(side or "").strip().lower(),
             code=str(code or "").strip().upper(),
@@ -352,6 +353,7 @@ class KiwoomGatewayClient:
                 "confirm_live": True,
                 "gateway_session_id": gateway_session_id,
                 "idempotency_key": idempotency_key,
+                "entry_context": dict(entry_context or {}),
             }
         )
         timeout_error = str(payload.get("error_type") or "").strip().lower() == "timeout"

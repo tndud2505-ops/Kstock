@@ -74,11 +74,8 @@ def build_preclose_outcome(
         )
         next_row = next_rows[0] if next_rows else None
         order = _matching_order(orders=orders, decision_id=decision_id, code=code)
-        fill_price = (
-            _number((order or {}).get("fill_price"))
-            or _number((order or {}).get("submitted_price"))
-            or _number((order or {}).get("price"))
-        )
+        filled_qty = _number((order or {}).get("filled_qty"))
+        fill_price = _number((order or {}).get("fill_price")) if filled_qty is not None and filled_qty > 0 else None
         outcome = {
             "code": code,
             "selected": bool(candidate.get("preclose_selected")),
@@ -86,7 +83,8 @@ def build_preclose_outcome(
             "decision_price": decision_price,
             "actual_fill_price": fill_price,
             "slippage_pct": _pct(fill_price, decision_price),
-            "fees": _number((order or {}).get("fees")) or 0.0,
+            "fees": _number((order or {}).get("fees")),
+            "actual_fill_confirmed": fill_price is not None and fill_price > 0,
             "next_session_date": None,
             "next_open_gap_pct": None,
             "next_close_return_pct": None,

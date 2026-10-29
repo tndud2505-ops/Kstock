@@ -77,6 +77,8 @@ services:
       - "${KSTOCK_KIWOOM_REST_ENV_FILE:?Install external Kiwoom credentials first}:/app/kiwoom.rest.env:ro"
       - ./kiwoom.rest.execution.env:/app/kiwoom.rest.execution.env:ro
       - ./kiwoom.rest.execution.allowlist.env:/app/kiwoom.rest.execution.allowlist.env:ro
+      # Entry evidence shares the scheduler's configured private research root.
+      - ./linux_autotrade.env:/app/linux_autotrade.env:ro
       # The live execution gate verifies the exact deployed commit and a clean
       # worktree before it can submit an order. Git metadata stays private to
       # this service and is never mounted into public-api.

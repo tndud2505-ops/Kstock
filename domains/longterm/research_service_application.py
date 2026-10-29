@@ -3892,6 +3892,7 @@ class LongTermResearchService:
                         "limitations": COST_MODEL_LIMITATIONS,
                     },
                     "eligible_count": len(eligible),
+                    "eligible_codes": [str(item.get("code") or "") for item in eligible],
                     "soft_review_eligible_count": sum(
                         1
                         for candidate in eligible

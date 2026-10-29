@@ -3659,9 +3659,15 @@ class WebShellService:
             return [], error
         references = {row.get("code"): row for row in reference_candidates}
         source_rows = chart_live_strategy.watch_candidates(payload)
-        rows = [{**row, "engine_id": service.strategy_instance_id}
-                for row in source_rows for service in services
-                if not service.strategy_instance.entry_block(row, check_reward=False)]
+        rows = []
+        for service in services:
+            observed = [{**row, "engine_id": service.strategy_instance_id,
+                         "entry_block_reason": service.strategy_instance.entry_block(row, check_reward=False)}
+                        for row in source_rows]
+            observed = self._record_entry_candidates(observed, owner=service.strategy_instance_id,
+                context={"policy_id": payload.get("policy_id"), "calculation_id": payload.get("source_commit"),
+                         "source_session_date": payload.get("as_of")})
+            rows.extend(row for row in observed if not row.get("entry_block_reason"))
         if not rows:
             return [], None
         # Chart signals are independent of the legacy bullish filter. Read
@@ -3715,6 +3721,7 @@ class WebShellService:
                 if reason:
                     candidate = None
             if candidate is None:
+                self._record_entry_candidates([{**row, "entry_block_reason": reason}], owner=row["engine_id"])
                 skipped.append({"code": code, "engine_id": row["engine_id"], "reason": reason})
                 continue
             profile = self.risk_service.build_capital_profile(
@@ -3732,6 +3739,8 @@ class WebShellService:
                                 "trend_pullback": "pullback"}[row["chart_signal"]["family"]],
             }, live_group_context=live_group_context)
             if self._runtime_execution_status(context) != "now":
+                self._record_entry_candidates([{**row, "entry_block_reason":
+                    context.get("group_live_block_reason") or "chart_context_brake"}], owner=row["engine_id"])
                 skipped.append({"code": code, "engine_id": row["engine_id"],
                                 "reason": context.get("group_live_block_reason") or "chart_context_brake"})
                 continue
@@ -4107,6 +4116,34 @@ class WebShellService:
 
     def _candidate_namespace(self, payload: dict[str, Any]) -> Any:
         return SimpleNamespace(**payload)
+
+    def _record_entry_candidates(self, rows, *, owner, context=None):
+        from domains.execution.entry_evidence import EntryEvidenceStore, evidence_path, record_candidates
+        from domains.longterm.entry_risk_policy import ADJUSTED_DAILY_BASIS, session_date
+        from scripts.market_data_lifecycle import latest_completed_session_date
+        import pandas as pd
+        order_path = Path(self.order_store.path)
+        rows = [dict(row) for row in rows]
+        for row in rows:
+            source = session_date(row.get("price_as_of_date") or (row.get("chart_signal") or {}).get("signal_date")
+                                  or (context or {}).get("source_session_date") or latest_completed_session_date(_now_kst()))
+            row.setdefault("source_session_date", source)
+            try:
+                frame = pd.read_pickle(order_path.parent / "daily" / f"{row['code']}.pkl")
+                attrs = frame.attrs
+                if (attrs.get("price_basis") == ADJUSTED_DAILY_BASIS
+                        and session_date(attrs.get("basis_verified_from")) <= source
+                        and session_date(attrs.get("basis_verified_through")) >= source):
+                    matches = frame[frame["date"].map(session_date) == source]
+                    if len(matches) == 1:
+                        close = float(matches.iloc[0]["close"])
+                        if math.isfinite(close) and close > 0:
+                            row.update(price_basis=ADJUSTED_DAILY_BASIS, source_close=close)
+                            row.setdefault("close", close)
+            except (OSError, ValueError, TypeError, KeyError, EOFError):
+                pass
+        return record_candidates(EntryEvidenceStore(lambda: evidence_path(order_path.parent.parent,
+            cache_root=order_path.parent)), rows, owner=owner, context=context, observed_at=_now_kst())
 
     def _available_cash_from_account(self, payload: dict[str, Any] | None) -> float:
         if not isinstance(payload, dict):
@@ -5281,6 +5318,14 @@ class WebShellService:
             "source_universe_membership_fingerprint": source_universe_membership_fingerprint,
             "source_scan_fingerprint": meta.get("scan_fingerprint"),
         }
+        supported = [row for row in payload.get("candidates", [])
+                     if row.get("trade_setup") in {"rebound", "pullback", "breakout"}]
+        recorded = self._record_entry_candidates(supported, owner="legacy",
+            context={key: payload.get(key) for key in (
+                "candidate_score_weights", "score_model", "deployment_score_identity",
+                "source_scan_fingerprint", "runtime_parameter_profile_fingerprint", "scanned_at")})
+        by_code = {row["code"]: row for row in recorded}
+        payload["candidates"] = [by_code.get(row.get("code"), row) for row in payload.get("candidates", [])]
         self._save_state_patch(
             candidate_snapshot=payload,
             last_snapshot_built_at=built_at,
@@ -8415,9 +8460,15 @@ class WebShellService:
                                 "trade_setup", "scenario_id", "strategy_scope"):
                         if key in exact_buy:
                             enriched[key] = exact_buy[key]
+                    if exact_buy.get("entry_evidence_id"):
+                        enriched["entry_evidence_ids"] = sorted(set(prev.get("entry_evidence_ids") or []).union(
+                            [exact_buy["entry_evidence_id"]]))
                 enriched_holdings.append(enriched)
                 continue
             buy_order = latest_buy_orders.get(code, {})
+            if buy_order.get("entry_evidence_id") and (_safe_number(buy_order.get("filled_qty")) or 0) > 0:
+                enriched["entry_evidence_ids"] = sorted(set(prev.get("entry_evidence_ids") or []).union(
+                    [buy_order["entry_evidence_id"]]))
             candidate_seed = candidate_strategy.get(code, {}) if buy_order else {}
 
             group_key = _first_present(
@@ -10855,6 +10906,8 @@ class WebShellService:
                 dict.fromkeys([*identity_errors, *local_identity_errors])
             )
             if not replay_errors:
+                if result.get("entry_context"):
+                    self.order_store.attach_entry_context(idempotency_key, result["entry_context"])
                 result["local_reservation_persisted"] = True
                 return result
             conflict = "; ".join(replay_errors)
@@ -10879,6 +10932,7 @@ class WebShellService:
             )
             return result
         reservation = {
+            **dict(result.get("entry_context") or {}),
             "action": "BUY",
             "code": normalized_code,
             "name": normalized_code,
@@ -10941,6 +10995,7 @@ class WebShellService:
         confirm_live: bool = False,
         account_no: str | None = None,
         gateway_session_id: str | None = None,
+        entry_context: dict[str, Any] | None = None,
         **_: Any,
     ) -> dict[str, Any]:
         normalized_boundary_side = str(side or "").strip().upper()
@@ -10961,9 +11016,20 @@ class WebShellService:
                     confirm_live=confirm_live,
                     account_no=account_no,
                     gateway_session_id=gateway_session_id,
+                    entry_context=entry_context,
                     _capital_gate_locked=True,
                 )
         if normalized_boundary_side == "BUY":
+            if entry_context:
+                from domains.execution.entry_evidence import EntryEvidenceStore, evidence_path
+                try:
+                    order_path = Path(self.order_store.path)
+                    if not EntryEvidenceStore(evidence_path(order_path.parent.parent,
+                            cache_root=order_path.parent)).verify_intent(entry_context, idempotency_key, code=str(code).strip().upper()):
+                        raise ValueError("entry intent binding missing")
+                except Exception as exc:
+                    return {"accepted": False, "submitted": False, "status": "BLOCKED",
+                            "reason": "entry_evidence_persistence_failed", "error": type(exc).__name__}
             strategy_capital_policy = self.current_strategy_capital_policy(
                 force_account_refresh=True,
             )
@@ -11177,6 +11243,7 @@ class WebShellService:
                         "idempotency_key": idempotency_key,
                         "strategy_ref": strategy_ref,
                         "confirm_live": bool(confirm_live),
+                        "entry_context": dict(entry_context or {}),
                     }
                 )
                 or {}
@@ -11185,6 +11252,7 @@ class WebShellService:
             payload.setdefault("accepted", False)
             payload.setdefault("submitted", False)
             payload.setdefault("source", "external_session_gateway")
+            payload["entry_context"] = dict(entry_context or {})
             if normalized_boundary_side == "BUY":
                 payload = self._persist_gateway_buy_reservation(
                     payload=payload,

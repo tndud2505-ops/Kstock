@@ -9,6 +9,31 @@ SUITE_NAMES = ("safety", "strategy", "contract", "ui", "ops", "tooling", "slow")
 
 # Task bundles reuse existing evidence; they are not new markers or live gates.
 FOCUSED_TEST_BUNDLES = {
+    "entry-evidence": (
+        "tests/test_entry_evidence_contract.py",
+        "tests/test_entry_performance.py",
+        "tests/test_longterm_entry_risk.py",
+        "tests/test_longterm_engine_contract.py",
+        "tests/test_intraday_execution_strategy.py",
+        "tests/test_adaptive_risk_and_execution.py",
+        "tests/test_rest_execution_service_pilot_contract.py",
+        "tests/test_kiwoom_rest_execution_factory.py",
+        "tests/test_kiwoom_rest_execution_adapter.py",
+        "tests/test_gateway_order_idempotency.py",
+        "tests/test_gateway_execution_reconciliation.py",
+        "tests/test_kiwoom_session_port.py",
+        "tests/test_kiwoom_gateway_client.py",
+        "tests/test_strategy_instance_ledger.py",
+        "tests/test_longterm_api_contract.py",
+        "tests/test_gateway_strategy_contract.py",
+        "tests/test_live_holdings_sync.py",
+        "tests/test_kiwoom_rest_client.py",
+        "tests/test_entry_evidence_scheduler.py",
+        "tests/test_public_static_release_receipt.py",
+        "tests/test_chart_live_strategy.py",
+        "tests/test_preclose_outcome_service.py",
+        "tests/test_aws_deploy_harness_contract.py",
+    ),
     "chart-history": (
         "tests/test_public_five_year_history.py",
         "tests/test_kiwoom_rest_client.py",
@@ -34,6 +59,9 @@ FOCUSED_TEST_BUNDLES = {
 
 _PRIMARY_SUITE_STEMS = {
     "safety": {
+        "test_entry_evidence_contract",
+        "test_entry_evidence_scheduler",
+        "test_longterm_entry_risk",
         "test_account_sellable_safety_contract",
         "test_account_service_strict_query_errors",
         "test_active_universe",
@@ -72,6 +100,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_tomorrow_automation_go_no_go",
     },
     "strategy": {
+        "test_entry_performance",
         "test_anomaly_scoring_policy",
         "test_autotrade_context_contract",
         "test_autotrade_operator_metrics",

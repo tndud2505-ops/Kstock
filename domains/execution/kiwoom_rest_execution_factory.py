@@ -640,6 +640,14 @@ class RestLivePilotOrderJournal:
             )
             if on_reserved is not None:
                 on_reserved(connection)
+            # Additive reference-only extension of the existing reservation.
+            # It neither owns fill state nor grants an additional order right.
+            connection.execute("""CREATE TABLE IF NOT EXISTS rest_entry_evidence_refs (
+                idempotency_key TEXT PRIMARY KEY, entry_context TEXT NOT NULL,
+                FOREIGN KEY(idempotency_key) REFERENCES rest_pilot_order_intents(idempotency_key))""")
+            if payload.get("entry_context"):
+                connection.execute("INSERT INTO rest_entry_evidence_refs VALUES (?,?)",
+                    (normalized_key, json.dumps(payload["entry_context"], sort_keys=True)))
             connection.commit()
             return True
         except sqlite3.IntegrityError:
@@ -1869,7 +1877,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         ):
             return False
         raw_actions = list(plan.get("actions") or [])
-        if plan.get("identity_version") not in {None, 2, 3} or plan.get("rebalance_due") is False:
+        if plan.get("identity_version") != 4:
             return False
         identity_payload = longterm_plan_identity(plan)
         expected_plan_id = self._stable_longterm_id(identity_payload, prefix="ltp")
@@ -1882,6 +1890,11 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             if not isinstance(raw_action, dict):
                 continue
             action = dict(raw_action)
+            from domains.longterm.entry_risk_policy import ENTRY_RISK_POLICY
+            if (plan.get("entry_risk_policy_version") != ENTRY_RISK_POLICY
+                    or (action.get("runup_guard") or {}).get("buy_allowed") is not True
+                    or (plan.get("rebalance_due") is False and action.get("waitlist_released") is not True)):
+                continue
             action_id = _text(action.get("action_id"))
             expected_action_id = self._stable_longterm_id(
                 {
@@ -1919,7 +1932,8 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             exact_or_budget_capped_qty = submitted_qty == planned_qty or (
                 0 < submitted_qty < planned_qty
                 and isinstance(ledger_row, dict)
-                and ledger_row.get("daily_buy_budget_capped") is True
+                and (ledger_row.get("daily_buy_budget_capped") is True
+                     or ledger_row.get("holding_quantity_capped") is True)
                 and int(ledger_row.get("planned_qty") or 0) == planned_qty
             )
             if (
@@ -1938,6 +1952,8 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
                 and _text(ledger_row.get("code")) == intent.code
                 and _text(ledger_row.get("action")).upper() == "BUY"
                 and ledger_qty == submitted_qty
+                and ledger_row.get("plan_entry_evidence_id") == raw_action.get("entry_evidence_id")
+                and ledger_row.get("entry_evidence_id") == (intent.entry_context or {}).get("entry_evidence_id")
             ):
                 return True
         return False
@@ -1950,14 +1966,14 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         """Bind a canonical next-session sizing proof to the unchanged close plan."""
         from domains.longterm.state_cycle_domain import trade_decision_allows_new_buy
 
-        if (plan.get("identity_version") not in {2, 3}
-            or plan.get("rebalance_due") is False
+        if (plan.get("identity_version") != 4
+            or (plan.get("rebalance_due") is False and action.get("waitlist_released") is not True)
             or int(action.get("qty") or 0) != 0
             or _text(action.get("action_id")) != source_action_id
             or not trade_decision_allows_new_buy(action.get("trade_decision"))
             or _text(action.get("portfolio_score_action")).lower() not in {"", "add"}
             or not isinstance(plan.get("allocation_profile"), dict)
-            or plan["allocation_profile"].get("orders_ready") is not False
+            or (plan["allocation_profile"].get("orders_ready") is not False and action.get("waitlist_released") is not True)
             or not isinstance(ledger_row, dict)):
             return 0
         proof = ledger_row.get("deferred_allocation_proof")
@@ -2119,6 +2135,13 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             for field in ("account_no", "code", "side", "qty", "price", "idempotency_key")
         ):
             return False
+        if intent.side.lower() == "buy":
+            from domains.execution.entry_evidence import EntryEvidenceStore, evidence_path
+            if (payload.get("entry_context") != intent.entry_context
+                    or not EntryEvidenceStore(evidence_path(self.project_root)).verify_intent(
+                        intent.entry_context or {}, key, code=intent.code,
+                        owner="longterm" if key.startswith("lta_") else strategy_instance_ledger.strategy_from_key(key))):
+                raise ValueError("BUY requires matching durable entry evidence before reservation")
         if self._strategy_registry is None:
             def on_reserved(connection):
                 if not self._strategy_identity_allowed(intent, connection):

@@ -183,7 +183,7 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
                 risk_reward_1=1.6,
                 risk_reward_2=2.6,
                 warning_text="",
-                suggested_position_pct=3.5,
+                suggested_position_pct=8.75,
                 atr=2.0,
                 gap20=1.0,
                 vol_ratio=1.0,

@@ -77,6 +77,7 @@ def build_order_plan(
     minimum_order_notional: float | None = None,
     max_order_qty: int | None = None,
     max_order_value: float | None = None,
+    allow_minimum_uplift: bool = True,
 ) -> dict[str, Any]:
     minimum_notional = max(0.0, float(minimum_order_notional or 0.0))
     gateway_max_qty = int(max_order_qty) if max_order_qty is not None and int(max_order_qty) > 0 else None
@@ -118,7 +119,8 @@ def build_order_plan(
     allocation_ratio *= _clamp(float(strategy_multiplier or 1.0), 0.2, 1.2)
     allocation_ratio *= _clamp(float(volume_heat_penalty or 1.0), 0.3, 1.0)
     allocation_ratio *= _clamp(float(drawdown_penalty or 1.0), 0.2, 1.0)
-    allocation_ratio = _clamp(allocation_ratio, 0.005, max(0.01, float(allocation_cap or 0.30)))
+    allocation_ratio = _clamp(allocation_ratio, 0.005 if allow_minimum_uplift else 0.0,
+                              max(0.01, float(allocation_cap or 0.30)))
 
     reserve_cash = max(0.0, float(available_cash) * _clamp(float(cash_reserve_pct), 0.0, 0.25))
     spendable_cash = max(0.0, float(available_cash) - reserve_cash)
@@ -171,7 +173,8 @@ def build_order_plan(
     elif qty == 0:
         capped_by = "target_investment_ratio" if target_remaining_value == 0.0 else "none"
     if (
-        qty == 0
+        allow_minimum_uplift
+        and qty == 0
         and minimum_notional > 0.0
         and float(current_price) >= minimum_notional
         and cash_qty >= 1

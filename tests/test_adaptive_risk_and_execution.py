@@ -33,6 +33,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             {"ts": today, "action": "BUY", "code": "C", "status": "FILLED", "strategy_scope": "longterm"},
         ]
         service = object.__new__(ExecutionService)
+        service._clock = lambda: datetime.now(_KST)
         service.order_store = SimpleNamespace(list_recent=lambda limit: rows)
         self.assertEqual(service._buy_count_today_total(), 2)
 
@@ -45,7 +46,7 @@ class AdaptiveRiskAndExecutionTests(unittest.TestCase):
             self.mode = mode
             return None
 
-        def place_buy(self, *, code: str, qty: int, price: float) -> OrderResult:
+        def place_buy(self, *, code: str, qty: int, price: float, **entry_context) -> OrderResult:
             self.buy_calls.append({"code": code, "qty": qty, "price": price})
             return OrderResult(ok=True, order_id=f"BUY-{code}", fill_price=price, filled_qty=qty)
 

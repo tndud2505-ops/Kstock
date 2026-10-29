@@ -2397,7 +2397,17 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(payload["broker_response"]["broker_reported_account_no"], "0000009999")
 
     def test_longterm_submit_keeps_exact_identity_in_store_without_exposing_it_in_result(self):
+        from tempfile import TemporaryDirectory
+        from domains.execution.entry_evidence import EntryEvidenceStore, build_evidence, evidence_path
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
         order_store = _RecordingOperatorOrderStore()
+        order_store.path = root / "cache/orders.json"
+        evidence_store = EntryEvidenceStore(evidence_path(root))
+        refs = evidence_store.bind_intent(evidence_store.record(build_evidence(
+            {"code": "005930"}, owner="longterm", decision="buy")),
+            "longterm-privacy-test")
 
         class _LongtermWebShell:
             def __init__(self):
@@ -2445,6 +2455,7 @@ class GatewayStrategyContractTests(unittest.TestCase):
                     "current_price": 71_000,
                     "scenario_id": "privacy-test",
                     "action_id": "longterm-privacy-test",
+                    **refs,
                 }
             )
         finally:
@@ -2467,12 +2478,25 @@ class GatewayStrategyContractTests(unittest.TestCase):
                     "qty": 2,
                     "price": 71_000.0,
                     "idempotency_key": "longterm-privacy-test",
+                    "entry_context": refs,
                 }
             ],
         )
 
     def test_longterm_non_rest_submit_preserves_gateway_reservation_path(self):
+        from tempfile import TemporaryDirectory
+        from domains.execution.entry_evidence import EntryEvidenceStore, build_evidence, evidence_path
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
         order_store = _RecordingOperatorOrderStore()
+        order_store.path = root / "cache/orders.json"
+        evidence_store = EntryEvidenceStore(evidence_path(root))
+        refs = evidence_store.bind_intent(evidence_store.record(build_evidence(
+            {"code": "005930"}, owner="longterm", decision="buy")),
+            "longterm-gateway-test")
+        attached = []
+        order_store.attach_entry_context = lambda key, context: attached.append((key, context))
         gateway_calls = []
 
         class _LongtermGatewayWebShell:
@@ -2515,6 +2539,7 @@ class GatewayStrategyContractTests(unittest.TestCase):
                     "current_price": 71_000,
                     "scenario_id": "gateway-test",
                     "action_id": "longterm-gateway-test",
+                    **refs,
                 }
             )
         finally:
@@ -2527,6 +2552,8 @@ class GatewayStrategyContractTests(unittest.TestCase):
         self.assertEqual(gateway_calls[0]["idempotency_key"], "longterm-gateway-test")
         self.assertEqual(longterm_web_shell.broker_client.calls, [])
         self.assertEqual(order_store.added, [])
+        self.assertEqual(attached, [("longterm-gateway-test", refs)])
+        self.assertEqual(gateway_calls[0]["entry_context"], refs)
 
     def test_rest_operator_liquidation_submits_exact_full_position_market_sell(self):
         service = object.__new__(WebShellService)

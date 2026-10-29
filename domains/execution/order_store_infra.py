@@ -205,6 +205,10 @@ class OrderStore:
             return None
         return stat.st_mtime_ns, stat.st_size
 
+    @property
+    def path(self) -> Path:
+        return self._path
+
     def _load(self) -> dict[str, Any]:
         signature = self._signature()
         if self._cached_data is not None and signature == self._cached_signature:
@@ -723,6 +727,27 @@ class OrderStore:
             for row in self._load().get("orders", [])
             if isinstance(row, dict) and str(row.get("ts") or "").startswith(target)
         ]
+
+    @_serialized_mutation
+    def attach_entry_context(self, intent_id: str, refs: dict[str, Any]) -> None:
+        """Add a verified reference to an existing exact intent, never a symbol match."""
+        from domains.execution.entry_evidence import REFERENCE_FIELDS
+        data = self._load()
+        matched = False
+        for row in data.get("orders", []):
+            key = str(row.get("entry_intent_id") or row.get("intent_idempotency_key")
+                      or row.get("idempotency_key") or (row.get("metadata") or {}).get("idempotency_key") or "")
+            if key != intent_id:
+                continue
+            for field in REFERENCE_FIELDS:
+                if row.get(field) and refs.get(field) and row[field] != refs[field]:
+                    raise ValueError("existing order entry evidence conflicts")
+                if refs.get(field):
+                    row[field] = refs[field]
+            matched = True
+        if not matched:
+            raise ValueError("existing intent reservation not found")
+        self._save(data)
 
     def list_all(self) -> list[dict[str, Any]]:
         return [dict(row) for row in self._load().get("orders", []) if isinstance(row, dict)]

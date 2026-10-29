@@ -403,6 +403,7 @@ def _longterm_engine_current_prices(codes: list[str]) -> dict[str, float]:
 
 
 def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
+    from domains.execution.entry_evidence import EntryEvidenceStore, REFERENCE_FIELDS, evidence_path
     web_shell = _get_web_shell_service()
     normalized_action = str(action.get("action") or "").strip().upper()
     code = str(action.get("code") or "").strip().upper()
@@ -423,6 +424,16 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
             "strategy_scope": strategy_scope,
         }
     resolved_account_no = str(web_shell._resolve_runtime_account_no() or "").strip()
+    entry_context = {key: action.get(key) for key in REFERENCE_FIELDS}
+    if normalized_action == "BUY":
+        try:
+            order_path = Path(web_shell.order_store.path)
+            if not EntryEvidenceStore(evidence_path(order_path.parent.parent,
+                    cache_root=order_path.parent)).verify_intent(entry_context, idempotency_key, code=code, owner="longterm"):
+                raise ValueError("entry evidence intent binding missing")
+        except Exception as exc:
+            return {"ok": False, "status": "BLOCKED", "submitted": False, "code": code,
+                    "reason": "entry_evidence_persistence_failed", "error": type(exc).__name__}
     is_rest_execution = bool(
         getattr(getattr(web_shell, "client", None), "kiwoom_rest_execution_adapter", False)
     )
@@ -433,6 +444,7 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
                 qty=qty,
                 price=current_price,
                 idempotency_key=idempotency_key,
+                entry_context=entry_context,
             )
         else:
             order = web_shell.broker_client.place_sell(
@@ -485,6 +497,7 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
             strategy_ref=strategy_ref,
             confirm_live=True,
             account_no=resolved_account_no,
+            entry_context=entry_context if normalized_action == "BUY" else None,
         )
     exact_identity: dict[str, Any] = {}
     identity_error: str | None = None
@@ -511,6 +524,10 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
                 "reason": str(exc),
             }
     order_row = {
+        **entry_context,
+        "intent_idempotency_key": idempotency_key,
+        "plan_id": action.get("plan_id"),
+        "plan_entry_evidence_id": action.get("plan_entry_evidence_id"),
         "ts": datetime.now(_KST).isoformat(timespec="seconds"),
         "code": code,
         "name": action.get("name") or code,
@@ -518,7 +535,8 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
         "qty": qty,
         "order_qty": qty,
         "submitted_price": current_price or reference_price,
-        "fill_price": (current_price or reference_price) if bool(payload.get("accepted")) and not bool(payload.get("submitted", True)) else None,
+        "fill_price": payload.get("fill_price"),
+        "filled_qty": int(payload.get("filled_qty") or 0),
         "status": str(payload.get("status") or ("FILLED" if bool(payload.get("accepted")) and not bool(payload.get("submitted", True)) else "REJECTED")).upper(),
         "reason": str(payload.get("reason") or f"longterm_{normalized_action.lower()}"),
         "broker_mode": "real",
@@ -553,8 +571,12 @@ def _submit_longterm_engine_order(action: dict[str, Any]) -> dict[str, Any]:
     }
     if not bool(payload.get("local_reservation_persisted")):
         web_shell.order_store.add(order_row)
+    elif normalized_action == "BUY":
+        web_shell.order_store.attach_entry_context(idempotency_key, entry_context)
     return {
         "ok": bool(payload.get("accepted")),
+        **entry_context,
+        "plan_entry_evidence_id": action.get("plan_entry_evidence_id"),
         "status": str(payload.get("status") or "").upper() or ("ACCEPTED" if bool(payload.get("accepted")) else "REJECTED"),
         "reason": str(payload.get("reason") or payload.get("error") or ""),
         "code": code,
@@ -7956,6 +7978,7 @@ class _GatewayOrderBody(BaseModel):
     confirm_live: bool = False
     account_no: str | None = None
     gateway_session_id: str | None = None
+    entry_context: dict[str, str] | None = None
 
 
 class _GatewayLiveOrdersConfigBody(BaseModel):

@@ -738,10 +738,17 @@ class KiwoomRestMarketDataClient:
         frame = self._normalize_daily_rows(rows)
         if frame.empty or len(frame) < 2:
             raise KiwoomRestApiError(-1, f"ka10081 returned insufficient daily rows for {normalized_code}")
+        # Only the fresh adjusted response certifies a common basis. A merged
+        # older prefix must not inherit this assertion outside the fresh range.
+        from domains.longterm.entry_risk_policy import ADJUSTED_DAILY_BASIS
+        basis = {"price_basis": ADJUSTED_DAILY_BASIS,
+                 "basis_verified_from": str(frame["date"].min()),
+                 "basis_verified_through": str(frame["date"].max())}
         revisions: list[dict[str, Any]] = []
         if cached is not None and force_refresh:
             revisions = _daily_bar_revisions(cached, frame)
             frame = self._merge_daily_frames(cached, frame)
+        frame.attrs.update(basis)
         self._write_daily_cache_atomic(cache_path, frame)
         if revisions:
             self.last_daily_revisions = {"code": normalized_code, "end_date": end_date,

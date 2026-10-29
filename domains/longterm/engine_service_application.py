@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -9,6 +11,8 @@ from typing import Any, Callable
 from common.json_store_utils import load_json_dict, save_json_dict
 from scripts.market_data_lifecycle import latest_completed_session_date
 from domains.execution.longterm_plan_identity import longterm_plan_identity
+from domains.execution.entry_evidence import EntryEvidenceStore, build_evidence, evidence_path, REFERENCE_FIELDS
+from .entry_risk_policy import ENTRY_RISK_POLICY, load_runup_guard, loss_exit_confirmation
 from domains.execution.gateway_order_safety import _is_working_order
 from domains.risk.daily_buy_budget_policy import (
     cap_buy_qty_to_remaining_budget,
@@ -202,6 +206,8 @@ class LongTermEngineService:
             Callable[[], dict[str, Any] | None] | None
         ) = None,
         order_lookup_provider: Callable[[str], dict[str, Any] | None] | None = None,
+        entry_evidence_store: EntryEvidenceStore | None = None,
+        runup_provider: Callable[[str, str], dict[str, Any]] | None = None,
     ) -> None:
         self._board_loader = board_loader
         self._positions_provider = positions_provider
@@ -210,6 +216,10 @@ class LongTermEngineService:
         self._account_context_provider = account_context_provider
         self._order_submitter = order_submitter
         self._state_path = Path(state_path)
+        self.entry_evidence_store = entry_evidence_store or EntryEvidenceStore(
+            lambda: evidence_path(self._state_path.parent.parent, cache_root=self._state_path.parent))
+        self._runup_provider = runup_provider or (lambda code, session: load_runup_guard(
+            self._state_path.parent / "daily", code, source_session_date=session))
         self._live_execution_enabled = bool(live_execution_enabled)
         self._runtime_commit_hash = str(runtime_commit_hash or "").strip()
         self._now_provider = now_provider or (lambda: datetime.now(_KST))
@@ -480,14 +490,49 @@ class LongTermEngineService:
 
     def _identify_plan(self, plan: dict[str, Any], *, board: dict[str, Any]) -> dict[str, Any]:
         identified = dict(plan)
+        identified["entry_risk_policy_version"] = ENTRY_RISK_POLICY
         source_session_date = self._source_session_date(board)
         candidates = {str(row.get("code") or "").strip(): row for row in board.get("candidates") or [] if isinstance(row, dict)}
+        action_by_code = {str(row.get("code") or ""): row for row in identified.get("actions") or []}
+        evidence_by_code = {}
+        for code, candidate in candidates.items():
+            planned = action_by_code.get(code) or {}
+            try:
+                evidence_by_code[code] = self.entry_evidence_store.record(build_evidence(
+                    {**candidate, "source_session_date": source_session_date,
+                     "scenario_id": identified.get("scenario_id"), "policy_id": ENTRY_RISK_POLICY,
+                     "wait_history": planned.get("wait_history")},
+                    owner="longterm", decision=str(planned.get("action") or "not_selected"),
+                    reason=str(planned.get("reason") or "scenario_selection"),
+                    entry_kind="add" if int(planned.get("current_qty") or 0) else "new",
+                    context={"runtime_parameter_profile": board.get("runtime_parameter_profile")},
+                    conditions={"runup": candidate.get("runup_guard") or {"state": "unknown"}},
+                    sizing={"qty": planned.get("qty"), "target_weight_pct": planned.get("target_weight_pct"),
+                            "allocation_profile": identified.get("allocation_profile")}),
+                    observed_at=self._now())
+            except Exception as exc:
+                logging.getLogger(__name__).warning("longterm entry evidence failed for %s: %s", code, exc)
         guarded_actions = []
         for raw in identified.get("actions") or []:
             action = dict(raw)
             candidate = candidates.get(str(action.get("code") or "").strip(), {})
+            if action.get("action") in {"BUY", "HOLD"}:
+                try:
+                    guard = candidate.get("runup_guard") or self._runup_provider(
+                        str(action.get("code") or ""), source_session_date)
+                except Exception:
+                    guard = {"state": "unknown", "buy_allowed": False, "reason": "daily_evidence_read_failed"}
+                action["runup_guard"] = guard
+                if guard.get("buy_allowed") is not True:
+                    action.update(action="HOLD_NO_ADD" if int(action.get("current_qty") or 0) else "SKIP",
+                                  qty=0, reason=guard.get("reason") or "runup_unknown")
             price_date = str(candidate.get("price_as_of_date") or "")[:10]
             action["price_as_of_date"] = price_date or None
+            action["feature_as_of_date"] = candidate.get("feature_as_of_date")
+            action.update(evidence_by_code.get(str(action.get("code") or ""), {}))
+            if action.get("action") in {"BUY", "HOLD"} and not action.get("entry_evidence_id"):
+                action.update(action="HOLD_NO_ADD" if int(action.get("current_qty") or 0) else "SKIP",
+                              qty=0, reason="entry_evidence_persistence_failed")
             if action.get("action") in {"BUY", "HOLD", "SELL"} and price_date != source_session_date:
                 action.update(action="HOLD_NO_ADD" if int(action.get("current_qty") or 0) else "SKIP",
                               qty=0, target_qty=int(action.get("current_qty") or 0),
@@ -495,7 +540,7 @@ class LongTermEngineService:
             guarded_actions.append(action)
         identified["actions"] = guarded_actions
         identified["actionable_count"] = sum(1 for action in guarded_actions if action.get("action") in {"BUY", "SELL"} and int(action.get("qty") or 0) > 0)
-        identified.update(identity_version=3, runtime_commit=self._runtime_commit_hash or None,
+        identified.update(identity_version=4, runtime_commit=self._runtime_commit_hash or None,
                           source_session_date=source_session_date)
         identity_payload = longterm_plan_identity(identified)
         plan_id = self._stable_id(identity_payload, prefix="ltp")
@@ -516,6 +561,14 @@ class LongTermEngineService:
                 prefix="lta",
             )
             actions.append(action)
+            if action.get("entry_evidence_id"):
+                try:
+                    self.entry_evidence_store.event(action, "close_plan_link",
+                        {"plan_id": plan_id, "action_id": action["action_id"],
+                         "wait_history": action.get("wait_history")}, observed_at=self._now())
+                except Exception as exc:
+                    # The sealed fact already exists; a link write never blocks SELL.
+                    logging.getLogger(__name__).warning("longterm plan link failed: %s", exc)
         identified["runtime_commit"] = self._runtime_commit_hash or None
         identified["source_session_date"] = source_session_date
         identified["plan_id"] = plan_id
@@ -558,10 +611,11 @@ class LongTermEngineService:
             "recovered_action_count": 0,
             "recovered_codes": [],
         }
-        if plan.get("rebalance_due") is False:
+        has_wait_release = any(row.get("waitlist_released") is True for row in plan.get("actions") or [])
+        if plan.get("rebalance_due") is False and not has_wait_release:
             recovery["reason"] = "daily_exit_review_only"
             return plan, recovery
-        if planned_allocation.get("orders_ready") is True:
+        if planned_allocation.get("orders_ready") is True and not has_wait_release:
             recovery["reason"] = "close_plan_allocation_was_ready"
             return plan, recovery
         if allocation_profile.get("orders_ready") is not True:
@@ -602,6 +656,9 @@ class LongTermEngineService:
             )
             if (
                 side != "HOLD"
+                or (plan.get("rebalance_due") is False and action.get("waitlist_released") is not True)
+                or (planned_allocation.get("orders_ready") is True and action.get("waitlist_released") is not True)
+                or (plan.get("identity_version") == 4 and (action.get("runup_guard") or {}).get("buy_allowed") is not True)
                 or int(action.get("qty") or 0) != 0
                 or not code
                 or conflicting_scope
@@ -959,6 +1016,23 @@ class LongTermEngineService:
         # subsequent sessions only exits run until the ordinary rebalance date.
         rebalance_due = bool(rebalance_cadence["rebalance_due"]
                              or previous_rebalance_session == source_session_date)
+        # The normal close owner refreshes only the selected/waiting/held risk
+        # evidence. Selection and its original cadence remain unchanged.
+        risk_codes = {str(row.get("code") or "") for scenario in (board.get("scenario_review") or {}).get("scenarios", [])[:1]
+                      for row in scenario.get("allocations") or []}
+        risk_codes.update((state.get("waiting_candidates") or {}).keys())
+        board = {**board, "candidates": [dict(row) for row in board.get("candidates") or []]}
+        for candidate in board["candidates"]:
+            code = str(candidate.get("code") or "")
+            candidate["candidate_id"] = build_evidence(
+                {**candidate, "source_session_date": source_session_date}, owner="longterm").candidate_id
+            if code in risk_codes:
+                try:
+                    candidate["runup_guard"] = self._runup_provider(code, source_session_date)
+                except Exception as exc:
+                    candidate["runup_guard"] = {"policy_version": ENTRY_RISK_POLICY,
+                        "state": "unknown", "buy_allowed": False, "reason": "daily_evidence_read_failed",
+                        "error": type(exc).__name__}
         unidentified_plan = build_rebalance_plan(
                 board=board,
                 positions=self._positions_provider(),
@@ -973,11 +1047,28 @@ class LongTermEngineService:
                 ),
                 rebalance_due=rebalance_due,
                 sell_episodes=state.get("sell_episodes") or {},
+                waiting_candidates=state.get("waiting_candidates") or {},
         )
         unidentified_plan.update(allocation_profile=allocation_profile,
                                  runtime_parameter_profile=board.get("runtime_parameter_profile"))
         plan = self._identify_plan(unidentified_plan, board=board)
         plan["portfolio_parameters"] = portfolio_parameters
+        # Changes and supersessions survive bounded engine/review caches.
+        current_waiting = plan.get("waiting_candidates") or {}
+        for code, previous in (state.get("waiting_candidates") or {}).items():
+            if rebalance_due and previous.get("selected_session") != source_session_date:
+                try:
+                    self.entry_evidence_store.event({"candidate_id": previous.get("selection_candidate_id")},
+                        "waitlist_review", {**previous, "state": "superseded",
+                        "reason": "ordinary_rebalance_replaced_selection", "reviewed_session": source_session_date})
+                except Exception:
+                    logging.getLogger(__name__).warning("waitlist history persistence failed for %s", code)
+        for code, waiting_row in current_waiting.items():
+            try:
+                self.entry_evidence_store.event({"candidate_id": waiting_row.get("selection_candidate_id")},
+                    "waitlist_review", waiting_row)
+            except Exception:
+                logging.getLogger(__name__).warning("waitlist history persistence failed for %s", code)
         summary = {
             "generated_at": self._now_iso(),
             "board_generated_at": board.get("generated_at"),
@@ -1000,6 +1091,7 @@ class LongTermEngineService:
                 "last_close_cycle_at": self._now_iso(),
                 "last_rebalance_session_date": source_session_date if rebalance_due else previous_rebalance_session,
                 "sell_episodes": plan.pop("sell_episodes", {}),
+                "waiting_candidates": plan.pop("waiting_candidates", {}),
                 "last_cycle_error": None,
                 "last_cycle_summary": summary,
                 "last_rebalance_plan": plan,
@@ -1081,7 +1173,7 @@ class LongTermEngineService:
         if self._order_lookup_provider is not None:
             planned_codes = {str(row.get("code") or "").upper() for row in plan.get("actions") or []
                              if row.get("action") in {"BUY", "SELL"} or (
-                                 row.get("action") == "HOLD" and plan.get("rebalance_due") is not False
+                                 row.get("action") == "HOLD" and (plan.get("rebalance_due") is not False or row.get("waitlist_released") is True)
                                  and trade_decision_allows_new_buy(row.get("trade_decision")))}
             for key, entry in ledger.items():
                 if (str(entry.get("code") or "").upper() in planned_codes
@@ -1282,6 +1374,20 @@ class LongTermEngineService:
                 skipped.append({"code": code, "action_id": action_id, "reason": "prior_order_reconciliation_required"})
                 continue
             if side == "BUY":
+                if (plan.get("identity_version") != 4
+                        or plan.get("entry_risk_policy_version") != ENTRY_RISK_POLICY
+                        or (action.get("runup_guard") or {}).get("buy_allowed") is not True):
+                    skipped.append({"code": code, "action_id": action_id, "reason": "runup_plan_evidence_missing"})
+                    continue
+                try:
+                    fresh_runup = self._runup_provider(code, str(plan.get("source_session_date") or ""))
+                except Exception as exc:
+                    fresh_runup = {"buy_allowed": False, "state": "unknown", "error": type(exc).__name__}
+                if fresh_runup.get("buy_allowed") is not True:
+                    skipped.append({"code": code, "action_id": action_id, "reason": "runup_execution_recheck_failed",
+                                    "runup_guard": fresh_runup})
+                    continue
+                submit_action["runup_guard_rechecked"] = fresh_runup
                 if allocation_profile.get("orders_ready") is not True:
                     skipped.append(
                         {
@@ -1295,10 +1401,10 @@ class LongTermEngineService:
                     continue
                 reference_price = float(action.get("reference_price") or 0.0)
                 current_price = float(current_prices.get(code) or 0.0)
-                if reference_price <= 0.0:
+                if not math.isfinite(reference_price) or reference_price <= 0.0:
                     skipped.append({"code": code, "action_id": action_id, "reason": "reference_price_unavailable"})
                     continue
-                if current_price <= 0.0:
+                if not math.isfinite(current_price) or current_price <= 0.0:
                     skipped.append({"code": code, "action_id": action_id, "reason": "current_price_unavailable"})
                     continue
                 max_buy_price = round(reference_price * 1.03, 4)
@@ -1315,6 +1421,18 @@ class LongTermEngineService:
                     continue
                 submit_action["current_price"] = current_price
                 submit_action["max_buy_price"] = max_buy_price
+                # An intervening fill cannot make the unchanged close target
+                # buy the same shares again. This cap can only reduce quantity.
+                owned_position = current_positions.get(code)
+                live_qty = current_holding_qty(owned_position) if is_longterm_owned(owned_position) else 0
+                target_qty = int(action.get("target_qty") or (int(action.get("current_qty") or 0) + qty))
+                holding_capped_qty = min(qty, max(0, target_qty - live_qty))
+                if holding_capped_qty <= 0:
+                    skipped.append({"code": code, "action_id": action_id, "reason": "current_holding_reached_buy_target"})
+                    continue
+                if holding_capped_qty < qty:
+                    qty = holding_capped_qty
+                    submit_action.update(qty=qty, holding_quantity_capped=True)
                 budget_qty = cap_buy_qty_to_remaining_budget(
                     requested_qty=qty,
                     price=current_price,
@@ -1358,12 +1476,14 @@ class LongTermEngineService:
                 if (
                     trade_decision not in {"trim_hold", "exit"}
                     or str(action.get("reason") or "")
-                    not in {"state_trim_reduce", "state_exit"}
+                    not in {"state_trim_reduce", "state_exit", "state_exit_loss_confirmed"}
                     or sell_guard.get("eligible") is not True
                     or sell_guard.get("plan_price_confirmed") is not True
-                    or sell_guard.get("plan_price_trigger_confirmed") is not True
                     or plan.get("sell_policy_version") != PRICE_SELL_POLICY
-                    or confirmation.get("price_exit_confirmed" if trade_decision == "exit" else "price_trim_confirmed") is not True
+                    or (confirmation.get("price_exit_confirmed" if trade_decision == "exit" else "price_trim_confirmed") is not True
+                        and not (plan.get("identity_version") == 4 and trade_decision == "exit"
+                                 and plan.get("entry_risk_policy_version") == ENTRY_RISK_POLICY
+                                 and sell_guard.get("loss_exit_confirmed") is True))
                 ):
                     skipped.append(
                         {
@@ -1414,7 +1534,15 @@ class LongTermEngineService:
                     current_position or {},
                     as_of=self._now_iso(),
                 )
-                confirmed_exit = trade_decision == "exit" and confirmation["price_exit_confirmed"] is True
+                current_price = float(current_prices.get(code) or 0.0)
+                loss_rechecked = loss_exit_confirmation(action, current_position or {},
+                    source_session_date=str(plan.get("source_session_date") or ""), current_price=current_price)
+                old_price_exit = trade_decision == "exit" and confirmation["price_exit_confirmed"] is True
+                confirmed_exit = old_price_exit or loss_rechecked["loss_exit_confirmed"]
+                if trade_decision == "exit" and not confirmed_exit:
+                    skipped.append({"code": code, "action_id": action_id, "reason": "loss_exit_recovered_or_unconfirmed",
+                                    "loss_exit_rechecked": loss_rechecked})
+                    continue
                 if live_holding_sessions is None and not confirmed_exit:
                     skipped.append(
                         {
@@ -1434,7 +1562,7 @@ class LongTermEngineService:
                     )
                     continue
                 current_price = float(current_prices.get(code) or 0.0)
-                if current_price <= 0.0:
+                if not math.isfinite(current_price) or current_price <= 0.0:
                     skipped.append(
                         {
                             "code": code,
@@ -1452,6 +1580,7 @@ class LongTermEngineService:
                     "holding_sessions": live_holding_sessions,
                     "minimum_holding_sessions": minimum_holding_sessions,
                     "minimum_holding_exempt": confirmed_exit,
+                    "loss_exit_rechecked": loss_rechecked,
                     "longterm_ownership_confirmed": True,
                     "sellable_qty_confirmed": True,
                     "score_only_sell_allowed": False,
@@ -1481,8 +1610,32 @@ class LongTermEngineService:
                     }
                 )
                 continue
+            if side == "BUY":
+                try:
+                    prior = self.entry_evidence_store.lookup(str(action.get("entry_evidence_id") or ""))
+                    if prior is None:
+                        raise ValueError("sealed close entry evidence is missing")
+                    refs = self.entry_evidence_store.record(build_evidence(
+                        {**prior.get("facts", {}), **action, "policy_id": ENTRY_RISK_POLICY},
+                        owner="longterm", decision="buy", reason="next_session_execution_rechecked",
+                        current_price=submit_action["current_price"],
+                        entry_kind="add" if current_holding_qty(current_positions.get(code)) else "new",
+                        conditions={"runup": submit_action["runup_guard_rechecked"],
+                                    "ownership": {"state": "pass"}, "working_orders": {"state": "pass"}},
+                        sizing={"final_qty": qty, "current_qty": current_holding_qty(current_positions.get(code)),
+                                "allocation_profile": allocation_profile, "remaining_budget_krw": remaining_buy_budget_krw,
+                                "source_action_id": action_id, "plan_entry_evidence_id": action.get("entry_evidence_id")}),
+                        observed_at=self._now())
+                    refs = self.entry_evidence_store.bind_intent(refs, action_id, observed_at=self._now())
+                    submit_action.update(refs, plan_entry_evidence_id=action.get("entry_evidence_id"))
+                except Exception as exc:
+                    skipped.append({"code": code, "action_id": action_id, "reason": "entry_evidence_persistence_failed",
+                                    "error": type(exc).__name__})
+                    continue
             ledger[action_id] = {
                 "status": "SUBMITTING",
+                **{key: submit_action.get(key) for key in REFERENCE_FIELDS},
+                "plan_entry_evidence_id": submit_action.get("plan_entry_evidence_id"),
                 "code": code,
                 "action": side,
                 "qty": qty,
@@ -1494,6 +1647,7 @@ class LongTermEngineService:
                 "daily_buy_budget_capped": bool(
                     submit_action.get("daily_buy_budget_capped")
                 ),
+                "holding_quantity_capped": bool(submit_action.get("holding_quantity_capped")),
                 "updated_at": self._now_iso(),
             }
             if action.get("allocation_recovered_at_next_session") is True:
@@ -1523,10 +1677,24 @@ class LongTermEngineService:
                 "updated_at": self._now_iso(),
             }
             self._save_state({**self._load_state(), "action_execution_ledger": ledger})
+            if side == "BUY":
+                try:
+                    self.entry_evidence_store.event(submit_action, "order_result",
+                        {"intent_id": action_id, "status": ledger[action_id]["status"], "result": result},
+                        observed_at=self._now())
+                except Exception:
+                    logging.getLogger(__name__).warning("BUY result link failed for %s", code)
             if accepted:
                 submitted.append(result)
                 if side == "BUY":
                     accepted_qty = max(0, int(result.get("qty") or qty))
+                    if action.get("waitlist_released"):
+                        fresh_state = self._load_state()
+                        waiting = dict(fresh_state.get("waiting_candidates") or {})
+                        if code in waiting:
+                            waiting[code] = {**waiting[code], "execution_target_qty": int(action.get("target_qty") or 0),
+                                "last_order_intent_id": action_id, "last_order_entry_evidence_id": submit_action.get("entry_evidence_id")}
+                            self._save_state({**fresh_state, "waiting_candidates": waiting})
                     accepted_notional = float(accepted_qty) * float(submit_action.get("current_price") or 0.0)
                     accepted_buy_notional_krw += accepted_notional
                     remaining_buy_budget_krw = max(

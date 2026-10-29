@@ -264,6 +264,9 @@ class LongTermEngineContractTests(unittest.TestCase):
         payload.setdefault("source_session_date", str(payload.get("generated_at") or "")[:10])
         for candidate in payload.get("candidates") or []:
             candidate.setdefault("price_as_of_date", payload["source_session_date"])
+            candidate.setdefault("feature_as_of_date", payload["source_session_date"])
+            candidate.setdefault("trade_decision", "buy_or_add")
+            candidate.setdefault("portfolio_score_action", "add")
         submitted: list[dict] = []
         order_submitter = submitter or (lambda action: submitted.append(dict(action)) or {
             "ok": True,
@@ -308,6 +311,11 @@ class LongTermEngineContractTests(unittest.TestCase):
             },
             order_submitter=order_submitter,
             state_path=Path(temp_dir.name) / "longterm_engine_state.json",
+            runup_provider=lambda code, session: {
+                "policy_version": "longterm-runup-63-30-21-20-loss-exit-15-v1",
+                "state": "pass", "buy_allowed": True, "source_session_date": session,
+                "return_21d_pct": 0.0, "return_63d_pct": 0.0,
+                "reason": "synthetic_completed_daily_fixture"},
             live_execution_enabled=live_execution_enabled,
             runtime_commit_hash="test-runtime-commit",
             now_provider=lambda: now or datetime(2026, 7, 1, 9, 1, tzinfo=timezone(timedelta(hours=9))),

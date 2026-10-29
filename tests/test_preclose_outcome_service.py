@@ -74,6 +74,7 @@ class PrecloseOutcomeServiceTests(unittest.TestCase):
                 "action": "BUY",
                 "preclose_decision_id": "pcr_2",
                 "fill_price": 100.5,
+                "filled_qty": 1,
                 "fees": 12,
             }
         ]

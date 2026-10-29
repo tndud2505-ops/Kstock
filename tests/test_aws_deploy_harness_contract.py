@@ -3233,6 +3233,17 @@ exit 137
         self.assertIn('engage_file_brake "$durable_buy_brake_path"', rollback)
         self.assertIn('engage_file_brake "$pause_path"', rollback)
 
+    def test_entry_evidence_online_backup_follows_quiescence_and_never_rewinds_on_rollback(self) -> None:
+        content = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        backup = content.index('scripts/review_entry_evidence.py --project-root /app')
+        self.assertLess(content.index('docker stop --time 30 "$handoff_trading_container_id"'), backup)
+        self.assertLess(backup, content.index('phase=activate"'))
+        self.assertIn('--backup "/app/tmp/$evidence_backup_name"', content)
+        rollback = content.split("rollback_private_runtime() {", 1)[1].split(
+            "\n}\n\ncleanup()", 1
+        )[0]
+        self.assertNotIn("entry_evidence.forensic.sqlite3", rollback)
+
     def test_default_output_is_compact_and_detailed_output_goes_to_logs(self) -> None:
         content = (ROOT / "scripts" / "run_aws_deploy_harness.sh").read_text(
             encoding="utf-8"

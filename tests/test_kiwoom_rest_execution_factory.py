@@ -35,6 +35,55 @@ COMMIT = "abc123"
 NOW = datetime(2026, 7, 16, 10, 0, tzinfo=KST)
 
 
+def _fixture_entry_refs(root: Path, key: str, code: str = SYMBOL):
+    from domains.execution.entry_evidence import EntryEvidenceStore, build_evidence, evidence_path
+    owner = "longterm" if key.startswith("lta_") or key == "close-plan" else key.split("/")[1] if key.startswith("strategy/") else "legacy"
+    store = EntryEvidenceStore(evidence_path(root))
+    refs = store.record(build_evidence({"code": code, "source_session_date": "2026-07-15",
+        "trade_setup": "pullback"}, owner=owner, decision="buy", reason="synthetic transport fixture"))
+    return store.bind_intent(refs, key) if key != "close-plan" else refs
+
+
+def _fixture_intent(root: Path, **kwargs):
+    if kwargs.get("side") == "buy":
+        kwargs.setdefault("entry_context", _fixture_entry_refs(root, kwargs["idempotency_key"], kwargs["code"]))
+    return KiwoomRestOrderIntent(**kwargs)
+
+
+@pytest.mark.parametrize("mismatch", ["missing", "symbol", "owner"])
+def test_general_buy_evidence_failure_cannot_reserve_or_reach_transport(tmp_path, mismatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import threading
+    from domains.execution.entry_evidence import EntryEvidenceStore, build_evidence, evidence_path
+    key = "test-evidence-intent"
+    store = EntryEvidenceStore(evidence_path(tmp_path))
+    refs = {} if mismatch == "missing" else store.bind_intent(store.record(build_evidence(
+        {"code": OTHER_SYMBOL if mismatch == "symbol" else SYMBOL},
+        owner="chart-no-symmetric-v1" if mismatch == "owner" else "legacy")), key)
+    intent = KiwoomRestOrderIntent(account_no=ACCOUNT,code=SYMBOL,side="buy",
+        qty=1,price=50_000,hoga="00",order_no="",idempotency_key=key,entry_context=refs)
+    client = object.__new__(KiwoomRestLiveGeneralClient)
+    client.project_root = tmp_path
+    client._general_lock = threading.RLock()
+    client._pending_authorizations = {"auth": SimpleNamespace(intent=intent)}
+    client.order_journal = Mock()
+    with pytest.raises(ValueError, match="durable entry evidence"):
+        client._reserve_order(key, {"authorization_id":"auth","entry_context":refs,
+            **{field:getattr(intent,field) for field in
+               ("account_no","code","side","qty","price","idempotency_key")}})
+    client.order_journal.reserve.assert_not_called()
+
+
+def _submit_with_evidence(client, **kwargs):
+    # Transport/admission fixtures explicitly provide the upstream persisted
+    # contract. A separate test exercises the missing-evidence rejection.
+    if isinstance(client, KiwoomRestLiveGeneralClient) and kwargs.get("side") == "buy":
+        kwargs.setdefault("entry_context", _fixture_entry_refs(client.project_root,
+            str(kwargs.get("rqname") or ""), str(kwargs.get("code") or "")))
+    return client.submit_stock_order(**kwargs)
+
+
 def test_execution_transport_sends_kiwoom_compatible_identity_headers() -> None:
     captured: dict[str, Any] = {}
     sentinel = object()
@@ -354,7 +403,7 @@ def _submitted_buy_client(tmp_path: Path):
         _Response({"return_code": 0, "return_msg": "ok", "ord_no": "700001"}),
     )
     client, nonce = _live_client(tmp_path, session)
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -847,13 +896,13 @@ def test_factory_composes_strategy_policy_without_granting_live_authority(tmp_pa
         "accounts": [ACCOUNT], "overview": {"orderable_cash": 200_000},
         "holdings": [], "open_orders": [], "history": [],
     }
-    intents = [KiwoomRestOrderIntent(account_no=ACCOUNT, code=SYMBOL, side="buy",
+    intents = [_fixture_intent(tmp_path, account_no=ACCOUNT, code=SYMBOL, side="buy",
         qty=1, price=70_000, hoga="00", order_no="", idempotency_key=f"strategy/{owner}/entry")
         for owner in ("chart-no-symmetric-v1", "legacy")]
     authorized = [client._authorize_order(intent) for intent in intents]
     for index, intent in enumerate(intents):
         payload = {name: getattr(intent, name) for name in (
-            "account_no", "code", "side", "qty", "price", "idempotency_key")}
+            "account_no", "code", "side", "qty", "price", "idempotency_key", "entry_context")}
         assert authorized[index] is not None
         payload["authorization_id"] = authorized[index].authorization_id
         if index == 0:
@@ -911,7 +960,7 @@ def test_general_live_path_accepts_engine_sized_buy_after_final_account_recheck(
     client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
     client._journal_unresolved = lambda: False  # type: ignore[method-assign]
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -963,7 +1012,7 @@ def test_general_live_path_rechecks_durable_buy_brake_immediately_before_submit(
     client._capture_account_state = capture_state  # type: ignore[method-assign]
     client._journal_unresolved = lambda: False  # type: ignore[method-assign]
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -1005,7 +1054,7 @@ def test_general_live_path_allows_risk_reducing_sell_outside_entry_allowlist(tmp
     client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
     client._journal_unresolved = lambda: False  # type: ignore[method-assign]
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=OTHER_SYMBOL,
         side="sell",
@@ -1041,7 +1090,7 @@ def test_general_live_path_blocks_non_allowlisted_regular_buy(tmp_path: Path) ->
     client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
     client._journal_unresolved = lambda: False  # type: ignore[method-assign]
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=OTHER_SYMBOL,
         side="buy",
@@ -1067,73 +1116,31 @@ def _write_submitting_longterm_plan(
     runtime_commit: str = COMMIT,
     profile_id: str = "current-long-profile",
 ) -> tuple[str, Path]:
-    identity_payload = {
-        "runtime_commit": runtime_commit,
-        "source_session_date": "2026-07-15",
-        "scenario_id": "quality_core_monthly",
-        "actions": [
-            {
-                "action": "BUY",
-                "code": code,
-                "qty": qty,
-                "reference_price": reference_price,
-                "target_weight_pct": 10.0,
-            }
-        ],
-    }
-    plan_id = KiwoomRestLiveGeneralClient._stable_longterm_id(
-        identity_payload,
-        prefix="ltp",
-    )
+    from domains.execution.longterm_plan_identity import longterm_plan_identity
+    from domains.longterm.entry_risk_policy import ENTRY_RISK_POLICY
+    refs = _fixture_entry_refs(tmp_path, "close-plan", code)
+    action = {"action": "BUY", "code": code, "qty": qty, "reference_price": reference_price,
+        "target_weight_pct": 10.0, "strategy_scope": "longterm", "trade_decision": "buy_or_add",
+        "portfolio_score_action": "add", "price_as_of_date": "2026-07-15", "feature_as_of_date": "2026-07-15",
+        "runup_guard": {"buy_allowed": True, "state": "pass", "policy_version": ENTRY_RISK_POLICY}, **refs}
+    plan = {"runtime_commit": runtime_commit, "source_session_date": "2026-07-15",
+        "scenario_id": "quality_core_monthly", "identity_version": 4, "rebalance_due": True,
+        "entry_risk_policy_version": ENTRY_RISK_POLICY, "sell_policy_version": "industry-state-price-weakness-v1",
+        "runtime_parameter_profile": {"profile_id": profile_id}, "strategy_scope": "longterm", "actions": [action]}
+    plan_id = KiwoomRestLiveGeneralClient._stable_longterm_id(longterm_plan_identity(plan), prefix="ltp")
     action_id = KiwoomRestLiveGeneralClient._stable_longterm_id(
-        {
-            "plan_id": plan_id,
-            "action": "BUY",
-            "code": code,
-            "qty": qty,
-        },
-        prefix="lta",
-    )
-    state_path = tmp_path / "cache" / "longterm_engine_state.json"
+        {"plan_id": plan_id, "action": "BUY", "code": code, "qty": qty}, prefix="lta")
+    action.update(plan_id=plan_id, source_session_date="2026-07-15", action_id=action_id)
+    plan["plan_id"] = plan_id
+    bound = _fixture_entry_refs(tmp_path, action_id, code)
+    state_path = tmp_path / "cache/longterm_engine_state.json"
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(
-        json.dumps(
-            {
-                "strategy_scope": "longterm",
-                "engine_state": "SUBMITTING_REBALANCE",
-                "paper_only": False,
-                "order_enabled": True,
-                "autotrade_eligible": True,
-                "live_trading_approved": True,
-                "last_rebalance_plan": {
-                    **identity_payload,
-                    "runtime_parameter_profile": {"profile_id": profile_id},
-                    "strategy_scope": "longterm",
-                    "plan_id": plan_id,
-                    "actions": [
-                        {
-                            **identity_payload["actions"][0],
-                            "strategy_scope": "longterm",
-                            "plan_id": plan_id,
-                            "source_session_date": "2026-07-15",
-                            "action_id": action_id,
-                        }
-                    ],
-                },
-                "action_execution_ledger": {
-                    action_id: {
-                        "status": "SUBMITTING",
-                        "code": code,
-                        "action": "BUY",
-                        "qty": submitted_qty if submitted_qty is not None else qty,
-                        "planned_qty": qty,
-                        "daily_buy_budget_capped": daily_buy_budget_capped,
-                    }
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
+    state_path.write_text(json.dumps({"strategy_scope": "longterm", "engine_state": "SUBMITTING_REBALANCE",
+        "paper_only": False, "order_enabled": True, "autotrade_eligible": True, "live_trading_approved": True,
+        "last_rebalance_plan": plan, "action_execution_ledger": {action_id: {
+            "status": "SUBMITTING", "code": code, "action": "BUY", "qty": submitted_qty if submitted_qty is not None else qty,
+            "planned_qty": qty, "daily_buy_budget_capped": daily_buy_budget_capped,
+            **bound, "plan_entry_evidence_id": refs["entry_evidence_id"]}}}), encoding="utf-8")
     return action_id, state_path
 
 
@@ -1143,7 +1150,7 @@ def test_longterm_scan_readiness_requires_current_profile_account_and_submitting
     client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False),
         session=_QueueSession(), root=tmp_path, runtime_commit_hash=COMMIT, host_id=HOST,
         now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
-    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=OTHER_SYMBOL, side="buy", qty=2,
+    intent = _fixture_intent(tmp_path, account_no=ACCOUNT, code=OTHER_SYMBOL, side="buy", qty=2,
         price=51_500, hoga="00", order_no="", idempotency_key=action_id)
     assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is True
     assert client.longterm_buy_readiness_matches(intent, profile_id="old-profile") is False
@@ -1154,12 +1161,12 @@ def test_longterm_scan_readiness_requires_current_profile_account_and_submitting
     assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is False
 
 
-def test_daily_exit_plan_cannot_authorize_buy_but_v3_rebalance_plan_can(tmp_path: Path) -> None:
+def test_daily_exit_plan_cannot_authorize_buy_but_v4_rebalance_plan_can(tmp_path: Path) -> None:
     from domains.execution.longterm_plan_identity import longterm_plan_identity
     old_id, state_path = _write_submitting_longterm_plan(tmp_path)
     state = json.loads(state_path.read_text(encoding="utf-8"))
     plan = state["last_rebalance_plan"]
-    plan.update(identity_version=3, rebalance_due=True, sell_policy_version="industry-state-price-weakness-v1")
+    plan.update(identity_version=4, rebalance_due=True, sell_policy_version="industry-state-price-weakness-v1")
     plan_id = KiwoomRestLiveGeneralClient._stable_longterm_id(longterm_plan_identity(plan), prefix="ltp")
     action = plan["actions"][0]
     action_id = KiwoomRestLiveGeneralClient._stable_longterm_id(
@@ -1171,7 +1178,7 @@ def test_daily_exit_plan_cannot_authorize_buy_but_v3_rebalance_plan_can(tmp_path
     client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False),
         session=_QueueSession(), root=tmp_path, runtime_commit_hash=COMMIT, host_id=HOST,
         now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
-    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=OTHER_SYMBOL, side="buy", qty=2,
+    intent = _fixture_intent(tmp_path, account_no=ACCOUNT, code=OTHER_SYMBOL, side="buy", qty=2,
         price=51_500, hoga="00", order_no="", idempotency_key=action_id)
     assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is True
     plan["rebalance_due"] = False
@@ -1179,7 +1186,7 @@ def test_daily_exit_plan_cannot_authorize_buy_but_v3_rebalance_plan_can(tmp_path
     assert client.longterm_buy_readiness_matches(intent, profile_id="current-long-profile") is False
 
 
-def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4, version=3):
+def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4, version=4, released_wait=False):
     from domains.longterm.engine_service_application import LongTermEngineService
     from domains.execution.longterm_plan_identity import longterm_plan_identity
     _, path = _write_submitting_longterm_plan(tmp_path)
@@ -1187,12 +1194,14 @@ def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4, ve
     plan = state["last_rebalance_plan"]
     original = plan["actions"][0]
     original.update(action="HOLD", qty=0, trade_decision="buy_or_add", portfolio_score_action="add")
-    plan.update(identity_version=version, rebalance_due=True, allocation_profile={"orders_ready": False})
+    original.update(waitlist_released=released_wait,
+                    wait_history={"selected_session":"2026-06-30"} if released_wait else None)
+    plan.update(identity_version=version, rebalance_due=not released_wait, allocation_profile={"orders_ready": released_wait})
     identity = longterm_plan_identity(plan)
     plan_id = KiwoomRestLiveGeneralClient._stable_longterm_id(identity, prefix="ltp")
     original.update(plan_id=plan_id, action_id=KiwoomRestLiveGeneralClient._stable_longterm_id(
         {"plan_id": plan_id, "action": "HOLD", "code": original["code"], "qty": 0}, prefix="lta"))
-    plan.update(plan_id=plan_id, allocation_profile={"orders_ready": False})
+    plan.update(plan_id=plan_id, allocation_profile={"orders_ready": released_wait})
     engine = LongTermEngineService.__new__(LongTermEngineService)
     engine._allocation_policy_provider = lambda: {"orders_ready": True, "live_applied": True,
         "policy_id": "fresh-policy", "longterm_profile_id": "current-long-profile",
@@ -1203,7 +1212,8 @@ def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4, ve
     action = recovered["actions"][0]
     qty = action["qty"]
     state["action_execution_ledger"] = {action["action_id"]: {"status": "SUBMITTING", "action": "BUY", "code": action["code"], "qty": qty,
-        "planned_qty": qty, "daily_buy_budget_capped": False, "deferred_allocation_proof": action["deferred_allocation_proof"]}}
+        "planned_qty": qty, "daily_buy_budget_capped": False, "deferred_allocation_proof": action["deferred_allocation_proof"],
+        **_fixture_entry_refs(tmp_path, action["action_id"], action["code"]), "plan_entry_evidence_id": original["entry_evidence_id"]}}
     path.write_text(json.dumps(state))
     fingerprint = "a" * 64
     policy = {"policy_id": "fresh-policy", "session_date": "2026-07-16", "orders_ready": True, "live_applied": True, "account_equity_krw": 10_000_000,
@@ -1214,15 +1224,15 @@ def _write_deferred_longterm_plan(tmp_path: Path, *, exposure=0.6, share=0.4, ve
         "runtime_parameter_consumer_profile_fingerprint": fingerprint}))
     (tmp_path / "cache/active_trading_parameter_profile.json").write_text(json.dumps({"session_date": "2026-07-16", "profile_fingerprint": fingerprint,
         "lanes": {"longterm": {"profile_id": "current-long-profile"}}}))
-    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=action["code"], side="buy", qty=qty,
+    intent = _fixture_intent(tmp_path, account_no=ACCOUNT, code=action["code"], side="buy", qty=qty,
         price=51_500, hoga="00", order_no="", idempotency_key=action["action_id"])
     return intent, path
 
 
-@pytest.mark.parametrize("version", [2, 3])
-def test_exact_deferred_close_buy_has_final_authority_without_mutating_close_plan(tmp_path: Path, version: int) -> None:
+@pytest.mark.parametrize("released_wait", [False, True])
+def test_exact_deferred_close_buy_has_final_authority_without_mutating_close_plan(tmp_path: Path, released_wait: bool) -> None:
     from dataclasses import replace
-    intent, path = _write_deferred_longterm_plan(tmp_path, version=version)
+    intent, path = _write_deferred_longterm_plan(tmp_path, released_wait=released_wait)
     client = build_kiwoom_rest_execution_client(environ=_general_env(tmp_path, live=False), session=_QueueSession(), root=tmp_path,
         runtime_commit_hash=COMMIT, host_id=HOST, now=lambda: datetime(2026, 7, 16, 9, 5, tzinfo=KST))
     client.get_account_holdings = lambda **kwargs: []
@@ -1334,7 +1344,7 @@ def test_general_live_path_accepts_exact_longterm_plan_buy_outside_static_allowl
     client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
     client._journal_unresolved = lambda: False  # type: ignore[method-assign]
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=OTHER_SYMBOL,
         side="buy",
@@ -1368,7 +1378,7 @@ def test_longterm_budget_capped_qty_requires_explicit_down_only_ledger_seal(
         host_id=HOST,
         now=lambda: longterm_now,
     )
-    capped_intent = KiwoomRestOrderIntent(
+    capped_intent = _fixture_intent(tmp_path,
         account_no=ACCOUNT,
         code=OTHER_SYMBOL,
         side="buy",
@@ -1406,7 +1416,7 @@ def test_longterm_dynamic_symbol_authority_fails_closed_on_tampering_and_deadlin
         host_id=HOST,
         now=lambda: clock[0],
     )
-    intent = KiwoomRestOrderIntent(
+    intent = _fixture_intent(tmp_path,
         account_no=ACCOUNT,
         code=OTHER_SYMBOL,
         side="buy",
@@ -1482,7 +1492,7 @@ def test_general_live_path_accepts_selected_preclose_buy_outside_static_allowlis
     client._capture_account_state = lambda include_history: state  # type: ignore[method-assign]
     client._journal_unresolved = lambda: False  # type: ignore[method-assign]
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=OTHER_SYMBOL,
         side="buy",
@@ -1530,7 +1540,7 @@ def test_preclose_dynamic_symbol_authority_fails_closed_on_tampering_and_deadlin
         host_id=HOST,
         now=lambda: clock[0],
     )
-    intent = KiwoomRestOrderIntent(
+    intent = _fixture_intent(tmp_path,
         account_no=ACCOUNT,
         code=OTHER_SYMBOL,
         side="buy",
@@ -1609,7 +1619,7 @@ def test_exact_armed_buy_submits_once_and_binds_broker_order(tmp_path: Path) -> 
     )
     client, nonce = _live_client(tmp_path, session)
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -1628,7 +1638,7 @@ def test_exact_armed_buy_submits_once_and_binds_broker_order(tmp_path: Path) -> 
     assert authority is not None
     assert authority.buy_order_no == "700001"
 
-    replay = client.submit_stock_order(
+    replay = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -1651,7 +1661,7 @@ def test_ambiguous_buy_is_never_retried_and_requires_reconciliation(tmp_path: Pa
     )
     client, nonce = _live_client(tmp_path, session)
 
-    first = client.submit_stock_order(
+    first = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -1661,7 +1671,7 @@ def test_ambiguous_buy_is_never_retried_and_requires_reconciliation(tmp_path: Pa
         rqname=f"rest-pilot-buy-{nonce}",
         pilot_context=_pilot_context(nonce),
     )
-    second = client.submit_stock_order(
+    second = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -1693,7 +1703,7 @@ def test_final_guard_blocks_when_snapshot_becomes_stale_before_order_post(tmp_pa
     )
     client, nonce = _live_client(tmp_path, session, now=lambda: clock[0])
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -1728,7 +1738,7 @@ def test_final_guard_blocks_when_arm_expires_during_account_scope_check(tmp_path
         expires_at=NOW + timedelta(seconds=1),
     )
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -1750,7 +1760,7 @@ def test_account_scope_mismatch_blocks_before_order_endpoint(tmp_path: Path) -> 
     )
     client, nonce = _live_client(tmp_path, session)
 
-    result = client.submit_stock_order(
+    result = _submit_with_evidence(client,
         account_no=ACCOUNT,
         code=SYMBOL,
         side="buy",
@@ -1983,14 +1993,14 @@ def test_broker_rejection_finishes_reservation_without_releasing_replay_key(tmp_
         journal = client.order_journal
     kwargs = dict(account_no=ACCOUNT, code=SYMBOL, side="buy", qty=1,
                   price=70_000, rqname="reject-once", **extra)
-    result = client.submit_stock_order(**kwargs)
+    result = _submit_with_evidence(client, **kwargs)
     assert result["status"] == "REJECTED"
     assert journal.has_unresolved() is False
     with sqlite3.connect(journal.path) as connection:
         row = connection.execute("SELECT status, broker_order_no, rejection_json FROM rest_pilot_order_intents").fetchone()
     assert row[:2] == ("REJECTED", "")
     assert json.loads(row[2])["ret_code"] == 20
-    assert client.submit_stock_order(**kwargs)["accepted"] is False
+    assert _submit_with_evidence(client, **kwargs)["accepted"] is False
     assert len(session.calls) == 3
     if mode == "general":
         client._runtime_lock.release()
@@ -2032,7 +2042,7 @@ def test_not_sent_is_durable_only_before_order_transport(tmp_path: Path, mode: s
         client._order_result_recorder = lambda *_args: (_ for _ in ()).throw(OSError("disk failed"))
     kwargs = dict(account_no=ACCOUNT, code=SYMBOL, side="buy", qty=1,
                   price=70_000, rqname="pre-transport-once", **extra)
-    result = client.submit_stock_order(**kwargs)
+    result = _submit_with_evidence(client, **kwargs)
     unresolved = failure in {"post_timeout", "record_error"}
     assert journal.has_unresolved() is unresolved
     assert result["submitted"] is (failure == "post_timeout")
@@ -2047,7 +2057,7 @@ def test_not_sent_is_durable_only_before_order_transport(tmp_path: Path, mode: s
             assert client._journal_unresolved() is True
     journal.initialize()  # Restart must preserve the outcome and no-replay key.
     prior_calls = len(session.calls)
-    assert client.submit_stock_order(**kwargs)["accepted"] is False
+    assert _submit_with_evidence(client, **kwargs)["accepted"] is False
     assert len(session.calls) == prior_calls
     if mode == "general":
         client._runtime_lock.release()
@@ -2123,7 +2133,7 @@ def _strategy_adapter(tmp_path: Path, session, *, cap=100_000):
 def test_adapter_strategy_admission_is_atomic_with_canonical_journal(tmp_path: Path) -> None:
     session = _QueueSession()
     client = _strategy_adapter(tmp_path, session)
-    intents = [KiwoomRestOrderIntent(
+    intents = [_fixture_intent(tmp_path,
         account_no=ACCOUNT, code=code, side="buy", qty=1, price=70_000, hoga="00",
         order_no="", idempotency_key=f"strategy/{owner}/entry",
     ) for owner, code in (("legacy", SYMBOL), ("chart-no-symmetric-v1", OTHER_SYMBOL))]
@@ -2132,7 +2142,7 @@ def test_adapter_strategy_admission_is_atomic_with_canonical_journal(tmp_path: P
     def reserve(index):
         intent = intents[index]
         payload = {name: getattr(intent, name) for name in (
-            "account_no", "code", "side", "qty", "price", "idempotency_key")}
+            "account_no", "code", "side", "qty", "price", "idempotency_key", "entry_context")}
         payload["authorization_id"] = authorized[index].authorization_id
         return client._reserve_order(intent.idempotency_key, payload)
     assert reserve(0)
@@ -2165,7 +2175,7 @@ def test_absent_strategy_registry_cannot_bypass_owner_admission(tmp_path: Path, 
             execution_factory.strategy_instance_ledger.initialize(connection)
             connection.execute("INSERT INTO strategy_account VALUES (1, ?)", (ACCOUNT,))
             connection.execute("INSERT INTO strategy_symbol_owners (code, owner) VALUES (?, ?)", (SYMBOL, "chart-no-symmetric-v1"))
-    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=SYMBOL, side=side,
+    intent = _fixture_intent(tmp_path, account_no=ACCOUNT, code=SYMBOL, side=side,
         qty=1, price=70_000, hoga="00", order_no="42", idempotency_key=key)
     assert not client._validate_intent_against_state(intent, state)
     assert client._authorize_order(intent) is None
@@ -2178,12 +2188,12 @@ def test_absent_registry_rechecks_owner_after_authorization(tmp_path: Path, clai
     session = _QueueSession()
     client = _strategy_adapter(tmp_path, session)
     client._strategy_registry = None
-    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=SYMBOL, side="buy",
+    intent = _fixture_intent(tmp_path, account_no=ACCOUNT, code=SYMBOL, side="buy",
         qty=1, price=70_000, hoga="00", order_no="", idempotency_key="legacy-entry")
     authorized = client._authorize_order(intent)
     assert authorized is not None  # No-ledger legacy authorization is unchanged.
     payload = {name: getattr(intent, name) for name in (
-        "account_no", "code", "side", "qty", "price", "idempotency_key")}
+        "account_no", "code", "side", "qty", "price", "idempotency_key", "entry_context")}
     payload["authorization_id"] = authorized.authorization_id
     if claim_timing == "before_transport":
         assert client._reserve_order(intent.idempotency_key, payload)
@@ -2209,12 +2219,13 @@ def test_adapter_recovers_holding_owner_from_reopened_journal(tmp_path: Path, mo
     session = _QueueSession()
     client = _strategy_adapter(tmp_path, session)
     chart = execution_factory.strategy_instance_ledger.CHART
-    intent = KiwoomRestOrderIntent(account_no=ACCOUNT, code=SYMBOL, side="buy", qty=1,
+    intent = _fixture_intent(tmp_path, account_no=ACCOUNT, code=SYMBOL, side="buy", qty=1,
         price=70_000, hoga="00", order_no="", idempotency_key=f"strategy/{chart}/entry")
     auth = client._authorize_order(intent)
     assert client._reserve_order(intent.idempotency_key, {
         "account_no": ACCOUNT, "code": SYMBOL, "side": "buy", "qty": 1, "price": 70_000,
         "idempotency_key": intent.idempotency_key, "authorization_id": auth.authorization_id,
+        "entry_context": intent.entry_context,
     })
     client.order_journal = RestLivePilotOrderJournal(client.order_journal.path)
     if registry_state == "disabled":
@@ -2333,11 +2344,11 @@ def test_adapter_rechecks_strategy_cap_and_releases_only_not_sent_reservation(tm
     client._capture_account_state = state
     args = dict(account_no=ACCOUNT, code=SYMBOL, side="buy", qty=1, price=70_000)
     first_key = "strategy/chart-no-symmetric-v1/entry"
-    first = client.submit_stock_order(**args, rqname=first_key)
+    first = _submit_with_evidence(client, **args, rqname=first_key)
     assert first["status"] == "PRE_SUBMIT_REVALIDATION_REQUIRED"
     assert len(session.calls) == 2
     assert not client.order_journal.has_unresolved()
-    second = client.submit_stock_order(**args, rqname="strategy/legacy/entry")
+    second = _submit_with_evidence(client, **args, rqname="strategy/legacy/entry")
     assert second["status"] == "SUBMITTED"
     with sqlite3.connect(client.order_journal.path) as connection:
         assert connection.execute("SELECT status FROM rest_pilot_order_intents WHERE idempotency_key=?", (first_key,)).fetchone()[0] == "NOT_SENT"
