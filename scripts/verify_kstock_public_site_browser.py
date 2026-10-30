@@ -1966,6 +1966,68 @@ def verify_long_term_extreme_search(page: Any, base_url: str, data_root: Path, e
     return results
 
 
+def verify_search_overlay_focus(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Preserve search intent and manual visibility while temporarily isolating a drawing."""
+    from playwright.sync_api import expect
+    chart = _load_object(data_root / "stocks" / "005930-chart.json")
+    close = float(chart["candles"][-1]["close"])
+    lower, upper = math.floor(close * .9), math.ceil(close * 1.1)
+    rules = [f"current_price:>=:{lower}", f"current_price:<=:{upper}",
+             "box20_width:>=:0:metric:::::2", "box_width_pct:>=:0:metric:::::2",
+             "box60_width:>=:0:metric:::::2", "rsi14:>=:0:metric:::::2"]
+    url = base_url.rstrip("/") + "/stocks/005930?" + urlencode([("rule", rule) for rule in rules])
+    records = []
+    for width in (1440, 390, 320):
+        page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
+        page.goto(url, wait_until="domcontentloaded")
+        expect(page.locator(".chart-svg").first).to_be_visible(timeout=60000)
+        if width <= 900:
+            page.locator(".chart-workspace-actions").get_by_role("button", name="검색결과", exact=True).click()
+        panel = page.locator("#stock-full-chart-results-panel")
+        grouped = panel.locator('.search-result-row[data-condition-id^="price-range:"]')
+        expect(grouped).to_have_count(1, timeout=60000)
+        grouped.locator("summary").first.click()
+        expect(grouped).to_contain_text(f"{lower:,}~{upper:,}원")
+        assert len(parse_qs(urlsplit(page.url).query).get("rule", [])) == len(rules)
+        boxes = panel.locator('.search-result-row[data-condition-id^="metric:box"]')
+        expect(boxes).to_have_count(3)
+        boxes.last.locator('input[type="checkbox"]').uncheck()
+        toggles = panel.locator('.search-result-toggle')
+        original = toggles.evaluate_all("nodes => nodes.map(n => n.checked)")
+        storage = page.evaluate("JSON.stringify({...localStorage})")
+        before_url = page.url
+        first = boxes.first
+        first.locator("summary").first.click()
+        first.get_by_role("button", name="이 조건만 보기", exact=True).click()
+        restore = first.get_by_role("button", name="이전 표시로", exact=True)
+        expect(restore).to_have_attribute("aria-pressed", "true")
+        expect(panel.locator('.search-result-toggle:checked')).to_have_count(1)
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"search-focus-{width}.png"))
+        restore.click()
+        assert toggles.evaluate_all("nodes => nodes.map(n => n.checked)") == original, "Focus changed manual visibility"
+        assert page.url == before_url and page.evaluate("JSON.stringify({...localStorage})") == storage, "Focus persisted a search or indicator change"
+        expect(panel.get_by_role("button", name="전체 보기", exact=True)).to_have_count(0)
+        expect(panel.get_by_role("button", name="전체 숨김", exact=True)).to_have_count(0)
+        if width <= 900:
+            page.keyboard.press("Escape")
+            for label in ("검색결과", "차트분석", "종목정보"):
+                button = page.locator(".chart-workspace-actions").get_by_role("button", name=label, exact=True)
+                expect(button).to_be_visible()
+                bounds = button.bounding_box()
+                assert bounds and bounds["x"] >= -1 and bounds["x"] + bounds["width"] <= width + 2
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"chart-toolbar-{width}.png"))
+        for period in (20, 40):
+            expect(page.locator(".chart-svg").first).to_contain_text(f"{period}일 박스")
+        page.get_by_label("봉 간격", exact=True).first.select_option("week")
+        expect(page.get_by_label("봉 간격", exact=True).first).to_have_value("week")
+        page.get_by_label("봉 간격", exact=True).first.select_option("day")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "Chart page overflows"
+        records.append({"width": width, "code": "005930", "range": [lower, upper], "focus_restore": True, "search_and_settings_preserved": True})
+    return records
+
+
 def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field: str = "rsi14", evidence_dir: Path | None = None) -> dict[str, Any]:
     """Exercise saved search value → detail pane → contextual help at both widths."""
     import base64
@@ -2085,6 +2147,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
         result["range_measurement"] = verify_range_measurement(page, base_url, data_root, evidence_dir)
         result["adx_split"] = verify_adx_split_chart(page, base_url, data_root, evidence_dir)
         result["long_term_extreme_search"] = verify_long_term_extreme_search(page, base_url, data_root, evidence_dir)
+        result["search_overlay_focus"] = verify_search_overlay_focus(page, base_url, data_root, evidence_dir)
     return result
 
 

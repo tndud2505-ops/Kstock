@@ -3,9 +3,11 @@ import { searchIndicatorField } from "@shared/components/chartIndicators";
 import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidence";
 import { displayPatternDate, PATTERN_LABELS, type PatternKind } from "./patternPresentation";
 import { PatternSchematic } from "./PatternControls";
+import { PublicInfoHint } from "./ConditionInfoHint";
 
-export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf, help, onActivate }: {
+export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, onShowOnly, focused = false, asOf, help, onActivate }: {
   onActivate?: () => void;
+  onShowOnly?: () => void; focused?: boolean;
   item: SearchChartEvidence; checked: boolean; onToggle: (visible: boolean) => void;
   onSelectDate?: (id: string, date: string) => void; asOf: string; help?: ReactNode;
 }) {
@@ -30,6 +32,12 @@ export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf,
         <span className="search-result-disclosure-icon" aria-hidden="true"><span>＋</span><span>−</span></span>
       </summary>
       <div className="search-result-expanded">
+        {drawable && onShowOnly && <div className="search-result-display-actions">
+          <button type="button" aria-pressed={focused} onClick={onShowOnly}>{focused ? "이전 표시로" : "이 조건만 보기"}</button>
+          <PublicInfoHint label="이 조건만 보기" detail="다른 조건의 그림만 잠시 숨깁니다. 검색 조건과 직접 고른 지표는 유지합니다.">
+            <button type="button" data-public-info-trigger="true" aria-label="이 조건만 보기 도움말">?</button>
+          </PublicInfoHint>
+        </div>}
         <p className="search-result-current">{searchIndicatorField(item.id) && item.selectedDate && onSelectDate ? <button className="search-result-value-link" type="button" title="해당 날짜의 일봉에서 이 지표 보기" aria-label={`${label} 충족일 값으로 이동`} onClick={() => onSelectDate(item.id, item.selectedDate!)}>{summary}</button> : summary}</p>
         {item.matchedDates && item.matchedDates.length > 1 && <label className="search-result-date">{dateLabel}
           <select aria-label={`${item.label} ${dateLabel}`} value={item.selectedDate} onChange={event => onSelectDate?.(item.id, event.target.value)}>

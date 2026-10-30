@@ -59,26 +59,37 @@
   .stock-full-chart-layout.is-info-collapsed { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); min-height: 0; overflow: hidden; }
   .stock-full-chart-canvas { border: 0; }
   .stock-full-chart-canvas .stock-price-chart-workspace,
-  .stock-full-chart-canvas .stock-price-chart-workspace:has(> .chart-evidence-readings) { position: relative; grid-template-columns: minmax(0,1fr); grid-template-rows: 44px auto minmax(0,1fr); padding: 0; }
+  .stock-full-chart-canvas .stock-price-chart-workspace:has(> .chart-evidence-readings) { position: relative; grid-template-columns: minmax(0,1fr); grid-template-rows: 88px auto minmax(0,1fr); padding: 0; }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-stage { grid-row: 3; grid-column: 1; }
-  .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar { display: block; grid-row: 1; grid-column: 1; min-width: 0; padding: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid #edf0f3; }
-  .stock-full-chart-canvas .stock-price-chart-workspace .chart-controls { display: flex; flex-wrap: nowrap; align-items: center; width: max-content; min-width: 100%; height: 44px; gap: 0; padding: 0 6px; }
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-toolbar { display: block; grid-row: 1; grid-column: 1; min-width: 0; padding: 0; overflow: visible; border-bottom: 1px solid #edf0f3; }
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-controls { display: grid; grid-template-columns: auto auto auto auto minmax(0,1fr); grid-template-rows: 44px 44px; align-items: center; width: 100%; min-width: 0; height: 88px; gap: 0; padding: 0 6px; }
   .stock-full-chart-canvas .chart-main-tools,
-  .stock-full-chart-canvas .chart-secondary-tools { display: contents; }
-  .stock-full-chart-canvas .chart-select-tool { display: block; flex-shrink: 0; border: 0; background: none; min-height: 44px; padding: 0 12px; font-size: 12px; }
+  .stock-full-chart-canvas .chart-secondary-tools { display: flex; align-items: center; min-width: 0; grid-row: 2; }
+  .stock-full-chart-canvas .chart-main-tools { grid-column: 4; }
+  .stock-full-chart-canvas .chart-secondary-tools { grid-column: 5; }
+  .stock-full-chart-canvas .chart-controls > .stock-full-chart-exit { grid-row: 1; grid-column: 1 / 3; padding-inline: 2px; }
+  .stock-full-chart-canvas .chart-controls > .chart-interval-controls { grid-row: 2; grid-column: 1; }
+  .stock-full-chart-canvas .chart-interval-controls select { padding-inline: 6px 18px; font-size: 12px; }
+  .stock-full-chart-canvas .chart-interval-controls .public-info-hint { margin-inline: 0; }
+  .stock-full-chart-canvas .chart-controls > .chart-split-toggle { grid-row: 2; grid-column: 2; padding-inline: 5px; font-size: 12px; }
+  .stock-full-chart-canvas .chart-controls > .public-info-hint { grid-row: 2; grid-column: 3; }
+  .stock-full-chart-canvas .chart-select-tool { display: block; flex-shrink: 0; border: 0; background: none; min-height: 44px; padding: 0 6px; font-size: 12px; }
   .stock-full-chart-canvas .chart-select-tool[aria-pressed="true"] { color: #2877df; }
   .stock-full-chart-canvas .chart-range-controls,
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-view-status { display: none; }
   .stock-full-chart-canvas .chart-evidence-readings { grid-row: 2; grid-column: 1; max-height: 48px; padding: 4px 12px; font-size: 11px; }
   .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu { position: static; flex-shrink: 0; }
   .stock-full-chart-canvas .chart-tools-menu[open]::details-content { display: contents; }
-  .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu > summary { min-height: 44px; height: 44px; padding: 12px; font-size: 12px; color: var(--muted); }
-  .stock-full-chart-canvas .stock-price-chart-workspace .chart-workspace-actions { display: flex; flex: 0 0 auto; width: auto; margin: 0; gap: 0; padding: 0; border: 0; }
-  .stock-full-chart-canvas .stock-price-chart-workspace .chart-workspace-actions button { flex: 0 0 auto; min-height: 44px; padding: 10px 12px; font-size: 12px; white-space: nowrap; border-radius: 0; background: #fff; color: #2877df; }
-  .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu-body { position: fixed; top: 44px; bottom: auto; left: 8px; right: 8px; width: auto; min-width: 0; max-width: none; max-height: calc(100dvh - 160px); overflow-y: auto; z-index: 6; border-radius: 8px; }
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu > summary { min-height: 44px; height: 44px; padding: 12px 6px; font-size: 12px; white-space: nowrap; color: var(--muted); }
+  .stock-full-chart-canvas .chart-type-menu > summary { gap: 3px; }
+  .stock-full-chart-canvas .chart-type-menu > summary > span { max-width: 36px; overflow: hidden; text-overflow: ellipsis; }
+  .stock-full-chart-canvas .chart-drawing-menu > summary { max-width: 62px; overflow: hidden; text-overflow: ellipsis; }
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-workspace-actions { display: flex; grid-row: 1; grid-column: 3 / -1; min-width: 0; width: 100%; margin: 0; gap: 0; padding: 0; border: 0; }
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-workspace-actions button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 10px 3px; font-size: 12px; white-space: nowrap; border-radius: 0; background: #fff; color: #2877df; }
+  .stock-full-chart-canvas .stock-price-chart-workspace .chart-tools-menu-body { position: fixed; top: 88px; bottom: auto; left: 8px; right: 8px; width: auto; min-width: 0; max-width: none; max-height: calc(100dvh - 160px); overflow-y: auto; z-index: 6; border-radius: 8px; }
   .stock-full-chart-canvas .chart-indicator-active-legend { top: 4px; flex-wrap: nowrap; max-height: 24px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .stock-full-chart-canvas .chart-indicator-active-legend > * { white-space: nowrap; }
-  .stock-full-chart-rail:not(.is-collapsed) { position: fixed; z-index: 10; inset: 44px 0 auto; display: flex; flex-direction: column; max-height: calc(100dvh - 44px - var(--chart-bottom-ad-height) - env(safe-area-inset-bottom)); height: auto; min-height: 260px; border: 0; border-radius: 0 0 16px 16px; overflow: hidden; background: #fff; padding-bottom: env(safe-area-inset-bottom); }
+  .stock-full-chart-rail:not(.is-collapsed) { position: fixed; z-index: 10; inset: 88px 0 auto; display: flex; flex-direction: column; max-height: calc(100dvh - 88px - var(--chart-bottom-ad-height) - env(safe-area-inset-bottom)); height: auto; min-height: 260px; border: 0; border-radius: 0 0 16px 16px; overflow: hidden; background: #fff; padding-bottom: env(safe-area-inset-bottom); }
   .stock-full-chart-rail-header { flex: 0 0 auto; padding: 0 8px; min-height: 44px; border-bottom: 1px solid #edf0f3; }
   .stock-full-chart-rail-tabs { display: flex; gap: 0; overflow-x: auto; flex-wrap: nowrap; min-width: 0; scrollbar-width: none; }
   .stock-full-chart-rail-tabs button { flex-shrink: 0; white-space: nowrap; min-height: 44px; padding: 8px; font-size: 13px; }

@@ -40,7 +40,7 @@ import { ChartAnalysisPanel } from "../../features/chartPatterns/ChartAnalysisPa
 import { PATTERN_EXPLANATIONS } from "../../features/chartPatterns/patternExplanations";
 import { observedPatternOverlay, patternEvidence } from "../../features/chartPatterns/patternOverlay";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
-import { buildSearchChartEvidence, hasPriceGeometry, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
+import { buildSearchChartEvidence, groupCurrentPriceEvidence, hasPriceGeometry, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
 import { SearchResultsPanel } from "../../features/chartPatterns/SearchResultsPanel";
 import { remainingSearchConditions } from "../../features/chartPatterns/searchConditionSummary";
 import { NUMERIC_FIELD_CONFIG } from "../../features/chartPatterns/searchConditionDefinitions";
@@ -245,6 +245,7 @@ export function PublicStockFullChartView({
   });
   const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
   const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
+  const [focusedOverlay, setFocusedOverlay] = useState<{ key: string; interval: ChartInterval } | null>(null);
   const [evidenceLineColors, setEvidenceLineColors] = useState<Record<string, string>>({});
   const [parameterSettings, setParameterSettings] = useState(
     () => readPublicParameterSettings(defaultParameterSettings, profileFingerprint),
@@ -315,10 +316,10 @@ export function PublicStockFullChartView({
   useEffect(() => {
     if (initialIndicatorDate && initialIndicatorField) setRequestedIndicator(current => ({ fields: current?.fields ?? [initialIndicatorField], focus: initialIndicatorField, date: initialIndicatorDate }));
   }, [initialIndicatorDate, initialIndicatorField]);
-  const searchEvidence = useMemo(() => ({ ...rawSearchEvidence, items: groupRecommendationSearchEvidence(rawSearchEvidence.items,
+  const searchEvidence = useMemo(() => ({ ...rawSearchEvidence, items: groupCurrentPriceEvidence(groupRecommendationSearchEvidence(rawSearchEvidence.items,
     chart, publishedPattern.facts, patternAnalysis,
     !scannerMatch || scannerMatch.snapshotAsOf === publishedPattern.scannerAsOf ? recommendationRow : undefined,
-    originalOptions.lookback, originalSearch) }),
+    originalOptions.lookback, originalSearch)) }),
     [rawSearchEvidence, chart, publishedPattern.facts, publishedPattern.scannerAsOf, patternAnalysis, recommendationRow, scannerMatch, originalOptions.lookback, originalSearch]);
   const otherConditions = remainingSearchConditions(originalOptions, originalSearch, searchEvidence.items, scannerMatch?.conditions,
     recommendationSnapshot.data?.rows.find(row => row.code === code));
@@ -344,22 +345,28 @@ export function PublicStockFullChartView({
   const searchedPeriodItems = periodMatchVerified ? searchedPeriodPatterns?.items.filter(item => item.id === `analysis:pattern:${periodSearch?.interval}:${requestedPeriodMatch?.id}`) ?? [] : [];
   const defaultOverlayVisible = (id: string) => periodMatchVerified && id === `analysis:pattern:${periodSearch?.interval}:${requestedPeriodMatch?.id}`
     || searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay);
-  const isOverlayVisible = (id: string) => overlayVisibility[overlayKey(id)] ?? defaultOverlayVisible(id);
+  const focusedOverlayKey = focusedOverlay?.interval === interval ? focusedOverlay.key : null;
+  const isOverlayVisible = (id: string) => focusedOverlayKey ? overlayKey(id) === focusedOverlayKey : overlayVisibility[overlayKey(id)] ?? defaultOverlayVisible(id);
   const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
-  const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => setOverlayVisibility((previous) => {
-    const next = { ...previous };
-    for (const item of items) {
-      const key = overlayKey(item.id), visible = !hidden.has(item.id);
-      // Only remember used controls; untouched hidden conditions do not fill the legend.
-      if (visible !== (previous[key] ?? defaultOverlayVisible(item.id))) next[key] = visible;
-    }
-    return next;
-  });
+  const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => {
+    // A checkbox changes only its own choice; temporary focus must not save other hidden rows.
+    const changed = items.filter(item => !hidden.has(item.id) !== isOverlayVisible(item.id));
+    setFocusedOverlay(null);
+    setOverlayVisibility(previous => {
+      const next = { ...previous };
+      for (const item of changed) next[overlayKey(item.id)] = !hidden.has(item.id);
+      return next;
+    });
+  };
   const overlayLegendItems = visibleEvidenceItems.filter((item, index, all) => all.findIndex(other => overlayKey(other.id) === overlayKey(item.id)) === index)
     .flatMap((item) => item.overlay && hasPriceGeometry(item) && (isOverlayVisible(item.id) || Object.prototype.hasOwnProperty.call(overlayVisibility, overlayKey(item.id)))
       ? [{ ...item.overlay, id: overlayKey(item.id), legendLabel: item.overlay.legendLabel || item.label, readouts: undefined, visible: isOverlayVisible(item.id) }] : []);
   const searchOverlays = overlayLegendItems.filter(item => item.visible);
-  const toggleOverlay = (id: string) => setOverlayVisibility(previous => ({ ...previous, [overlayKey(id)]: !(previous[overlayKey(id)] ?? defaultOverlayVisible(id)) }));
+  const toggleOverlay = (id: string) => {
+    const visible = isOverlayVisible(id);
+    setFocusedOverlay(null);
+    setOverlayVisibility(previous => ({ ...previous, [overlayKey(id)]: !visible }));
+  };
   const score = scores?.totalScore ?? null;
   const weights = normalizeWeightMap(parameterSettings.mainWeights);
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
@@ -519,7 +526,7 @@ export function PublicStockFullChartView({
                 toolbarStart={<>
                   <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기"><span aria-hidden="true">←</span> 종목검색</button>
                   <div className="chart-interval-controls">
-                    <select aria-label="봉 간격" value={interval} onChange={event => setInterval(event.target.value as ChartInterval)}>
+                    <select aria-label="봉 간격" value={interval} onChange={event => { setFocusedOverlay(null); setInterval(event.target.value as ChartInterval); }}>
                       {(["day", "week", "month"] as ChartInterval[]).map(value => <option key={value} value={value}>{INTERVAL_LABELS[value]}</option>)}
                     </select>
                     <PublicInfoHint label="봉 간격" detail="주봉은 한 주, 월봉은 한 달의 첫 시가·최고가·최저가·마지막 종가와 거래량 합계입니다. 이동평균과 보조지표의 기간은 선택한 봉 수입니다. 패턴은 마감된 봉으로 다시 찾으며 진행 중인 봉은 제외합니다. 주·월봉 패턴도 검색할 수 있으며, 지표 검색·점수·매매 판단은 일봉 기준입니다. 자료가 짧으면 지표나 패턴이 나오지 않을 수 있습니다.">ⓘ</PublicInfoHint>
@@ -607,7 +614,12 @@ export function PublicStockFullChartView({
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
                 <div id="stock-full-chart-results-panel" role="tabpanel" aria-labelledby="stock-full-chart-results-tab" hidden={infoTab !== "results"}>
-                  <SearchResultsPanel dailyRequested={Boolean(originalOptions.kind || originalOptions.facts.length || originalOptions.setups.length || ["pattern", "quick_pattern", "condition", "rule", "compare", "event"].some(key => originalSearch.has(key)))} interval={interval} onIntervalChange={setInterval}
+                  <SearchResultsPanel dailyRequested={Boolean(originalOptions.kind || originalOptions.facts.length || originalOptions.setups.length || ["pattern", "quick_pattern", "condition", "rule", "compare", "event"].some(key => originalSearch.has(key)))} interval={interval} onIntervalChange={value => { setFocusedOverlay(null); setInterval(value); }}
+                    focusedId={focusedOverlayKey} onShowOnly={(id, target) => {
+                      const key = overlayKey(id);
+                      setInterval(target);
+                      setFocusedOverlay(current => current?.key === key && current.interval === target ? null : { key, interval: target });
+                    }}
                     period={periodSearch ? { interval: periodSearch.interval, items: searchedPeriodItems, hidden: hiddenItems(searchedPeriodItems), loading: historyStatus === "loading", verified: periodMatchVerified, label: periodFilterLabel(periodSearch), onChange: hidden => showConditions(searchedPeriodItems, hidden) } : undefined} items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => { setInterval("day"); showConditions(searchEvidence.items, hidden); }}
                     onSelectDate={(id, date) => {
                       setInterval("day");

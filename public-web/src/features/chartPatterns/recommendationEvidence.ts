@@ -73,8 +73,12 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
         continue;
       }
       const parts = evidence(preset.metricRules, preset.comparisonRules.map(lineRuleToken));
-      if (preset.patternName) parts.unshift({ id: `state:${preset.patternName}`, label: "공개 검색 분류",
-        explanation: SETUP_LABELS[preset.patternName] || preset.patternName, overlay: null });
+      if (preset.patternName) {
+        const setup = evidence([], [], [preset.patternName])[0];
+        parts.unshift({ id: `state:${preset.patternName}`, label: "공개 검색 분류",
+          explanation: SETUP_LABELS[preset.patternName] || preset.patternName,
+          details: setup?.details, overlay: null });
+      }
       if (preset.chartConditions?.length) parts.push({ id: `flags:${preset.key}`, label: "함께 충족한 조건",
         explanation: preset.chartConditions.map(formatPublicChartCondition).join(" · "), overlay: null });
       add(preset.key, preset.label, parts, preset.detail);

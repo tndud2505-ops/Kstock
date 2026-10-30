@@ -1,5 +1,7 @@
 import { PageMeta } from "../../app/PageMeta";
 const longExtremeImage = new URL("../../assets/changelog/2026-10-30-long-extreme.png", import.meta.url).href;
+const searchFocusImage = new URL("../../assets/changelog/2026-10-31-search-focus.png", import.meta.url).href;
+const mobileToolbarImage = new URL("../../assets/changelog/2026-10-31-mobile-toolbar.png", import.meta.url).href;
 const noTradeIndicatorImage = new URL("../../assets/changelog/2026-10-29-no-trade-indicators.png", import.meta.url).href;
 const patternLegendImage = new URL("../../assets/changelog/2026-10-29-pattern-legend.png", import.meta.url).href;
 const adxImage = new URL("../../assets/changelog/2026-10-26-adx.png", import.meta.url).href;
@@ -12,8 +14,10 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
-    date: "2026-10-30",
+    date: "2026-10-31",
     changes: [
+      { title: "가격 조건을 범위로 묶고 원하는 그림만 보기", image: searchFocusImage, alt: "현재가 상하한이 한 범위로 표시되고 20일 박스 그림만 켜진 상세 차트", description: "같은 날짜의 현재가 상·하한은 한 범위로 표시합니다. 조건을 펼쳐 이 조건만 보기를 누르면 해당 그림만 남고, 이전 표시로를 누르면 원래 선택으로 돌아옵니다. 박스 선에는 계산 기간을 함께 표시합니다." },
+      { title: "모바일 차트의 정보 버튼과 도구를 두 줄로 정리", image: mobileToolbarImage, alt: "좁은 모바일 화면에서 검색결과·차트분석·종목정보 버튼 아래에 봉 선택과 차트 도구가 배치된 모습", description: "위쪽에서 검색결과·차트분석·종목정보를 열고, 아래쪽에서 봉과 차트 도구를 고릅니다. 좁은 화면에서도 필요한 정보 버튼을 바로 누를 수 있습니다." },
       { title: "250거래일 고점·저점 기준으로 종목 찾기", image: longExtremeImage, alt: "고점·저점 대비 현재 위치에서 250거래일을 선택하고 최고 종가 대비 하락률 5% 이하로 설정한 검색 필터", description: "검색 필터의 고점·저점 대비 현재 위치에서 250거래일(약 1년)을 고르세요. 최고 종가에서 얼마나 내렸는지, 최저 종가에서 얼마나 올랐는지로 종목을 찾고 결과값을 눌러 해당 날짜의 차트를 볼 수 있습니다." },
     ],
   },

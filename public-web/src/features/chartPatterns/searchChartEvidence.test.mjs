@@ -5,13 +5,49 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const compiled = buildSync({ entryPoints: [resolve(here, "searchChartEvidence.ts")], bundle: true, write: false, platform: "node", format: "esm" });
-const { buildSearchChartEvidence: build } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`);
+const { buildSearchChartEvidence: build, groupCurrentPriceEvidence } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`);
 const summaryCompiled = buildSync({ entryPoints: [resolve(here, "searchConditionSummary.ts")], bundle: true, write: false, platform: "node", format: "esm", alias: { "@shared": resolve(here, "../../../../ui-shared") } });
 const { remainingSearchConditions } = await import(`data:text/javascript;base64,${Buffer.from(summaryCompiled.outputFiles[0].text).toString("base64")}`);
 const candles = Array.from({length: 20}, (_, i) => ({ date: `202609${String(i + 1).padStart(2, "0")}`, close: 100 + i, open: 100+i, high: 102+i, low: 99+i, volume: 100, ma20: 100, ma60: 90 }));
 const facts = { status: "ok", setups: [], source: { current_price: 119, ma20: 100, ma60: 90, rebound20: 19, pullback20: 0, gap20: 19, box_upper: 125, box_lower: 80 } };
 const analysis = { status: "ok", asOf: "20260920", matches: [] };
 const options = { kind: "", facts: [], setups: [], lookback: 120, recent: 10, stage: "active", volume: false };
+
+test("price bounds group only the same verified latest observation and preserve original rules", () => {
+  const params = new URLSearchParams();
+  params.append("rule", "current_price:>=:100:metric:::::2");
+  params.append("rule", "current_price:<=:130:metric:::::2");
+  const history = { dates: ["20260920"], columns: { current_price: [119] } };
+  const items = build({ candles }, facts, analysis, options, params, { history }).items;
+  const original = JSON.stringify(items), grouped = groupCurrentPriceEvidence(items);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].overlay.marks.length, 1);
+  assert.equal(grouped[0].selectedDate, history.dates[0]);
+  assert.deepEqual(grouped[0].representedLabels, items.map(item => item.label));
+  assert.match(grouped[0].label, /100~130/);
+  assert.equal(JSON.stringify(items), original);
+  assert.equal(params.getAll("rule").length, 2);
+  assert.deepEqual(remainingSearchConditions(options, params, grouped, items.map(item => item.label)), []);
+  for (const changed of [
+    items.map(item => ({ ...item, id: item.id.replace(":::::2", ":::5::2") })),
+    items.map((item, i) => ({ ...item, selectedDate: `202609${19 + i}` })),
+    items.map((item, i) => i ? { ...item, overlay: null } : item),
+    items.map((item, i) => i ? { ...item, overlay: { ...item.overlay, marks: [{ ...item.overlay.marks[0], date: "20260919" }] } } : item),
+    items.map((item, i) => i ? { ...item, id: item.id.replace(":<=:", ":<:") } : item),
+  ]) assert.equal(groupCurrentPriceEvidence(changed).length, 2);
+});
+
+test("box references identify their calculation period without changing price geometry", () => {
+  const source = { ...facts.source, box20_upper: 130, box20_lower: 90, box60_upper: 140, box60_lower: 80 };
+  const items = build({ candles }, { ...facts, source }, analysis, options,
+    new URLSearchParams("rule=box20_width:>=:0&rule=box60_distance:>=:0")).items;
+  assert.deepEqual(items[0].overlay.paths.map(path => path.endLabel), ["20일 박스 상단", "20일 박스 하단"]);
+  assert.equal(items[0].overlay.measurements[0].from.price, 90);
+  assert.equal(items[0].overlay.measurements[0].to.price, 130);
+  assert.equal(items[1].overlay.paths[0].endLabel, "60일 박스 상단");
+  assert.equal(items[1].overlay.measurements[0].from.price, 119);
+  assert.equal(items[1].overlay.measurements[0].to.price, 140);
+});
 
 test("list and detail count one shape, one fact and one industry with or without saved labels", () => {
   const selected = { ...options, kind: "double_bottom", facts: ["support"] };
