@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## October 30 late evening — six-defect repair under release verification
+
+User authorized fixes, validation, harness/wiki/operator docs and actual AWS
+release. The active worktree is `.worktrees/lt-runup-loss`. Local entry-evidence
+validation passed798tests/146subtests (5environment skips); final holding sync
+passed76tests/14subtests separately. Original long-term price provenance and
+PIT15tests and33wiki routes passed. Approved quantity/risk numbers are retained.
+Historical incomplete fills/chronology remain unknown; do not infer profitability
+from partial totals. Read [the follow-up audit](docs/strategy_reviews/2026-10-30-entry-evidence-release-verification.md)
+and today’s history for actual release versus local-validation status. Another
+server memory-budget change is being coordinated by source/receipt inspection;
+never overwrite its newer source or run a duplicate handoff.
+
 ## October 30 evening — release verification found gaps
 
 The e7cf464896 implementation is already deployed; do not repeat that release.

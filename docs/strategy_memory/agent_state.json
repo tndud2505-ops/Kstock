@@ -5,7 +5,7 @@
   "review_run_count": 54,
   "current_contract": {
     "entry_evidence_20261030": {
-      "status": "deployed_review_found_buy_reconciliation_sizing_and_analytics_gaps",
+      "status": "six_defect_repairs_validated_release_pending",
       "followup_review": "docs/strategy_reviews/2026-10-30-entry-evidence-release-verification.md",
       "followup_review_status": "Oct30 22:20+ read-only production check and isolated repros: e7 deployed; normal loss-exit recovery skip and scheduled outcome observed; mature LT1981 missing basis; filled BUY holding reconciliation, waitlist soft-risk sizing, missing-price episode statistics and sync-time ordering require repair before further release. No live duplicate BUY observed; no code/runtime change by audit.",
       "agreement": "2026-10-29 user authorized implementation, tests, docs, main and existing AWS handoff; solo work",
@@ -24,7 +24,11 @@
       "postflight": "2026-10-30 00:56:43 KST verified; first regular scheduled evening receipt and normal new BUY/fill/SELL remain unobserved",
       "maintenance_limits": "Nonblocking existing host pandas review-log cleanup and Docker artifact cleanup warnings retained in daily history",
       "normal_live_fill_confirmation": "not_yet_observed_no_trial_orders",
-      "rollback": "Restore executable source/policy, preserve current evidence DB and authoritative order/fill/holding ledgers"
+      "rollback": "Restore executable source/policy, preserve current evidence DB and authoritative order/fill/holding ledgers",
+      "repair_scope": "BUY fill/holding reconciliation including legacy-flag revalidation; current-risk waitlist sizing; original LT candidate price basis; incomplete-fill and chronology statistics; all contributing BUY references",
+      "repair_verification": "entry-evidence798passed/146subtests/5environment skips; final holding76passed/14subtests; LT provenance/PIT15passed; wiki33pass; three HTML guides desktop/mobile verified",
+      "repair_evidence": "C:/DeVelop/KIWOM_Data/strategy-review/2026-10-30/release-fixes",
+      "repair_release": "Pending actual source handoff and postflight; preserve concurrent memory-budget release"
     },
     "oct26_execution_and_instances": {
       "status": "deployed_independently_verified_review_complete_with_documented_observation_gaps",

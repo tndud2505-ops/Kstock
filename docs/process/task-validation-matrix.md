@@ -54,6 +54,13 @@ gate exists. The contract is
 | Retention/privacy | Immutable rows, restart/sync references, log-cleanup survival, online WAL backup, public boundary rejection | Deployment backup receipt, live DB health and source rollback evidence |
 | Existing evening owner | Configured root, completion marker, persistence-failure retry without order API | First ordinary scheduled outcome receipt |
 
+The October30 repair extends this same bundle with actual BUY/holding lag and
+legacy reconciliation-flag migration, ordinary research producer → soft-risk
+waitlist → next-session quantity, original unselected LT price provenance,
+incomplete/ambiguously ordered fills and all contributing holding BUY refs.
+`test_longterm_entry_evidence_basis.py` and `test_holding_entry_evidence.py`
+belong to the existing safety lane, not another service or release gate.
+
 October30 Windows run:742passed,5skipped,128subtests. Skips require Bash/Linux
 permissions or symlink support; they are not claimed as passed. See daily history
 for target-host syntax/deployment evidence. FastAPI deprecation warnings are

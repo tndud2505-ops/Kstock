@@ -10,6 +10,11 @@ versus actual realized/unrealized PnL. They link the
 and [deployment/live-proof status](../docs/daily_history/2026-10-30.md).
 The pages contain operating rules and synthetic examples, not private order
 payloads. Normal live fills are needed for post-release end-to-end confirmation.
+The follow-up clarifies current-risk sizing on waitlist release, BUY/holding
+reconciliation, all contributing BUY references, original adjustment provenance
+and exclusion of incomplete or ambiguously ordered fills from closed statistics.
+The existing entry-evidence harness covers these repairs; actual deployment
+receipts are recorded separately in the linked daily history.
 
 Last rechecked: 2026-10-30 KST
 

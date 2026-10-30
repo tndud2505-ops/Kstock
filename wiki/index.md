@@ -9,6 +9,9 @@
 [전략 원본](../docs/strategy_memory/strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy),
 과거 집계 정정은 [10월29일 리뷰](../docs/strategy_reviews/2026-10-29-strategy-performance-and-score-alignment-review.md),
 실제 적용 단계는 [10월30일 기록](../docs/daily_history/2026-10-30.md)을 따른다.
+추가 감사에서 발견한 여섯 결함과 수정·검증·배포 단계는
+[릴리즈 확인 기록](../docs/strategy_reviews/2026-10-30-entry-evidence-release-verification.md)을 본다.
+코드 수정 완료와 실제 운영 적용, 자연 발생 체결 확인은 서로 다른 단계다.
 
 추가 화면 정정: 기준 설정은 차트 / 추세·가격 위치 / 선행·후행 / 공매도·대차 / 품질 순서다. 네 점수 비중 100%와 별도 감점을 구분하며 검색표에도 차트 점수를 독립 표시한다.
 

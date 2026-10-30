@@ -4,6 +4,14 @@ Newest entries first.
 
 ## 2026-10-30
 
+### type: entry-evidence-release-repair
+
+Routed the six-defect follow-up to the independent release audit and original
+record contract: BUY/holding reconciliation, current waitlist sizing, original
+long-term price provenance, incomplete-fill statistics, chronology and all-BUY
+holding references. Validation belongs to the existing entry-evidence harness;
+actual release and normal live-fill evidence remain separate.
+
 ### type: entry-evidence-performance-routing
 
 Added routes for immutable BUY facts, actual-fill/average-cost episodes, selected

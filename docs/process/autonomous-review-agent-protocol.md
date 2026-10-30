@@ -42,6 +42,11 @@ Use [EntryEvidenceV1 and average-cost review](../strategy_memory/entry-evidence-
 for candidate → decision → intent → actual fill → holding episode → SELL → PnL.
 Report candidate horizons separately from realized/unrealized money. Closed
 episode statistics exclude missing BUY, unknown type and unreconciled episodes.
+An actual fill missing price/quantity contaminates its episode; omitting that
+row does not prove closure. Synchronization time is not execution chronology.
+Report ambiguous fill order and incomplete PnL separately, preserving provably
+independent episodes. Long-term first observations require original verified
+daily-price provenance even for candidates not selected for purchase.
 Mixed types use proportional remaining quantities and are marked allocation
 estimates. Distinguish actual costs, gross amounts and the existing 40 bp estimate.
 

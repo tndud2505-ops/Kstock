@@ -31,6 +31,12 @@ The existing daily close owner reviews only the ordinary rebalance's selected
 waitlist and current eligibility. A release can produce a next-session BUY
 between rebalances. Execution recalculates holdings, current budget and pending
 orders; it does not reuse the old quantity or create a new selection timer.
+Waitlist release uses the same current scenario risk multiplier as ordinary
+allocation, including the soft-review reduction even when no longer in today's
+selected allocations. It never increases the originally selected weight.
+An earlier actual BUY must be reconciled against its pre-order quantity and
+current/later proven holdings before another BUY. Old unchecked reconciliation
+flags are revalidated; terminal BUY holding lag does not suppress protective SELL.
 The next ordinary rebalance supersedes the prior selection.
 
 A valid `trade_decision=exit` **AND** current price versus current average entry

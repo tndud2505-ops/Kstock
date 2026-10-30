@@ -13,6 +13,7 @@ implementation, tests, deployment and normal live-fill confirmation.
 | --- | --- |
 | Score/type/risk meaning | Existing scoring modules, `entry_risk_policy.py`, strategy catalog |
 | Immutable original facts and links | `domains/execution/entry_evidence.py` |
+| Current holding's contributing BUY facts | `domains/execution/holding_evidence.py` |
 | Candidate returns / average-cost fills | `domains/execution/entry_performance.py` |
 | Reproducible private report / backup | `scripts/review_entry_evidence.py` |
 | Existing evening outcome owner | `scripts/run_linux_trading_scheduler.py::_preclose_outcome_tick` |
@@ -52,6 +53,12 @@ metadata. Positions accumulate original BUY evidence references. Actual SELL
 and holding-episode events link back to the contributing BUY facts. Accepted
 quantity is never substituted for an actual fill.
 
+Rebuild the current holding's references from all actual cumulative BUY/SELL
+records in the same account and strategy episode, not just the latest BUY.
+An initial BUY and an add first observed together retain both references; a
+later rejected order does not replace them. Flat/reentry boundaries and ambiguous
+fill chronology must not import an older episode's facts.
+
 Every new/add BUY persists its fact and intent link before a broker call.
 Disk/SQLite/configuration failure blocks that BUY with a reason. Other symbols
 and existing SELL monitoring continue. A recorded fact with failed/unsubmitted
@@ -75,6 +82,12 @@ pattern event/family, known/signal session, boundaries/support/objectives and ga
 net reward/risk/time checks; placeholder four-factor zeroes are not score samples.
 Long-term retains industry/stock state, recovery/liquidity scores, allocation
 scenario, runup proof and wait history, then current execution checks.
+Every long-term candidate, including rejected/unselected candidates without a
+runup guard, carries the original daily fetch's verified adjustment basis,
+coverage dates and source close before the first immutable observation. Missing
+or inconsistent fetch provenance stays unknown. A later adjusted-price download
+cannot repair or overwrite an earlier fact; historical missing outcomes remain
+separate from newly measurable cohorts.
 
 Only original fields are restored from historical BUY records. Such facts are
 `restored_order_only` with `unknown_historical_policy`; missing scores, weights,
@@ -105,6 +118,12 @@ Use positive recorded `filled_qty` and `fill_price`, deduplicated by the
 existing exact broker identity (intent fallback where necessary). For repeated
 cumulative updates, use the latest fill amount once, including cancelled orders
 with actual partial fills. Original intraday partial-fill timing may be missing.
+The synchronization timestamp is an observation time, not a fill time. Use proven
+broker sessions and execution chronology; ambiguous ordering must remain visible
+rather than sorting BUY/SELL by a hash. An actual fill with missing price or
+quantity invalidates the affected episode's closed statistics even if the
+remaining priced rows appear to return to zero. Preserve independently proven
+episodes and report incomplete-record/ordering coverage separately.
 
 BUY changes weighted average cost; SELL realizes quantity × (sale − average
 cost). A holding episode ends only at zero. Mixed entry types receive SELL PnL

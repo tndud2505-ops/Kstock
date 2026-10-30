@@ -55,6 +55,10 @@ data. Keep observed facts and restored-order-only facts separate.
 
 Use completed average-cost holding episodes for win rate/PF; show partial exits,
 missing BUY, unknown type, mixed-type allocation estimates and ledger residuals.
+Do not drop incomplete actual fills and then claim the remaining episode is
+closed. Missing quantity/price and ambiguous order chronology invalidate the
+affected closed statistics. Sync timestamps are observation times. Preserve
+provably independent episodes and original unknown price-basis history.
 Candidate 1/5/10-session returns (long-term also21/63/126) are not trade PnL.
 Pending/missing values stay null. Name the benchmark's actual kind and basis.
 Report gross, actual known costs and the existing40bp estimate separately.

@@ -657,6 +657,9 @@ Likely code:
 
 - `domains/execution/entry_evidence.py`
 - `domains/execution/entry_performance.py`
+- `domains/execution/holding_evidence.py`: current account/strategy episode's contributing BUY references; not order authority.
+- `tests/test_holding_entry_evidence.py`
+- `tests/test_longterm_entry_evidence_basis.py`
 - `tests/test_entry_evidence_contract.py`
 - `tests/test_entry_performance.py`
 - `tests/test_entry_evidence_scheduler.py`
