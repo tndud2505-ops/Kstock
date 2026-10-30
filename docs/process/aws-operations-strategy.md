@@ -1530,6 +1530,19 @@ Activated with explicit operator approval on 2026-07-23.
 
 ## Shared-host memory pool — applied October 13
 
+October30 expansion (implementation f46f52b2c6; rollout evidence belongs in the
+daily history): the user approved 4096MiB rather than the historical3397MiB
+equal-project split after a confirmed parent-cgroup OOM killed public export.
+The existing resolved Compose ceilings own the requested common budget; all four
+must agree, match the installed parent/children, retain no swap and leave at
+least1GiB outside the pool. Cgroup identity and OOM-counter verification remain.
+An enlarged parent alone fails the old boot verifier. Install compatible code
+through the existing guarded stage, then resize the persistent parent and four
+children under the existing locks, verify the actual runtime, and complete the
+existing staged activation. Preserve the prior Compose/slice settings and never
+shrink a pool below current use during recovery. This does not change USED PICK
+or the isolated browser's2GiB ceiling and does not guarantee zero future OOM.
+
 At the October 13 12:44 KST readback, all four services ran deployed revision
 `2ee507f9b73529db71d1e411ae967164faa32137` under `/kstock.slice`, whose actual
 `memory.max` was 3562012672 bytes (3397 MiB). The guarded full handoff completed
