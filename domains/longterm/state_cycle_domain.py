@@ -172,6 +172,14 @@ def trade_decision_weight_multiplier(value: str) -> float:
     return 0.0
 
 
+def scenario_trade_weight_multiplier(trade_decision: str, scenario_risk_tier: str) -> float:
+    """The ordinary scenario and its selected waitlist share this sizing cap."""
+    multiplier = trade_decision_weight_multiplier(trade_decision)
+    if scenario_risk_tier == "soft_review":
+        multiplier = min(multiplier, trade_decision_weight_multiplier(TRADE_DECISION_SMALL_NEW_BUY))
+    return multiplier
+
+
 def trade_decision_allows_new_buy(value: str) -> bool:
     return normalize_trade_decision(value) in {
         TRADE_DECISION_BUY_OR_HOLD,

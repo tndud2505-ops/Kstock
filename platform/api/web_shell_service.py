@@ -8423,9 +8423,17 @@ class WebShellService:
             for row in self.position_service.list_positions()
             if _normalize_symbol_code(row.get("code"))
         }
-        latest_buy_orders = _latest_engine_buy_orders_by_code(_strategy_context_order_rows(self.order_store))
+        from domains.execution.holding_evidence import holding_entry_evidence
+
+        try:
+            holding_order_rows = list(self.order_store.list_all() or [])
+            holding_history_complete = True
+        except Exception:
+            holding_order_rows = list(self.order_store.list_recent(5000) or [])
+            holding_history_complete = False
+        latest_buy_orders = _latest_engine_buy_orders_by_code(holding_order_rows)
         chart_buy_orders = {}
-        for saved in _strategy_context_order_rows(self.order_store):
+        for saved in holding_order_rows:
             try:
                 if saved.get("action") == "BUY" and self._scoped_strategy_owner(order_owner(saved)):
                     chart_buy_orders[_strategy_order_key(saved)] = saved
@@ -8460,15 +8468,12 @@ class WebShellService:
                                 "trade_setup", "scenario_id", "strategy_scope"):
                         if key in exact_buy:
                             enriched[key] = exact_buy[key]
-                    if exact_buy.get("entry_evidence_id"):
-                        enriched["entry_evidence_ids"] = sorted(set(prev.get("entry_evidence_ids") or []).union(
-                            [exact_buy["entry_evidence_id"]]))
+                enriched["entry_evidence_ids"] = holding_entry_evidence(
+                    {**prev, **enriched}, holding_order_rows, account_no=synchronized_account_no,
+                    previous=prev, history_complete=holding_history_complete)
                 enriched_holdings.append(enriched)
                 continue
             buy_order = latest_buy_orders.get(code, {})
-            if buy_order.get("entry_evidence_id") and (_safe_number(buy_order.get("filled_qty")) or 0) > 0:
-                enriched["entry_evidence_ids"] = sorted(set(prev.get("entry_evidence_ids") or []).union(
-                    [buy_order["entry_evidence_id"]]))
             candidate_seed = candidate_strategy.get(code, {}) if buy_order else {}
 
             group_key = _first_present(
@@ -8525,10 +8530,31 @@ class WebShellService:
             if partial_fill_context is not None:
                 enriched.update(partial_fill_context)
 
+            enriched["entry_evidence_ids"] = holding_entry_evidence(
+                {**prev, **enriched}, holding_order_rows, account_no=synchronized_account_no,
+                previous=prev, history_complete=holding_history_complete)
             enriched_holdings.append(enriched)
 
         holdings = enriched_holdings
-        synced_positions = self.position_service.replace_positions_from_account(holdings)
+        # PositionService's general merge retains cached BUY refs. This account
+        # projection instead owns the reconstructed current episode, including
+        # an empty set when history is ambiguous. Keep the metadata correction
+        # within the existing reentrant position-store mutation lock.
+        position_store = self.position_service._store
+        with position_store.mutation_lock():
+            synced_positions = self.position_service.replace_positions_from_account(holdings)
+            evidence_by_code = {str(row.get("code") or "").upper(): row.get("entry_evidence_ids", [])
+                                for row in holdings}
+            db = position_store.load()
+            changed = False
+            for code, position in db.get("positions", {}).items():
+                refs = evidence_by_code.get(code, [])
+                if position.get("entry_evidence_ids") != refs:
+                    position["entry_evidence_ids"] = refs
+                    changed = True
+            if changed:
+                position_store.save(db)
+            synced_positions = list(db.get("positions", {}).values())
         partial_restored = self.position_service.apply_confirmed_chart_partials(
             _strategy_context_order_rows(self.order_store), account_no=synchronized_account_no)
         if partial_restored:

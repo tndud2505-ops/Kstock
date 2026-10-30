@@ -106,24 +106,126 @@ def _matches_order_key(row: dict, key: str) -> bool:
                for field in ("metadata", "sync_metadata", "cancel_metadata"))
 
 
-def _unresolved_symbol_order(code: str, ledger: dict, orders: list[dict], position: dict | None) -> bool:
+def _order_evidence_qty(value: Any) -> int | None:
+    try:
+        number = float(value) if value is not None and not isinstance(value, bool) else float("nan")
+        return int(number) if math.isfinite(number) and number >= 0 and number.is_integer() else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _submission_time(entry: dict) -> datetime | None:
+    try:
+        value = datetime.fromisoformat(str(entry.get("submitted_at") or entry.get("updated_at") or "").replace("Z", "+00:00"))
+        return value.replace(tzinfo=_KST) if value.tzinfo is None else value
+    except ValueError:
+        return None
+
+
+def _buy_fill_qty(entry: dict, matches: list[dict]) -> int | None:
+    """Order rows are cumulative snapshots, never separate additive fills."""
+    rows = matches or [entry.get("result") or {}]
+    quantities = []
+    identities = {str(row.get("order_no") or row.get("order_id") or "") for row in rows}
+    if len(identities - {""}) > 1:
+        return None  # Multiple broker orders under one intent need reconciliation.
+    for row in rows:
+        status = str(row.get("status") or row.get("order_status") or "").upper()
+        # The broker-confirmed field is written only after strict broker
+        # identity/quantity validation. Accepted/requested qty is never a fill.
+        raw = row.get("broker_confirmed_filled_qty")
+        if raw is None:
+            raw = row.get("filled_qty")
+        if raw is None and status in {"REJECTED", "거부"}:
+            raw = 0
+        quantity = _order_evidence_qty(raw)
+        if quantity is None:
+            return None
+        quantities.append(quantity)
+    filled = max(quantities, default=0)
+    requested = _order_evidence_qty(entry.get("qty"))
+    if requested is not None and (filled > requested or (
+            str(entry.get("status") or "").upper() == "FILLED" and filled != requested)):
+        return None
+    return filled
+
+
+def _position_reconciliation_current(entry: dict) -> bool:
+    return entry.get("position_reconciled") is True and (
+        str(entry.get("action") or "").upper() != "BUY"
+        or entry.get("buy_position_reconciled_version") == 1)
+
+
+def _later_holding_observed(entry: dict, entries: list[dict], expected: int) -> bool:
+    submitted_at = _submission_time(entry)
+    episode = str(entry.get("position_opened_at") or "")
+    if submitted_at:
+        for later in entries:
+            later_time = _submission_time(later)
+            if not later_time or later_time <= submitted_at:
+                continue
+            if episode and later.get("position_opened_at") != episode:
+                continue
+            if _order_evidence_qty(later.get("current_qty")) == expected:
+                return True
+    return False
+
+
+def _buy_holding_reconciled(entry: dict, matches: list[dict], entries: list[dict], position: dict | None) -> bool:
+    baseline = _order_evidence_qty(entry.get("current_qty"))
+    filled = _buy_fill_qty(entry, matches)
+    if filled is None:
+        return False
+    if filled == 0:
+        return True
+    if baseline is None:
+        return False
+    expected = baseline + filled
+    submitted_at = _submission_time(entry)
+    episode = str(entry.get("position_opened_at") or "")
+    opened_at = str((position or {}).get("opened_at") or "")
+    if episode and opened_at and episode != opened_at:
+        # A dated replacement episode retires an old completed add, but a
+        # new BUY's initially absent opened_at is not a replacement episode.
+        new_episode_time = _submission_time({"submitted_at": opened_at})
+        if submitted_at and new_episode_time and new_episode_time > submitted_at:
+            return True
+        return False
+    # A subsequent submission's baseline proves this fill had reached holdings,
+    # even if later sells closed/reduced them before our first reconciliation.
+    return _later_holding_observed(entry, entries, expected) or current_holding_qty(position) >= expected
+
+
+def _unresolved_symbol_order(code: str, ledger: dict, orders: list[dict], position: dict | None, *, action: str = "BUY") -> bool:
     """A new daily action ID must not bypass an old ambiguous submission."""
+    symbol_entries = [row for row in ledger.values() if isinstance(row, dict)
+                      and str(row.get("code") or "").upper() == code]
     for action_id, entry in ledger.items():
         if not isinstance(entry, dict) or str(entry.get("code") or "").upper() != code:
             continue
         status = str(entry.get("status") or "").upper()
-        if entry.get("position_reconciled") is True:
+        if _position_reconciliation_current(entry):
             continue
-        if status in _REJECTED_ORDER_STATES | {"PREVIEW_BLOCKED", "EXPIRED", "DONE"}:
-            if (entry.get("result") or {}).get("submitted") is not True:
-                continue
+        if str(entry.get("action") or "").upper() == "BUY":
+            entry.pop("position_reconciled", None)  # Retire the old unchecked boolean.
         matches = [row for row in orders if _matches_order_key(row, action_id)
                    and str(row.get("code") or "").upper() == code
                    and str(row.get("action") or row.get("side") or "").upper() == str(entry.get("action") or "").upper()]
+        if status in _REJECTED_ORDER_STATES | {"PREVIEW_BLOCKED", "EXPIRED", "DONE"}:
+            if (entry.get("result") or {}).get("submitted") is False and not matches:
+                continue
+            if status in {"PREVIEW_BLOCKED", "REJECTED", "ERROR", "FAILED"} and not matches and (
+                    entry.get("result") or {}).get("submitted") is not True:
+                continue
         if status != "FILLED" and (not matches or any(_has_outstanding_order(row) for row in matches)):
             return True
         terminal = {"FILLED", "CANCELLED", "CANCELED", "REJECTED", "EXPIRED", "DONE", "체결", "취소", "거부"}
         if any(str(row.get("status") or "").upper() not in terminal or _has_outstanding_order(row) for row in matches):
+            return True
+        if str(entry.get("action") or "").upper() == "BUY" and not _buy_holding_reconciled(
+                entry, matches, symbol_entries, position):
+            if action == "SELL":
+                continue  # Terminal BUY holding lag must not suppress protective SELL.
             return True
         if entry.get("action") == "SELL" and "current_qty" in entry:
             filled = int(entry.get("qty") or 0) if status == "FILLED" else max(
@@ -134,9 +236,12 @@ def _unresolved_symbol_order(code: str, ledger: dict, orders: list[dict], positi
             opened_at = str((position or {}).get("opened_at") or "")
             new_entry = bool(opened_at and entry.get("position_opened_at")
                              and opened_at != entry["position_opened_at"])
-            if not new_entry and current_holding_qty(position) > expected:
+            if not new_entry and current_holding_qty(position) > expected and not _later_holding_observed(
+                    entry, symbol_entries, expected):
                 return True
         entry["position_reconciled"] = True
+        if str(entry.get("action") or "").upper() == "BUY":
+            entry["buy_position_reconciled_version"] = 1
     return False
 
 
@@ -1177,7 +1282,7 @@ class LongTermEngineService:
                                  and trade_decision_allows_new_buy(row.get("trade_decision")))}
             for key, entry in ledger.items():
                 if (str(entry.get("code") or "").upper() in planned_codes
-                        and not entry.get("position_reconciled")
+                        and not _position_reconciliation_current(entry)
                         and not any(_matches_order_key(row, key) for row in order_rows)):
                     found = self._order_lookup_provider(key)
                     if isinstance(found, dict):
@@ -1370,7 +1475,7 @@ class LongTermEngineService:
                 skipped.append({"code": code, "action_id": action_id, "reason": "action_already_processed"})
                 continue
             submit_action = dict(action)
-            if _unresolved_symbol_order(code, ledger, order_rows, current_positions.get(code)):
+            if _unresolved_symbol_order(code, ledger, order_rows, current_positions.get(code), action=side):
                 skipped.append({"code": code, "action_id": action_id, "reason": "prior_order_reconciliation_required"})
                 continue
             if side == "BUY":
@@ -1648,6 +1753,7 @@ class LongTermEngineService:
                     submit_action.get("daily_buy_budget_capped")
                 ),
                 "holding_quantity_capped": bool(submit_action.get("holding_quantity_capped")),
+                "submitted_at": self._now_iso(),
                 "updated_at": self._now_iso(),
             }
             if action.get("allocation_recovered_at_next_session") is True:

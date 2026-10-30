@@ -97,6 +97,7 @@ _FACT_FIELDS = (
     "deployment_score_identity", "runtime_parameter_profile_fingerprint",
     "runtime_parameter_consumer_profile_fingerprint", "runtime_parameter_profile",
     "profile_id", "policy_id", "price_basis", "price_basis_id",
+    "basis_verified_from", "basis_verified_through", "price_basis_reason",
     "close", "source_close", "price_as_of_date", "feature_as_of_date", "snapshot_scanned_at",
     "source_session_date", "scanned_at", "entry_min", "entry_max",
     "stop_loss", "target_1", "target_2", "risk_reward_1", "suggested_position_pct",

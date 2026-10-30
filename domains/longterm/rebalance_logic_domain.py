@@ -24,7 +24,7 @@ from .state_cycle_domain import (
     TRADE_DECISION_WATCH_ONLY,
     normalize_trade_decision,
     trade_decision_allows_new_buy,
-    trade_decision_weight_multiplier,
+    scenario_trade_weight_multiplier,
     trim_sell_qty,
 )
 from .entry_risk_policy import ENTRY_RISK_POLICY, loss_exit_confirmation
@@ -202,6 +202,10 @@ def build_rebalance_plan(
         and current_holding_qty(row) > 0
     }
     allocations = [item for item in list(scenario.get("allocations") or []) if isinstance(item, dict)]
+    current_allocations = {str(item.get("code") or "").upper(): item for item in allocations}
+    # Risk classification belongs to this scenario, including eligible stocks
+    # no longer selected by today's ranking/sector limits.
+    current_risk_tiers = scenario.get("eligible_risk_tiers") or {}
     previous_waiting = {code: dict(row) for code, row in (waiting_candidates or {}).items()
                         if isinstance(row, dict)}
     waiting = {} if rebalance_due else dict(previous_waiting)
@@ -228,11 +232,17 @@ def build_rebalance_plan(
             current = candidate_by_code[code]
             selected = pending["allocation"]
             selected_multiplier = float(selected.get("trade_weight_multiplier") or
-                trade_decision_weight_multiplier(selected.get("trade_decision")) or 1.0)
-            current_multiplier = trade_decision_weight_multiplier(current.get("trade_decision"))
+                scenario_trade_weight_multiplier(selected.get("trade_decision"), selected.get("scenario_risk_tier")) or 1.0)
+            risk_tier = current_risk_tiers.get(code) or current_allocations.get(code, {}).get("scenario_risk_tier")
+            # Old producers have no all-eligible risk map. Retain any selected
+            # soft cap rather than interpreting absent evidence as risk clear.
+            risk_tier = risk_tier or selected.get("scenario_risk_tier") or "clear"
+            current_multiplier = scenario_trade_weight_multiplier(current.get("trade_decision"), risk_tier)
             weight = float(selected.get("target_weight_pct") or selected.get("paper_weight_pct") or 0)
             allocations.append({**pending["allocation"],
                 "target_weight_pct": weight * min(1.0, current_multiplier / selected_multiplier),
+                "scenario_risk_tier": risk_tier,
+                "trade_weight_multiplier": current_multiplier,
                 "reference_price": current.get("close"),
                 "trade_decision": current.get("trade_decision"),
                 "portfolio_score_action": current.get("portfolio_score_action"),

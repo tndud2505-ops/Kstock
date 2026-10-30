@@ -131,11 +131,12 @@ class LongTermEngineContractTests(unittest.TestCase):
         service = self._build_service(board=board, positions=[position], live_execution_enabled=True)
         service.start()
         state = service._load_state()
-        state["action_execution_ledger"] = {"old-buy": {"code": "005930", "action": "BUY", "status": "SUBMITTED"}}
+        state["action_execution_ledger"] = {"old-buy": {"code": "005930", "action": "BUY", "status": "SUBMITTED",
+                                                       "current_qty": 0, "qty": 11, "position_reconciled": True}}
         service._save_state(state)
         looked_up = []
         service._order_lookup_provider = lambda key: looked_up.append(key) or {
-            "code": "005930", "action": "BUY", "status": "FILLED", "qty": 11, "remaining_qty": 0,
+            "code": "005930", "action": "BUY", "status": "FILLED", "qty": 11, "filled_qty": 11, "remaining_qty": 0,
             "metadata": {"idempotency_key": key}}
         service.run_close_cycle()
         self.assertEqual(service.run_next_session_orders()["submitted_count"], 1)
@@ -151,6 +152,99 @@ class LongTermEngineContractTests(unittest.TestCase):
             self.assertTrue(_has_outstanding_order({"status": status, "remaining_qty": 2}))
         ledger = {"old": {"code": "005930", "action": "SELL", "status": "RECONCILIATION_REQUIRED"}}
         self.assertTrue(_unresolved_symbol_order("005930", ledger, [], {"qty": 11}))
+
+    def test_buy_reconciliation_requires_baseline_cumulative_fill_and_reflected_holdings(self):
+        from domains.longterm.engine_service_application import _unresolved_symbol_order
+        cases = [
+            (0, "FILLED", 10, None, True),
+            (0, "FILLED", 10, 10, False),
+            (5, "FILLED", 10, 10, True),  # Add requires baseline + fill.
+            (5, "FILLED", 10, 15, False),
+            (5, "CANCELLED", 4, 5, True),
+            (5, "CANCELLED", 4, 9, False),
+            (5, "CANCELLED", 0, 5, False),
+            (5, "CANCELLED", None, 5, True),
+            (None, "FILLED", 10, 10, True),
+            (0, "FILLED", None, 10, True),
+            (0, "PARTIAL", 4, 4, True),
+        ]
+        for baseline, status, filled, held, blocked in cases:
+            with self.subTest(baseline=baseline, status=status, filled=filled, held=held):
+                entry = {"code": "005930", "action": "BUY", "qty": 10, "status": status,
+                         "result": {"submitted": True}}
+                if baseline is not None:
+                    entry["current_qty"] = baseline
+                order = {"code": "005930", "action": "BUY", "status": status, "qty": 10,
+                         "remaining_qty": 6 if status == "PARTIAL" else 0,
+                         "metadata": {"idempotency_key": "buy"}}
+                if filled is not None:
+                    order["filled_qty"] = filled
+                self.assertEqual(_unresolved_symbol_order("005930", {"buy": entry}, [order],
+                                 None if held is None else {"qty": held}), blocked)
+                self.assertEqual(entry.get("position_reconciled", False), not blocked)
+        # Repeated cumulative terminal snapshots count once, not 2 + 4 shares.
+        entry = {"code": "005930", "action": "BUY", "qty": 10, "current_qty": 5, "status": "CANCELLED"}
+        snapshots = [{"code": "005930", "action": "BUY", "status": "CANCELLED", "qty": 10,
+                      "filled_qty": qty, "order_no": "123", "metadata": {"idempotency_key": "buy"}}
+                     for qty in (2, 4)]
+        self.assertFalse(_unresolved_symbol_order("005930", {"buy": entry}, snapshots, {"qty": 9}))
+        entry.pop("position_reconciled")
+        self.assertTrue(_unresolved_symbol_order("005930", {"buy": entry}, [], {"qty": 9}))
+
+    def test_buy_reconciliation_survives_subsequent_add_trim_close_and_new_episode(self):
+        from domains.longterm.engine_service_application import _unresolved_symbol_order
+        def row(side, baseline, qty, day, episode=None):
+            return {"code": "005930", "action": side, "current_qty": baseline, "qty": qty,
+                    "status": "FILLED", "position_opened_at": episode,
+                    "updated_at": f"2026-06-{day:02d}T09:01:00+09:00",
+                    "result": {"status": "FILLED", "qty": qty, "filled_qty": qty}}
+        episode = "2026-06-01T09:01:00+09:00"
+        for held, later in ((12, row("BUY", 10, 2, 2, episode)),
+                            (6, row("SELL", 10, 4, 2, episode)),
+                            (0, row("SELL", 10, 10, 2, episode))):
+            ledger = {"buy": row("BUY", 0, 10, 1), "later": later}
+            self.assertFalse(_unresolved_symbol_order("005930", ledger, [], {"qty": held, "opened_at": episode}))
+            self.assertTrue(ledger["buy"]["position_reconciled"])
+        ledger = {"buy": row("BUY", 0, 10, 1), "close": row("SELL", 10, 10, 2, episode),
+                  "future": row("BUY", 0, 2, 3)}
+        ledger["buy"]["position_reconciled"] = True  # Old release boolean is migrated, not trusted.
+        self.assertFalse(_unresolved_symbol_order("005930", ledger, [],
+                         {"qty": 2, "opened_at": "2026-06-03T09:01:00+09:00"}))
+        self.assertEqual(ledger["buy"]["buy_position_reconciled_version"], 1)
+        ledger = {"buy": row("BUY", 0, 10, 1), "trim": row("SELL", 10, 4, 2, episode),
+                  "add": row("BUY", 6, 2, 3, episode)}
+        self.assertFalse(_unresolved_symbol_order("005930", ledger, [], {"qty": 8, "opened_at": episode}))
+        # A known old add belongs to a completed, replaced holding episode.
+        ledger = {"old-add": row("BUY", 10, 5, 2, episode)}
+        self.assertFalse(_unresolved_symbol_order("005930", ledger, [],
+                         {"qty": 2, "opened_at": "2026-06-03T09:01:00+09:00"}))
+        # A different but older timestamp is not proof of a replacement.
+        ledger["old-add"].pop("position_reconciled")
+        self.assertTrue(_unresolved_symbol_order("005930", ledger, [],
+                        {"qty": 2, "opened_at": "2026-05-01T09:01:00+09:00"}))
+
+    def test_terminal_buy_holding_lag_preserves_sell_without_false_reconciliation(self):
+        from domains.longterm.engine_service_application import _unresolved_symbol_order
+        entry = {"code": "005930", "action": "BUY", "status": "FILLED", "qty": 4,
+                 "current_qty": 10, "result": {"status": "FILLED", "qty": 4, "filled_qty": 4}}
+        self.assertFalse(_unresolved_symbol_order("005930", {"buy": entry}, [], {"qty": 10}, action="SELL"))
+        self.assertNotIn("position_reconciled", entry)
+        self.assertTrue(_unresolved_symbol_order("005930", {"buy": entry}, [], {"qty": 10}))
+
+    def test_legacy_buy_boolean_is_revalidated_and_broker_fill_is_authoritative(self):
+        from domains.longterm.engine_service_application import _unresolved_symbol_order
+        entry = {"code": "005930", "action": "BUY", "status": "FILLED", "qty": 10,
+                 "current_qty": 0, "position_reconciled": True}
+        order = {"code": "005930", "action": "BUY", "status": "FILLED", "qty": 10,
+                 "broker_confirmed_filled_qty": 10, "filled_qty": 0,
+                 "metadata": {"idempotency_key": "buy"}}
+        self.assertTrue(_unresolved_symbol_order("005930", {"buy": entry}, [order], None))
+        self.assertNotIn("position_reconciled", entry)
+        self.assertFalse(_unresolved_symbol_order("005930", {"buy": entry}, [order], {"qty": 10}))
+        self.assertEqual(entry["buy_position_reconciled_version"], 1)
+        # Once the new proof exists, a later completed holding does not freeze
+        # on an old order disappearing from the recent window.
+        self.assertFalse(_unresolved_symbol_order("005930", {"buy": entry}, [], None))
 
     def test_source_change_requires_new_plan_before_any_buy_or_sell(self) -> None:
         submitted = []

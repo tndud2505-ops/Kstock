@@ -8,12 +8,12 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from statistics import mean, median
 from typing import Any, Mapping
 
-from domains.execution.entry_evidence import EntryEvidenceStore, canonical, evidence_path, identity
+from domains.execution.entry_evidence import EntryEvidenceStore, canonical, evidence_path, identity, json_value
 from domains.execution.execution_cost_learning import DEFAULT_ROUND_TRIP_COST_BPS
 from domains.execution.strategy_instance_ledger import order_owner
 from domains.longterm.entry_risk_policy import ADJUSTED_DAILY_BASIS, positive, session_date, trading_sessions
@@ -76,27 +76,124 @@ def actual_cost(row):
     return fee + tax if fee is not None and tax is not None and min(fee, tax) >= 0 else None
 
 
+def _timestamp(value):
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return stamp.replace(tzinfo=timezone(timedelta(hours=9))) if stamp.tzinfo is None else stamp
+    except (ValueError, TypeError):
+        return None
+
+
+def _chronological_fills(rows):
+    """Day orders establish sessions, not intraday execution times.
+
+    filled_at in the existing store can be a sync observation. Only disjoint
+    submit/observation intervals prove intraday order. Overlapping BUY/SELL
+    intervals are processed as one unresolved batch, never as hash chronology.
+    """
+    by_holding = defaultdict(list)
+    minimum = datetime.min.replace(tzinfo=timezone.utc)
+    maximum = datetime.max.replace(tzinfo=timezone.utc)
+    for original in rows:
+        row = dict(original)
+        submitted = _timestamp(row.get("ts"))
+        raw_session = str(row.get("broker_fill_session") or row.get("order_date") or "")
+        if len(raw_session) == 8 and raw_session.isdigit():
+            raw_session = f"{raw_session[:4]}-{raw_session[4:6]}-{raw_session[6:]}"
+        session = session_date(raw_session) or (submitted.date().isoformat() if submitted else "")
+        broker_order_time = str(row.get("order_time") or "").replace(":", "")
+        if session and len(broker_order_time) == 6 and broker_order_time.isdigit():
+            broker_submitted = _timestamp(f"{session}T{broker_order_time[:2]}:{broker_order_time[2:4]}:{broker_order_time[4:]}+09:00")
+            if broker_submitted is not None:
+                submitted = broker_submitted
+        observations = [stamp for field in ("filled_at", "last_sync_at", "updated_at", "cumulative_observed_at")
+                        if (stamp := _timestamp(row.get(field))) is not None]
+        observed = max(observations, default=None)
+        if session:
+            start = datetime.combine(date.fromisoformat(session), time.min, timezone(timedelta(hours=9)))
+            end = start + timedelta(days=1)
+            lower = max(start, submitted) if submitted and submitted < end else start
+            upper = min(end, observed) if observed and observed >= lower else end
+        else:
+            lower, upper = submitted or minimum, observed or maximum
+        row.update(fill_session=session or None, actual_fill_time=None,
+                   fill_observed_at=observed.isoformat() if observed else None,
+                   first_positive_fill_observed_at=row.get("broker_fill_observed_at"),
+                   fill_ordering_basis="order_session_and_submit_observation_bounds" if session else "unknown",
+                   ordering_ambiguous=False)
+        by_holding[(strategy_owner(row), str(row.get("code")))].append((lower, upper, row))
+    result = []
+    for key in sorted(by_holding):
+        batches, batch, end = [], [], minimum
+        for lower, upper, row in sorted(by_holding[key], key=lambda item: item[0]):
+            if batch and lower > end:
+                batches.append(batch)
+                batch = []
+            batch.append(row)
+            end = max(end, upper) if len(batch) > 1 else upper
+        if batch:
+            batches.append(batch)
+        for batch in batches:
+            ambiguous = len({row["action"].upper() for row in batch}) > 1
+            if ambiguous:
+                # Quantity conservation only; this is explicitly NOT an inferred
+                # execution order and no PnL from this batch is eligible.
+                batch.sort(key=lambda row: row["action"].upper() != "BUY")
+            for row in batch:
+                row["ordering_ambiguous"] = ambiguous
+                result.append(row)
+    return result
+
+
 def canonical_fills(orders):
-    """One final cumulative observation per exact broker order; no submitted-qty fallback."""
+    """One cumulative observation per exact order; incomplete fills stay diagnostic.
+
+    The two-list return contract is shared with holding-evidence reconstruction.
+    Exclusions contain the original fields so analysis can conserve known quantity.
+    """
     selected, excluded = {}, []
-    for row in orders:
+    for index, row in enumerate(orders):
         if not isinstance(row, dict) or str(row.get("action") or "").upper() not in {"BUY", "SELL"}:
             continue
         if row.get("broker_mode") not in {None, "", "real"}:
             continue
         qty, price = number(row.get("filled_qty")), positive(row.get("fill_price"))
-        if qty is None or qty <= 0 or not qty.is_integer() or price is None:
-            if str(row.get("status") or "").upper() in {"FILLED", "PARTIAL"}:
-                excluded.append({"order_ref": order_identity(row), "code": row.get("code"),
-                                 "reason": "actual_fill_quantity_or_price_missing"})
+        valid_qty = qty is not None and qty > 0 and qty.is_integer()
+        has_fill_evidence = (str(row.get("normalized_status") or row.get("status") or "").upper() in {"FILLED", "PARTIAL"}
+                             or positive(row.get("broker_confirmed_filled_qty")) is not None
+                             or positive(row.get("last_fill_qty")) is not None)
+        if not valid_qty and not has_fill_evidence:
             continue
         key = order_identity(row)
-        prior = selected.get(key)
-        rank = (qty, str(row.get("last_sync_at") or row.get("updated_at") or row.get("filled_at") or row.get("ts") or ""))
-        if prior is None or rank > prior[0]:
-            selected[key] = (rank, {**row, "filled_qty": int(qty), "fill_price": price, "order_ref": key})
-    fills = [row for _, row in selected.values()]
-    fills.sort(key=lambda row: (str(row.get("filled_at") or row.get("ts") or ""), row["order_ref"]))
+        observation = _timestamp(row.get("last_sync_at") or row.get("updated_at") or row.get("filled_at") or row.get("ts"))
+        rank = (observation or datetime.min.replace(tzinfo=timezone.utc), index)
+        selected.setdefault(key, []).append((qty if valid_qty else None, rank,
+            {**row, "filled_qty": int(qty) if valid_qty else None, "fill_price": price, "order_ref": key}))
+    final = []
+    for observations in selected.values():
+        known = [item for item in observations if item[0] is not None]
+        chosen = max(known, key=lambda item: (item[0], item[1])) if known else max(observations, key=lambda item: item[1])
+        row = dict(chosen[2])
+        # Equal cumulative snapshots with conflicting prices have no provable
+        # winner. Input order is not a correction receipt.
+        tied_prices = {item[2]["fill_price"] for item in observations
+                       if item[0] == chosen[0] and item[1][0] == chosen[1][0]}
+        if len(tied_prices) > 1:
+            row["fill_price"] = None
+        observed_times = [stamp for item in observations
+                          for field in ("filled_at", "last_sync_at", "updated_at")
+                          if (stamp := _timestamp(item[2].get(field))) is not None]
+        row["cumulative_observed_at"] = max(observed_times).isoformat() if observed_times else None
+        row["quantity_complete"] = chosen[0] is not None and not any(
+            item[0] is None and item[1] > chosen[1] for item in observations)
+        row["fill_complete"] = row["quantity_complete"] and row["fill_price"] is not None
+        final.append(row)
+    fills = []
+    for row in _chronological_fills(final):
+        if row["fill_complete"]:
+            fills.append(row)
+        else:
+            excluded.append(json_value({**row, "reason": "actual_fill_quantity_or_price_missing"}))
     return fills, excluded
 
 
@@ -107,10 +204,10 @@ def trade_performance(orders, positions, *, evidence_by_id=None, round_trip_cost
     ledger_sum = 0.0
     ledger_by_owner, missing_ledger_values = defaultdict(float), []
     ledger_counts = defaultdict(lambda: {"recorded":0,"missing":0})
-    for fill in fills:
+    for fill in _chronological_fills([*fills, *excluded]):
         owner, code, side = strategy_owner(fill), str(fill["code"]), str(fill["action"]).upper()
         key = (owner, code)
-        qty, price = fill["filled_qty"], fill["fill_price"]
+        qty, price = fill["filled_qty"] or 0, fill["fill_price"]
         cost = actual_cost(fill)
         if side == "SELL":
             ledger_value = number(fill.get("realized_pnl"))
@@ -123,10 +220,14 @@ def trade_performance(orders, positions, *, evidence_by_id=None, round_trip_cost
         if side == "BUY":
             if episode is None:
                 episode = {"episode_id": identity("he", {"owner": owner, "first_order": fill["order_ref"]}),
-                    "strategy_owner": owner, "code": code, "opened_at": fill.get("filled_at") or fill.get("ts"),
+                    "strategy_owner": owner, "code": code, "opened_at": None,
+                    "opened_session": fill["fill_session"], "first_order_submitted_at": fill.get("ts"),
+                    "first_fill_observed_at": fill["fill_observed_at"],
                     "qty": 0.0, "cost_basis": 0.0, "buy_capital": 0.0, "realized_gross": 0.0,
                     "actual_realized_cost": 0.0, "costs_complete": True, "remaining_actual_buy_cost": 0.0,
-                    "buy_costs_complete": True, "types": {}, "order_refs": [], "reconciled": True}
+                    "buy_costs_complete": True, "types": {}, "order_refs": [], "reconciled": True,
+                    "pnl_complete": True, "quantity_complete": True, "incomplete_order_refs": [],
+                    "ordering_ambiguous": False}
                 active[key] = episode
                 episodes.append(episode)
             evidence = evidence_by_id.get(fill.get("entry_evidence_id")) or {}
@@ -139,28 +240,29 @@ def trade_performance(orders, positions, *, evidence_by_id=None, round_trip_cost
                 "matched_cost_basis": 0.0, "actual_realized_cost": 0.0, "costs_complete": True,
                 "entry_evidence_ids": []})
             bucket["qty"] += qty
-            bucket["buy_capital"] += qty * price
+            bucket["buy_capital"] += qty * (price or 0)
             if fill.get("entry_evidence_id") and fill["entry_evidence_id"] not in bucket["entry_evidence_ids"]:
                 bucket["entry_evidence_ids"].append(fill["entry_evidence_id"])
             episode["qty"] += qty
-            episode["cost_basis"] += qty * price
-            episode["buy_capital"] += qty * price
+            episode["cost_basis"] += qty * (price or 0)
+            episode["buy_capital"] += qty * (price or 0)
             episode["remaining_actual_buy_cost"] += cost or 0.0
             episode["buy_costs_complete"] = episode["buy_costs_complete"] and cost is not None
-        elif episode is None or episode["qty"] <= 0:
+        elif episode is None or (episode["qty"] <= 0 and episode["quantity_complete"]):
             missing_buys.append({"order_ref": fill["order_ref"], "code": code, "strategy_owner": owner,
                 "qty": qty, "ledger_realized_pnl": number(fill.get("realized_pnl")), "reason": "buy_history_missing"})
             continue
         else:
             held = episode["qty"]
             matched = min(float(qty), held)
-            average = episode["cost_basis"] / held
-            gross = matched * (price - average)
-            buy_cost = episode["remaining_actual_buy_cost"] * matched / held
-            cost_known = cost is not None and episode["buy_costs_complete"]
-            allocated_cost = buy_cost + (cost or 0) * matched / qty
+            average = episode["cost_basis"] / held if held else 0.0
+            pnl_known = episode["pnl_complete"] and fill["fill_complete"] and not fill["ordering_ambiguous"]
+            gross = matched * (price - average) if pnl_known else 0.0
+            buy_cost = episode["remaining_actual_buy_cost"] * matched / held if held else 0.0
+            cost_known = cost is not None and episode["buy_costs_complete"] and pnl_known
+            allocated_cost = buy_cost + ((cost or 0) * matched / qty if qty else 0.0)
             for bucket in episode["types"].values():
-                weight = bucket["qty"] / held
+                weight = bucket["qty"] / held if held else 0.0
                 sold = matched * weight
                 bucket["qty"] -= sold
                 bucket["realized_gross"] += gross * weight
@@ -178,21 +280,35 @@ def trade_performance(orders, positions, *, evidence_by_id=None, round_trip_cost
                 missing_buys.append({"order_ref": fill["order_ref"], "code": code, "strategy_owner": owner,
                                     "qty": qty - matched, "reason": "sell_exceeds_reconstructed_holding"})
             residuals.append({"order_ref": fill["order_ref"], "strategy_owner": owner,
-                "calculated_realized_gross": round(gross, 6),
+                "calculated_realized_gross": round(gross, 6) if pnl_known else None,
                 "ledger_realized_pnl": number(fill.get("realized_pnl")),
-                "difference": round(gross - float(fill["realized_pnl"]), 6) if number(fill.get("realized_pnl")) is not None else None,
+                "difference": round(gross - float(fill["realized_pnl"]), 6) if pnl_known and number(fill.get("realized_pnl")) is not None else None,
                 "reason": "unresolved_ledger_cost_or_history_difference"})
-            if episode["qty"] < 1e-8:
+            if episode["qty"] < 1e-8 and episode["quantity_complete"] and fill["quantity_complete"]:
                 episode["qty"] = 0
-                episode["closed_at"] = fill.get("filled_at") or fill.get("ts")
+                episode["closed_at"] = None
+                episode["closed_session"] = fill["fill_session"]
                 active.pop(key)
+        episode["quantity_complete"] = episode["quantity_complete"] and fill["quantity_complete"]
+        episode["ordering_ambiguous"] = episode["ordering_ambiguous"] or fill["ordering_ambiguous"]
+        episode["pnl_complete"] = episode["pnl_complete"] and fill["fill_complete"] and not fill["ordering_ambiguous"]
+        if not episode["pnl_complete"]:
+            episode["reconciled"] = False
+        if not fill["fill_complete"] or fill["ordering_ambiguous"]:
+            episode["incomplete_order_refs"].append(fill["order_ref"])
         episode["order_refs"].append(fill["order_ref"])
         links.append({"episode_id": episode["episode_id"], "order_ref": fill["order_ref"],
             "entry_evidence_id": fill.get("entry_evidence_id"), "intent_id": intent_key(fill) or None,
             "episode_entry_evidence_ids": sorted({value for bucket in episode["types"].values()
                                                   for value in bucket["entry_evidence_ids"]}),
-            "action": side, "actual_cumulative_filled_qty": qty, "actual_fill_price": price})
+            "action": side, "actual_cumulative_filled_qty": fill["filled_qty"] if fill["quantity_complete"] else None,
+            "known_cumulative_filled_qty": fill["filled_qty"], "actual_fill_price": price,
+            "quantity_complete": fill["quantity_complete"], "fill_complete": fill["fill_complete"],
+            "fill_session": fill["fill_session"], "actual_fill_time": None,
+            "fill_observed_at": fill["fill_observed_at"], "fill_ordering_basis": fill["fill_ordering_basis"],
+            "ordering_ambiguous": fill["ordering_ambiguous"]})
     holding_map = {(strategy_owner(row), str(row.get("code"))): row for row in positions}
+    last_episode = {(e["strategy_owner"], e["code"]): e for e in episodes}
     grouped = {}
     for episode in episodes:
         held, cost_basis = episode["qty"], episode["cost_basis"]
@@ -200,11 +316,20 @@ def trade_performance(orders, positions, *, evidence_by_id=None, round_trip_cost
         mark = positive((holding or {}).get("current_price"))
         if held > 0 and (holding is None or not math.isclose(number(holding.get("qty")) or 0, held, abs_tol=1e-8)):
             episode["reconciled"] = False
-        episode["closed"] = held == 0
+        observed_qty = number((holding or {}).get("qty"))
+        unexplained_holding = (last_episode[(episode["strategy_owner"], episode["code"])] is episode
+                               and held == 0 and observed_qty is not None and observed_qty > 0)
+        if unexplained_holding:
+            episode["reconciled"] = False
+        episode["observed_holding_qty"] = observed_qty
+        episode["closed"] = held == 0 and episode["quantity_complete"] and not unexplained_holding
+        episode["unresolved_residual_qty"] = held if episode["quantity_complete"] and not unexplained_holding else None
         episode["unrealized_gross"] = (held * mark - cost_basis) if held > 0 and mark is not None and episode["reconciled"] else (0.0 if held == 0 else None)
+        if not episode["pnl_complete"]:
+            episode["unrealized_gross"] = None
         episode["total_gross"] = (episode["realized_gross"] + episode["unrealized_gross"]) if episode["unrealized_gross"] is not None else None
         episode["mixed_type_allocation_estimate"] = len(episode["types"]) > 1
-        episode["actual_realized_net"] = episode["realized_gross"] - episode["actual_realized_cost"] if episode["costs_complete"] else None
+        episode["actual_realized_net"] = episode["realized_gross"] - episode["actual_realized_cost"] if episode["costs_complete"] and episode["pnl_complete"] else None
         for type_key, bucket in episode["types"].items():
             group_key = (episode["strategy_owner"], *type_key)
             group = grouped.setdefault(group_key, {"strategy_owner": episode["strategy_owner"],
@@ -214,7 +339,8 @@ def trade_performance(orders, positions, *, evidence_by_id=None, round_trip_cost
                 "mixed_type_allocation_count": 0, "buy_capital": 0.0, "realized_gross": 0.0,
                 "unrealized_gross_known": 0.0, "unrealized_missing_count": 0,
                 "estimated_cost": 0.0, "actual_realized_cost": 0.0, "costs_complete": True,
-                "closed_gross_results": []})
+                "pnl_complete": True, "closed_gross_results": []})
+            group["pnl_complete"] = group["pnl_complete"] and episode["pnl_complete"]
             group["episode_count"] += 1
             group["closed_episode_count" if episode["closed"] else "open_episode_count"] += 1
             group["partial_exit_episode_count"] += int(not episode["closed"] and bucket["matched_cost_basis"] > 0)
@@ -223,17 +349,32 @@ def trade_performance(orders, positions, *, evidence_by_id=None, round_trip_cost
             group["buy_capital"] += bucket["buy_capital"]
             group["realized_gross"] += bucket["realized_gross"]
             unrl = episode["unrealized_gross"]
-            if unrl is None and bucket["qty"] > 0:
+            if unrl is None:
                 group["unrealized_missing_count"] += 1
             elif held > 0:
                 group["unrealized_gross_known"] += unrl * bucket["qty"] / held
             remaining_basis = cost_basis * bucket["qty"] / held if held else 0.0
             group["estimated_cost"] += (bucket["matched_cost_basis"] + remaining_basis) * round_trip_cost_bps / 10000
             group["actual_realized_cost"] += bucket["actual_realized_cost"]
-            group["costs_complete"] = group["costs_complete"] and bucket["costs_complete"]
+            group["costs_complete"] = group["costs_complete"] and bucket["costs_complete"] and episode["pnl_complete"]
             if episode["closed"] and episode["reconciled"] and bucket["entry_type"] != "unknown" and episode["strategy_owner"] != "unknown_owner":
                 group["closed_gross_results"].append(bucket["realized_gross"])
         episode["types"] = list(episode["types"].values())
+        episode["realized_gross_known"] = episode["realized_gross"]
+        if not episode["pnl_complete"]:
+            episode["realized_gross"] = None
+            episode["buy_capital_known"] = episode["buy_capital"]
+            episode["buy_capital"] = None
+            episode["cost_basis_known"] = episode["cost_basis"]
+            episode["cost_basis"] = None
+            for bucket in episode["types"]:
+                for field in ("buy_capital", "realized_gross", "matched_cost_basis"):
+                    bucket[field + "_known"] = bucket[field]
+                    bucket[field] = None
+                bucket["costs_complete"] = False
+        if not episode["quantity_complete"]:
+            episode["reconstructed_qty_known"] = episode["qty"]
+            episode["qty"] = None
     rows = []
     total_buy_capital = sum(row["buy_capital"] for row in grouped.values())
     for key in sorted(grouped):
@@ -251,31 +392,48 @@ def trade_performance(orders, positions, *, evidence_by_id=None, round_trip_cost
             buy_capital_share=group["buy_capital"] / total_buy_capital if total_buy_capital else None,
             multiplier_recommendation="maintain_approved_value_pending_review",
             automatic_policy_change=False)
+        group["realized_gross_known"] = group["realized_gross"]
+        if not group["pnl_complete"]:
+            group.update(realized_gross=None, buy_capital_known=group["buy_capital"], buy_capital=None,
+                         buy_capital_share=None, estimated_cost=None)
         rows.append(group)
-    calculated = sum(row["realized_gross"] for row in episodes)
+    calculated = sum(row["realized_gross_known"] for row in episodes)
+    calculation_complete = all(row["pnl_complete"] for row in episodes) and not missing_buys and not excluded
     owner_calculated = defaultdict(float)
     for episode in episodes:
-        owner_calculated[episode["strategy_owner"]] += episode["realized_gross"]
+        owner_calculated[episode["strategy_owner"]] += episode["realized_gross_known"]
+    owner_complete = {owner: all(e["pnl_complete"] for e in episodes if e["strategy_owner"] == owner)
+                      and not any(row["strategy_owner"] == owner for row in missing_buys)
+                      for owner in set(owner_calculated) | set(ledger_by_owner)}
+    if not calculation_complete:
+        for row in rows:
+            row["buy_capital_share"] = None
     return {"schema": "EntryPerformanceV1", "sample_unit": "holding episode; flat then reentry starts a new episode",
         "cost_assumption": {"round_trip_bps": round_trip_cost_bps, "source": "execution_cost_learning.DEFAULT_ROUND_TRIP_COST_BPS",
                             "basis": "matched average-cost capital plus remaining capital; open positions include estimated future exit",
                             "actual_costs_never_imputed_as_zero": True},
         "fill_count": len(fills), "excluded_fill_rows": excluded, "groups": rows, "episodes": episodes,
         "fill_links": links, "missing_buy_sells": missing_buys,
-        "reconciliation": {"calculated_realized_gross": calculated, "ledger_realized_pnl": ledger_sum,
-            "residual": calculated - ledger_sum, "per_sell": residuals,
+        "reconciliation": {"calculated_realized_gross": calculated if calculation_complete else None,
+            "calculated_realized_gross_known": calculated, "ledger_realized_pnl": ledger_sum,
+            "residual": calculated - ledger_sum if calculation_complete else None, "per_sell": residuals,
             "ledger_value_missing_order_refs": missing_ledger_values,
-            "per_strategy": [{"strategy_owner": owner, "calculated_realized_gross": owner_calculated[owner],
+            "per_strategy": [{"strategy_owner": owner,
+                "calculated_realized_gross": owner_calculated[owner] if owner_complete[owner] else None,
+                "calculated_realized_gross_known": owner_calculated[owner], "pnl_complete": owner_complete[owner],
                 "ledger_realized_pnl": ledger_by_owner[owner] if ledger_counts[owner]["recorded"] else None,
                 "ledger_field_coverage": ledger_counts[owner],
-                "residual": owner_calculated[owner] - ledger_by_owner[owner] if ledger_counts[owner]["recorded"] else None}
+                "residual": owner_calculated[owner] - ledger_by_owner[owner] if ledger_counts[owner]["recorded"] and owner_complete[owner] else None}
                 for owner in sorted(set(owner_calculated) | set(ledger_by_owner))],
             "comparison_basis": "recorded realized_pnl fields only; absent fields are missing, never confirmed zero",
-            "status": "matched" if abs(calculated-ledger_sum) < 0.01 and not missing_buys and not excluded and not missing_ledger_values else "unresolved"},
-        "capital_share_denominator": total_buy_capital,
-        "period": {"first_fill": (fills[0].get("filled_at") or fills[0].get("ts")) if fills else None,
-                   "last_fill": (fills[-1].get("filled_at") or fills[-1].get("ts")) if fills else None},
+            "status": "matched" if calculation_complete and abs(calculated-ledger_sum) < 0.01 and not missing_ledger_values and all(e["reconciled"] for e in episodes) else "unresolved"},
+        "capital_share_denominator": total_buy_capital if calculation_complete else None,
+        "period": {"first_fill": None, "last_fill": None,
+                   "first_fill_session": min((r["fill_session"] for r in [*fills, *excluded] if r["fill_session"]), default=None),
+                   "last_fill_session": max((r["fill_session"] for r in [*fills, *excluded] if r["fill_session"]), default=None)},
         "limitations": ["cumulative order snapshots cannot recover unavailable intraday partial-fill timing",
+                       "KRX day-order session bounds use broker_fill_session, order_date or original submit session; filled_at is observation only",
+                       "overlapping BUY/SELL observation intervals have unknown execution order and no eligible PnL",
                        "mixed types use remaining-quantity proportional allocation, not causal attribution",
                        "unknown historical facts are not reconstructed from current candidates",
                        "gross win rate/PF only for reconciled closed episodes with known type; no annualized/account return"]}

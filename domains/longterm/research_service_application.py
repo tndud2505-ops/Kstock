@@ -18,6 +18,7 @@ from .research_models import ResearchEvidence
 from .research_policy_domain import is_score_eligible, normalize_source_tier, normalize_theme_type, strict_bool, theme_risk
 from .research_store_infra import LongTermResearchStore, LongTermReviewJournal
 from .execution_policy_domain import current_holding_qty, is_longterm_owned
+from .entry_risk_policy import ADJUSTED_DAILY_BASIS, positive, session_date
 from .industry_groups import comparison_industry
 from .rebalance_logic_domain import holding_sessions_for_position
 from .scoring_policy import (
@@ -45,6 +46,7 @@ from .state_cycle_domain import (
     stock_state_label,
     trade_decision_label,
     trade_decision_weight_multiplier,
+    scenario_trade_weight_multiplier,
 )
 
 
@@ -3780,16 +3782,9 @@ class LongTermResearchService:
             sector_weights: dict[str, float] = {}
             for candidate in selected:
                 sector = str(candidate.get("sector") or "UNSET")
-                trade_weight_multiplier = trade_decision_weight_multiplier(
-                    candidate.get("trade_decision")
+                trade_weight_multiplier = scenario_trade_weight_multiplier(
+                    candidate.get("trade_decision"), candidate.get("scenario_risk_tier")
                 )
-                if candidate.get("scenario_risk_tier") == "soft_review":
-                    trade_weight_multiplier = min(
-                        trade_weight_multiplier,
-                        trade_decision_weight_multiplier(
-                            TRADE_DECISION_SMALL_NEW_BUY
-                        ),
-                    )
                 requested_weight = base_weight_pct * trade_weight_multiplier
                 remaining_sector_weight = max(
                     0.0,
@@ -3893,6 +3888,10 @@ class LongTermResearchService:
                     },
                     "eligible_count": len(eligible),
                     "eligible_codes": [str(item.get("code") or "") for item in eligible],
+                    "eligible_risk_tiers": {
+                        str(item.get("code") or ""): item.get("scenario_risk_tier")
+                        for item in eligible
+                    },
                     "soft_review_eligible_count": sum(
                         1
                         for candidate in eligible
@@ -4251,6 +4250,7 @@ class LongTermResearchService:
             "available": True,
             "close": _round(current, 4),
             "price_as_of_date": price_as_of_date,
+            **self._entry_price_provenance(df, date_col, close_col, price_as_of_date),
             "history_bar_count": len(closes),
             "horizon_availability": {
                 "5d": len(closes) > 5,
@@ -4274,6 +4274,32 @@ class LongTermResearchService:
             "avg_volume_20": _round(avg_volume_20, 0),
             "avg_trading_value_20": _round(avg_value_20, 0),
         }
+
+    @staticmethod
+    def _entry_price_provenance(frame: Any, date_col: str | None,
+                                close_col: str, anchor_date: str | None) -> dict[str, Any]:
+        """Copy provenance from the original daily fetch, never infer adjustment."""
+        missing = {"price_basis": None, "source_close": None,
+                   "price_basis_reason": "price_adjustment_basis_unverified"}
+        attrs = dict(getattr(frame, "attrs", {}) or {})
+        if date_col is None or attrs.get("price_basis") != ADJUSTED_DAILY_BASIS:
+            return missing
+        dates = [session_date(value) for value in frame[date_col].tolist()]
+        first = session_date(attrs.get("basis_verified_from"))
+        last = session_date(attrs.get("basis_verified_through"))
+        if (not dates or any(not value for value in dates)
+                or len(dates) != len(set(dates)) or dates != sorted(dates)
+                or dates[-1] != anchor_date or not first or not last
+                or not first <= dates[-1] <= last):
+            return {**missing, "price_basis_reason": "adjustment_anchor_unverified"}
+        anchor = positive(frame[close_col].tolist()[-1])
+        if anchor is None:
+            return {**missing, "price_basis_reason": "source_close_invalid"}
+        if "price_basis" in frame.columns and frame["price_basis"].tolist()[-1] != ADJUSTED_DAILY_BASIS:
+            return {**missing, "price_basis_reason": "price_adjustment_basis_mismatch"}
+        return {"price_basis": ADJUSTED_DAILY_BASIS, "source_close": anchor,
+                "basis_verified_from": first, "basis_verified_through": last,
+                "price_basis_reason": "original_daily_fetch_verified"}
 
     @staticmethod
     def _first_column(frame: Any, names: list[str]) -> str | None:
@@ -4663,6 +4689,11 @@ class LongTermResearchService:
                     "history_bar_count": metrics.get("history_bar_count"),
                     "horizon_availability": metrics.get("horizon_availability") or {},
                     "close": metrics.get("close"),
+                    "source_close": metrics.get("source_close"),
+                    "price_basis": metrics.get("price_basis"),
+                    "basis_verified_from": metrics.get("basis_verified_from"),
+                    "basis_verified_through": metrics.get("basis_verified_through"),
+                    "price_basis_reason": metrics.get("price_basis_reason"),
                     "above_ma120": metrics.get("above_ma120"),
                     "classification": classification,
                     "rs_score": _round(row.rs_score),

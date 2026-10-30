@@ -228,3 +228,118 @@ def test_completed_wait_does_not_buy_again_and_weaker_current_decision_can_only_
         total_equity_krw=1_000_000,available_cash_krw=1_000_000,rebalance_due=False,waiting_candidates=waiting)
     assert completed["waiting_candidates"]["005930"]["state"]=="completed"
     assert all(row["action"]!="BUY" and not row.get("waitlist_released") for row in completed["actions"])
+
+
+@pytest.mark.parametrize("selected_tier,current_tier,decision,weight", [
+    ("clear", "soft_review", "buy_or_add", 5),
+    ("clear", "soft_review", "small_new_buy", 5),  # Caps are not multiplied twice.
+    ("soft_review", "soft_review", "buy_or_add", 5),
+    ("soft_review", "clear", "buy_or_add", 5),  # Recovery cannot enlarge the original selection.
+    ("clear", "clear", "buy_or_add", 10),
+])
+def test_waitlist_current_scenario_risk_caps_actual_next_session_quantity(
+        contract_helper, selected_tier, current_tier, decision, weight):
+    payload = board(False)
+    scenario = payload["scenario_review"]["scenarios"][0]
+    original_weight = 5 if selected_tier == "soft_review" else 10
+    scenario["allocations"][0].update(paper_weight_pct=original_weight,
+        scenario_risk_tier=selected_tier, trade_weight_multiplier=original_weight / 10)
+    sent = []
+    service = contract_helper._build_service(board=payload, live_execution_enabled=True,
+        submitter=lambda action: sent.append(dict(action)) or {"ok": True, "status": "FILLED", "qty": action["qty"]})
+    allowed = [False]
+    service._runup_provider = lambda code, session: {"policy_version": ENTRY_RISK_POLICY,
+        "source_session_date": session, "buy_allowed": allowed[0], "state": "pass" if allowed[0] else "hold"}
+    service.start()
+    service.run_close_cycle()
+    allowed[0] = True
+    payload.update(source_session_date="2026-07-01", generated_at="2026-07-01T18:05:00+09:00")
+    payload["candidates"][0].update(trade_decision=decision,
+        price_as_of_date="2026-07-01", feature_as_of_date="2026-07-01",
+        scenario_risk_tier="clear")  # A global candidate tier cannot override this scenario.
+    scenario["eligible_risk_tiers"] = {"005930": current_tier}
+    # Today's ordinary selection may exclude this original selected waitlist
+    # stock; the all-eligible map must still supply its current soft risk.
+    scenario["allocations"] = []
+    service._now_provider = lambda: datetime.fromisoformat("2026-07-01T18:05:00+09:00")
+    close = service.run_close_cycle()
+    assert close["rebalance_plan"]["actions"][0]["target_weight_pct"] == weight
+    service._now_provider = lambda: datetime.fromisoformat("2026-07-02T09:01:00+09:00")
+    result = service.run_next_session_orders()
+    assert result["submitted_count"] == 1
+    # Current fixture account 10m * LT 0.28 * weight%, divided by price 100.
+    expected_target = int(10_000_000 * 0.28 * weight / 100 / 100)
+    assert sent[0]["target_qty"] == expected_target
+    remaining_before = result["daily_buy_budget"]["remaining_krw"] + sent[0]["qty"] * 100
+    assert sent[0]["qty"] == min(expected_target, int(remaining_before // 100))
+    if weight == 5:
+        assert sent[0]["qty"] == 1400  # Incorrect 10% release submits 1600 after the ordinary budget cap.
+    assert service.run_next_session_orders()["submitted_count"] == 0
+
+
+def test_filled_buy_without_holdings_blocks_new_daily_intent_until_sync(contract_helper):
+    payload = board(True)
+    positions, sent = [], []
+    service = contract_helper._build_service(board=payload, live_execution_enabled=True,
+        submitter=lambda action: sent.append(dict(action)) or {"ok": True, "status": "FILLED", "qty": action["qty"]})
+    service._positions_provider = lambda: list(positions)
+    service.start()
+    service.run_close_cycle()
+    state = service._load_state()
+    state["action_execution_ledger"] = {"old-daily-buy": {
+        "code": "005930", "action": "BUY", "status": "FILLED", "qty": 10, "current_qty": 0,
+        "result": {"status": "FILLED", "qty": 10, "filled_qty": 10}, "updated_at": "2026-06-30T09:01:00+09:00"}}
+    service._save_state(state)
+    blocked = service.run_next_session_orders()
+    assert blocked["submitted_count"] == 0 and not sent
+    assert any(row["reason"] == "prior_order_reconciliation_required" for row in blocked["skipped"])
+    assert not service._load_state()["action_execution_ledger"]["old-daily-buy"].get("position_reconciled")
+    positions.append({"code": "005930", "strategy_scope": "longterm", "qty": 10,
+                      "avg_price": 100, "current_price": 100})
+    assert service.run_next_session_orders()["submitted_count"] == 1
+    assert sent[0]["qty"] <= sent[0]["target_qty"] - 10
+    assert service._load_state()["action_execution_ledger"]["old-daily-buy"]["position_reconciled"]
+
+
+def test_real_scenario_producer_caps_unselected_waitlist_next_session_buy(contract_helper, tmp_path):
+    from domains.longterm.research_service_application import LongTermResearchService
+    research = LongTermResearchService(daily_cache_dir=tmp_path / "daily", taxonomy_path=None,
+        theme_taxonomy_path=None, news_topic_taxonomy_path=None, issue_policy_path=None)
+    payload = board(False)
+    candidate = payload["candidates"][0]
+    candidate.update(data_quality="daily_cache", review_bucket="core_review", sector="semiconductor", risk_flags=[])
+    payload["scenario_review"] = research._build_scenario_review(payload)
+    assert payload["scenario_review"]["scenarios"][0]["allocations"][0]["paper_weight_pct"] == 10
+    sent = []
+    service = contract_helper._build_service(board=payload, live_execution_enabled=True,
+        submitter=lambda action: sent.append(dict(action)) or {"ok": True, "status": "SUBMITTED", "qty": action["qty"]})
+    allowed = [False]
+    service._runup_provider = lambda code, session: {"policy_version": ENTRY_RISK_POLICY,
+        "source_session_date": session, "buy_allowed": allowed[0], "state": "pass" if allowed[0] else "hold"}
+    service.start()
+    service.run_close_cycle()
+    allowed[0] = True
+    payload.update(source_session_date="2026-07-01", generated_at="2026-07-01T18:05:00+09:00")
+    candidate.update(price_as_of_date="2026-07-01", feature_as_of_date="2026-07-01",
+                     review_bucket="risk_review", risk_flags=["high_volatility_60d"])
+    current_review = research._build_scenario_review(payload)
+    current = current_review["scenarios"][0]
+    assert current["allocations"][0]["paper_weight_pct"] == 5
+    assert current["eligible_risk_tiers"]["005930"] == "soft_review"
+    # Real ranking/sector limits remove the original stock from selection,
+    # while retaining its current eligibility and scenario-specific soft risk.
+    sector_slots = max(1, int(current["max_positions"] * current["max_sector_weight_pct"] / 100))
+    payload["candidates"].extend({**candidate, "code": f"{index + 1:06d}",
+        "longterm_score": 90 + index, "risk_flags": [], "review_bucket": "core_review"}
+        for index in range(sector_slots))
+    payload["scenario_review"] = research._build_scenario_review(payload)
+    current = payload["scenario_review"]["scenarios"][0]
+    assert "005930" not in {row["code"] for row in current["allocations"]}
+    assert current["eligible_risk_tiers"]["005930"] == "soft_review"
+    service._now_provider = lambda: datetime.fromisoformat("2026-07-01T18:05:00+09:00")
+    close = service.run_close_cycle()
+    action = next(row for row in close["rebalance_plan"]["actions"] if row["code"] == "005930")
+    assert action["target_weight_pct"] == 5 and action["waitlist_released"]
+    service._now_provider = lambda: datetime.fromisoformat("2026-07-02T09:01:00+09:00")
+    assert service.run_next_session_orders()["submitted_count"] == 1
+    assert sent[0]["code"] == "005930" and sent[0]["qty"] == sent[0]["target_qty"] == 1400
