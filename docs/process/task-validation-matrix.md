@@ -74,8 +74,14 @@ Actual October30 full source handoff e7cf464896 exited0 and passed target Linux
 Bash syntax. Independent source/profile/v4-plan/three-owner DB/online-backup and
 before/after account-holdings-pending receipts are in
 [October30 history](../daily_history/2026-10-30.md).
-The existing review CLI completed against real private data; the first ordinary
-scheduled20:30 outcome and new live BUY/fill/SELL links remain unobserved.
+The existing review CLI completed against real private data. The first ordinary
+evening outcome job was observed on October30; mature LT outcomes exposed the
+missing-original-basis defect. Follow-up repairs passed798tests/146subtests
+(5environment skips), final holding76tests/14subtests and final performance44tests.
+The merged memory-budget/deploy contracts passed107tests/72subtests (4environment
+skips). These runs overlap and must not be added as independent total coverage.
+New normal BUY/fill linkage and mature post-repair candidate horizons still need
+operational evidence; see the dated repair/release receipt.
 
 
 ### Isolated chart research

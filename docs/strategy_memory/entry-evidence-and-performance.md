@@ -36,6 +36,8 @@ A candidate is identified by strategy owner, symbol, source trading session and
 chart signal where applicable. Repeated observation is one performance sample.
 Changed decisions and attempts are linked events, not new independent candidates.
 Facts have a canonical content hash `entry_evidence_id`; mutation invalidates it.
+Equal observation timestamps preserve the immutable store's append order, not
+hash order, so a later decision cannot replace the candidate's first sample.
 
 | Link | Meaning |
 | --- | --- |
