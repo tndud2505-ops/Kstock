@@ -1,5 +1,16 @@
 # KIWOM AI Context
 
+## October 30 evening — release verification found gaps
+
+The e7cf464896 implementation is already deployed; do not repeat that release.
+Independent review reran742tests/128subtests (5environment skips) and33wiki routes,
+but reproduced BUY fill/holding reconciliation, waitlist soft-risk sizing and
+incomplete-fill statistics gaps. The real evening outcome job completed, yet all
+1,981 mature long-term samples lack price-basis evidence. Completion is withheld;
+see [the bounded audit](docs/strategy_reviews/2026-10-30-entry-evidence-release-verification.md)
+for exact paths, reproductions and operational limits. No trading code or runtime
+was changed by this review. New BUY/fill evidence remains unobserved.
+
 ## October 30 — approved entry evidence and risk implementation
 
 Solo implementation in `codex/longterm-runup-loss-guard`; no delegated agents.

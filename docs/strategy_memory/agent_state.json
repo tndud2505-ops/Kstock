@@ -5,7 +5,9 @@
   "review_run_count": 54,
   "current_contract": {
     "entry_evidence_20261030": {
-      "status": "deployed_postflight_verified_normal_live_fill_pending",
+      "status": "deployed_review_found_buy_reconciliation_sizing_and_analytics_gaps",
+      "followup_review": "docs/strategy_reviews/2026-10-30-entry-evidence-release-verification.md",
+      "followup_review_status": "Oct30 22:20+ read-only production check and isolated repros: e7 deployed; normal loss-exit recovery skip and scheduled outcome observed; mature LT1981 missing basis; filled BUY holding reconciliation, waitlist soft-risk sizing, missing-price episode statistics and sync-time ordering require repair before further release. No live duplicate BUY observed; no code/runtime change by audit.",
       "agreement": "2026-10-29 user authorized implementation, tests, docs, main and existing AWS handoff; solo work",
       "contract": "docs/strategy_memory/entry-evidence-and-performance.md",
       "policy": "docs/strategy_memory/strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy",
