@@ -1996,12 +1996,17 @@ def verify_search_overlay_focus(page: Any, base_url: str, data_root: Path, evide
         original = toggles.evaluate_all("nodes => nodes.map(n => n.checked)")
         storage = page.evaluate("JSON.stringify({...localStorage})")
         before_url = page.url
+        indicator_count = page.locator(".chart-indicator-pane").count()
         first = boxes.first
         first.locator("summary").first.click()
+        first.get_by_role("button", name="이 조건만 보기 도움말", exact=True).click()
+        expect(page.get_by_role("tooltip")).to_contain_text("검색 조건과 직접 고른 지표는 유지")
+        page.keyboard.press("Escape")
         first.get_by_role("button", name="이 조건만 보기", exact=True).click()
         restore = first.get_by_role("button", name="이전 표시로", exact=True)
         expect(restore).to_have_attribute("aria-pressed", "true")
         expect(panel.locator('.search-result-toggle:checked')).to_have_count(1)
+        expect(page.locator(".chart-indicator-pane")).to_have_count(indicator_count)
         if evidence_dir:
             page.screenshot(path=str(evidence_dir / f"search-focus-{width}.png"))
         restore.click()
