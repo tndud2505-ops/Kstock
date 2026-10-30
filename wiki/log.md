@@ -4,6 +4,15 @@ Newest entries first.
 
 ## 2026-10-31
 
+### type: verified-entry-evidence-release
+
+Sealed recovery completed and source23ecc43ab7 actually released with
+`source_handoff=ok` (70470, exit0). Independent postflight confirms all four
+services, current profile parity, regenerated v4 long-term plan,1,973 new
+long-term facts with original price basis and unchanged841-order ledger/5holdings.
+Historical unknown facts remain unknown; no normal new BUY/fill or trial order.
+Exact receipts, warning scope and rollback are in[the final daily record](../docs/daily_history/2026-10-31.md).
+
 ### type: deployment-recovery-contract
 
 The existing harness now permits a session rollover only for identical financial

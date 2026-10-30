@@ -1,15 +1,18 @@
 # KIWOM AI Context
 
-## October 31 — release rolled back; recovery is in progress
+## October 31 — repaired source released and independently verified
 
-The bf8939bfbf full handoff published Pages successfully, then failed its final
-private auth audit with broker error7[1632]. All four services are back on f31a4e9051
-and healthy, with BUY fences retained. Rollback comparison failed across the KST
-date boundary although the actual financial identity fields match. Do not repeat
-the failed prepared invocation or remove markers manually. Read
-[today's recovery record](docs/daily_history/2026-10-31.md) and the private progress
-receipt before any next deployment. The repaired trading source is not currently
-active; profile/long-term-plan/new-evidence verification remains pending.
+After the failed bf8939bfbf attempt, sealed recovery reconciled the date-only
+rollback and preserved its original evidence. The new full handoff70470 exited0
+at02:01 KST with `source_handoff=ok`, source23ecc43ab7. All four services are healthy.
+Primary postflight applied the current sealed profile (weights45/10/30/15),
+verified expected/active/consumer parity, regenerated the v4 long-term plan and
+confirmed1,973 new long-term facts with original price provenance. Orders841,
+holdings5 and pending0 are unchanged; no trial orders were sent. Deployment fences
+are cleared by the successful harness. Normal new BUY/fill linkage remains
+unobserved; historical unknown facts remain unknown. Read
+[today's recovery and release record](docs/daily_history/2026-10-31.md) for exact
+receipts, limits and rollback. Never rerun either consumed prepared invocation.
 
 ## October 30 late evening — six-defect repair under release verification
 
