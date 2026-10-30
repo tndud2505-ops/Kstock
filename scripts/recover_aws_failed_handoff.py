@@ -2,9 +2,10 @@
 
 This is not a replacement for a historical handoff receipt. It establishes a
 fresh recovery baseline and confirms the already restored runtime before a
-normal sealed source handoff may resume. A stopped monitoring-restore failure
-requires real matching pre/post/rollback receipts and does not claim monitoring
-has resumed; only the subsequent fixed handoff can prove that. Run explicitly.
+normal sealed source handoff may resume. Stopped monitoring-restore or date-only
+rollback failures require real matching pre/post/rollback receipts and do not
+claim monitoring has resumed; only the subsequent fixed handoff can prove that.
+Run explicitly.
 """
 
 from __future__ import annotations
@@ -93,15 +94,51 @@ def embedded_python(harness: str, function: str) -> str:
     return body[start:body.index("\nPY\n", start)]
 
 
-def compare_receipts(before: dict, after: dict, *, baseline_state: str = "ERROR") -> None:
+def compare_handoff_identity(before: dict, after: dict, harness: str) -> None:
+    # Recovery is staged independently of the restored checkout. Its caller
+    # supplies the SHA-verified harness; never import an unsealed new helper.
+    namespace = {"__name__": "sealed_handoff_comparison"}
+    source = embedded_python(harness, "compare_private_handoff_receipts")
+    exec(compile(source, "sealed-handoff-comparison", "exec"), namespace)
+    try:
+        namespace["compare_handoff_identity"](before, after)
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+def compare_receipts(before: dict, after: dict, *, baseline_state: str = "ERROR", harness: str) -> None:
     require(before.get("phase") == "recovery-before" and after.get("phase") == "recovery-after",
             "not a current recovery receipt pair")
     require(baseline_state in {"ERROR", "STOPPED"}
             and before.get("engine_state") == baseline_state and after.get("engine_state") == "STOPPED",
             "recovery must observe the real fenced baseline and STOPPED result")
-    for field in IDENTITY_FIELDS:
-        require(field in before and before[field] == after.get(field),
-                f"current recovery identity mismatch: {field}")
+    compare_handoff_identity(before, after, harness)
+
+
+def historical_recovery_receipt(backup: Path, failure: str, harness: str) -> dict | None:
+    require(failure in {"rollback_exact_reconcile", "restore_guarded_monitoring"},
+            "unsupported recovery failure")
+    pre = backup / "private-handoff-pre.json"
+    if failure == "rollback_exact_reconcile" and not pre.exists():
+        return None  # Preserve the original missing-pre lane; never fabricate it.
+    historical = json.loads(owned_regular(pre))
+    require(historical.get("phase") == "pre", "missing original pre receipt")
+    previous = historical
+    for name, phase in (("private-handoff-post.json", "post"), ("private-handoff-rollback.json", "rollback")):
+        saved = json.loads(owned_regular(backup / name))
+        require(saved.get("phase") == phase and saved.get("engine_state") == "STOPPED",
+                "recovery requires a real stopped handoff/rollback receipt")
+        compare_handoff_identity(previous, saved, harness)
+        previous = saved
+    if failure == "rollback_exact_reconcile":
+        require(historical.get("engine_state") == "STOPPED"
+                and historical["session_date"] != previous["session_date"],
+                "existing-pre exact-reconcile recovery requires a stopped date-only rollover")
+        # The shared comparison guarantees every financial field is identical
+        # across all three receipts and rejects cross-session pending orders.
+        require(not previous["working_orders"] and not previous["local_pending"],
+                "date-only rollback recovery requires zero working/local pending orders")
+    return previous
 
 
 def recovery_baseline(before: dict, historical: dict | None) -> str:
@@ -274,7 +311,7 @@ def recover(args: argparse.Namespace) -> dict:
         failure = rollback.get("failed_steps")
         require(rollback.get("rollback_status") == "retry_required"
                 and failure in {"rollback_exact_reconcile", "restore_guarded_monitoring"},
-                "recovery is scoped only to missing-pre or reconciled monitoring-restore failure")
+                "recovery is scoped only to missing-pre, date-only rollback or reconciled monitoring-restore failure")
         require(rollback.get("staged_activation_timer") == "disabled", "failed handoff did not retain a disabled activation timer")
         require(tags.get("status") == "mutation_in_progress", "not the expected early build mutation marker")
         backup = Path(rollback["rollback_backup"])
@@ -282,18 +319,7 @@ def recover(args: argparse.Namespace) -> dict:
         require(backup.parent == expected_backup_root and backup.resolve(strict=True) == backup,
                 "rollback backup is outside the canonical recovery root")
         require(owned_regular(backup / "trading-api.commit").decode().strip() == rollback["rollback_commit"], "rollback source identity differs")
-        historical = None
-        if failure == "rollback_exact_reconcile":
-            require(not (backup / "private-handoff-pre.json").exists(), "use ordinary rollback comparison when a historical pre-receipt exists")
-        else:
-            historical = json.loads(owned_regular(backup / "private-handoff-pre.json"))
-            require(historical.get("phase") == "pre", "missing original pre receipt")
-            for name, phase in (("private-handoff-post.json", "post"), ("private-handoff-rollback.json", "rollback")):
-                saved = json.loads(owned_regular(backup / name))
-                require(saved.get("phase") == phase and saved.get("engine_state") == "STOPPED",
-                        "monitoring recovery requires a real stopped handoff/rollback receipt")
-                require(all(field in historical and historical[field] == saved.get(field) for field in IDENTITY_FIELDS),
-                        "historical rollback identity mismatch")
+        historical = historical_recovery_receipt(backup, failure, harness)
         pause_paths = [root / "tmp/linux_autotrade.paused", root / "tmp/linux_autotrade.paused.deploy-owned"]
         pause_bytes = owned_regular(pause_paths[0])
         require(pause_bytes == owned_regular(pause_paths[1]), "full scheduler fence ownership differs")
@@ -331,8 +357,7 @@ def recover(args: argparse.Namespace) -> dict:
             before = capture_receipt(root, containers["trading-api"], evidence, "recovery-before", harness)
             baseline_state = recovery_baseline(before, historical)
             if historical is not None:
-                require(all(historical[field] == before.get(field) for field in IDENTITY_FIELDS),
-                        "current recovery differs from the real historical rollback identity")
+                compare_handoff_identity(historical, before, harness)
             elif baseline_state == "ERROR":
                 run(["docker", "stop", "--time", "30", containers["trading-api"]], root=root)
                 verify_runtime(root, backup, rollback, tags, containers, stopped={"trading-api", "trading-scheduler"})
@@ -344,7 +369,7 @@ def recover(args: argparse.Namespace) -> dict:
                 run(["docker", "start", containers["trading-api"]], root=root)
                 wait_healthy(root, containers["trading-api"])
             after = capture_receipt(root, containers["trading-api"], evidence, "recovery-after", harness)
-            compare_receipts(before, after, baseline_state=baseline_state)
+            compare_receipts(before, after, baseline_state=baseline_state, harness=harness)
             run(["docker", "start", containers["trading-scheduler"]], root=root)
             wait_healthy(root, containers["trading-scheduler"])
             verify_runtime(root, backup, rollback, tags, containers)

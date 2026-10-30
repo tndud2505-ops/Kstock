@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import copy
 import io
 import json
 import re
@@ -154,6 +155,101 @@ prepare_log="$STALE_ACCOUNT_REPORT"
         with patch("urllib.request.urlopen", return_value=io.StringIO(json.dumps({"ok": False, "data": {}}))), \
                 self.assertRaises(SystemExit), redirect_stdout(io.StringIO()):
             exec(compile(source, "transaction-account-capture", "exec"), {})
+
+    def test_full_publication_refreshes_account_once_before_strict_audit_and_fails_closed(self) -> None:
+        git = shutil.which("git")
+        bash = str(Path(git).parents[1] / "bin/bash.exe") if os.name == "nt" and git else shutil.which("bash")
+        if not bash or not Path(bash).is_file():
+            self.skipTest("Bash is required for fenced preaudit refresh fault injection")
+        content = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        block = content[content.index("  # A release that repairs publication"):]
+        block = block.split('\n  if [[ "$activate_staged" -eq 1 ]] \\\n    && ! private_container_ids_unchanged', 1)[0]
+        self.assertEqual(block.count("capture_private_handoff_account_prepare"), 1)
+        self.assertNotIn("reconcile_private_handoff_order_store", block)
+        self.assertNotIn("release_", block)
+        fixture = r'''
+set -euo pipefail
+MODE=full
+SCOPE=all
+activate_staged=0
+runtime_audit_scope=all
+audit_args=(audit --require-live-orders)
+LOG_DIR=.
+LOG_PATH=harness.log
+STAMP=20261031T010000Z
+pause_path=scheduler.pause
+durable_buy_brake_path=buy.pause
+activation_trading_container_id=aaaaaaaaaaaa
+activation_scheduler_container_id=bbbbbbbbbbbb
+identity_checks=0
+docker() {
+  printf 'publication\n' >>trace
+  [[ "$CASE" != publication_failure ]]
+}
+private_container_ids_unchanged() {
+  printf 'identity\n' >>trace
+  identity_checks=$((identity_checks + 1))
+  [[ "$1" == aaaaaaaaaaaa && "$2" == bbbbbbbbbbbb ]] || return 1
+  [[ "$CASE" != identity_before_changed && ! ( "$CASE" == identity_after_changed && "$identity_checks" == 2 ) ]]
+}
+capture_private_handoff_account_prepare() {
+  printf 'prepare\n' >>trace
+  [[ "$1" == aaaaaaaaaaaa && "$2" == './kstock-account-preaudit.20261031T010000Z.json' ]] || return 2
+  [[ "$CASE" != prepare_failure ]] || return 1
+  if [[ "$CASE" == report_not_ready ]]; then
+    printf '%s\n' '{"fresh":false}' >"$2"
+  else
+    printf '%s\n' '{"fresh":true}' >"$2"
+  fi
+  if [[ "$CASE" == lost_buy_fence_after ]]; then rm -- "$durable_buy_brake_path"; fi
+  if [[ "$CASE" == lost_scheduler_fence_after ]]; then rm -- "$pause_path"; fi
+}
+account_prepare_report_ready() {
+  printf 'report-ready\n' >>trace
+  local report
+  IFS= read -r report <"$1"
+  [[ "$report" == '{"fresh":true}' ]]
+}
+'''
+        cases = (
+            ("ok", ["publication", "identity", "prepare", "report-ready", "identity", "audit"], 0),
+            ("publication_failure", ["publication"], 1),
+            ("missing_buy_fence", ["publication"], 1),
+            ("missing_scheduler_fence", ["publication"], 1),
+            ("identity_before_changed", ["publication", "identity"], 1),
+            ("prepare_failure", ["publication", "identity", "prepare"], 1),
+            ("report_not_ready", ["publication", "identity", "prepare", "report-ready"], 1),
+            ("identity_after_changed", ["publication", "identity", "prepare", "report-ready", "identity"], 1),
+            ("lost_buy_fence_after", ["publication", "identity", "prepare", "report-ready"], 1),
+            ("lost_scheduler_fence_after", ["publication", "identity", "prepare", "report-ready"], 1),
+            ("audit_failure", ["publication", "identity", "prepare", "report-ready", "identity", "audit"], 1),
+        )
+        for case, expected_trace, expected_exit in cases:
+            with self.subTest(case=case), TemporaryDirectory() as directory:
+                folder = Path(directory)
+                (folder / "scripts").mkdir()
+                audit = folder / "scripts/run_real_kstock_harness.sh"
+                audit.write_text('#!/bin/sh\nprintf "audit\\n" >>trace\n[ "$CASE" != audit_failure ]\n', encoding="utf-8")
+                audit.chmod(0o700)
+                for name, missing_case in (("scheduler.pause", "missing_scheduler_fence"), ("buy.pause", "missing_buy_fence")):
+                    if case != missing_case:
+                        (folder / name).write_text("owned-fence\n", encoding="utf-8")
+                # A failed fresh capture must not authorize this stale success.
+                report = folder / "kstock-account-preaudit.20261031T010000Z.json"
+                report.write_text('{"fresh":true}\n', encoding="utf-8")
+                result = subprocess.run([bash, "--noprofile", "--norc", "-s"],
+                    input=fixture + block, cwd=folder, text=True, capture_output=True,
+                    env=dict(os.environ, CASE=case), check=False)
+                self.assertEqual(result.returncode, expected_exit, result.stdout + result.stderr)
+                self.assertEqual((folder / "trace").read_text().splitlines(), expected_trace)
+                for name, missing_cases in (("scheduler.pause", {"missing_scheduler_fence", "lost_scheduler_fence_after"}),
+                                            ("buy.pause", {"missing_buy_fence", "lost_buy_fence_after"})):
+                    if case not in missing_cases:
+                        self.assertEqual((folder / name).read_text(), "owned-fence\n")
+                if case not in {"ok", "publication_failure", "audit_failure"}:
+                    self.assertIn("phase=preaudit-account-prepare", result.stderr)
+                if case == "audit_failure":
+                    self.assertIn("phase=paused-live-audit", result.stderr)
 
     def test_memory_pool_parent_and_rollback_use_shared_budget_and_captured_limits(self) -> None:
         budget = memory_pool.host_budget("MemTotal: 8388608 kB\n")
@@ -3408,20 +3504,160 @@ class FailedHandoffRecoveryTests(unittest.TestCase):
         self.assertIn("KIWOOM_REST_TRADING_LIVE_ORDERS=0", harness[fresh - 400:fresh])
 
     def test_current_recovery_preserves_every_private_identity(self) -> None:
-        before = dict.fromkeys(IDENTITY_FIELDS, "identity")
+        harness = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        before = self._financial_receipt("recovery-before")
         before.update(phase="recovery-before", engine_state="ERROR")
         after = dict(before, phase="recovery-after", engine_state="STOPPED")
-        compare_receipts(before, after)
+        compare_receipts(before, after, harness=harness)
         for field in (*IDENTITY_FIELDS, "phase", "engine_state"):
             with self.subTest(field=field):
                 with self.assertRaises(RuntimeError):
-                    compare_receipts(before, dict(after, **{field: "changed"}))
+                    compare_receipts(before, dict(after, **{field: "changed"}), harness=harness)
         with self.assertRaises(RuntimeError):
-            compare_receipts(dict(before, phase="pre"), after)
+            compare_receipts(dict(before, phase="pre"), after, harness=harness)
         stopped_before = dict(before, engine_state="STOPPED")
-        compare_receipts(stopped_before, after, baseline_state="STOPPED")
+        compare_receipts(stopped_before, after, baseline_state="STOPPED", harness=harness)
         with self.assertRaises(RuntimeError):
-            compare_receipts(stopped_before, dict(after, journal_count="different"), baseline_state="STOPPED")
+            compare_receipts(stopped_before, dict(after, journal_count="different"), baseline_state="STOPPED", harness=harness)
+
+    @staticmethod
+    def _financial_receipt(phase, *, day="2026-10-30", clock="23:55:00"):
+        return {"schema": "kstock.private-handoff.v1", "phase": phase, "engine_state": "STOPPED",
+                "observed_at": f"{day}T{clock}+09:00", "session_date": day,
+                "account_fingerprint": "a" * 64, "holdings_count": 1,
+                "holdings": [{"code": "005930", "qty": 5, "sellable_qty": 5}],
+                "working_orders": [], "local_pending": [], "journal_count": 17,
+                "journal_updated_at": "2026-10-30T12:00:00+09:00"}
+
+    def test_sealed_harness_comparison_executes_for_idle_kst_day_boundary(self) -> None:
+        from contextlib import redirect_stdout
+        harness = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        source = embedded_python(harness, "compare_private_handoff_receipts")
+        before = self._financial_receipt("pre")
+        after = self._financial_receipt("rollback", day="2026-10-31", clock="00:01:00")
+        with TemporaryDirectory() as temp:
+            paths = [Path(temp) / name for name in ("pre.json", "rollback.json")]
+            for path, receipt in zip(paths, (before, after)):
+                path.write_text(json.dumps(receipt), encoding="utf-8")
+            with patch.object(sys, "argv", ["comparison", *map(str, paths)]), redirect_stdout(io.StringIO()) as output:
+                exec(compile(source, "sealed-handoff-comparison", "exec"), {"__name__": "__main__"})
+            self.assertIn("private_handoff_receipts=matched", output.getvalue())
+            after["holdings"][0]["qty"] += 1
+            paths[1].write_text(json.dumps(after), encoding="utf-8")
+            with patch.object(sys, "argv", ["comparison", *map(str, paths)]), self.assertRaises(SystemExit):
+                exec(compile(source, "sealed-handoff-comparison", "exec"), {"__name__": "__main__"})
+
+    def test_shared_comparison_rejects_financial_differences_and_unbound_or_backward_observations(self) -> None:
+        from scripts.recover_aws_failed_handoff import compare_handoff_identity
+        harness = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        before = self._financial_receipt("pre")
+        after = self._financial_receipt("rollback", day="2026-10-31", clock="00:01:00")
+        compare_handoff_identity(before, after, harness)
+        # An aware UTC timestamp is also bound by its actual KST calendar day.
+        compare_handoff_identity(before, dict(after, observed_at="2026-10-30T15:01:00+00:00"), harness)
+        for field in IDENTITY_FIELDS:
+            bad = copy.deepcopy(after)
+            bad[field] = "changed"
+            with self.subTest(mismatch=field), self.assertRaises(RuntimeError):
+                compare_handoff_identity(before, bad, harness)
+            for value in (None, "missing"):
+                pair = [copy.deepcopy(receipt) for receipt in (before, after)]
+                for receipt in pair:
+                    if value is None:
+                        receipt[field] = None
+                    else:
+                        receipt.pop(field)
+                with self.subTest(missing=field, value=value), self.assertRaises(RuntimeError):
+                    compare_handoff_identity(*pair, harness)
+        for field in ("qty", "sellable_qty"):
+            bad = copy.deepcopy(after)
+            bad["holdings"][0][field] += 1
+            with self.subTest(holding=field), self.assertRaises(RuntimeError):
+                compare_handoff_identity(before, bad, harness)
+            pair = [copy.deepcopy(receipt) for receipt in (before, after)]
+            for receipt in pair:
+                receipt["holdings"][0].pop(field)
+            with self.subTest(missing_holding=field), self.assertRaises(RuntimeError):
+                compare_handoff_identity(*pair, harness)
+        for field, value in (("account_fingerprint", ""), ("holdings", [{}]),
+                             ("holdings_count", True), ("journal_updated_at", "")):
+            pair = [dict(receipt, **{field: value}) for receipt in (before, after)]
+            with self.subTest(malformed_identity=field), self.assertRaises(RuntimeError):
+                compare_handoff_identity(*pair, harness)
+        for overrides in (
+            {"session_date": "20261031"}, {"session_date": "2026-02-30"},
+            {"observed_at": "2026-10-30T23:59:00+09:00"}, {"observed_at": "2026-10-31T00:01:00"},
+            {"observed_at": "invalid"}, {"observed_at": None},
+        ):
+            with self.subTest(observation=overrides), self.assertRaises(RuntimeError):
+                compare_handoff_identity(before, dict(after, **overrides), harness)
+        with self.assertRaises(RuntimeError):
+            compare_handoff_identity(after, before, harness)
+        with self.assertRaises(RuntimeError):
+            compare_handoff_identity(before, dict(before, observed_at="2026-10-30T23:54:00+09:00"), harness)
+        for field in ("working_orders", "local_pending"):
+            pair = [copy.deepcopy(receipt) for receipt in (before, after)]
+            for receipt in pair:
+                receipt[field] = [{"code": "005930", "qty": 1}]
+            with self.subTest(pending=field), self.assertRaises(RuntimeError):
+                compare_handoff_identity(*pair, harness)
+            # The original same-session exact comparison is still permitted;
+            # capture remains responsible for full current-session matching.
+            same_day = copy.deepcopy(pair[0])
+            same_day["observed_at"] = "2026-10-30T23:56:00+09:00"
+            compare_handoff_identity(pair[0], same_day, harness)
+
+    def test_date_only_rollback_recovery_requires_real_pre_post_rollback_and_stopped_current_baseline(self) -> None:
+        from scripts.recover_aws_failed_handoff import historical_recovery_receipt, recovery_baseline, compare_handoff_identity
+        harness = (ROOT / "scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+        pre = self._financial_receipt("pre")
+        post = self._financial_receipt("post", clock="23:56:00")
+        rollback = self._financial_receipt("rollback", day="2026-10-31", clock="01:25:00")
+        with TemporaryDirectory() as temp, patch("scripts.recover_aws_failed_handoff.owned_regular", side_effect=lambda path: path.read_bytes()):
+            backup = Path(temp)
+            def save(receipts):
+                for phase, receipt in zip(("pre", "post", "rollback"), receipts):
+                    (backup / f"private-handoff-{phase}.json").write_text(json.dumps(receipt), encoding="utf-8")
+            save((pre, post, rollback))
+            historical = historical_recovery_receipt(backup, "rollback_exact_reconcile", harness)
+            self.assertEqual(historical, rollback)
+            current = self._financial_receipt("recovery-before", day="2026-10-31", clock="02:00:00")
+            self.assertEqual(recovery_baseline(current, historical), "STOPPED")
+            compare_handoff_identity(historical, current, harness)
+            compare_receipts(current, dict(current, phase="recovery-after", observed_at="2026-10-31T02:01:00+09:00"),
+                             baseline_state="STOPPED", harness=harness)
+            with self.assertRaises(RuntimeError):
+                recovery_baseline(dict(current, engine_state="ERROR"), historical)
+            bad_cases = []
+            for index, field, value in ((1, "journal_count", 18), (2, "journal_updated_at", "changed"),
+                                        (0, "engine_state", "RUNNING"), (1, "phase", "pre"),
+                                        (2, "session_date", "2026-10-29")):
+                receipts = copy.deepcopy([pre, post, rollback])
+                receipts[index][field] = value
+                bad_cases.append(receipts)
+            for field in ("working_orders", "local_pending"):
+                receipts = copy.deepcopy([pre, post, rollback])
+                for receipt in receipts:
+                    receipt[field] = [{"code": "005930", "qty": 1}]
+                bad_cases.append(receipts)
+            bad_cases.append([pre, post, self._financial_receipt("rollback", clock="23:57:00")])
+            for index, receipts in enumerate(bad_cases):
+                save(receipts)
+                with self.subTest(case=index), self.assertRaises(RuntimeError):
+                    historical_recovery_receipt(backup, "rollback_exact_reconcile", harness)
+            save((pre, post, rollback))
+            for phase in ("post", "rollback"):
+                path = backup / f"private-handoff-{phase}.json"
+                original = path.read_bytes()
+                path.unlink()
+                with self.subTest(missing=phase), self.assertRaises(FileNotFoundError):
+                    historical_recovery_receipt(backup, "rollback_exact_reconcile", harness)
+                path.write_bytes(original)
+            # Existing monitoring-restore and original missing-pre lanes survive.
+            save((pre, post, self._financial_receipt("rollback", clock="23:57:00")))
+            self.assertIsNotNone(historical_recovery_receipt(backup, "restore_guarded_monitoring", harness))
+            (backup / "private-handoff-pre.json").unlink()
+            self.assertIsNone(historical_recovery_receipt(backup, "rollback_exact_reconcile", harness))
 
     def test_marker_identity_rejects_duplicate_fields(self) -> None:
         self.assertEqual(key_values(b"status=retry_required\n"), {"status": "retry_required"})

@@ -2185,23 +2185,63 @@ compare_private_handoff_receipts() {
   python3 - "$before_path" "$after_path" <<'PY'
 import json
 import sys
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-before = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-after = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
-for field in (
-    "account_fingerprint",
-    "session_date",
-    "holdings_count",
-    "holdings",
-    "working_orders",
-    "local_pending",
-    "journal_count",
-    "journal_updated_at",
-):
-    if before.get(field) != after.get(field):
-        raise SystemExit(f"private handoff receipt mismatch: {field}")
-print("private_handoff_receipts=matched")
+
+def compare_handoff_identity(before, after):
+    """Session rollover is observation metadata only for exact, idle finances."""
+    fields = ("account_fingerprint", "holdings_count", "holdings", "working_orders",
+              "local_pending", "journal_count", "journal_updated_at")
+    for field in fields:
+        if (field not in before or field not in after or before[field] is None
+                or type(before[field]) is not type(after[field]) or before[field] != after[field]):
+            raise ValueError(f"private handoff receipt mismatch: {field}")
+    for receipt in (before, after):
+        if (receipt.get("schema") != "kstock.private-handoff.v1"
+                or not isinstance(receipt["account_fingerprint"], str)
+                or len(receipt["account_fingerprint"]) != 64
+                or any(char not in "0123456789abcdef" for char in receipt["account_fingerprint"])
+                or any(type(receipt[field]) is not int or receipt[field] < 0
+                       for field in ("holdings_count", "journal_count"))
+                or any(not isinstance(receipt[field], list) for field in ("holdings", "working_orders", "local_pending"))
+                or receipt["holdings_count"] != len(receipt["holdings"])
+                or not isinstance(receipt["journal_updated_at"], str)
+                or (receipt["journal_count"] > 0 and not receipt["journal_updated_at"])):
+            raise ValueError("private handoff receipt has missing or malformed financial identity")
+        for holding in receipt["holdings"]:
+            if (not isinstance(holding, dict) or not isinstance(holding.get("code"), str)
+                    or len(holding["code"]) != 6 or not holding["code"].isdigit()
+                    or any(type(holding.get(field)) is not int for field in ("qty", "sellable_qty"))
+                    or not 0 <= holding["sellable_qty"] <= holding["qty"] or holding["qty"] <= 0):
+                raise ValueError("private handoff receipt has malformed holding identity")
+    dates, observed = [], []
+    for receipt in (before, after):
+        try:
+            session = date.fromisoformat(receipt["session_date"])
+            stamp = datetime.fromisoformat(receipt["observed_at"].replace("Z", "+00:00"))
+            if (receipt["session_date"] != session.isoformat() or stamp.tzinfo is None
+                    or stamp.astimezone(timezone(timedelta(hours=9))).date() != session):
+                raise ValueError("session is not bound to its aware KST observation")
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ValueError("private handoff receipt has malformed session_date/observed_at") from exc
+        dates.append(session)
+        observed.append(stamp)
+    if dates[1] < dates[0] or observed[1] < observed[0]:
+        raise ValueError("private handoff receipt session/observation moved backward")
+    if dates[0] != dates[1] and any(receipt[field] for receipt in (before, after)
+                                  for field in ("working_orders", "local_pending")):
+        raise ValueError("private handoff receipt cross-session pending orders")
+
+
+if __name__ == "__main__":
+    before = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    after = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+    try:
+        compare_handoff_identity(before, after)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print("private_handoff_receipts=matched")
 PY
 }
 
@@ -4093,6 +4133,23 @@ PY
     if ! docker compose exec -T morning-pipeline \
         python scripts/recover_linux_publication.py --project-root /app >>"$LOG_PATH" 2>&1; then
       echo "deploy=failed phase=public-publication-recovery log=$LOG_PATH" >&2
+      exit 1
+    fi
+    # Obtain one current broker/auth observation after publication through the
+    # owning API. Do not run the host OrderStore writer against guarded trading.
+    # Any continuing broker error remains subject to the unchanged strict audit.
+    preaudit_prepare_log="$LOG_DIR/kstock-account-preaudit.${STAMP}.json"
+    if [[ ! -f "$pause_path" || -L "$pause_path" \
+        || ! -f "$durable_buy_brake_path" || -L "$durable_buy_brake_path" ]] \
+      || ! private_container_ids_unchanged \
+        "$activation_trading_container_id" "$activation_scheduler_container_id" \
+      || ! capture_private_handoff_account_prepare "$activation_trading_container_id" "$preaudit_prepare_log" \
+      || ! account_prepare_report_ready "$preaudit_prepare_log" \
+      || [[ ! -f "$pause_path" || -L "$pause_path" \
+        || ! -f "$durable_buy_brake_path" || -L "$durable_buy_brake_path" ]] \
+      || ! private_container_ids_unchanged \
+        "$activation_trading_container_id" "$activation_scheduler_container_id"; then
+      echo "deploy=failed phase=preaudit-account-prepare safety=brakes-retained log=$preaudit_prepare_log" >&2
       exit 1
     fi
   fi
