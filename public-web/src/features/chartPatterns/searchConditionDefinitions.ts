@@ -301,6 +301,7 @@ export const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
 ];
 
 export const MA_PERIODS = [5, 20, 60, 120] as const;
+export const EXTREME_PERIODS = [5, 20, 60, 250] as const;
 export const RECENT_PERIODS = [3, 5, 10, 20] as const;
 export const HISTORICAL_PRICE_HELP = "최근 기간은 최신 일봉을 포함합니다. 과거 검색의 현재가는 검사하는 해당 거래일의 종가입니다. 여러 조건은 서로 다른 날짜에 충족해도 포함됩니다.";
 export type MetricFamily = "price" | "gap" | "extreme" | "boxDistance" | "spread" | "maChange" | "regression" | "volume" | "atr" | "boxWidth" | "range" | "rsi" | "macd" | "macd_histogram" | "bbw";
@@ -359,9 +360,12 @@ for (const n of MA_PERIODS) {
   for (const lag of [1, 5, 20, 60]) addField(metricField({ ...metricParameters("ma20_slope"), period: n, lag }), "ma20_slope", `${n}일선 ${lag}거래일 전 대비 변화율`, `(해당일 ${n}일선÷${lag}거래일 전 ${n}일선−1)×100입니다. 이평선 계산 기간과 비교 기간은 서로 다릅니다.`);
   for (const b of MA_PERIODS) if (n !== b) addField(`ma${n}_ma${b}_gap_pct`, "ma20_ma60_gap_pct", `${n}일선과 ${b}일선 간격`, `(${n}일선−${b}일선)÷${b}일선×100입니다. +는 첫 번째 선이 위, −는 아래입니다.`);
 }
+for (const n of EXTREME_PERIODS) {
+  const periodHelp = n === 250 ? " 250거래일은 약 1년이며 정확한 52주가 아닙니다. 유효한 종가가 250개 모두 있어야 계산하며 부족하거나 누락되면 미관측입니다." : "";
+  addField(`pullback${n}`, "pullback20", `현재가의 ${n}거래일 최고 종가 대비 하락률`, `(최근 ${n}거래일 최고 종가−해당일 종가)÷최고 종가×100입니다. 검사하는 거래일을 포함하며 장중 고가는 제외합니다. 0%는 기간 최고 종가와 같다는 뜻이며 새 고점 돌파를 구분하지 않습니다.${periodHelp}`);
+  addField(`rebound${n}`, "rebound20", `현재가의 ${n}거래일 최저 종가 대비 상승률`, `(해당일 종가−최근 ${n}거래일 최저 종가)÷최저 종가×100입니다. 검사하는 거래일을 포함하며 장중 저가는 제외합니다. 0%는 기간 최저 종가와 같다는 뜻이며 새 저점 이탈을 구분하지 않습니다.${periodHelp}`);
+}
 for (const n of [5, 20, 60]) {
-  addField(`pullback${n}`, "pullback20", `현재가의 ${n}거래일 최고 종가 대비 하락률`, `(최근 ${n}거래일 최고 종가−해당일 종가)÷최고 종가×100입니다. 검사하는 거래일을 포함합니다.`);
-  addField(`rebound${n}`, "rebound20", `현재가의 ${n}거래일 최저 종가 대비 상승률`, `(해당일 종가−최근 ${n}거래일 최저 종가)÷최저 종가×100입니다. 검사하는 거래일을 포함합니다.`);
   addField(`slope${n}`, "slope20", `${n}일 종가 회귀선 기울기`, `${n}거래일 종가에 가장 잘 맞는 직선의 하루 변화액÷기간 평균 종가×100입니다. 단위는 %/일이며 화면 각도나 기간 수익률이 아닙니다.`);
   addField(metricField({ ...metricParameters("range5"), period: n }), "recent_large_drop_pct_20d", `${n}거래일 최고·최저 종가 차이`, `최근 ${n}거래일 (최고 종가−최저 종가)÷최고 종가×100입니다. 발생 순서와 무관하며 최대 낙폭(MDD)이 아닙니다.`);
 }

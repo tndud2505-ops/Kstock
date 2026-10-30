@@ -43,6 +43,7 @@ FOCUSED_TEST_BUNDLES = {
         "tests/test_linux_autotrade_scheduler.py",
         "tests/test_linux_morning_pipeline.py",
         "tests/test_chart_analysis_precompute.py",
+        "tests/test_public_search_history.py",
         "tests/test_rs_lead_lag.py",
     ),
     "leadlag": (
@@ -147,6 +148,7 @@ _PRIMARY_SUITE_STEMS = {
     },
     "contract": {
         "test_chart_analysis_precompute",
+        "test_public_search_history",
         "test_anomaly_point_in_time_archive",
         "test_anomaly_snapshot_builder",
         "test_api_server_proxy_contract",

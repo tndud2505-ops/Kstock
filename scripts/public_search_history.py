@@ -64,7 +64,7 @@ def build_search_history(chart: dict, source: dict, *, daily_cache: Path | None 
                 candidate = candidate[candidate["date"] <= df["date"].iloc[-1]]
                 healthy = assess_daily_frame(candidate, target_as_of=str(df["date"].iloc[-1]), min_rows=20).state == "reused"
                 if healthy:
-                    # Preserve enough warmup for MA120 compared with 60 sessions ago.
+                    # Preserve warmup for MA120 comparisons and 250-session extrema.
                     df = candidate.reset_index(drop=True)
                     for key in ("close", "high", "low", "volume"):
                         df[key] = pd.to_numeric(df[key], errors="coerce")
@@ -103,14 +103,15 @@ def build_search_history(chart: dict, source: dict, *, daily_cache: Path | None 
             for b in (5, 20, 60, 120):
                 if n != b:
                     r[f"ma{n}_ma{b}_gap_pct"] = ratio(r[f"ma{n}"], r[f"ma{b}"])
-        for n in (5, 20, 60):
+        for n in (5, 20, 60, 250):
             sample = close.iloc[max(0, i-n+1):i+1]
-            valid = len(sample) == n and sample.notna().all()
+            valid = len(sample) == n and sample.notna().all() and sample.map(math.isfinite).all()
             high, low = (sample.max(), sample.min()) if valid else (None, None)
             r[f"pullback{n}"] = -ratio(cur, high) if high is not None and pd.notna(cur) else None
             r[f"rebound{n}"] = ratio(cur, low)
-            r[f"slope{n}"] = _linreg_slope_pct(sample.tolist(), n) if valid else None
-            r[f"recent_large_drop_pct_{n}d" if n in (20, 60) else f"range{n}"] = round((high-low)/high*100, 2) if valid else None
+            if n in (5, 20, 60):
+                r[f"slope{n}"] = _linreg_slope_pct(sample.tolist(), n) if valid else None
+                r[f"recent_large_drop_pct_{n}d" if n in (20, 60) else f"range{n}"] = round((high-low)/high*100, 2) if valid else None
         for n in (20, 40, 60):
             upper, lower = compute_box_levels(df.iloc[:i+1], n)
             r[f"box{n}_upper"], r[f"box{n}_lower"] = upper, lower
@@ -126,6 +127,8 @@ def build_search_history(chart: dict, source: dict, *, daily_cache: Path | None 
         if i == len(df)-1 and aligned:
             # Preserve existing latest scanner values/rounding, including canonical ATR.
             for key, value in source.items():
+                if key in ("pullback250", "rebound250"):
+                    continue  # These search-only values require their complete dated prefix.
                 if key == "atr" and full is not None:
                     continue  # Dated canonical ATR must never be replaced by a different scanner observation.
                 if key in r and isinstance(value, (float, int)) and math.isfinite(value):

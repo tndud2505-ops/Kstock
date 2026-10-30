@@ -213,6 +213,30 @@ test("closing ranges use highest close denominator regardless of extrema order",
   }
 });
 
+test("250-session result evidence uses the saved matching date and ignores later extrema", () => {
+  const bars = Array.from({ length: 271 }, (_, i) => ({
+    date: new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10), close: 150, high: 10000, low: 1,
+  }));
+  for (const [i, close] of [[0, 1000], [1, 1], [30, 200], [40, 120], [269, 165], [270, 9999]]) bars[i].close = close;
+  const savedDate = bars[269].date.replaceAll("-", "");
+  const history = { dates: [savedDate, bars[270].date.replaceAll("-", "")], columns: {
+    current_price: [165, 9999], pullback250: [17.5, 0], rebound250: [37.5, 8232.5],
+  } };
+  const query = new URLSearchParams();
+  query.append("rule", "pullback250:>=:10:metric:::3::2");
+  query.append("rule", "rebound250:between:30:metric::40:3::2");
+  const result = build({ candles: bars }, { ...facts, source: { current_price: 9999 } },
+    { ...analysis, asOf: bars[270].date }, options, query, { history });
+  assert.equal(result.items.length, 2);
+  for (const [i, extreme] of [200, 120].entries()) {
+    const item = result.items[i];
+    assert.equal(item.selectedDate, savedDate);
+    assert.equal(item.overlay.measurements[0].from.price, extreme);
+    assert.equal(item.overlay.measurements[0].to.price, 165);
+    assert.ok(item.overlay.paths[0].points.every(point => point.date.replaceAll("-", "") <= savedDate));
+  }
+});
+
 test("ATR graphic compares the saved Wilder magnitude with the actual gap-aware daily TR", () => {
   const bars=[...candles.slice(0,-1),{...candles.at(-1),high:124,low:120,close:122}];
   const source={...facts.source,current_price:122,atr:2,atr_definition:"wilder_true_range_14_v1"};

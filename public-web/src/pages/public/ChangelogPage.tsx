@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+const longExtremeImage = new URL("../../assets/changelog/2026-10-30-long-extreme.png", import.meta.url).href;
 const noTradeIndicatorImage = new URL("../../assets/changelog/2026-10-29-no-trade-indicators.png", import.meta.url).href;
 const patternLegendImage = new URL("../../assets/changelog/2026-10-29-pattern-legend.png", import.meta.url).href;
 const adxImage = new URL("../../assets/changelog/2026-10-26-adx.png", import.meta.url).href;
@@ -10,6 +11,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-10-30",
+    changes: [
+      { title: "250거래일 고점·저점 기준으로 종목 찾기", image: longExtremeImage, alt: "고점·저점 대비 현재 위치에서 250거래일을 선택하고 최고 종가 대비 하락률 5% 이하로 설정한 검색 필터", description: "검색 필터의 고점·저점 대비 현재 위치에서 250거래일(약 1년)을 고르세요. 최고 종가에서 얼마나 내렸는지, 최저 종가에서 얼마나 올랐는지로 종목을 찾고 결과값을 눌러 해당 날짜의 차트를 볼 수 있습니다." },
+    ],
+  },
   {
     date: "2026-10-29",
     changes: [

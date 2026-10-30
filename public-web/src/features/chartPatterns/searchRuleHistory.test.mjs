@@ -42,6 +42,18 @@ test("missing values do not become zero or invented history", () => {
   assert.equal(evaluation.included, false); assert.equal(evaluation.insufficient, true);
   assert.equal(evaluate(undefined, rule).insufficient, true);
 });
+
+test("250-session extrema distinguish a zero distance from missing exported history", () => {
+  for (const field of ["pullback250", "rebound250"]) {
+    const rule = { field, operator: "<=", value: 0, version: 2 };
+    for (const history of [h([1]), h([1], { [field]: [null] })]) {
+      const result = evaluate(history, rule);
+      assert.equal(result.included, false); assert.equal(result.insufficient, true);
+    }
+    const result = evaluate(h([1], { [field]: [0] }), rule);
+    assert.equal(result.included, true); assert.equal(result.matches[0].value, 0);
+  }
+});
 test("URL tokens retain between, timing, current state and source origin", () => {
   const token = numericRuleToken({ ...rule, operator: "between", value: -2, upper: 2, requireCurrent: true, origin: "metric" });
   assert.deepEqual(tokenTiming(token.split(":"), true), { upper: 2, recentDays: 5, requireCurrent: true, version: 2 });

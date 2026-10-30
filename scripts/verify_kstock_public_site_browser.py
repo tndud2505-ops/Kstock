@@ -1825,6 +1825,147 @@ def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_
     return results
 
 
+def verify_long_term_extreme_search(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Real 250-close filters and dated detail evidence, independently checked against prices."""
+    import hashlib
+    from playwright.sync_api import expect
+    from scripts.public_search_artifact import read_search_histories
+
+    index = _load_object(data_root / "chart-analysis.json")
+    histories = read_search_histories(data_root, index) or {}
+    fields = ("pullback250", "rebound250")
+    if not any(any(field in history.get("columns", {}) for field in fields) for history in histories.values()):
+        return [{"status": "not_in_this_release"}]
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for width, field in ((1440, "pullback250"), (390, "rebound250")):
+        candidates = [(code, history) for code, history in histories.items()
+                      if history.get("dates") and history.get("columns", {}).get(field)
+                      and _finite(history["columns"][field][-1]) is not None
+                      and 0 <= history["columns"][field][-1] <= 5]
+        if not candidates:
+            results.append({"width": width, "field": field, "status": "no_observed_match", "reason": "No fabricated <=5% match"})
+            continue
+        # Prefer a real stock with another qualifying date for the historical selector.
+        code, history = min(candidates, key=lambda pair: (
+            not any(_finite(value) is not None and 0 <= value <= 5 for value in pair[1]["columns"][field][-20:-1]), pair[0]))
+        raw_chart = (data_root / "stocks" / f"{code}-chart.json").read_bytes()
+        assert hashlib.sha256(raw_chart).hexdigest() == index["rows"][code]["chart_sha256"], "Chart source identity mismatch"
+        chart = json.loads(raw_chart.decode("utf-8-sig"))
+        bars = [*chart.get("indicator_history", []), *chart.get("candles", [])]
+        dated = [(str(bar.get("date", "")).replace("-", "")[:8], _finite(bar.get("close"))) for bar in bars]
+        assert all(re.fullmatch(r"\d{8}", day) and (not i or dated[i - 1][0] < day) for i, (day, _) in enumerate(dated))
+        independent = {}
+        for offset, day in enumerate(history["dates"]):
+            sample = [close for observed_day, close in dated if observed_day <= day][-250:]
+            valid = len(sample) == 250 and all(value is not None and value > 0 for value in sample)
+            for metric in fields:
+                expected = ((max(sample) - sample[-1]) / max(sample) if metric == "pullback250"
+                            else (sample[-1] - min(sample)) / min(sample)) * 100 if valid else None
+                observed = history["columns"].get(metric, [None] * len(history["dates"]))[offset]
+                assert (observed is None if expected is None else _finite(observed) is not None and abs(observed - expected) <= .011), (
+                    code, metric, day, observed, expected)
+                independent[(metric, day)] = expected
+        latest_day = history["dates"][-1]
+        expected_value = history["columns"][field][-1]
+        page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/?" + urlencode({"q": code}), wait_until="domcontentloaded")
+        expect(page.locator(".scanner-metric-value, .scanner-metric-summary")).to_have_count(0)
+        page.get_by_role("button", name="검색 필터", exact=True).click()
+        dialog = page.get_by_role("dialog", name="검색 필터")
+        dialog.get_by_role("tab", name="조건", exact=True).click()
+        dialog.get_by_role("button", name="고점·저점 대비 현재 위치 설정", exact=True).click()
+        dialog.get_by_role("combobox", name="고점·저점 기준", exact=True).select_option("pullback" if field == "pullback250" else "rebound")
+        dialog.get_by_role("combobox", name="계산 기간", exact=True).select_option("250")
+        dialog.get_by_role("spinbutton", name="기준값", exact=True).fill("5")
+        dialog.get_by_role("combobox", name="수치 비교 조건", exact=True).select_option("<=")
+        help_trigger = dialog.get_by_role("button", name="조건 설명", exact=True)
+        if width > 900:
+            help_trigger.focus()
+            page.keyboard.press("Enter")
+        else:
+            help_trigger.click()
+        tooltip = page.locator(".public-info-tooltip")
+        for word in ("250", "52주", "종가", "0%", "장중"):
+            expect(tooltip).to_contain_text(word)
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"extreme-{field}-{width}-filter.png"))
+        page.keyboard.press("Escape")
+        dialog.get_by_role("button", name="검색에 적용", exact=True).click()
+        page.wait_for_function("field => new URLSearchParams(location.search).getAll('rule').some(raw => raw.startsWith(field+':<=:5:'))", arg=field)
+        token = next(raw for raw in parse_qs(urlsplit(page.url).query).get("rule", []) if raw.startswith(field + ":"))
+        assert token.split(":")[8] == "2", "New general condition lost completed-session history semantics"
+        reading = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        expect(reading).to_be_visible()
+        assert abs(_number_from_text(reading.locator("strong").first.inner_text()) - expected_value) <= .011
+        sort_key = "metric:" + token
+        if width > 900:
+            page.get_by_role("button", name=re.compile(r".*250.*정렬$")).click()
+        else:
+            page.get_by_label("종목검색 정렬 기준", exact=True).select_option(sort_key)
+        page.wait_for_function("key => new URLSearchParams(location.search).get('sort') === key", arg=sort_key)
+        search_url = page.url
+        page.reload(wait_until="domcontentloaded")
+        assert parse_qs(urlsplit(page.url).query).get("sort") == [sort_key]
+        if width < 900:
+            mobile_row = page.locator(".mobile-research-row").filter(has_text=code).first
+            expect(mobile_row).to_be_visible()
+            mobile_row.locator(":scope > summary").click()
+        detail_link = page.locator(f'a[href*="/stocks/{code}"]:visible').first
+        expect(detail_link).to_be_visible()
+        assert token in parse_qs(urlsplit(detail_link.get_attribute("href") or "").query).get("rule", [])
+        if evidence_dir:
+            detail_link.scroll_into_view_if_needed()
+            page.screenshot(path=str(evidence_dir / f"extreme-{field}-{width}-search.png"))
+        detail_link.click()
+        expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
+        if width < 900:
+            page.get_by_role("button", name="검색결과", exact=True).click()
+        page.get_by_role("tab", name="검색결과", exact=True).click()
+        result_row = page.locator(f'[data-condition-id="metric:{token}"]')
+        expect(result_row).to_have_attribute("data-selected-date", latest_day)
+        result_row.locator(".search-result-disclosure > summary").click()
+        assert abs(_number_from_text(result_row.locator(".search-result-current").inner_text()) - expected_value) <= .011
+        result_row.locator(".search-result-help > summary").click()
+        expect(result_row.locator(".search-result-help")).to_contain_text("52주")
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"extreme-{field}-{width}-detail.png"))
+        # Legacy dated URLs remain distinct from the latest-only general editor.
+        parts = token.split(":")
+        parts[6] = "20"
+        historical_token = ":".join(parts)
+        past_days = [day for day, value in zip(history["dates"][-20:-1], history["columns"][field][-20:-1])
+                     if _finite(value) is not None and 0 <= value <= 5]
+        historical_day = None
+        if past_days:
+            page.goto(base_url.rstrip("/") + "/stocks/" + code + "?" + urlencode({"rule": historical_token}), wait_until="domcontentloaded")
+            if width < 900:
+                page.get_by_role("button", name="검색결과", exact=True).click()
+            page.get_by_role("tab", name="검색결과", exact=True).click()
+            historical_row = page.locator(f'[data-condition-id="metric:{historical_token}"]')
+            historical_row.locator(".search-result-disclosure > summary").click()
+            historical_day = past_days[0]
+            historical_row.locator(".search-result-date select").select_option(historical_day)
+            expect(historical_row).to_have_attribute("data-selected-date", historical_day)
+            actual = _number_from_text(historical_row.locator(".search-result-current").inner_text())
+            assert abs(actual - independent[(field, historical_day)]) <= .02, "Historical value used another date's extrema"
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"extreme-{field}-{width}-historical.png"))
+        page.goto(search_url, wait_until="domcontentloaded")
+        chip = page.locator(".scanner-chip-row button").filter(has_text="250거래일")
+        expect(chip.first).to_be_visible()
+        chip.first.click()
+        expect(page.locator(".scanner-metric-value, .scanner-metric-summary")).to_have_count(0)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+        results.append({"status": "verified", "width": width, "field": field, "code": code,
+                        "latest_date": latest_day, "value": expected_value, "historical_date": historical_day,
+                        "calculation_bars": 250, "source_bars": len(dated), "history_dates": len(history["dates"]),
+                        "independent_formula": True, "filter_sort_reload_clear": True})
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    return results
+
+
 def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field: str = "rsi14", evidence_dir: Path | None = None) -> dict[str, Any]:
     """Exercise saved search value → detail pane → contextual help at both widths."""
     import base64
@@ -1943,6 +2084,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
         result["search_availability"] = verify_search_availability(page, base_url, data_root, evidence_dir)
         result["range_measurement"] = verify_range_measurement(page, base_url, data_root, evidence_dir)
         result["adx_split"] = verify_adx_split_chart(page, base_url, data_root, evidence_dir)
+        result["long_term_extreme_search"] = verify_long_term_extreme_search(page, base_url, data_root, evidence_dir)
     return result
 
 

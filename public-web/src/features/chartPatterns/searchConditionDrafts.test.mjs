@@ -37,3 +37,15 @@ test("invalid storage fails safely; malformed applied tokens cannot become zero 
   assert.equal(parseNumericToken("constructor:>=:3:metric:::::2"),null);
   assert.equal(parseLineToken("current_price:>:current_price::comparison::::2"),null);
 });
+
+test("250-session close extrema survive applied URLs and saved drafts without widening other metrics",()=>{
+  for(const field of ["pullback250","rebound250"]){
+    const token=`${field}:between:0:metric::5:::2`;
+    const rule=parseNumericToken(token);
+    assert.ok(rule);assert.equal(rule.field,field);assert.equal(rule.value,0);assert.equal(rule.upper,5);
+    const d=defaults();d.metric=rule;
+    assert.equal(decode(encode(d),null).metric.field,field);
+  }
+  assert.equal(parseNumericToken("slope250:>=:0:metric:::::2"),null);
+  assert.equal(parseNumericToken("range250:>=:0:metric:::::2"),null);
+});

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { PublicInfoHint } from "./ConditionInfoHint";
 import {
-  COMPARISON_FIELD_LABELS, MA_PERIODS, METRIC_FAMILIES, metricParameters, metricField,
+  COMPARISON_FIELD_LABELS, MA_PERIODS, EXTREME_PERIODS, METRIC_FAMILIES, metricParameters, metricField,
   NUMERIC_FIELD_CONFIG, OPERATOR_LABELS,
   type NumericField, type ComparisonField, type RuleOperator,
 } from "./searchConditionDefinitions";
@@ -25,7 +25,7 @@ function MetricParameters({ field, onChange }: { field: NumericField; onChange: 
     <label className="field-block"><span>{label}</span><select aria-label={label} value={p[key]} onChange={(e) => {
       const n = Number(e.target.value);
       parameter({ [key]: n, ...(p.family === "spread" && key === "period" && n === p.second ? { second: MA_PERIODS.find((other) => other !== n) } : {}) });
-    }}>{periods.map((n) => <option key={n} value={n}>{n}{line ? "일선" : "거래일"}</option>)}</select></label>;
+    }}>{periods.map((n) => <option key={n} value={n}>{n}{line ? "일선" : "거래일"}{n === 250 ? " (약 1년)" : ""}</option>)}</select></label>;
   return <>
     {p.family === "gap" && <span className="search-inline-word">현재가와</span>}
     {["gap", "spread", "maChange"].includes(p.family) && periodSelect(p.family === "spread" ? "첫 번째 선" : "이평선", MA_PERIODS, "period", true)}
@@ -33,7 +33,7 @@ function MetricParameters({ field, onChange }: { field: NumericField; onChange: 
     {p.family === "spread" && periodSelect("두 번째 선", MA_PERIODS.filter((n) => n !== p.period), "second", true)}
     {p.family === "maChange" && periodSelect("거래일 전 대비", [1, 5, 20, 60], "lag")}
     {p.family === "extreme" && <label className="field-block"><span>비교 기준</span><select aria-label="고점·저점 기준" value={p.extreme} onChange={(e) => parameter({ extreme: e.target.value as "pullback" | "rebound" })}><option value="pullback">최고 종가 대비 하락률</option><option value="rebound">최저 종가 대비 상승률</option></select></label>}
-    {["extreme", "regression", "range"].includes(p.family) && periodSelect("계산 기간", [5, 20, 60], "period")}
+    {["extreme", "regression", "range"].includes(p.family) && periodSelect("계산 기간", p.family === "extreme" ? EXTREME_PERIODS : [5, 20, 60], "period")}
     {["boxDistance", "boxWidth"].includes(p.family) && periodSelect("박스 계산 기간", [20, 40, 60], "period")}
     {p.family === "volume" && <label className="field-block"><span>평균 기간 비교</span><select aria-label="평균 거래량 기간" value={`${p.period}/${p.second}`} onChange={(e) => { const [period, second] = e.target.value.split("/").map(Number); parameter({ period, second }); }}><option value="5/20">5일 / 20일</option><option value="5/60">5일 / 60일</option><option value="20/60">20일 / 60일</option></select></label>}
     {["atr", "rsi"].includes(p.family) && <div className="field-block search-rule-fixed-setting"><span>계산 기간</span><strong>14거래일 고정</strong></div>}
