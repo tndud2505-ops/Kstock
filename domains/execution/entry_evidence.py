@@ -269,7 +269,9 @@ class EntryEvidenceStore:
         with self.connection() as connection:
             return [{**json.loads(row["payload"]), "entry_evidence_id": row["entry_evidence_id"],
                      "observed_at": row["observed_at"]} for row in connection.execute(
-                         "SELECT * FROM entry_evidence ORDER BY observed_at, entry_evidence_id")]
+                         # Equal observation clocks must preserve append order,
+                         # not choose a later decision by its content hash.
+                         "SELECT * FROM entry_evidence ORDER BY observed_at, rowid")]
 
     def lookup(self, entry_evidence_id: str) -> dict[str, Any] | None:
         with self.connection() as connection:

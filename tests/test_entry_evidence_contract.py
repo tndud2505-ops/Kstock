@@ -33,6 +33,20 @@ def test_facts_are_immutable_repeat_observation_deduplicates_and_intent_survives
     assert EntryEvidenceStore(backup).verify_intent(bound,"intent-1")
 
 
+def test_equal_observation_clock_keeps_first_appended_candidate_fact(tmp_path):
+    store = EntryEvidenceStore(tmp_path / "entry.sqlite3")
+    candidate = {"code": "005930", "source_session_date": "2026-06-30", "trade_setup": "pullback"}
+    facts = [build_evidence({**candidate, "total_score": score}, owner="legacy") for score in (60, 80)]
+    first, later = sorted(facts, key=lambda item: item.entry_evidence_id, reverse=True)
+    assert first.candidate_id == later.candidate_id
+    for fact in (first, later):
+        store.record(fact, observed_at="2026-07-01T09:01:00+09:00")
+    store.record(first, observed_at="2026-07-01T09:02:00+09:00")
+    saved = EntryEvidenceStore(store.path).snapshots()
+    assert [row["entry_evidence_id"] for row in saved] == [first.entry_evidence_id, later.entry_evidence_id]
+    assert saved[0]["facts"]["total_score"] == first.facts["facts"]["total_score"]
+
+
 def test_actual_buy_has_durable_evidence_before_rest_client_and_failure_sends_nothing(tmp_path):
     client = _RecordingRestExecutionClient()
     service = _execution(tmp_path, client)
