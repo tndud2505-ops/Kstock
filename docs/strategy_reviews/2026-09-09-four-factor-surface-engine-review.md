@@ -170,3 +170,11 @@ active detail normalization/rendering; scanner trend column/filter/sort parity;
 legacy settings cleanup; then connected relation context and accurate help.
 These UI repairs remain **unimplemented** in this review turn. Backend rollout
 success and readiness must not be reported as completion of those repairs.
+
+## 후속 증거 보완 — 2026-10-31 회수
+
+위 검토시점의 미완료 상태와 별개로,9월9일 후속 운영브라우저 기록은 full/ok=true다.
+`C:/DeVelop/KIWOM_Data/validation/four-factor-release-20260909/ui-parity-production-browser.json`과
+`ui-parity-final-engine-status.json`을 다시 확인했다. 엔진 active, BUY일시중지 해제,
+미체결0, cycle OK였으며 후보3건은 금액제한으로매수하지않았다.
+후속자료는 당시 검토 뒤의 확인을 보완하며 새매수성공이나 현재운영의 증거로 쓰지 않는다.

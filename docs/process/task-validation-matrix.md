@@ -26,7 +26,7 @@ Entry docs are `AGENTS.md`, `AI_CONTEXT.md`, `docs/project-map.md`, and
 | Operations, session, or startup change | Entry docs, Gateway plan, session guard/startup scripts | Dry-run or status check that does not disturb a live session | Gateway restart, live session, positions, working orders, or unverifiable state | Daily history for durable operations changes; raw evidence links when needed |
 | Trading result or loss review | Trading-review protocol, strategy catalog, agent state, relevant evidence | Evidence-backed review with strategy, recommendation, execution safety, and QA lenses | Long-term/news/disclosure/official evidence claims appear | `docs/strategy_reviews/` and linked raw data |
 | Research, news, disclosure, or official evidence | Entry docs, `docs/research/source-registry.md`, relevant research paths | Source-date and source-quality check | Claim could affect strategy or live trading | Research notes or strategy memory after review |
-| Workbench capture or promotion | `.workbench/content-map.md`, `.workbench/README.md`, candidate/readme for target area | `scripts/recommend_workbench_capture.ps1` or `scripts/capture_post_review_artifacts.ps1` dry/relevant run | Repeated pattern reaches threshold | `.workbench/*-candidates`, `.workbench/memory/promotion-ledger.json` |
+| Workbench capture or promotion | `.workbench/content-map.md`, `.workbench/README.md`, candidate/readme for target area | `scripts/recommend_workbench_capture.ps1` or `scripts/capture_post_review_artifacts.ps1` dry/relevant run | Concrete safety, recovery, or reusable verification evidence | Existing durable docs or explicitly saved `.workbench/reviews` / `.workbench/results`; no count-based promotion |
 
 ## Scratch Rule
 
@@ -217,7 +217,9 @@ or UI surface.
 
 Every Python test file has one explicit primary lane in
 `shared/testing/suite_catalog.py`. Adding, deleting, or renaming a test without
-updating that catalog fails collection instead of silently misclassifying it.
+updating that catalog produces a collection warning; directly selected tests
+still run. The dedicated catalog test checks completeness, so named-suite
+coverage remains reviewable without blocking unrelated focused tests.
 `tests/conftest.py` applies the markers, while `pyproject.toml` confines normal
 pytest discovery to this repository's `tests/` tree.
 

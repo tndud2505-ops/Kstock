@@ -114,20 +114,10 @@ when the recommender says `auto_create` or when you pass `-SaveReview` /
 `docs\strategy_memory\agent_state.json` when `-FollowUp` is supplied. Pass
 `-UpdateDailyHistory` only for meaningful durable project history.
 
-When the same structural feedback repeats, pass promotion fields to
-`scripts\capture_post_review_artifacts.ps1` so the capture flow can:
-
-- count repeated occurrences in `.workbench\memory\promotion-ledger.json`
-- classify the intended promotion layer
-- auto-create a skill candidate draft once the repetition threshold is met
-- treat repeated `blocked-pattern` capture as a three-strike auto-promotion
-  flow for unblock rules
-- treat repeated `forbidden-pattern` capture as a three-strike auto-promotion
-  flow into `.workbench/ban-harness-candidates/` (legacy compatibility folder
-  name)
-- use `2` as the default threshold for `global-skill` and `agents-rule`
-- use `3` as the default threshold for `project-local-skill` and `strategy-memory`
-- allow explicit override with `-PromotionThreshold` when a case truly needs it
+Capture does not count repeated feedback or auto-create promotion candidates.
+Existing ledgers and candidate files remain historical evidence. Explicit
+`Promotion*` options emit a compatibility warning and have no effect. Use the
+existing durable documents for lessons supported by actual work.
 
 ### Save A Result When
 
@@ -140,14 +130,14 @@ Do not save every routine success result.
 
 ### Promote A Skill Candidate When
 
-- the same problem or workflow repeated enough to clear its target threshold
+- concrete evidence shows the workflow solves a recurring problem
 - the pattern is general enough to reuse
 - it is not tightly bound to one file, one machine, or one person's situation
 - real validation showed that the workflow helped
 
-When these conditions appear satisfied, automatically propose promotion in the
-current review or final response. Still require explicit approval before
-changing the actual target layer.
+When these conditions appear satisfied, propose the useful change with its
+evidence. Apply the target layer's authorization and verification rules; counts
+alone do not trigger a change or an approval request.
 
 ### Promote A Routing Candidate When
 

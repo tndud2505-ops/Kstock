@@ -14,15 +14,11 @@ This flow can:
 - append a next-session watch item to `docs\strategy_memory\agent_state.json`
 - append a compact note to `docs/daily_history/YYYY-MM-DD.md` only when
   `-UpdateDailyHistory` is supplied
-- count repeated structural feedback in `.workbench\memory\promotion-ledger.json`
-- auto-create a `.workbench\skill-candidates\` draft when the same promotion key
-  reaches the repetition threshold
-- treat `blocked-pattern` capture as a three-strike unblock-rule promotion flow
-- treat `forbidden-pattern` capture as a three-strike promotion flow into
-  `.workbench\ban-harness-candidates\`
-- default the repetition threshold to `2` for `global-skill` and `agents-rule`
-- default the repetition threshold to `3` for `project-local-skill` and `strategy-memory`
-- allow `-PromotionThreshold` to override the default when a case is unusually clear or unusually noisy
+
+File counts and repetition do not create artifacts or promotion candidates.
+Existing ledgers and candidates are preserved. Explicit `Promotion*` options
+emit a compatibility warning and do not update them. Judge reusable lessons
+from actual evidence and record them in the established durable documents.
 
 Default behavior is intentionally conservative. Routine passing validation or
 small wording work should not create review/result/daily-history files unless

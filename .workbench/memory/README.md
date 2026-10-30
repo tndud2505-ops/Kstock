@@ -12,10 +12,7 @@ Official durable memory lives in:
 Do not create a second durable memory source under `.workbench/memory/` unless a
 future project explicitly lacks those structures.
 
-One exception is lightweight workbench support state such as:
-
-- `promotion-ledger.json`: repeated feedback counters and target-layer metadata
-  used only to decide when a candidate draft should be auto-created
-  - `blocked-pattern` defaults to a 3-strike skill-candidate promotion flow
-  - `forbidden-pattern` defaults to a 3-strike ban-harness-candidate
-    promotion flow
+Existing `promotion-ledger.json` counters and target-layer metadata are kept as
+historical support evidence. Capture no longer increments them or creates
+candidates from repetition thresholds. Record useful new lessons in the durable
+documents above rather than creating a second memory source here.

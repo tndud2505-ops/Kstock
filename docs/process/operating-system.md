@@ -472,16 +472,14 @@ project knowledge base.
   `.workbench/routing/routing-candidates/` for unpromoted workflow ideas.
 - Keep `.workbench/events/` optional; use it only for incidents or other
   high-risk work that benefits from append-only chronology.
-- Do not save a workbench artifact after every task. First classify the
-  work as `auto_create`, `ask_user`, or `skip`. Use
-  `scripts\recommend_workbench_capture.ps1` to make that recommendation from
-  change size, risk, rollback sensitivity, verification value, and repeated
-  pattern signals.
+- Do not save a workbench artifact after every task. Use
+  `scripts\recommend_workbench_capture.ps1` to choose `auto_create` or `skip`
+  from concrete safety, recovery, or reusable verification evidence. File
+  counts and repetition alone do not justify a saved artifact.
 - Default to `skip` for routine docs-only edits, small UI wording changes,
   ordinary passing test runs, and one-off implementation notes. Save harness
-  artifacts mainly for broad changes, high-risk trading/session work, rollback
-  sensitive changes, repeatable verification evidence, or repeated workflow
-  patterns.
+  artifacts mainly for high-risk trading/session work, rollback-sensitive
+  changes, or verification evidence that will be reused.
 - When a meaningful review is already complete and the evidence should become
   reusable project memory, use
   `scripts\capture_post_review_artifacts.ps1` to save the workbench review,
@@ -490,24 +488,13 @@ project knowledge base.
 - `scripts\capture_post_review_artifacts.ps1` must not be treated as a
   write-everything button. Use `-SaveReview`, `-SaveResult`, and
   `-UpdateDailyHistory` only when that layer is actually warranted.
-- When the same structural feedback repeats, the workbench should not stop at
-  review storage. Record a promotion key and target layer so repeated evidence
-  can accumulate in `.workbench\memory\promotion-ledger.json` and auto-create a
-  candidate draft once the repetition threshold is met. Use `2` by default for
-  `global-skill` or `agents-rule` targets, and `3` by default for
-  `project-local-skill` or `strategy-memory` targets unless the case needs an
-  explicit override.
-- For repeated `blocked-pattern` capture, use a three-strike default even when
-  the final target is global. This is for cases where the project keeps
-  getting stuck on the same unblock problem and should promote that workaround
-  or rule.
-- For repeated `forbidden-pattern` capture, use a three-strike default and
-  auto-create a `.workbench/ban-harness-candidates/` draft. That folder name
-  is kept for legacy compatibility; the repeated `do not do this` lesson
-  should graduate into a validator, guard, or hard-stop rule candidate.
-- If a skill or routing candidate clearly meets its promotion threshold,
-  automatically raise a promotion suggestion in the current review or final
-  response, but still require explicit approval before promotion.
+- Judge reusable workflow improvements from their evidence and task scope,
+  not occurrence thresholds. Record useful lessons in the existing durable
+  documents. Existing promotion ledgers and candidate drafts remain historical
+  evidence; capture no longer increments counters or creates candidates.
+  Explicit `Promotion*` options are accepted for compatibility and emit a
+  warning that they have no effect. An actual policy or skill change still
+  follows its applicable authorization and verification requirements.
 
 ## Document Cleanup Rule
 
