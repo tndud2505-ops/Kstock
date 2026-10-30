@@ -1203,7 +1203,7 @@ move a long-running service's mutable tag. The systemd unit performs its marker
 check and `compose up --no-build` while holding the same lock, and stopping the
 boot/reconcile unit does not tear down running containers.
 
-### Early handoff failure without a pre-receipt
+### Fenced handoff recovery and session rollover
 
 Private handoff account preparation performs sequential REST account reads and
 then a forced positions/orders reconciliation. Its POST deadline is at least
@@ -1250,9 +1250,28 @@ conversion or claim an active monitor; the subsequent fixed source handoff
 must actually start and verify that monitor. Non-empty durable fences require
 their exact source-handoff ownership token.
 
+An existing-pre `rollback_exact_reconcile` failure is also recoverable when the
+real pre/post/rollback receipts prove a date-only rollover. All three must show
+STOPPED and identical account, holdings, sellable quantities, journal count and
+watermark. Cross-session comparisons require zero broker working and local
+pending orders on both sides. Each session date must match its timezone-aware
+KST observation; dates and observations cannot move backward. Missing or malformed
+identity remains a blocker. Recovery uses the latest real rollback receipt as
+the baseline for fresh account comparisons, never reconstructs old facts, and
+archives markers only after the existing checks pass. The validator is extracted
+from the SHA-verified staged harness so recovery does not import unsealed code.
+
+Full/all publication can take long enough for the earlier account observation
+to become stale. After publication recovery and immediately before the paused
+live audit, perform one bounded account preparation through the owning API.
+Verify the same API/scheduler containers and both BUY fences before and after;
+do not run a host OrderStore writer against the active API. A failed preparation
+retains the fences. The strict authentication/readiness audit is unchanged:
+an ongoing broker error is still a release blocker, with no automatic retry loop.
+
 The ordinary four-service source handoff can then resume with
-`--resume-owned-full-brakes --require-live-orders`. For this user-authorized
-data repair, additionally use `--refresh-public-data`. This full-only explicit
+`--resume-owned-full-brakes --require-live-orders`. Only for an explicitly
+authorized public-data repair, additionally use `--refresh-public-data`. This full-only explicit
 option verifies the owning handoff and four exact target image/tag/sealed
 identities. Before collecting, the trading scheduler is checked against its
 fresh heartbeat and the authenticated, fenced, zero-pending private runtime

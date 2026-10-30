@@ -105,9 +105,10 @@ and intent/implementation/deployment evidence distinction are defined once in
   evidence remains in logs; quick private deployment retains the same
   credential, exact-commit, pause, account-reconciliation, and final-audit
   safety gates.
-  `scripts/recover_aws_failed_handoff.py` handles only the fenced early failure
-  with a missing pre-receipt; it establishes a new current-state comparison,
-  preserves historical failure evidence and never releases BUY fences.
+  `scripts/recover_aws_failed_handoff.py` handles scoped fenced failures:
+  missing-pre, reconciled monitoring restore, or a stopped date-only rollback
+  with identical finances and zero pending orders. It establishes a fresh
+  comparison, preserves historical evidence and never releases BUY fences.
   Public collection and deployment stay in the morning/post-close orchestrator.
   The independent trading scheduler owns exact private clocks so a multi-hour
   collection cannot delay the 08:20 runtime-parameter profile, 09:01 long-term,

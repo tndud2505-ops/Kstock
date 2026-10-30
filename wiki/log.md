@@ -4,6 +4,16 @@ Newest entries first.
 
 ## 2026-10-31
 
+### type: deployment-recovery-contract
+
+The existing harness now permits a session rollover only for identical financial
+identity with zero pending orders and valid chronological KST observations.
+Sealed recovery verifies actual historical receipts and a fresh stopped baseline;
+it preserves evidence and BUY fences. Full/all releases refresh account state
+once after publication, before the unchanged strict audit. Code validation is
+104 tests and131 subtests; actual recovery/release receipts remain required.
+See [the operating procedure](../docs/process/aws-operations-strategy.md#fenced-handoff-recovery-and-session-rollover).
+
 ### type: failed-release-recovery
 
 The bf8939bfbf public release passed, but the final account audit failed and the
