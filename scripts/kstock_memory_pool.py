@@ -17,22 +17,31 @@ SERVICES = ("public-api", "trading-api", "morning-pipeline", "trading-scheduler"
 MIB = 1024 * 1024
 
 
-def host_budget(meminfo: str) -> int:
+def host_budget(meminfo: str, requested: int | None = None) -> int:
     match = re.search(r"^MemTotal:\s+(\d+) kB", meminfo, re.M)
     if not match:
         raise RuntimeError("Host MemTotal is unavailable")
-    budget = (int(match[1]) // 1024 - 1024) // 2
+    total_kib = int(match[1])
+    if requested is not None:
+        if requested <= 0 or requested > total_kib * 1024 - 1024 * MIB:
+            raise RuntimeError("The configured shared host budget cannot preserve the requested OS reserve")
+        return requested
+    budget = (total_kib // 1024 - 1024) // 2
     if budget <= 0:
         raise RuntimeError("Host cannot preserve the requested OS reserve")
     return budget * MIB
 
 
-def verify_plan(config: dict, budget: int) -> bool:
+def verify_plan(config: dict, budget: int | None = None) -> bool:
     services = config.get("services", {})
     if any(services.get(name, {}).get("cgroup_parent") not in (None, "", "kstock.slice") for name in SERVICES):
         raise RuntimeError("A primary service selects an unreviewed cgroup parent")
     if not any(s.get("cgroup_parent") == "kstock.slice" for s in services.values()):
         return False
+    if budget is None:
+        budget = int(services.get(SERVICES[0], {}).get("mem_limit", 0))
+    if budget <= 0:
+        raise RuntimeError("The configured shared host budget must be positive")
     for name in SERVICES:
         settings = services.get(name, {})
         if (settings.get("cgroup_parent") != "kstock.slice"
@@ -47,7 +56,7 @@ def verify_plan(config: dict, budget: int) -> bool:
 
 def read_parent(base: Path, budget: int) -> dict:
     if int((base / "memory.max").read_text().strip()) != budget:
-        raise RuntimeError("The installed parent memory.max differs from the requested host split")
+        raise RuntimeError("The installed parent memory.max differs from the configured shared host budget")
     if (base / "memory.swap.max").read_text().strip() != "0":
         raise RuntimeError("The installed parent swap policy differs from the prepared pool")
     events = dict(line.split() for line in (base / "memory.events").read_text().splitlines())
@@ -76,8 +85,7 @@ def command(args: list[str], root: Path) -> str:
 def check(root: Path, *, runtime: bool = False, before: dict | None = None,
           require_pool: bool = False) -> dict:
     config = json.loads(command(["docker", "compose", "config", "--format", "json"], root))
-    budget = host_budget(Path("/proc/meminfo").read_text())
-    if not verify_plan(config, budget):
+    if not verify_plan(config):
         if require_pool or os.environ.get("KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL") == "1":
             raise RuntimeError("This approved deployment requires the shared memory pool")
         if before and before.get("requested"):
@@ -87,6 +95,9 @@ def check(root: Path, *, runtime: bool = False, before: dict | None = None,
         if any(item["HostConfig"].get("CgroupParent") == "kstock.slice" for item in inspected):
             raise RuntimeError("Running pool containers lost their persistent Compose selection")
         return {"requested": False, "pool_runtime_verified": False}
+    # The resolved Compose chain owns the approved pool size. Keep the OS
+    # reserve check independent of the historical equal-project default.
+    budget = host_budget(Path("/proc/meminfo").read_text(), int(config["services"][SERVICES[0]]["mem_limit"]))
     info = json.loads(command(["docker", "info", "--format", "{{json .}}"], root))
     if info.get("CgroupDriver") != "systemd" or str(info.get("CgroupVersion")) != "2":
         raise RuntimeError("The shared pool requires the measured systemd/cgroup-v2 runtime")
