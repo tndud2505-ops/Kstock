@@ -2,6 +2,16 @@
 
 Newest entries first.
 
+## 2026-10-31
+
+### type: failed-release-recovery
+
+The bf8939bfbf public release passed, but the final account audit failed and the
+private runtime returned to f31. A midnight receipt-date mismatch retained the
+recovery markers and BUY fences. Financial identity fields agree; recovery must
+prove the permitted comparison semantics and fresh account state before another
+handoff. Follow [the daily recovery record](../docs/daily_history/2026-10-31.md).
+
 ## 2026-10-30
 
 ### type: entry-evidence-release-repair

@@ -1,5 +1,16 @@
 # KIWOM AI Context
 
+## October 31 — release rolled back; recovery is in progress
+
+The bf8939bfbf full handoff published Pages successfully, then failed its final
+private auth audit with broker error7[1632]. All four services are back on f31a4e9051
+and healthy, with BUY fences retained. Rollback comparison failed across the KST
+date boundary although the actual financial identity fields match. Do not repeat
+the failed prepared invocation or remove markers manually. Read
+[today's recovery record](docs/daily_history/2026-10-31.md) and the private progress
+receipt before any next deployment. The repaired trading source is not currently
+active; profile/long-term-plan/new-evidence verification remains pending.
+
 ## October 30 late evening — six-defect repair under release verification
 
 User authorized fixes, validation, harness/wiki/operator docs and actual AWS
