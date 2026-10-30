@@ -588,12 +588,26 @@ def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+class _PublicScanRows(list[dict[str, Any]]):
+    """Keep the selected rows' verified release until the endpoint projects them."""
+
+    def __init__(
+        self,
+        rows: list[dict[str, Any]] | None = None,
+        *,
+        public_release: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(rows or [])
+        self.public_release = public_release
+
+
 def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     operator_api = _load_operator_api()
     default_snapshot = operator_api.load_snapshot_json(operator_api.DEFAULT_SNAPSHOT_PATH)
     snapshot = default_snapshot
     active_codes = _active_universe_codes()
     public_release_verified = False
+    selected_public_release: dict[str, Any] | None = None
     try:
         public_release = verify_public_scan_snapshot_release(
             release_root=_PUBLIC_SCAN_RELEASE_ROOT,
@@ -622,6 +636,7 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
 
     if public_release_verified and public_snapshot_has_ma120:
         snapshot = public_snapshot
+        selected_public_release = public_release
     elif (
         public_snapshot is not None
         and public_snapshot_has_ma120
@@ -633,7 +648,7 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
         if public_snapshot is not None:
             snapshot = public_snapshot
     if snapshot is None:
-        return []
+        return _PublicScanRows()
     rows: list[dict[str, Any]] = []
     for item in snapshot.items:
         row = _public_signal_row(operator_api._row_to_dict(item))
@@ -661,7 +676,7 @@ def _public_scan_rows_from_snapshot(board: dict[str, Any] | None = None) -> list
         ),
         reverse=True,
     )
-    return rows
+    return _PublicScanRows(rows, public_release=selected_public_release)
 
 
 def _operator_longterm_board() -> dict[str, Any]:
@@ -1340,17 +1355,13 @@ def scan_snapshot() -> Any:
     filters = _unwrap_ok(_delegate("meta_filters")) or {}
     snapshot_meta = _unwrap_ok(_delegate("meta_snapshot")) or {}
     snapshot_rows = _public_scan_rows_from_snapshot(board=board)
+    # Score projection replaces the list; retain provenance from the actual selection first.
+    public_release = getattr(snapshot_rows, "public_release", None)
     checked_scores = _daily_signal_payload({"ok": True, "data": snapshot_rows})
     snapshot_rows = checked_scores["data"]
     effective_snapshot_meta = _effective_public_scan_snapshot_meta(snapshot_rows, snapshot_meta)
-    try:
-        public_release = verify_public_scan_snapshot_release(
-            release_root=_PUBLIC_SCAN_RELEASE_ROOT,
-            pointer_path=_PUBLIC_SCAN_RELEASE_POINTER_PATH,
-            expected_codes=sorted(_active_universe_codes()) or None,
-        )
-    except (OSError, RuntimeError, ValueError):
-        public_release = None
+    effective_snapshot_meta.pop("public_release_id", None)
+    effective_snapshot_meta.pop("public_release_sha256", None)
     effective_snapshot_meta["public_release_verified"] = public_release is not None
     if public_release is not None:
         effective_snapshot_meta["public_release_id"] = public_release["release_id"]

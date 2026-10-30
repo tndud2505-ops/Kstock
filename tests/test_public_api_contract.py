@@ -1208,6 +1208,97 @@ class PublicApiContractTest(unittest.TestCase):
 
         self.assertEqual({row["code"]: row["total_score"] for row in rows}, {"000001": 10.0, "000002": 20.0})
 
+    def test_scan_endpoint_marks_only_the_release_that_produced_its_rows_verified(self) -> None:
+        from types import SimpleNamespace
+
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_provenance", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        as_of = "2026-10-30T16:00:00+09:00"
+        daily_version = "industry-lead-lag-daily-role-max-v1"
+        release_a = {"snapshot_path": "release-a.json", "release_id": "a" * 64, "snapshot_sha256": "1" * 64}
+        release_b = {"snapshot_path": "release-b.json", "release_id": "b" * 64, "snapshot_sha256": "2" * 64}
+
+        def item(code, score, *, ma120=120.0, version=daily_version):
+            return SimpleNamespace(code=code, ma120=ma120, values={
+                "code": code, "name": f"Stock-{code}", "ma120": ma120,
+                "group_key": "semiconductor", "total_score": score, "scanned_at": as_of,
+                "rs_scoring_version": version,
+            })
+
+        def snapshot(*items):
+            return SimpleNamespace(items=list(items), scanned_at=as_of)
+
+        state = {}
+
+        class FakeOperatorApi:
+            DEFAULT_SNAPSHOT_PATH = "default.json"
+
+            @staticmethod
+            def load_snapshot_json(path):
+                return state.get(str(path))
+
+            @staticmethod
+            def _row_to_dict(value):
+                return dict(value.values)
+
+        module._PUBLIC_SCAN_SNAPSHOT_PATH = "fallback.json"
+        module._load_operator_api = lambda: FakeOperatorApi()
+        module._operator_longterm_board = lambda: {}
+        module._active_universe_codes = lambda: {f"{i:06d}" for i in range(1, 6)}
+        module.public_data_exclusion_codes = lambda: set()
+        module._delegate = lambda name: {"ok": True, "data": {
+            "total_scanned": 1, "scanned_at": as_of,
+            "public_release_verified": True, "public_release_id": "stale", "public_release_sha256": "stale",
+        } if name == "meta_snapshot" else {}}
+        daily_signal_payload = module._daily_signal_payload
+
+        def checked_scores(payload):
+            result = daily_signal_payload(payload)
+            self.assertIsNot(result["data"], payload["data"], "Exercise the real row-list replacement")
+            return result
+
+        module._daily_signal_payload = checked_scores
+        default = snapshot(item("000005", 99.0))
+        cases = (
+            ("verified", default, snapshot(item("000001", 13.0), item("000002", 98.0, version="legacy")), None,
+             ["000001"], [13.0], True),
+            ("fallback", default, None, snapshot(item("000003", 60.0), item("000004", 40.0)),
+             ["000003", "000004"], [60.0, 40.0], False),
+            ("default", default, snapshot(item("000001", 13.0, ma120=None)), None,
+             ["000005"], [99.0], False),
+            ("empty", None, None, None, [], [], False),
+        )
+        for mode, default_snapshot, public_snapshot, fallback_snapshot, codes, scores, verified in cases:
+            with self.subTest(selection=mode):
+                state.clear()
+                state.update({"default.json": default_snapshot, "release-a.json": public_snapshot,
+                              "fallback.json": fallback_snapshot})
+                reads = []
+
+                def verify_release(**kwargs):
+                    reads.append(kwargs)
+                    if mode == "fallback" and len(reads) == 1:
+                        raise RuntimeError("release A is unavailable")
+                    return dict(release_a if len(reads) == 1 else release_b)
+
+                module.verify_public_scan_snapshot_release = verify_release
+                payload = module.scan_snapshot()["data"]
+                meta = payload["snapshot"]
+                self.assertEqual([row["code"] for row in payload["rows"]], codes)
+                self.assertEqual([row["total_score"] for row in payload["rows"]], scores)
+                self.assertEqual(meta["public_release_verified"], verified)
+                if verified:
+                    self.assertEqual(meta["public_release_id"], release_a["release_id"])
+                    self.assertEqual(meta["public_release_sha256"], release_a["snapshot_sha256"])
+                    self.assertEqual(payload["score_quarantine"]["codes"], ["000002"])
+                else:
+                    self.assertNotIn("public_release_id", meta)
+                    self.assertNotIn("public_release_sha256", meta)
+                self.assertEqual(len(reads), 1, "Do not verify a later pointer for previously selected rows")
+
     def test_public_scan_snapshot_endpoint_does_not_trim_larger_public_snapshot_to_smaller_default_meta(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_scan_snapshot_prefers_public_count", PUBLIC_API_PATH)
         self.assertIsNotNone(spec)
