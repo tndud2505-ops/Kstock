@@ -1549,8 +1549,8 @@ Activated with explicit operator approval on 2026-07-23.
 
 ## Shared-host memory pool — applied October 13
 
-October30 expansion (implementation f46f52b2c6; rollout evidence belongs in the
-daily history): the user approved 4096MiB rather than the historical3397MiB
+October30 expansion (implementation f46f52b2c6; actually applied at23:20KST,
+then retained by the October31 23ecc43ab7 release): the user approved4096MiB rather than the historical3397MiB
 equal-project split after a confirmed parent-cgroup OOM killed public export.
 The existing resolved Compose ceilings own the requested common budget; all four
 must agree, match the installed parent/children, retain no swap and leave at
@@ -1574,7 +1574,7 @@ under the aggregate parent. Public/trading APIs have OOM score -500, scheduler
 -250 and morning analysis +500; preference does not guarantee uninterrupted
 trading. Both the checkout `.env` and external `runtime.env` select this order:
 
-October 27 correction (repository intent, not yet applied in production): on
+October27 correction (production application verified October31): on
 an equal score the kernel kills the larger RSS, which is normally trading-api,
 so the public API must not tie the engine. The prepared order is trading-api
 -500, scheduler -250, public-api 0, analysis +500. Production reads the external
