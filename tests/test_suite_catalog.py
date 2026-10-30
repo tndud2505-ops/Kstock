@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
 import pytest
 
 from shared.testing.suite_catalog import (
@@ -12,6 +16,27 @@ from shared.testing.suite_catalog import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_focused_collection_is_not_blocked_by_catalog_drift(tmp_path) -> None:
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    shutil.copyfile(ROOT / "tests/conftest.py", tests / "conftest.py")
+    known = tests / "test_suite_catalog.py"
+    unknown = tests / "test_uncatalogued_example.py"
+    for path in (known, unknown):
+        path.write_text("def test_example():\n    assert True\n", encoding="utf-8")
+    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    for path in (known, unknown):
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", str(path), "-q", "-p", "no:cacheprovider",
+             "--rootdir", str(tmp_path), "--confcutdir", str(tmp_path)],
+            cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout
+    assert "Unclassified test files" in result.stdout
+    assert primary_suite_catalog_errors({unknown.stem})
 
 
 def test_primary_catalog_matches_every_python_test_file_once() -> None:

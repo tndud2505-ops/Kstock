@@ -68,8 +68,17 @@ function Test-JsonFile {
 
 $projectRootPath = [System.IO.Path]::GetFullPath($ProjectRoot)
 $errors = New-Object System.Collections.Generic.List[string]
+$warnings = New-Object System.Collections.Generic.List[string]
 
-$requiredRelativePaths = @(
+# Missing core entrypoints can indicate a wrong checkout. Support notes are advisory.
+$requiredRelativePaths = @("AI_CONTEXT.md", "docs/project-map.md", "docs/process/operating-system.md")
+foreach ($relativePath in $requiredRelativePaths) {
+    if (-not (Test-Path -LiteralPath (Join-Path $projectRootPath $relativePath))) {
+        $errors.Add("Missing required path: $relativePath")
+    }
+}
+
+$optionalRelativePaths = @(
     ".workbench",
     ".workbench/README.md",
     ".workbench/validators",
@@ -102,16 +111,13 @@ $requiredRelativePaths = @(
     ".workbench/memory",
     ".workbench/memory/README.md",
     ".agents/skills",
-    ".agents/skills/README.md",
-    "AI_CONTEXT.md",
-    "docs/project-map.md",
-    "docs/process/operating-system.md"
+    ".agents/skills/README.md"
 )
 
-foreach ($relativePath in $requiredRelativePaths) {
+foreach ($relativePath in $optionalRelativePaths) {
     $resolvedPath = Join-Path $projectRootPath ($relativePath -replace "/", "\")
     if (-not (Test-Path $resolvedPath)) {
-        $errors.Add("Missing required path: $relativePath")
+        $warnings.Add("Missing optional path: $relativePath")
     }
 }
 
@@ -130,7 +136,7 @@ foreach ($docRelativePath in $docRelativePaths) {
     foreach ($reference in Get-DocPathReferences -DocumentPath $docPath) {
         $resolvedReference = Join-Path $projectRootPath ($reference -replace "/", "\")
         if (-not (Test-Path $resolvedReference)) {
-            $errors.Add("$docRelativePath references a missing path: $reference")
+            $warnings.Add("$docRelativePath references a missing support path: $reference")
         }
     }
 }
@@ -149,7 +155,7 @@ if (Test-Path $skillTemplatePath) {
             }
             $missingFields = Test-TemplateFieldsPresent -DocumentPath $file.FullName -Fields $skillFields
             foreach ($field in $missingFields) {
-                $errors.Add("$($file.Name) is missing required field: $field")
+                $warnings.Add("$($file.Name) is missing suggested field: $field")
             }
         }
     }
@@ -165,7 +171,7 @@ if (Test-Path $routingTemplatePath) {
             }
             $missingFields = Test-TemplateFieldsPresent -DocumentPath $file.FullName -Fields $routingFields
             foreach ($field in $missingFields) {
-                $errors.Add("$($file.Name) is missing required field: $field")
+                $warnings.Add("$($file.Name) is missing suggested field: $field")
             }
         }
     }
@@ -181,7 +187,7 @@ if (Test-Path $banHarnessTemplatePath) {
             }
             $missingFields = Test-TemplateFieldsPresent -DocumentPath $file.FullName -Fields $banHarnessFields
             foreach ($field in $missingFields) {
-                $errors.Add("$($file.Name) is missing required field: $field")
+                $warnings.Add("$($file.Name) is missing suggested field: $field")
             }
         }
     }
@@ -192,6 +198,10 @@ if (Test-Path -LiteralPath $promotionLedgerPath) {
     if (-not (Test-JsonFile -Path $promotionLedgerPath)) {
         $errors.Add(".workbench/memory/promotion-ledger.json is not valid JSON")
     }
+}
+
+foreach ($warningMessage in $warnings) {
+    Write-Output "WARNING: $warningMessage"
 }
 
 if ($errors.Count -gt 0) {

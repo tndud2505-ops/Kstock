@@ -2,25 +2,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import warnings
+
 import pytest
 
-from shared.testing.suite_catalog import classify_test_item, primary_suite_catalog_errors
+from shared.testing.suite_catalog import classify_test_item
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     project_root = Path(str(config.rootpath)).resolve()
     tests_root = project_root / "tests"
-    test_stems = {
-        path.stem
-        for path in tests_root.rglob("test_*.py")
-        if path.is_file()
-    }
-    catalog_errors = primary_suite_catalog_errors(test_stems)
-    if catalog_errors:
-        raise pytest.UsageError(
-            "Invalid primary test-suite catalog: " + "; ".join(catalog_errors)
-        )
-
+    # Catalog completeness is checked by test_suite_catalog, not every collection.
     unknown: set[str] = set()
 
     for item in items:
@@ -39,7 +31,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
     if unknown:
         names = ", ".join(sorted(unknown))
-        raise pytest.UsageError(
-            f"Unclassified test files: {names}. "
-            "Update shared/testing/suite_catalog.py before collecting them."
+        warnings.warn(
+            pytest.PytestWarning(
+                f"Unclassified test files: {names}. Tests still run when selected directly; "
+                "update shared/testing/suite_catalog.py for named-suite inclusion."
+            ),
+            stacklevel=1,
         )
