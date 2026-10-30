@@ -81,12 +81,16 @@ class EvidenceBoundaries(unittest.TestCase):
         for name, value in {'memory.max': 3397 * 1024**2, 'memory.swap.max': 0,
                             'memory.oom.group': 0, 'memory.current': 512 * 1024**2}.items():
             (pool / name).write_text(str(value))
-        self.assertEqual(host.verify_memory_pool(pool)['memory_max'], 3397 * 1024**2)
-        (pool / 'memory.current').write_text(str(3000 * 1024**2))
+        for budget in (3397 * 1024**2, 4096 * 1024**2):
+            with self.subTest(budget=budget):
+                (pool / 'memory.max').write_text(str(budget))
+                self.assertEqual(host.verify_memory_pool(pool)['memory_max'], budget)
+        (pool / 'memory.current').write_text(str(budget - host.REPLAY_BYTES + 1))
         with self.assertRaisesRegex(ValueError, 'headroom'):
             host.verify_memory_pool(pool)
         host.verify_memory_pool(pool, require_headroom=False)
-        for name, bad in [('memory.max', 'max'), ('memory.swap.max', 'max'), ('memory.oom.group', '1')]:
+        for name, bad in [('memory.max', 'max'), ('memory.max', '0'), ('memory.max', '-1'),
+                          ('memory.swap.max', 'max'), ('memory.swap.max', '1'), ('memory.oom.group', '1')]:
             path = pool / name
             original = path.read_text()
             path.write_text(bad)

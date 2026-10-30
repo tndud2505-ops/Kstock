@@ -158,6 +158,7 @@ prepare_log="$STALE_ACCOUNT_REPORT"
     def test_memory_pool_parent_and_rollback_use_shared_budget_and_captured_limits(self) -> None:
         budget = memory_pool.host_budget("MemTotal: 8388608 kB\n")
         self.assertEqual(budget, (8 * 1024 - 1024) // 2 * memory_pool.MIB)
+        budget = 4096 * memory_pool.MIB
         services = {name: {"cgroup_parent": "kstock.slice", "mem_limit": str(budget),
                     "memswap_limit": str(budget), "oom_score_adj": 500 if name == "morning-pipeline" else -500}
                     for name in memory_pool.SERVICES}
@@ -210,6 +211,43 @@ prepare_log="$STALE_ACCOUNT_REPORT"
                 self.assertEqual(memory_pool.main(), 0)
             self.assertEqual(output.getvalue().strip(), "base:runtime")
             self.assertIsNone(memory_pool.compose_selection(root))
+
+    def test_memory_pool_configured_size_preserves_os_reserve_and_child_consistency(self) -> None:
+        budget = 4096 * memory_pool.MIB
+        self.assertEqual(memory_pool.host_budget("MemTotal: 8388608 kB\n", budget), budget)
+        config = {"services": {name: {"cgroup_parent": "kstock.slice", "mem_limit": budget,
+                  "memswap_limit": budget, "oom_score_adj": 500 if name == "morning-pipeline" else -500}
+                  for name in memory_pool.SERVICES}}
+        self.assertTrue(memory_pool.verify_plan(config))
+        for key, value in (("mem_limit", budget - memory_pool.MIB), ("mem_limit", None),
+                           ("memswap_limit", budget + memory_pool.MIB), ("memswap_limit", None),
+                           ("cgroup_parent", None)):
+            with self.subTest(key=key, value=value):
+                changed = json.loads(json.dumps(config))
+                settings = changed["services"]["trading-scheduler"]
+                if value is None:
+                    settings.pop(key)
+                else:
+                    settings[key] = value
+                with self.assertRaisesRegex(RuntimeError, "shared host budget"):
+                    memory_pool.verify_plan(changed)
+        for value in (0, -memory_pool.MIB):
+            with self.subTest(budget=value), self.assertRaisesRegex(RuntimeError, "must be positive"):
+                memory_pool.verify_plan(config, value)
+        # A configured pool still must leave at least 1 GiB outside its parent.
+        with patch.object(memory_pool, "command", return_value=json.dumps(config)), \
+             patch.object(memory_pool.Path, "read_text", return_value="MemTotal: 5241856 kB\n"), \
+             patch.object(memory_pool, "read_parent") as parent:
+            with self.assertRaisesRegex(RuntimeError, "OS reserve"):
+                memory_pool.check(ROOT)
+            parent.assert_not_called()
+
+    @patch.dict(os.environ, {"KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL": "0"})
+    def test_memory_pool_unselected_path_does_not_apply_pool_budget_policy(self) -> None:
+        config = {"services": {"public-api": {"mem_limit": 8 * 1024 * memory_pool.MIB}}}
+        with patch.object(memory_pool, "command", side_effect=[json.dumps(config), ""]), \
+             patch.object(memory_pool.Path, "read_text", side_effect=AssertionError("No pool host-budget read")):
+            self.assertEqual(memory_pool.check(ROOT), {"requested": False, "pool_runtime_verified": False})
 
     def test_memory_pool_rollback_inspection_uses_captured_project(self) -> None:
         git = shutil.which("git")
@@ -273,7 +311,7 @@ prepare_log="$STALE_ACCOUNT_REPORT"
                 memory_pool.check(ROOT, before=before)
 
     def test_memory_pool_runtime_accepts_compose_omitted_zero_oom_score(self) -> None:
-        budget = memory_pool.host_budget("MemTotal: 8388608 kB\n")
+        budget = 4096 * memory_pool.MIB
         scores = {"public-api": 0, "trading-api": -500, "morning-pipeline": 500, "trading-scheduler": -250}
         services = {}
         for name in memory_pool.SERVICES:
@@ -293,8 +331,9 @@ prepare_log="$STALE_ACCOUNT_REPORT"
                 json.dumps(config), json.dumps({"CgroupDriver": "systemd", "CgroupVersion": "2"}),
                 "\n".join(memory_pool.SERVICES), json.dumps(inspected)]), \
              patch.object(memory_pool.Path, "read_text", autospec=True, side_effect=read_text), \
-             patch.object(memory_pool, "read_parent", return_value={"events": {"oom": 0}}):
+             patch.object(memory_pool, "read_parent", return_value={"events": {"oom": 0}}) as parent:
             self.assertTrue(memory_pool.check(ROOT, runtime=True)["pool_runtime_verified"])
+            parent.assert_called_once_with(Path("/sys/fs/cgroup/kstock.slice"), budget)
 
     def test_memory_pool_process_selection_and_boot_guard_rollback(self) -> None:
         git = shutil.which("git")

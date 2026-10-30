@@ -22,8 +22,8 @@ def verify_memory_pool(root=POOL, *, require_headroom=True):
     maximum = (root / 'memory.max').read_text().strip()
     swap = (root / 'memory.swap.max').read_text().strip()
     group_oom = (root / 'memory.oom.group').read_text().strip()
-    if maximum != str(3397 * 1024**2) or swap != '0' or group_oom != '0':
-        raise ValueError('Kstock parent must retain the approved 3397 MiB/no-swap budget without group OOM kill')
+    if not maximum.isdecimal() or int(maximum) <= 0 or swap != '0' or group_oom != '0':
+        raise ValueError('Kstock parent must retain an approved finite positive/no-swap budget without group OOM kill')
     current = int((root / 'memory.current').read_text())
     if require_headroom and int(maximum) - current < REPLAY_BYTES:
         raise ValueError('Insufficient Kstock pool headroom; defer research without changing production')

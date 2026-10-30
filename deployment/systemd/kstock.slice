@@ -4,9 +4,9 @@ Description=Kstock shared memory budget
 
 [Slice]
 MemoryAccounting=true
-# Current shared 8 GiB AWS host: reserve 1024 MiB for OS, split remainder.
-# Recalculate floor((MemTotal_KiB / 1024 - 1024) / 2) after resizing the host.
-MemoryMax=3397M
+# Approved Kstock pool: 4096 MiB on the shared 8 GiB AWS host.
+# Match the resolved Compose pool and preserve at least 1024 MiB for the OS.
+MemoryMax=4096M
 MemoryHigh=infinity
 MemorySwapMax=0
 
