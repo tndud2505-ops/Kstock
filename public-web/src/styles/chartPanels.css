@@ -51,10 +51,36 @@
 .chart-measure-close:focus-visible { outline: 2px solid #286fd9; }
 .chart-measure-help { font-size: 12px; }
 .stock-full-chart-view .chart-interval-controls select {
-  border: 0; border-radius: 4px; background: var(--surface-soft, #f5f7fa);
-  color: var(--text); font: inherit; font-weight: 600; padding: 7px 22px 7px 9px; cursor: pointer;
+  appearance: none; -webkit-appearance: none; min-height: 44px; border: 0; border-radius: 4px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a94a3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center / 10px 6px;
+  color: var(--text); font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.2; padding: 12px 32px 12px 14px; cursor: pointer;
 }
+.stock-full-chart-view .chart-interval-controls select:hover { background-color: var(--surface-soft, #f5f7fa); }
 .stock-full-chart-view .chart-interval-controls select:focus-visible { outline: 2px solid #3567cc; outline-offset: 2px; }
+/* Comparison uses the same quiet menu treatment as candles/indicators/drawing. */
+.stock-full-chart-view .chart-split-toggle {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 12px 14px;
+  border: 0; border-radius: 4px; background: transparent; color: var(--text);
+  font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.2; cursor: pointer; white-space: nowrap;
+}
+.stock-full-chart-view .chart-split-toggle:hover { background: var(--surface-soft, #f5f7fa); }
+.stock-full-chart-view .chart-split-toggle:focus-visible { outline: 2px solid #3567cc; outline-offset: -2px; }
+.chart-split-toggle svg { flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.chart-period-help { display: inline-flex; align-items: center; gap: 4px; }
+/* One chevron drawing for the interval select and every chart menu. */
+.chart-tools-menu > summary::after {
+  content: ""; display: inline-block; flex: 0 0 auto; width: 10px; height: 6px; margin-left: 8px; vertical-align: middle;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a94a3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / 10px 6px; transition: transform .15s ease;
+}
+.chart-tools-menu[open] > summary::after { transform: rotate(180deg); }
+.chart-comparison-header > .public-info-hint { color: var(--muted); }
+.chart-comparison-picker > summary::after {
+  content: ""; display: inline-block; width: 10px; height: 6px; margin-left: 8px; vertical-align: middle;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a94a3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / 10px 6px;
+}
+.chart-comparison-picker[open] > summary::after { transform: rotate(180deg); }
+.chart-comparison-header > button { min-height: 40px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+.chart-comparison-header > button:hover { background: var(--surface-soft, #f5f7fa); color: var(--text); }
 
 /* Two actual chart surfaces; controls and scales stay local to each. */
 .stock-chart-panes { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
@@ -71,7 +97,7 @@
 .chart-comparison-options input { width: 100%; padding: 10px; border: 1px solid #c5d0df; font-size: 14px; }
 .chart-comparison-options button { min-height: 40px; display: flex; align-items: center; justify-content: space-between; text-align: left; padding: 8px; }
 .chart-comparison-options button:hover { background: #eef4ff; }
-.chart-split-toggle[aria-pressed=true] { color: #286fd9; background: #eef4ff; }
+.stock-full-chart-view .chart-split-toggle[aria-pressed=true] { color: #286fd9; background: #eef4ff; }
 @media (max-width: 900px) {
   .stock-chart-panes.is-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(520px, 75dvh)); overflow-y: auto; overscroll-behavior-y: contain; }
   .stock-chart-panes.is-split > section { border-bottom: 1px solid #c5d0df; }

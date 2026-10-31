@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
 import { aggregateChart, INTERVAL_LABELS, type ChartInterval, type PeriodCandle } from "@shared/components/chartTimeframe";
 import type { PublicStockChart } from "@shared/types/publicStocks";
+import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { fetchStockChart } from "../../api/stocksApi";
 import { fetchChartHistory, fetchHistoryManifest } from "../../api/chartHistory";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
@@ -37,7 +38,7 @@ export function SplitChartPane({ primaryCode, primaryName, primaryChart, primary
   return <section className="stock-full-chart-canvas chart-comparison-pane" aria-label="비교 차트">
     <header className="chart-comparison-header">
       <details className="chart-comparison-picker" ref={picker}>
-        <summary aria-label="비교 종목 선택">{name} <span aria-hidden="true">⌄</span></summary>
+        <summary aria-label="비교 종목 선택">{name}</summary>
         <div className="chart-comparison-options">
           <input type="search" aria-label="비교 종목 검색" placeholder="종목명 또는 코드" value={query} onChange={event => setQuery(event.target.value)} />
           <button type="button" onClick={() => selectStock(primaryCode)}>현재 종목 ({primaryCode})</button>
@@ -48,7 +49,8 @@ export function SplitChartPane({ primaryCode, primaryName, primaryChart, primary
       <div className="chart-interval-controls"><select aria-label="비교 봉 간격" value={interval} onChange={event => setInterval(event.target.value as ChartInterval)}>
         {Object.entries(INTERVAL_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></div>
-      <button type="button" aria-label="분할 닫기" title="분할 닫기" onClick={onClose}>×</button>
+      <PublicInfoHint label="비교 차트" detail="같은 종목의 다른 봉이나 다른 종목을 나란히 봅니다. 여기서 종목과 봉을 고르세요. 가격 축·확대·지표는 각 차트에서 따로 조절하며, 가격을 같은 비율로 맞춘 수익률 비교는 아닙니다. 모바일은 위아래로 표시합니다. 검색결과와 차트분석은 원래 종목에 연결되고, 닫으면 비교 설정은 초기화됩니다.">ⓘ</PublicInfoHint>
+      <button type="button" aria-label="비교 닫기" title="비교 닫기" onClick={onClose}>×</button>
     </header>
     {source?.candles?.length ? <StockPriceChart key={`comparison:${code}:${interval}`} chart={chart}
       candleLabel={INTERVAL_LABELS[interval]} stockCode={`comparison:${code}:${interval}`} annotationsEnabled

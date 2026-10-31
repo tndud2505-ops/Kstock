@@ -529,14 +529,14 @@ export function PublicStockFullChartView({
                     <select aria-label="봉 간격" value={interval} onChange={event => { setFocusedOverlay(null); setInterval(event.target.value as ChartInterval); }}>
                       {(["day", "week", "month"] as ChartInterval[]).map(value => <option key={value} value={value}>{INTERVAL_LABELS[value]}</option>)}
                     </select>
-                    <PublicInfoHint label="봉 간격" detail="주봉은 한 주, 월봉은 한 달의 첫 시가·최고가·최저가·마지막 종가와 거래량 합계입니다. 이동평균과 보조지표의 기간은 선택한 봉 수입니다. 패턴은 마감된 봉으로 다시 찾으며 진행 중인 봉은 제외합니다. 주·월봉 패턴도 검색할 수 있으며, 지표 검색·점수·매매 판단은 일봉 기준입니다. 자료가 짧으면 지표나 패턴이 나오지 않을 수 있습니다.">ⓘ</PublicInfoHint>
                   </div>
-                  <button type="button" className="chart-split-toggle" aria-pressed={splitChart} onClick={() => { setSplitChart(value => !value); if (!splitChart) setInfoOpen(false); }}>분할</button>
-                  <PublicInfoHint label="분할 차트" detail="같은 종목의 다른 봉이나 다른 종목을 나란히 봅니다. 비교 차트 위에서 종목과 봉을 고르세요. 가격 축·확대·지표는 각 차트에서 따로 조절하며, 가격을 같은 비율로 맞춘 수익률 비교는 아닙니다. 모바일은 위아래로 표시합니다. 검색결과와 차트분석은 원래 종목에 연결됩니다. 비교 화면 설정은 닫으면 초기화됩니다.">ⓘ</PublicInfoHint>
+                  <button type="button" className="chart-split-toggle" aria-pressed={splitChart} title="다른 종목이나 다른 봉을 옆에 띄워 비교" onClick={() => { setSplitChart(value => !value); if (!splitChart) setInfoOpen(false); }}>
+                    <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M8 2.5v11" /></svg>비교
+                  </button>
                 </>}
                 plotLegend={<>
                   <div className="chart-stock-heading"><strong>{detail?.name || chart?.name || code}</strong><span>{detail?.code || chart?.code || code} · {INTERVAL_LABELS[interval]}</span></div>
-                  {interval !== "day" && intervalLast ? <span className="chart-period-status" role="status">{displayPatternDate(intervalLast.periodStart)}~{displayPatternDate(intervalLast.periodEnd)} · {intervalLast.complete ? "마감" : "마감 전 · 수록 자료 기준"}</span> : null}
+                  {interval !== "day" && intervalLast ? <span className="chart-period-help"><span className="chart-period-status" role="status">{displayPatternDate(intervalLast.periodStart)}~{displayPatternDate(intervalLast.periodEnd)} · {intervalLast.complete ? "마감" : "마감 전 · 수록 자료 기준"}</span><PublicInfoHint label="봉 간격" detail="주봉은 한 주, 월봉은 한 달의 첫 시가·최고가·최저가·마지막 종가와 거래량 합계입니다. 이동평균과 보조지표의 기간은 선택한 봉 수입니다. 패턴은 마감된 봉으로 다시 찾으며 진행 중인 봉은 제외합니다. 주·월봉 패턴도 검색할 수 있으며, 지표 검색·점수·매매 판단은 일봉 기준입니다. 자료가 짧으면 지표나 패턴이 나오지 않을 수 있습니다.">ⓘ</PublicInfoHint></span> : null}
                   <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
                     <strong>{latestClose === null ? "종가 미관측" : `${formatNumber(latestClose, 0)}원`}</strong>
                     {quoteMovePct !== null ? <span title={interval === "day" ? "전일 종가 대비" : "이전 봉 종가 대비"} className={quoteMovePct >= 0 ? "is-positive" : "is-negative"}>{quoteMovePct > 0 ? "+" : ""}{formatNumber(quoteMovePct, 2)}%</span> : null}

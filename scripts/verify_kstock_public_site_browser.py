@@ -1552,7 +1552,7 @@ def verify_adx_split_chart(page: Any, base_url: str, data_root: Path, evidence_d
         primary.locator(".chart-indicators-menu > summary").click()
         check_value("ADX", dmi(10, 14))
         check_readouts(dmi(10, 14))
-        primary.get_by_role("button", name="분할", exact=True).click()
+        primary.get_by_role("button", name="비교", exact=True).click()
         secondary = page.get_by_role("region", name="비교 차트", exact=True)
         expect(secondary.get_by_role("combobox", name="비교 봉 간격")).to_have_value("week")
         expect(primary.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
@@ -1596,7 +1596,7 @@ def verify_adx_split_chart(page: Any, base_url: str, data_root: Path, evidence_d
         else: assert two["y"] >= one["y"] + one["height"] - 2
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
         if evidence_dir: page.screenshot(path=str(evidence_dir / f"split-two-stocks-{width}.png"))
-        secondary.get_by_role("button", name="분할 닫기").click()
+        secondary.get_by_role("button", name="비교 닫기").click()
         expect(secondary).to_have_count(0)
         expect(primary.locator(".chart-dmi-readout")).to_be_visible()
         expect(primary.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
@@ -1811,7 +1811,7 @@ def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_
             if evidence_dir:
                 page.screenshot(path=str(evidence_dir / f"{interval}-rsi-{width}.png"))
 
-            hint = page.locator('.chart-interval-controls [aria-label="봉 간격 도움말"]')
+            hint = page.locator('.chart-period-help [aria-label="봉 간격 도움말"]')
             hint.focus()
             page.keyboard.press("Enter")
             expect(page.get_by_role("tooltip")).to_contain_text("검색·점수·매매 판단은 일봉 기준")
