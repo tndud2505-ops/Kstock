@@ -513,6 +513,54 @@ def test_general_history_rejects_rollover_after_adapter_returns(tmp_path: Path, 
     assert client._financial_snapshot_ready is False
 
 
+def test_general_history_success_clears_its_own_transient_broker_error(tmp_path: Path, monkeypatch) -> None:
+    # 2026-10-31: one ka10076/kt00007 [1631] stayed in gateway status all weekend
+    # although every later minute-level history read succeeded.
+    client = build_kiwoom_rest_execution_client(
+        environ=_general_env(tmp_path, live=False), session=_QueueSession(),
+        market_data_client=None, root=tmp_path, runtime_commit_hash=COMMIT,
+        host_id=HOST, now=lambda: NOW,
+    )
+    client._broker_order_store.list_pending = lambda: []
+    broker_error = RuntimeError("Kiwoom REST execution error (7): service error[1631]")
+    outcomes: list[object] = [broker_error, []]
+
+    def history(self, **kwargs):
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(execution_factory.KiwoomRestExecutionAdapter, "get_recent_order_history", history)
+    for part in ("accounts", "overview", "holdings", "open_orders", "history"):
+        client._record_readiness(part)
+    with pytest.raises(RuntimeError, match="1631"):
+        client.get_recent_order_history(account_no=ACCOUNT)
+    # An outer preflight wrapper re-records the same exception without a part.
+    client._record_read_failure(broker_error)
+    client._record_readiness("holdings")
+    assert "1631" in client.backend_status()["last_error"]
+
+    assert client.get_recent_order_history(account_no=ACCOUNT) == []
+    status = client.backend_status()
+    assert status["last_error"] is None
+    # Clearing the stale message does not restore readiness without a full cycle.
+    assert status["financial_snapshot_ready"] is False
+
+
+def test_pilot_part_success_clears_only_the_error_it_recorded(tmp_path: Path) -> None:
+    client = build_kiwoom_rest_execution_client(
+        environ=_env(tmp_path, live=False), session=_QueueSession(),
+        market_data_client=None, root=tmp_path, host_id=HOST, now=lambda: NOW,
+    )
+    client._record_read_failure(RuntimeError("history failed [1631]"), "history")
+    client._record_readiness("holdings")
+    assert "1631" in client._last_preflight_error
+    client._record_readiness("history")
+    assert client._last_preflight_error == ""
+    assert client._financial_snapshot_ready is False
+
+
 def test_general_builder_exposes_exact_private_allowlist_identity(tmp_path: Path) -> None:
     env = _general_env(tmp_path, live=True)
     client = build_kiwoom_rest_execution_client(

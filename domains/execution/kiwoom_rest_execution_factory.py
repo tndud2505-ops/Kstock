@@ -768,6 +768,7 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
         self._pending_authorizations: dict[str, _PendingAuthorization] = {}
         self._readiness_parts: set[str] = set()
         self._last_preflight_error = ""
+        self._last_preflight_error_part: str | None = None
         self._financial_snapshot_ready = False
         self._runtime_lock = runtime_lock
         super().__init__(
@@ -804,19 +805,29 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
             self._readiness_parts.add(part)
             required = {"accounts", "overview", "holdings", "open_orders", "history"}
             self._financial_snapshot_ready = ready and required.issubset(self._readiness_parts)
-            if self._financial_snapshot_ready:
+            # A later success of the same query supersedes its transient broker
+            # error. Readiness itself still needs the complete five-part cycle.
+            if self._financial_snapshot_ready or (
+                self._last_preflight_error and getattr(self, "_last_preflight_error_part", None) == part
+            ):
                 self._last_preflight_error = ""
+                self._last_preflight_error_part = None
 
     def _begin_readiness_cycle(self) -> None:
         with self._pilot_lock:
             self._readiness_parts.clear()
             self._financial_snapshot_ready = False
 
-    def _record_read_failure(self, exc: BaseException) -> None:
+    def _record_read_failure(self, exc: BaseException, part: str | None = None) -> None:
+        message = str(exc)[:500]
         with self._pilot_lock:
             self._readiness_parts.clear()
             self._financial_snapshot_ready = False
-            self._last_preflight_error = str(exc)[:500]
+            if part is not None or message != getattr(self, "_last_preflight_error", ""):
+                # Outer wrappers re-record the same exception without a part;
+                # keep the query that actually failed.
+                self._last_preflight_error_part = part
+            self._last_preflight_error = message
 
     def _require_intended_account(self, account_no: str) -> str:
         normalized = _normalize_account(account_no)
@@ -833,7 +844,7 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
             self._record_readiness("accounts")
             return accounts
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "accounts")
             raise
 
     def get_account_overview(self, *, account_no: str, password: str = "") -> dict[str, Any]:
@@ -845,7 +856,7 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
             self._record_readiness("overview")
             return payload
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "overview")
             raise
 
     def get_account_holdings(self, *, account_no: str, password: str = "") -> list[dict[str, Any]]:
@@ -855,7 +866,7 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
             self._record_readiness("holdings")
             return rows
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "holdings")
             raise
 
     def get_open_orders(self, *, account_no: str) -> list[dict[str, Any]]:
@@ -865,7 +876,7 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
             self._record_readiness("open_orders")
             return rows
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "open_orders")
             raise
 
     def get_recent_order_history(
@@ -885,7 +896,7 @@ class KiwoomRestLivePilotClient(KiwoomRestExecutionAdapter):
             self._record_readiness("history")
             return rows
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "history")
             raise
 
     def preflight_account(self) -> dict[str, Any]:
@@ -1357,6 +1368,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
         self._readiness_parts: set[str] = set()
         self._financial_snapshot_ready = False
         self._last_preflight_error = ""
+        self._last_preflight_error_part: str | None = None
         self._runtime_lock = runtime_lock
         super().__init__(
             config,
@@ -1401,19 +1413,29 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             self._readiness_parts.add(part)
             required = {"accounts", "overview", "holdings", "open_orders", "history"}
             self._financial_snapshot_ready = ready and required.issubset(self._readiness_parts)
-            if self._financial_snapshot_ready:
+            # A later success of the same query supersedes its transient broker
+            # error. Readiness itself still needs the complete five-part cycle.
+            if self._financial_snapshot_ready or (
+                self._last_preflight_error and getattr(self, "_last_preflight_error_part", None) == part
+            ):
                 self._last_preflight_error = ""
+                self._last_preflight_error_part = None
 
     def _begin_readiness_cycle(self) -> None:
         with self._general_lock:
             self._readiness_parts.clear()
             self._financial_snapshot_ready = False
 
-    def _record_read_failure(self, exc: BaseException) -> None:
+    def _record_read_failure(self, exc: BaseException, part: str | None = None) -> None:
+        message = str(exc)[:500]
         with self._general_lock:
             self._readiness_parts.clear()
             self._financial_snapshot_ready = False
-            self._last_preflight_error = str(exc)[:500]
+            if part is not None or message != getattr(self, "_last_preflight_error", ""):
+                # Outer wrappers re-record the same exception without a part;
+                # keep the query that actually failed.
+                self._last_preflight_error_part = part
+            self._last_preflight_error = message
 
     def _require_intended_account(self, account_no: str) -> str:
         normalized = _normalize_account(account_no)
@@ -1430,7 +1452,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             self._record_readiness("accounts")
             return accounts
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "accounts")
             raise
 
     def get_account_overview(self, *, account_no: str, password: str = "") -> dict[str, Any]:
@@ -1442,7 +1464,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             self._record_readiness("overview")
             return payload
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "overview")
             raise
 
     def get_account_holdings(self, *, account_no: str, password: str = "") -> list[dict[str, Any]]:
@@ -1469,7 +1491,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             self._record_readiness("holdings")
             return rows
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "holdings")
             raise
 
     def get_open_orders(self, *, account_no: str) -> list[dict[str, Any]]:
@@ -1479,7 +1501,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             self._record_readiness("open_orders")
             return rows
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "open_orders")
             raise
 
     def get_recent_order_history(
@@ -1530,7 +1552,7 @@ class KiwoomRestLiveGeneralClient(KiwoomRestExecutionAdapter):
             self._record_readiness("history")
             return rows
         except Exception as exc:
-            self._record_read_failure(exc)
+            self._record_read_failure(exc, "history")
             raise
 
     def _capture_account_state(self, *, include_history: bool) -> dict[str, Any]:
