@@ -193,6 +193,8 @@ class PublicRouteShellContractTest(unittest.TestCase):
                 "longterm.html",
                 "about.html",
                 "contact.html",
+                "support.html",
+                "changelog.html",
                 "privacy.html",
                 "terms.html",
                 "disclaimer.html",

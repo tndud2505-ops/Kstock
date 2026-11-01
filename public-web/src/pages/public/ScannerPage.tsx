@@ -870,7 +870,7 @@ export function ScannerPage() {
     }))]));
   }, [rows, metricRules, patternScan.publishedRows, rsDisplayScoreByCode, chartTypeScoreByCode, trendScoreByCode, displayTotalScoreByCode, qualityScoreByCode]);
   const latestMetricDate = useMemo(() => [...patternScan.publishedRows.values()].reduce((latest, row) => {
-    const day = row.search_history?.dates.at(-1) ?? "";
+    const day = row.search_history?.dates.slice(-1)[0] ?? "";
     return day > latest ? day : latest;
   }, ""), [patternScan.publishedRows]);
   const sortKeyOptions = useMemo(() => [...PRIMARY_SORT_KEYS, ...(includeUserScore ? ["user_score"] : []), "anomaly_penalty", ...resultMetricRules.map(metricSortKey)] as SortKey[], [includeUserScore, resultMetricRules]);

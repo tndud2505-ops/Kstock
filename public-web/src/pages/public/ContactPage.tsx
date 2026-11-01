@@ -3,11 +3,10 @@ import { PageMeta } from "../../app/PageMeta";
 export function ContactPage() {
   return (
     <article className="document-page">
-      <PageMeta title="문의 | K Stock" description="K Stock 문의 대상과 접수 범위를 안내합니다." />
+      <PageMeta title="문의 | K Stock" description="기능 추가 요청은 언제든 환영합니다. 의견이나 불편한 점을 이메일로 보내주세요." />
       <h1>문의</h1>
       <p>
-        K Stock 문의는 사이트 접속 문제, 화면 또는 데이터 표시 오류, 개인정보 관련 요청을 대상으로 접수합니다. 종목 추천, 투자 판단,
-        매수·매도 의견, 계좌 상담, 주문 지원은 제공하지 않습니다.
+        기능 추가 요청은 언제든 환영합니다. 필요한 기능이나 사용 중 불편한 점이 있다면 편하게 보내주세요.
       </p>
       <p>
         문의 이메일: <a href="mailto:support@allrightsoftware.com">support@allrightsoftware.com</a>

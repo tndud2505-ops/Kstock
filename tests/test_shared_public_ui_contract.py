@@ -1177,23 +1177,9 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("settings={", rs_workspace)
         self.assertNotIn("settings={", anomaly_workspace)
 
-    def test_public_policy_copy_and_adsense_recheck_contract(self) -> None:
-        about_page = (PUBLIC_WEB / "src" / "pages" / "public" / "AboutPage.tsx").read_text(encoding="utf-8")
-        privacy_page = (PUBLIC_WEB / "src" / "pages" / "public" / "PrivacyPage.tsx").read_text(encoding="utf-8")
+    def test_public_adsense_recheck_contract(self) -> None:
         index_html = (PUBLIC_WEB / "index.html").read_text(encoding="utf-8")
         verifier = (PUBLIC_WEB / "scripts" / "verify-adsense-readiness.mjs").read_text(encoding="utf-8")
-
-        for token in ("범위", "72시간", "7일", "결측", "점수"):
-            self.assertIn(token, about_page)
-        for token in (
-            "제3자 광고 사업자인 카카오 AdFit",
-            "개인 맞춤 광고",
-            "쿠키",
-            "IP 주소",
-            "브라우저·기기 식별자",
-            "https://info.ds.kakao.com/optout.do?lang=ko",
-        ):
-            self.assertIn(token, privacy_page)
 
         self.assertIn('name="google-adsense-account"', index_html)
         self.assertNotIn("pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", index_html)

@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+const supportImage = new URL("../../assets/changelog/2026-11-02-support.png", import.meta.url).href;
 const longExtremeImage = new URL("../../assets/changelog/2026-10-30-long-extreme.png", import.meta.url).href;
 const searchFocusImage = new URL("../../assets/changelog/2026-10-31-search-focus.png", import.meta.url).href;
 const mobileToolbarImage = new URL("../../assets/changelog/2026-10-31-mobile-toolbar.png", import.meta.url).href;
@@ -14,6 +15,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-11-02",
+    changes: [
+      { title: "후원 안내 추가와 소개·문의 문구 정리", image: supportImage, alt: "후원 페이지의 운영 안내와 IBK기업은행 후원 계좌", description: "하단 메뉴와 모바일 더보기에서 후원 계좌를 확인할 수 있습니다. 소개와 개인정보 페이지의 긴 설명을 덜어내고, 문의에 기능 추가 요청을 환영한다는 안내를 넣었습니다." },
+    ],
+  },
   {
     date: "2026-10-31",
     changes: [
