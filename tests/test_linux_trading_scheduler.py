@@ -78,6 +78,75 @@ def _gateway_ready_response() -> dict:
     }
 
 
+def _restart_reconnect_http(gateway_connected: bool, engine_active: bool, calls: list[str]):
+    def fake_http(method, url, payload=None, timeout_seconds=None):
+        calls.append(f"{method} {url}")
+        if url.endswith("/api/gateway/status"):
+            return {"data": {"connected": gateway_connected, "last_gateway_error": None}}
+        if url.endswith("/api/autotrade/control-state"):
+            return {"data": {"engine_state": "PAUSED" if engine_active else "STOPPED",
+                             "is_engine_active": engine_active}}
+        if url.endswith("/api/account/prepare"):
+            return _account_prepare_response()
+        raise AssertionError(url)
+    return fake_http
+
+
+def test_restart_reconnect_prepares_idle_disconnected_gateway_once_per_cooldown(tmp_path: Path) -> None:
+    # 2026-11-02 00:17: after a host reboot the API stayed disconnected until
+    # the next weekday 08:20, so the scheduler healthcheck failed overnight.
+    scheduler = _scheduler(tmp_path)
+    calls: list[str] = []
+    night = datetime(2026, 11, 2, 0, 20, tzinfo=KST)
+    with mock.patch.dict(os.environ, {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"}, clear=False), \
+            mock.patch.object(scheduler_module.base, "_http_json", side_effect=_restart_reconnect_http(False, False, calls)):
+        scheduler._restart_account_reconnect_tick(night)
+        assert calls[-1].startswith("POST ") and calls[-1].endswith("/api/account/prepare")
+        assert scheduler.runtime_status["last_restart_account_reconnect"]["action"] == "reconnected"
+        calls.clear()
+        scheduler._restart_account_reconnect_tick(night + timedelta(minutes=5))
+        assert calls == []
+        scheduler._restart_account_reconnect_tick(night + timedelta(minutes=16))
+        assert any(call.endswith("/api/account/prepare") for call in calls)
+
+
+def test_restart_reconnect_leaves_connected_active_paused_or_premarket_runtime_alone(tmp_path: Path) -> None:
+    night = datetime(2026, 11, 2, 0, 20, tzinfo=KST)
+    with mock.patch.dict(os.environ, {"KIWOM_LINUX_AUTOTRADE_ENABLED": "1"}, clear=False):
+        for connected, active in ((True, False), (False, True)):
+            scheduler = _scheduler(tmp_path / f"{connected}-{active}")
+            calls: list[str] = []
+            with mock.patch.object(scheduler_module.base, "_http_json",
+                                   side_effect=_restart_reconnect_http(connected, active, calls)):
+                scheduler._restart_account_reconnect_tick(night)
+            assert not any(call.endswith("/api/account/prepare") for call in calls)
+            assert "last_restart_account_reconnect" not in scheduler.runtime_status
+
+        scheduler = _scheduler(tmp_path / "window")
+        calls = []
+        with mock.patch.object(scheduler_module.base, "_http_json",
+                               side_effect=_restart_reconnect_http(False, False, calls)):
+            scheduler._restart_account_reconnect_tick(datetime(2026, 11, 2, 10, 0, tzinfo=KST))
+        assert calls == []
+
+        scheduler = _scheduler(tmp_path / "paused")
+        scheduler.delegate.pause_path.parent.mkdir(parents=True, exist_ok=True)
+        scheduler.delegate.pause_path.write_text("deploy\n", encoding="utf-8")
+        calls = []
+        with mock.patch.object(scheduler_module.base, "_http_json",
+                               side_effect=_restart_reconnect_http(False, False, calls)):
+            scheduler._restart_account_reconnect_tick(night)
+        assert calls == []
+
+
+def test_run_once_invokes_restart_reconnect_and_records_it(tmp_path: Path) -> None:
+    scheduler = _scheduler(tmp_path)
+    sunday_night = datetime(2026, 11, 1, 23, 30, tzinfo=KST)
+    with mock.patch.object(scheduler, "_restart_account_reconnect_tick") as tick:
+        scheduler.run_once(sunday_night)
+    tick.assert_called_once_with(sunday_night)
+
+
 def _exact_recent_report() -> dict:
     target_weights = {
         "rs": 40.0,

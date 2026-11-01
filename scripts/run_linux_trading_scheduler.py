@@ -4206,12 +4206,71 @@ class LinuxTradingScheduler:
             },
         }
 
+    RESTART_RECONNECT_COOLDOWN_MINUTES = 15.0
+
+    def _restart_account_reconnect_tick(self, now: datetime) -> None:
+        """Reopen the read-only broker session after a trading-api restart.
+
+        Outside the premarket/execution window nothing else calls account
+        prepare, so a host reboot or container restart left the gateway
+        disconnected (and this scheduler unhealthy) until the next weekday
+        08:20. Reconnect an idle engine with the existing read-only prepare.
+        This never starts the engine or submits an order.
+        """
+        if not base._truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
+            return
+        minute = _minutes_now(now)
+        if now.weekday() < 5 and (
+            _clock_minutes(self.args.premarket_weights_at)
+            <= minute
+            < _clock_minutes(self.args.autotrade_start_window_end)
+        ):
+            return  # The premarket/execution path owns account preparation.
+        if self.delegate.pause_path.exists():
+            return  # Deployment or operator pause owns the private runtime.
+        previous = self.runtime_status.get("last_restart_account_reconnect")
+        if isinstance(previous, dict):
+            age = base._age_minutes(previous.get("at"), now=now)
+            if age is not None and age < self.RESTART_RECONNECT_COOLDOWN_MINUTES:
+                return
+        try:
+            gateway = base._response_data(base._http_json(
+                "GET", self.delegate._trading_api_url("api/gateway/status"), timeout_seconds=15,
+            ))
+            control = base._response_data(base._http_json(
+                "GET", self.delegate._trading_api_url("api/autotrade/control-state"), timeout_seconds=15,
+            ))
+        except Exception:
+            return  # API not up yet; retry on the next poll without a cooldown.
+        if gateway.get("connected") is True or control.get("is_engine_active") is not False:
+            return
+        at = now.isoformat(timespec="seconds")
+        try:
+            prepared = base._response_data(base._http_json(
+                "POST", self.delegate._trading_api_url("api/account/prepare"),
+                payload={}, timeout_seconds=180,
+            ))
+            ready = base._account_prepare_ready(prepared)
+            self.runtime_status["last_restart_account_reconnect"] = {
+                "action": "reconnected" if ready else "incomplete",
+                "at": at,
+                "ok": bool(ready),
+                "reason": None if ready else str(
+                    prepared.get("last_error") or prepared.get("next_step") or "prepare returned incomplete readiness"
+                )[:300],
+            }
+        except Exception as exc:
+            self.runtime_status["last_restart_account_reconnect"] = {
+                "action": "failed", "at": at, "ok": False, "reason": str(exc)[:300],
+            }
+
     def run_once(self, now: datetime | None = None) -> dict[str, Any]:
         current = (now or self.now()).astimezone(base.KST)
         self._write_status(self._status_payload(current))
         self._weekly_parameter_cache_tick(current)
         self._weekly_parameter_catchup_tick(current)
         self._weekly_internal_canary_tick(current)
+        self._restart_account_reconnect_tick(current)
         autotrade_ticked = False
         if current.weekday() < 5:
             if (
