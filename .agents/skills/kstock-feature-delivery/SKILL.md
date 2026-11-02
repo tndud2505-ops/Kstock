@@ -162,9 +162,11 @@ it with invented zero returns. Label the overall cohort as 전체 후보 평균,
 a market index. These horizons are overlapping return windows, not a price path.
 
 Keep existing stock judgments and liquidity meaning. The top visible stock is
-compared by default; selecting a row replaces it. The large comparison area shows
-that stock's judgment reason and the single "자세히 보기" detail link, so rows show
-only the Korean name, period differences and judgment. Sorting uses the column
+compared by default; selecting a row replaces it. The comparison area shows the
+stock name with an arrow as its detail link and one line of judgment reasons, so
+rows show only the Korean name, period differences and judgment. Reuse the 종목검색
+control shell for search and keep the list and detail frames inside the same
+outer box and height rule as the shared public tables. Sorting uses the column
 headers. Keep one %p help in the table header. Preserve industry navigation and browser history
 on desktop/mobile without adding separate chart/table tabs. Validate these flows
 inside the existing public browser verifier and use an actual comparison screenshot
