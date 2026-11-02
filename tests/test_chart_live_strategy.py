@@ -229,6 +229,36 @@ class ChartDecisionTests(unittest.TestCase):
         self.assertIs(payload["blocked"], True)
         self.assertEqual(payload["frames"], {})
 
+    @unittest.skipUnless(shutil.which("node"), "Node required for worker integration")
+    def test_actual_worker_ignores_trailing_zero_volume_placeholder_bars(self):
+        # November2: two delisting symbols carried a pre-open zero-volume bar
+        # dated the new session, which set as_of and left zero usable frames.
+        market = self.root / "worker-placeholder-market"
+        (market / "stocks").mkdir(parents=True)
+        start = datetime(2026, 6, 15)
+        bars = [{"date": (start + timedelta(days=i)).strftime("%Y%m%d"),
+                 "open": 1000+i, "high": 1020+i, "low": 980+i,
+                 "close": 1000+i, "volume": 200000} for i in range(120)]
+        placeholder = {"date": (start + timedelta(days=121)).strftime("%Y%m%d"),
+                       "open": 25, "high": 25, "low": 25, "close": 25, "volume": 0}
+        listed = [{**bar, "open": 26, "high": 26, "low": 25, "close": 25} for bar in bars[-30:]]
+        rows = []
+        for code, candles in (("005930", bars), ("008290", [*listed, placeholder])):
+            chart = market / f"stocks/{code}-chart.json"
+            chart.write_text(json.dumps({"code": code, "name": code, "candles": candles}))
+            rows.append({"code": code, "chart": f"data/stocks/{code}-chart.json",
+                         "chart_sha256": hashlib.sha256(chart.read_bytes()).hexdigest()})
+        (market / "manifest.json").write_text(json.dumps({"stock_exports": rows}))
+        output = self.root / "worker-placeholder-output"
+        command = [shutil.which("node"), str(strategy.ROOT / "scripts/run_chart_strategy_worker.mjs"),
+                   "--market", str(market), "--output", str(output), "--source-file", str(self.source), "--once", "true"]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads((output / "signals.json").read_text())
+        self.assertEqual(payload["as_of"], bars[-1]["date"])
+        self.assertIn("005930", payload["frames"])
+        self.assertNotIn("008290", payload["frames"])
+
 
 if __name__ == "__main__":
     unittest.main()

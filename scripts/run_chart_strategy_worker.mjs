@@ -44,7 +44,12 @@ async function once(){
         if(byDate.has(bar.date)&&JSON.stringify(byDate.get(bar.date))!==JSON.stringify(bar))throw Error('conflicting bars');
         byDate.set(bar.date,bar);
       }
-      entries.push([code,[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date))]);
+      const bars=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
+      // A trailing zero-volume bar is a no-trade placeholder (pre-open rows of
+      // delisting/halted symbols). It must not define the market as-of date and
+      // disable every other symbol, so the symbol is simply treated as stale.
+      while(bars.length&&bars.at(-1).volume===0)bars.pop();
+      entries.push([code,bars]);
       names[code]=chart.name??code;hashes[code]=row.chart_sha256;
     }catch(error){excluded.push({code,reason:String(error.message)});}
   }
