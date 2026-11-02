@@ -2156,6 +2156,188 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
     return result
 
 
+def _industry_comparison_fixture(data_root: Path) -> dict[str, Any]:
+    """Independent mean/return evidence from the accepted published cohort."""
+    board = _load_object(data_root / "longterm-summary.json")
+    scan = _load_object(data_root / "scan-snapshot.json")
+    manifest = _load_object(data_root / "manifest.json")
+    accepted = {str(row.get("code") or "") for row in manifest.get("stock_exports", [])}
+    groups = json.loads((ROOT / "config/industry_groups.json").read_text(encoding="utf-8"))
+    official_parent = {label: group["key"] for group in groups for label in group["industries"]}
+    identities = {}
+    for row in scan.get("rows", []):
+        code = str(row.get("code") or "")
+        if code not in accepted:
+            continue
+        identity = str(row.get("rs_group_key") or "").strip()
+        if not identity.startswith("industry:") or not identity[9:].strip():
+            identity = str(row.get("group_key") or "").strip()
+        official = identity[9:].strip() if identity.startswith("industry:") else ""
+        identities[code] = (official_parent.get(official, official) if official else "other", official)
+    members = {}
+    for row in board.get("candidates", []):
+        code = str(row.get("code") or "").strip().upper()
+        if re.fullmatch(r"A[0-9]{6}", code):
+            code = code[1:]
+        if code in identities:
+            group, official = identities[code]
+            members[code] = {**row, "group": group, "official": official}
+    periods = ("12m", "6m", "3m", "1m", "5d")
+    def mean(cohort: list[dict[str, Any]], period: str) -> float | None:
+        values = [_finite(row.get(f"return_{period}_pct")) for row in cohort]
+        finite = [value for value in values if value is not None]
+        return sum(finite) / len(finite) if finite else None
+    cohorts = {}
+    for row in members.values():
+        cohorts.setdefault(row["group"], []).append(row)
+    return {"members": members, "cohorts": cohorts,
+            "baseline": {period: mean(list(members.values()), period) for period in periods},
+            "means": {group: {period: mean(rows, period) for period in periods}
+                      for group, rows in cohorts.items() if group != "other"}}
+
+
+def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> dict[str, Any]:
+    """Select a cohort/stock and compare plotted percentages with published inputs."""
+    from playwright.sync_api import expect
+    fixture = _industry_comparison_fixture(data_root)
+    eligible = [key for key, rows in fixture["cohorts"].items()
+                if key != "other" and len(rows) > 1 and key in fixture["means"]]
+    if not eligible:
+        return {"status": "unavailable", "reason": "No classified cohort with two accepted stocks"}
+    group = "logistics" if "logistics" in eligible else eligible[0]
+    group_config = json.loads((ROOT / "config/industry_groups.json").read_text(encoding="utf-8"))
+    labels = {item["key"]: item["label"] for item in group_config}
+    label = labels.get(group, group)
+    periods = ("12m", "6m", "3m", "1m", "5d")
+    records = []
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+
+    def assert_reading(text: str, value: float | None, context: str) -> None:
+        if value is None:
+            assert "미관측" in text, f"Missing history became a number: {context}: {text}"
+        elif "<" in text:
+            assert abs(value) < .1, f"Small-number display hides a larger value: {context}"
+            assert ("−" in text or "-" in text) == (value < 0), context
+        else:
+            actual = _number_from_text(text.replace("−", "-"))
+            assert abs(actual - value) <= .065, f"{context}: rendered {actual}, published {value}"
+
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
+        page.goto(base_url.rstrip("/") + "/longterm", wait_until="domcontentloaded")
+        sidebar = page.locator('aside[aria-label="산업군 선택"]')
+        expect(sidebar).to_be_visible()
+        sidebar.get_by_label("산업군 상태 필터", exact=True).select_option("")
+        industry_button = sidebar.locator(".public-industry-state-group li button").filter(has_text=label).first
+        industry_button.click()
+        expect(page.locator(".public-industry-selection-title h2")).to_have_text(label)
+        assert urlsplit(page.url).path.endswith("/" + group), "Industry route lost identity"
+        chart = page.get_by_role("region", name="기간별 수익률 비교", exact=True)
+        expect(chart).to_be_visible()
+        expect(chart.locator(".public-industry-plot-series")).to_have_count(2)
+        stock_rows = page.locator(".public-industry-stock-row")
+        expect(stock_rows.first).to_be_visible()
+        first_code = stock_rows.first.locator(".public-industry-stock-name small").inner_text().strip()
+        second_code = stock_rows.nth(1).locator(".public-industry-stock-name small").inner_text().strip()
+        first = fixture["members"][first_code]
+        second = fixture["members"][second_code]
+        assert first["group"] == second["group"] == group
+        first_button = page.get_by_role("button", name=f"{first['name']} 수익률 비교", exact=True)
+        first_button.focus()
+        page.keyboard.press("Enter")
+        expect(first_button).to_have_attribute("aria-pressed", "true")
+        expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(1)
+        readings = []
+        for index, period in enumerate(periods):
+            point = chart.locator(".public-industry-period-target").nth(index)
+            point.click()
+            expected = {"stock": _finite(first.get(f"return_{period}_pct")),
+                        "industry": fixture["means"][group][period],
+                        "baseline": fixture["baseline"][period]}
+            for series, value in expected.items():
+                text = chart.locator(f".public-industry-chart-legend .is-{series} strong").inner_text()
+                assert_reading(text, value, f"{width}/{first_code}/{period}/{series}")
+            relative = None if expected["stock"] is None or expected["industry"] is None else expected["stock"] - expected["industry"]
+            assert_reading(stock_rows.first.locator(".public-industry-return-value").nth(index).inner_text(), relative, f"{period}/percentage-point difference")
+            readings.append({"period": period, **expected, "relative": relative})
+        finite_count = sum(_finite(first.get(f"return_{period}_pct")) is not None for period in periods)
+        expect(chart.locator(".public-industry-plot-series.is-stock circle")).to_have_count(finite_count)
+        chart.locator(".public-industry-period-target").nth(2).focus()
+        page.keyboard.press("ArrowRight")
+        expect(chart.locator(".public-industry-period-target").nth(3)).to_have_attribute("aria-pressed", "true")
+        page.get_by_label("수익률 비교 도움말", exact=True).click()
+        expect(page.get_by_role("tooltip")).to_contain_text("지수 수익률이 아닙니다")
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("tooltip")).to_have_count(0)
+        second_button = page.get_by_role("button", name=f"{second['name']} 수익률 비교", exact=True)
+        second_button.click()
+        expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(1)
+        expect(first_button).to_have_attribute("aria-pressed", "false")
+        expect(second_button).to_have_attribute("aria-pressed", "true")
+        disclosure = page.get_by_role("button", name=f"{first['name']} 판단 근거", exact=True)
+        disclosure.click()
+        expect(disclosure).to_have_attribute("aria-expanded", "true")
+        expect(page.locator(f"#public-industry-evidence-{first_code}")).to_contain_text(first["official"])
+        expect(second_button).to_have_attribute("aria-pressed", "true")
+        disclosure.click()
+        page.get_by_role("button", name=f"{second['name']} 비교 해제", exact=True).click()
+        expect(chart.locator(".public-industry-plot-series")).to_have_count(2)
+        first_button.click()
+        search = page.get_by_role("searchbox", name="종목 검색", exact=True)
+        search.fill(second_code)
+        expect(stock_rows).to_have_count(1)
+        expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+        page.reload(wait_until="domcontentloaded")
+        expect(search).to_have_value(second_code)
+        expect(stock_rows).to_have_count(1)
+        search.fill("")
+        page.get_by_label("종목 정렬", exact=True).select_option("relative:asc")
+        page.reload(wait_until="domcontentloaded")
+        expect(page.get_by_label("종목 정렬", exact=True)).to_have_value("relative:asc")
+        page.get_by_label("종목 정렬", exact=True).select_option("judgment:desc")
+        first_button.click()
+        subindustry = page.get_by_label("세부 업종", exact=True)
+        options = subindustry.locator("option").evaluate_all("nodes => nodes.map(node => node.value)")
+        other_official = next((value for value in options if value and value != first["official"]), None)
+        if other_official:
+            baseline_before = chart.locator(".public-industry-plot-series.is-baseline").text_content()
+            subindustry.select_option(other_official)
+            expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+            assert chart.locator(".public-industry-plot-series.is-baseline").text_content() == baseline_before
+            subindustry.select_option("")
+        first_button.click()
+        chart.locator(".public-industry-period-target").nth(3).click()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "Industry page overflows horizontally"
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"industry-comparison-{width}.png"))
+            if width > 900:
+                page.locator(".public-industry-workspace").screenshot(path=str(evidence_dir / "industry-comparison-patch.png"))
+        link = page.get_by_role("link", name=f"{first['name']} 상세 차트", exact=True)
+        assert urlsplit(link.get_attribute("href") or "").path == f"/stocks/{first_code}"
+        link.click()
+        expect(page.locator(".chart-svg").first).to_be_visible(timeout=60_000)
+        assert urlsplit(page.url).path == f"/stocks/{first_code}"
+        page.go_back(wait_until="domcontentloaded")
+        expect(page.locator(".public-industry-selection-title h2")).to_have_text(label)
+        if width <= 900:
+            page.get_by_role("button", name="산업 목록으로 돌아가기", exact=True).click()
+            expect(sidebar).to_be_visible()
+            if evidence_dir:
+                page.screenshot(path=str(evidence_dir / f"industry-list-{width}.png"))
+        other_key = next((key for key in eligible if key != group), None)
+        if other_key:
+            sidebar.locator(".public-industry-state-group li button").filter(has_text=labels.get(other_key, other_key)).first.click()
+            expect(page.locator(".public-industry-selection-title h2")).to_have_text(labels.get(other_key, other_key))
+            expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+            other_code = stock_rows.first.locator(".public-industry-stock-name small").inner_text().strip()
+            assert fixture["members"][other_code]["group"] == other_key
+        records.append({"width": width, "industry": group, "stock": first_code, "replacement": second_code,
+                        "readings": readings, "selection_filters_help_disclosure_detail": True})
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    return {"status": "verified", "viewports": records}
+
+
 def verify_site(
     *,
     base_url: str,
@@ -2318,6 +2500,7 @@ def verify_site(
                 checks=checks,
             )
             checks["feature_explanations"] = verify_feature_explanations(page, base_url, data_root)
+            checks["industry_workspace"] = verify_industry_workspace(page, base_url, data_root)
             _verify_central_anomaly_route_propagation(
                 page=page,
                 base_url=base_url,

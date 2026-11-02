@@ -1,17 +1,17 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
-import { LongTermStockWorkspace } from "@shared/components/LongTermStockWorkspace";
+import { PublicIndustryWorkspace } from "../../components/PublicIndustryWorkspace";
 import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 import { projectPublicLongTermIndustries } from "../../features/publicLongTermIndustries";
 import { normalizeComparisonIndustryKey, resolveComparisonIndustryRoute } from "../../features/publicComparisonIndustry";
-// autoSelectFirst={false}
 
 export function LongTermPage() {
   const params = useParams();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedIndustry = String(params.industry || searchParams.get("industry") || "").trim();
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
@@ -42,19 +42,24 @@ export function LongTermPage() {
           : "국내 주식 업종별 흐름과 같은 업종의 종목을 비교합니다."}
         canonicalPath={requestedIndustry ? `/longterm/${requestedIndustry}` : "/longterm"}
       />
-      {requestedIndustry ? <div className="longterm-mobile-detail-heading"><Link to="/longterm" aria-label="산업 목록으로 돌아가기">←</Link><h1>{industryLabel}</h1></div> : null}
       <section className="longterm-route-shell">
-        {!isLoading && !scannerQuery.data?.rows?.length ? <p role="status">공식 업종 자료를 불러오지 못해 업종 비교를 숨겼습니다.</p> : <LongTermStockWorkspace
+        {!isLoading && !scannerQuery.data?.rows?.length ? <p role="status">공식 업종 자료를 불러오지 못해 업종 비교를 숨겼습니다.</p> : <PublicIndustryWorkspace
           board={comparison.board}
           taxonomy={comparison.taxonomy}
-          scannerSnapshotAt={scannerQuery.data?.snapshot?.scanned_at || null}
           candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}
           isLoading={isLoading}
           selectedIndustry={requestedIndustry || null}
-          autoSelectFirstIndustry={false}
-          showSnapshotTimestamp={false}
-          publicControls
-          officialIndustryComparison
+          onSelectIndustry={(industry) => {
+            const nextSearch = new URLSearchParams(window.location.search);
+            nextSearch.delete("industry");
+            const currentIndustry = requestedIndustry ? normalizeComparisonIndustryKey(resolved?.key || requestedIndustry) : null;
+            if (industry !== currentIndustry) {
+              nextSearch.delete("stock_q");
+              nextSearch.delete("sub_industry");
+            }
+            nextSearch.delete("stock_page");
+            navigate(`/longterm${industry ? `/${encodeURIComponent(industry)}` : ""}${nextSearch.size ? `?${nextSearch}` : ""}`);
+          }}
         />}
       </section>
     </div>

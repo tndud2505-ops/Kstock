@@ -47,8 +47,8 @@ const COMPARISON_HORIZONS = [
 ] as const;
 
 type ComparisonExcessKey = (typeof COMPARISON_HORIZONS)[number]["excessKey"];
-type StockSortKey = "judgment" | "relative" | "stability";
-type StockSortDirection = "desc" | "asc";
+export type StockSortKey = "judgment" | "relative" | "stability";
+export type StockSortDirection = "desc" | "asc";
 
 const CLASSIFICATION_REVIEW_FLAGS = new Set([
   "low_classification_confidence",
@@ -76,7 +76,7 @@ function normalizeIndustrySelectionKey(value: string | null | undefined) {
   return /^unclassified_\d{6}$/.test(key) ? "other" : key;
 }
 
-function isUnclassifiedIndustrySelection(value: string | null | undefined) {
+export function isUnclassifiedIndustrySelection(value: string | null | undefined) {
   const normalized = normalizeIndustrySelectionKey(value);
   return normalized === "other" || normalized === "none" || normalized === "ungrouped" || normalized === "기타_미분류";
 }
@@ -109,11 +109,11 @@ function readLongTermPageIndex() {
   return Number.isFinite(value) && value > 0 ? value - 1 : 0;
 }
 
-function normalizeCandidateSearch(value: string) {
+export function normalizeCandidateSearch(value: string) {
   return value.trim().toLocaleLowerCase("ko-KR").replace(/\s+/g, "");
 }
 
-function candidateMatchesSearch(candidate: PublicLongTermCandidate, query: string) {
+export function candidateMatchesSearch(candidate: PublicLongTermCandidate, query: string) {
   if (!query) return true;
   return [
     candidate.name,
@@ -208,7 +208,7 @@ function buildIndustryPersistenceScore(row: NonNullable<PublicLongTermTaxonomy["
   return score;
 }
 
-function buildSelectedIndustryTrend(row: NonNullable<PublicLongTermTaxonomy["industries"]>[number] | null | undefined) {
+export function buildSelectedIndustryTrend(row: NonNullable<PublicLongTermTaxonomy["industries"]>[number] | null | undefined) {
   if (!row) return { label: "혼조 구간", tone: "mixed" as const };
   return buildTrendState({
     return5d: row.excess_return_5d_pct,
@@ -261,7 +261,7 @@ function atrKeyword(value: number | null | undefined) {
   return "14일 ATR 높음";
 }
 
-function volumeKeyword(candidate: PublicLongTermCandidate) {
+export function volumeKeyword(candidate: PublicLongTermCandidate) {
   const volumeRatio = numberValue(candidate.vol_ratio);
   const averageVolume = numberValue(candidate.avg_volume_20);
   if (volumeRatio !== null) {
@@ -371,7 +371,7 @@ function buildRelativeFlowProfile(candidate: PublicLongTermCandidate) {
   };
 }
 
-function buildStabilityProfile(candidate: PublicLongTermCandidate) {
+export function buildStabilityProfile(candidate: PublicLongTermCandidate) {
   const liquidity = stabilityLabel(candidate.liquidity_risk_score);
   const tradingValue = formatMoneyKrw(candidate.avg_trading_value_20);
   const detailParts = [
@@ -494,7 +494,7 @@ function stockJudgment(candidate: PublicLongTermCandidate, trendLabel: string) {
   return { label: "방향 섞여 있음", tone: "mixed" as const };
 }
 
-function buildJudgmentMeta(candidate: PublicLongTermCandidate, trendLabel: string) {
+export function buildJudgmentMeta(candidate: PublicLongTermCandidate, trendLabel: string) {
   const judgment = stockJudgment(candidate, trendLabel);
   const position = trendPosition(candidate);
   const relative = buildRelativeFlowProfile(candidate);
@@ -564,7 +564,7 @@ function compareStabilityEvidence(left: PublicLongTermCandidate, right: PublicLo
   return compareCandidateIdentity(left, right);
 }
 
-function compareCandidatesBySort(
+export function compareCandidatesBySort(
   left: PublicLongTermCandidate,
   right: PublicLongTermCandidate,
   trendLabel: string,
