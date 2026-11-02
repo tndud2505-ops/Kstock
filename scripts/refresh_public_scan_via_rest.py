@@ -91,6 +91,7 @@ def load_runtime_unavailable_codes(path: Path) -> set[str]:
         for row in rows
         if isinstance(row, dict)
         and not bool(row.get("public_chart_fallback"))
+        and not bool(row.get("cache_available"))
         and len(str(row.get("code") or "").strip()) == 6
     }
 

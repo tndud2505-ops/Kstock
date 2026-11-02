@@ -884,6 +884,84 @@ class PublicRestLongTermRefreshContractTest(unittest.TestCase):
             self.assertTrue(payload["insufficient_history"][0]["public_chart_fallback"])
             self.assertFalse(payload["ok"])
 
+    def test_short_rest_history_keeps_rest_rows_and_prepends_public_chart(self) -> None:
+        # November2: delisting symbols 008290/006380 returned two REST rows
+        # after close; without a fallback the scan dropped them and every
+        # post-close retry failed with "would shrink the active universe".
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cache_root = root / "cache/daily"
+            cache_path = cache_root / "008290.pkl"
+            history = _write_daily_cache(root / "history.pkl", end_date="20261102", rows=40)
+            chart = history.copy()
+            chart.loc[chart.index[-1], ["open", "high", "low", "close", "volume"]] = [25.0, 25.0, 25.0, 25.0, 0.0]
+            chart_path = root / "public-web/public/data/stocks/008290-chart.json"
+            chart_path.parent.mkdir(parents=True)
+            chart_path.write_text(json.dumps({"code": "008290", "candles": chart.to_dict("records")}), encoding="utf-8")
+            fresh = history.tail(2).reset_index(drop=True)
+
+            def short_daily(code, end_yyyymmdd, *, force_refresh=False):
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                fresh.to_pickle(cache_path)
+                return fresh
+
+            universe, report, env_file = root / "manual.json", root / "report.json", root / "rest.env"
+            universe.write_text(json.dumps([{"code": "008290", "name": "A"}]), encoding="utf-8")
+            env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+            client = _FakeRestClient(cache_root)
+            argv = ["refresh", "--env-file", str(env_file), "--universe-path", str(universe),
+                    "--cache-root", str(cache_root), "--report", str(report), "--end-date", "20261102",
+                    "--force-full-refresh", "--max-insufficient-history", "10"]
+            with mock.patch.object(longterm_refresh, "ROOT", root), \
+                 mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client), \
+                 mock.patch.object(client, "get_daily", side_effect=short_daily), \
+                 mock.patch.object(sys, "argv", argv):
+                longterm_refresh.main()
+            payload = json.loads(report.read_text())
+            self.assertEqual(payload["insufficient_history"], [
+                {"code": "008290", "rows": 2, "public_chart_fallback": True, "cache_available": True}])
+            stored = pd.read_pickle(cache_path)
+            self.assertEqual(len(stored), 40)
+            pd.testing.assert_frame_equal(stored.tail(2).reset_index(drop=True), fresh)  # REST rows win over the chart
+            self.assertFalse(scan_refresh.load_runtime_unavailable_codes(report))
+
+    def test_short_current_rest_history_without_chart_prefix_stays_scannable(self) -> None:
+        # The actual November2 symbols have no older chart history either:
+        # both the REST cache and the public chart hold only 20261030/20261102.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cache_root = root / "cache/daily"
+            cache_path = cache_root / "008290.pkl"
+            fresh = _write_daily_cache(root / "fresh.pkl", end_date="20261102", rows=2)
+            stale = _write_daily_cache(root / "stale.pkl", end_date="20261030", rows=2)
+            chart_path = root / "public-web/public/data/stocks/008290-chart.json"
+            chart_path.parent.mkdir(parents=True)
+            chart_path.write_text(json.dumps({"code": "008290", "candles": fresh.to_dict("records")}), encoding="utf-8")
+            universe, env_file = root / "manual.json", root / "rest.env"
+            universe.write_text(json.dumps([{"code": "008290", "name": "A"}]), encoding="utf-8")
+            env_file.write_text("KIWOOM_REST_APP_KEY=test\nKIWOOM_REST_APP_SECRET=test\n", encoding="utf-8")
+            for frame, expected in ((fresh, True), (stale, False)):
+                report = root / f"report-{expected}.json"
+
+                def short_daily(code, end_yyyymmdd, *, force_refresh=False, frame=frame):
+                    cache_path.parent.mkdir(parents=True, exist_ok=True)
+                    frame.to_pickle(cache_path)
+                    return frame
+
+                client = _FakeRestClient(cache_root)
+                argv = ["refresh", "--env-file", str(env_file), "--universe-path", str(universe),
+                        "--cache-root", str(cache_root), "--report", str(report), "--end-date", "20261102",
+                        "--force-full-refresh", "--max-insufficient-history", "10"]
+                with mock.patch.object(longterm_refresh, "ROOT", root), \
+                     mock.patch.object(longterm_refresh, "create_market_data_client", return_value=client), \
+                     mock.patch.object(client, "get_daily", side_effect=short_daily), \
+                     mock.patch.object(sys, "argv", argv):
+                    longterm_refresh.main()
+                row = json.loads(report.read_text())["insufficient_history"][0]
+                self.assertEqual((row["rows"], row["public_chart_fallback"], row["cache_available"]), (2, False, expected))
+                # Only a current cache keeps the symbol in the scan; a stale one is still missing.
+                self.assertEqual(scan_refresh.load_runtime_unavailable_codes(report), set() if expected else {"008290"})
+
 
 if __name__ == "__main__":
     unittest.main()

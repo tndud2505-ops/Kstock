@@ -390,6 +390,65 @@ def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int,
         return False
 
 
+def _extend_short_cache_with_public_chart(code: str, cache_path: Path, *, min_rows: int, target_as_of: str) -> bool:
+    """Prepend previously published chart history to a short REST response.
+
+    Delisting-liquidation symbols can return only the few rows since trading
+    resumed (November 2: 008290/006380 returned two rows). Unlike the zero-row
+    case this used to skip the public chart fallback, so the scan treated them
+    as missing and the post-close publication failed on every retry. The REST
+    rows stay authoritative; only strictly older dates come from the tracked
+    public chart, and the caller still reports the symbol as insufficient.
+    """
+    chart_path = ROOT / "public-web" / "public" / "data" / "stocks" / f"{code}-chart.json"
+    if not chart_path.is_file() or not cache_path.is_file() or cache_path.is_symlink():
+        return False
+    try:
+        datetime.strptime(target_as_of, "%Y%m%d")
+        original = cache_path.stat()
+        original_revision = (original.st_ino, original.st_size, original.st_mtime_ns, original.st_ctime_ns)
+        cached = pd.read_pickle(cache_path)
+        if not isinstance(cached, pd.DataFrame) or cached.empty or "date" not in cached.columns:
+            return False
+        cached = cached.copy()
+        cached["date"] = cached["date"].astype(str).str.strip()
+        if assess_daily_frame(cached, target_as_of=str(cached["date"].iloc[-1]), min_rows=1).state != "reused":
+            return False
+        payload = json.loads(chart_path.read_text(encoding="utf-8-sig"))
+        candles = payload.get("candles") if isinstance(payload, dict) else None
+        if not isinstance(candles, list):
+            return False
+        fields = ("open", "high", "low", "close", "volume")
+        prefix = pd.DataFrame([{key: candle.get(key) for key in ("date", *fields)}
+                               for candle in candles if isinstance(candle, dict)])
+        if prefix.empty:
+            return False
+        prefix["date"] = prefix["date"].astype(str).str.strip()
+        prefix = prefix.loc[prefix["date"].str.fullmatch(r"\d{8}") & (prefix["date"] < str(cached["date"].iloc[0]))].copy()
+        for field in fields:
+            prefix[field] = pd.to_numeric(prefix[field], errors="coerce")
+        prefix = prefix.dropna(subset=["close"]).drop_duplicates("date", keep="last")
+        if prefix.empty:
+            return False
+        merged = pd.concat([prefix, cached], ignore_index=True).sort_values("date").reset_index(drop=True)
+        merged.attrs.update(cached.attrs)
+        last = str(merged["date"].iloc[-1])
+        if last > target_as_of or assess_daily_frame(merged, target_as_of=last, min_rows=min_rows).state != "reused":
+            return False
+        temporary = cache_path.with_name(f".{cache_path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            merged.to_pickle(temporary)
+            current = cache_path.stat()
+            if cache_path.is_symlink() or (current.st_ino, current.st_size, current.st_mtime_ns, current.st_ctime_ns) != original_revision:
+                return False
+            os.replace(temporary, cache_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return True
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return False
+
+
 def main() -> int:
     args = parse_args()
     env_file = args.env_file.resolve()
@@ -474,7 +533,18 @@ def main() -> int:
                     bar_revisions.append(revision)
                 returned_rows = int(len(frame)) if hasattr(frame, "__len__") else 0
                 if returned_rows < args.min_rows:
-                    insufficient_history.append({"code": code, "rows": returned_rows})
+                    fallback_seeded = _extend_short_cache_with_public_chart(
+                        code, cache_path, min_rows=args.min_rows, target_as_of=args.end_date)
+                    public_chart_fallback += int(fallback_seeded)
+                    # A short but current, structurally valid REST cache is
+                    # still scannable (the morning run scanned these symbols);
+                    # it stays an insufficient-history warning, not a missing
+                    # symbol that shrinks the whole public universe.
+                    cache_available = fallback_seeded or assess_daily_cache(
+                        cache_path, target_as_of=args.end_date, min_rows=1).state == "reused"
+                    insufficient_history.append(
+                        {"code": code, "rows": returned_rows, "public_chart_fallback": fallback_seeded,
+                         "cache_available": cache_available})
                 else:
                     post_refresh = assess_daily_cache(
                         cache_path,
