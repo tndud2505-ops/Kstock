@@ -1,8 +1,14 @@
 # Strategy Review Index
 
-Updated at: 2026-10-29 KST
+Updated at: 2026-11-02 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
+
+November2 [intraday no-buy review](2026-11-02-intraday-no-buy-review.md)
+finds two causes. A chart-worker bug blocked the chart lane through its opening window:
+two zero-volume pre-open bars set the as-of date. The legacy lane has had no buy since
+October6: RR1>=1.5 on the nearest target is rarely met, and breakout/pullback history
+(PF0.47, 0% wins) does not justify relaxing it. Only rebound (PF1.28) merits a shadow study.
 
 October29 [strategy performance and score alignment](2026-10-29-strategy-performance-and-score-alignment-review.md)
 measures legacy (77 closed entries, 21% wins, PF0.60), chart (first fill only) and long-term
