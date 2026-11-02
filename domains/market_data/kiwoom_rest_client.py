@@ -619,6 +619,34 @@ def _numeric(value: Any, *, absolute: bool = False) -> float | None:
 _DAILY_REVISION_FIELDS = ("open", "high", "low", "close", "volume")
 
 
+def _daily_now() -> datetime:
+    return datetime.now(KST)
+
+
+def _drop_unfinished_no_trade_rows(frame: pd.DataFrame | None) -> pd.DataFrame | None:
+    """Remove zero-volume rows dated after the latest completed KRX session.
+
+    Before the open, ka10081 can return a placeholder row for today (volume 0,
+    OHLC equal to the prior close), observed for delisting/halted symbols on
+    November 2. Such a row is not a completed bar: it would define a false
+    market date for every consumer and make the cache look current, so the
+    real bar is never fetched. Intraday rows with actual volume are kept.
+    """
+    if frame is None or frame.empty or "date" not in frame.columns or "volume" not in frame.columns:
+        return frame
+    from scripts.market_data_lifecycle import latest_completed_session_date
+
+    latest = latest_completed_session_date(_daily_now())
+    volume = pd.to_numeric(frame["volume"], errors="coerce").fillna(0.0)
+    placeholder = (frame["date"].astype(str).str.strip() > latest) & (volume <= 0)
+    if not bool(placeholder.any()):
+        return frame
+    attrs = dict(frame.attrs)
+    kept = frame.loc[~placeholder].reset_index(drop=True)
+    kept.attrs.update(attrs)
+    return kept
+
+
 def _daily_bar_revisions(cached: pd.DataFrame, fresh: pd.DataFrame) -> list[dict[str, Any]]:
     """Stored dates whose OHLCV the provider now reports differently."""
     fields = [name for name in _DAILY_REVISION_FIELDS if name in cached.columns and name in fresh.columns]
@@ -720,7 +748,9 @@ class KiwoomRestMarketDataClient:
         end_date = str(end_yyyymmdd or datetime.now(KST).strftime("%Y%m%d"))
         cache_path = self.cache_dir / f"{normalized_code}.pkl"
         self.last_daily_revisions = None
-        cached = self._read_daily_cache(cache_path)
+        cached = _drop_unfinished_no_trade_rows(self._read_daily_cache(cache_path))
+        if cached is not None and cached.empty:
+            cached = None
         if (
             not force_refresh
             and cached is not None
@@ -735,7 +765,7 @@ class KiwoomRestMarketDataClient:
             max_pages=5,
             stop_after_rows=360,
         )
-        frame = self._normalize_daily_rows(rows)
+        frame = _drop_unfinished_no_trade_rows(self._normalize_daily_rows(rows))
         if frame.empty or len(frame) < 2:
             raise KiwoomRestApiError(-1, f"ka10081 returned insufficient daily rows for {normalized_code}")
         # Only the fresh adjusted response certifies a common basis. A merged

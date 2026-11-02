@@ -677,6 +677,50 @@ class KiwoomRestMarketDataClientTest(unittest.TestCase):
             actual = pd.read_pickle(cache_dir / "005930.pkl")
             pd.testing.assert_frame_equal(actual, expected)
 
+    def test_preopen_zero_volume_placeholder_is_not_stored_or_returned(self) -> None:
+        # November2: ka10081 returned a pre-open row for the new session
+        # (volume0, OHLC=prior close) for delisting symbols; it disabled the
+        # chart lane and made the cache look current.
+        from datetime import datetime as _dt
+        from domains.market_data import kiwoom_rest_client as module
+
+        class _PlaceholderTransport(_FakeTransport):
+            volume = "0"
+
+            def collect_list(self, *args, **kwargs):
+                return [*super().collect_list(*args, **kwargs), {
+                    "dt": "20260716", "cur_prc": "72000", "open_pric": "72000", "high_pric": "72000",
+                    "low_pric": "72000", "trde_qty": self.volume, "trde_prica": "0"}]
+
+        preopen = _dt(2026, 7, 16, 7, 0, tzinfo=module.KST)
+        intraday = _dt(2026, 7, 16, 10, 0, tzinfo=module.KST)
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp)
+            transport = _PlaceholderTransport()
+            client = KiwoomRestMarketDataClient(transport, cache_dir=cache_dir)
+            with patch.object(module, "_daily_now", return_value=preopen):
+                frame = client.get_daily("005930", "20260715", force_refresh=True)
+            self.assertEqual(frame["date"].iloc[-1], "20260715")
+            self.assertEqual(pd.read_pickle(cache_dir / "005930.pkl")["date"].iloc[-1], "20260715")
+            self.assertEqual(frame.attrs["basis_verified_through"], "20260715")
+
+            # A placeholder already stored by an older version is ignored on read.
+            stored = pd.read_pickle(cache_dir / "005930.pkl")
+            placeholder = {"date": "20260716", "open": 72000.0, "high": 72000.0, "low": 72000.0,
+                           "close": 72000.0, "volume": 0.0, "trade_value": 0.0}
+            pd.concat([stored, pd.DataFrame([placeholder])], ignore_index=True).to_pickle(cache_dir / "005930.pkl")
+            calls = len(transport.calls)
+            with patch.object(module, "_daily_now", return_value=preopen):
+                cached = client.get_daily("005930", "20260716")
+            self.assertEqual(cached["date"].iloc[-1], "20260715")
+            self.assertEqual(len(transport.calls), calls)
+
+            # An intraday row with actual volume keeps the existing behavior.
+            transport.volume = "500"
+            with patch.object(module, "_daily_now", return_value=intraday):
+                live = client.get_daily("005930", "20260716", force_refresh=True)
+            self.assertEqual((live["date"].iloc[-1], live["volume"].iloc[-1]), ("20260716", 500.0))
+
     def test_from_env_requires_explicit_read_only_configuration(self) -> None:
         with patch.dict(
             "os.environ",
