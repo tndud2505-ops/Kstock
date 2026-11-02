@@ -151,6 +151,24 @@ and mobile, along with the existing source-identity checks.
 
 ## Verify proportionately
 
+For public industry comparison, reuse the existing published parent groups and
+state classification. Selecting an industry updates both its period-return graph
+and stock table. A selected stock adds one comparison series; replacing/clearing
+it, changing industries or excluding it with a filter must not leave an unrelated
+line. Plot absolute returns (%) against the same-period industry and accepted
+candidate means. The table's industry-relative difference is percentage points
+(%p), not the stock's plotted return. Missing history stays missing; do not bridge
+it with invented zero returns. Label the overall cohort as 전체 후보 평균, never
+a market index. These horizons are overlapping return windows, not a price path.
+
+Keep existing stock judgments and stability/liquidity meaning. Common definitions
+belong in header help; stock-specific explanations expand beside the same row.
+Comparison selection, explanation disclosure and opening the detail chart are
+distinct keyboard/touch actions. Preserve industry navigation and browser history
+on desktop/mobile without adding separate chart/table tabs. Validate these flows
+inside the existing public browser verifier and use an actual comparison screenshot
+for the expandable patch entry.
+
 Use `scripts/run_kstock_site_harness.ps1` with the actual worktree and available
 port. Confirm its marker before judging the screen. The existing browser
 verifier includes the feature-explanation flow; extend that flow when a new

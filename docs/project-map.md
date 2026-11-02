@@ -489,8 +489,12 @@ Current frontend boundary:
 - local route: `/autotrade`; every unknown local path redirects to it
 - current long-term route truth:
   - `/longterm` = industry list
-  - `/longterm/:industry` = industry detail plus stock comparison table
-  - shared long-term UI truth =
+  - `/longterm/:industry` = selected industry graph and stock comparison table;
+    a stock selection overlays one absolute-return series, while explanations expand inline
+  - public industry workspace = `public-web/src/components/PublicIndustryWorkspace.tsx`
+    and its colocated CSS; publication verification uses `verify_industry_workspace`
+    in `scripts/verify_kstock_public_site_browser.py`
+  - shared classification / interpretation and legacy workspace =
     `ui-shared/components/LongTermIndustryExplorer.tsx`,
     `ui-shared/components/LongTermStockWorkspace.tsx`
 - local page folder: `operator/*` = operator-only engine and execution surface
@@ -527,6 +531,8 @@ For long-term industry turnaround UI/API work, inspect:
 - `scripts/audit_longterm_universe.py`
 - `platform/api/api_server.py` `/api/longterm/*`
 - `public-web/src/pages/public/LongTermPage.tsx`
+- `public-web/src/components/PublicIndustryWorkspace.tsx` for public industry
+  navigation, stock selection and period-return comparison
 - `KIWOMWEB/src/pages/operator/LongTermEnginePanel.tsx` for the private embedded
   engine lane only
 - `ui-shared/components/LongTermIndustryExplorer.tsx`
