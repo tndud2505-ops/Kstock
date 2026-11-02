@@ -7,6 +7,7 @@ import { buildIndustryRows, normalizeIndustryGroupKey, type IndustryHelperRow } 
 import { buildJudgmentMeta, buildSelectedIndustryTrend, candidateMatchesSearch, compareCandidatesBySort, isUnclassifiedIndustrySelection, normalizeCandidateSearch, volumeKeyword, type StockSortDirection, type StockSortKey } from "@shared/components/LongTermStockWorkspace";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { EmptyState } from "@shared/components/EmptyState";
+import { PublicControlShell } from "@shared/components/PublicControlShell";
 import "./PublicIndustryWorkspace.css";
 
 const HORIZONS = [
@@ -53,17 +54,18 @@ export function publicIndustryComparisonPath(values: Array<number | null>, x: (i
   }).join(" ");
 }
 
-function SelectionHead({ stock, reason, detailHref, onClear }: { stock: PublicLongTermCandidate | null; reason: string; detailHref: string | null; onClear: () => void }) {
+function SelectionHead({ stock, parts, tone, detailHref, onClear }: { stock: PublicLongTermCandidate | null; parts: string[]; tone: string; detailHref: string | null; onClear: () => void }) {
   if (!stock) return <div className="public-industry-chart-head"><h3 className="public-industry-chart-plain-title">기간별 수익률</h3></div>;
   const name = stock.name || stock.code;
   return <div className="public-industry-chart-head">
-    <div className="public-industry-selected-head">
-      <div className="public-industry-selected-name"><h3>{name}</h3><button type="button" className="public-industry-clear" onClick={onClear} aria-label={`${name} 비교 해제`}>×</button></div>
-      {reason ? <p>{reason}</p> : null}
+    <div className="public-industry-selected-line">
+      {detailHref ? <a className="public-industry-stock-link" href={detailHref} title="자세히 보기" aria-label={`${name} 자세히 보기`}><strong>{name}</strong><span aria-hidden="true">→</span></a> : <strong className="public-industry-stock-link">{name}</strong>}
+      <button type="button" className="public-industry-clear" onClick={onClear} aria-label={`${name} 비교 해제`} title="비교 해제">×</button>
     </div>
-    {detailHref ? <a className="public-industry-detail-link" href={detailHref} aria-label={`${name} 자세히 보기`}>자세히 보기 <span aria-hidden="true">→</span></a> : null}
+    {parts.length ? <p className="public-industry-reason">{parts.map((part, index) => <span key={index} className={index === 0 ? `is-judgment is-${tone}` : undefined}>{part}</span>)}</p> : null}
   </div>;
 }
+
 
 function ReturnComparison({ row, stock, head }: { row: IndustryHelperRow; stock: PublicLongTermCandidate | null; head: ReactNode }) {
   const [activePeriod, setActivePeriod] = useState(3);
@@ -88,7 +90,7 @@ function ReturnComparison({ row, stock, head }: { row: IndustryHelperRow; stock:
   const max = Math.ceil(upper / step) * step + (lower === upper ? step : 0);
   const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
   const compact = plotWidth < 500;
-  const width = plotWidth, height = compact ? 190 : 224, left = compact ? 44 : 64, right = compact ? 10 : 22, top = 16, bottom = height - 40;
+  const width = plotWidth, height = compact ? 170 : 180, left = compact ? 44 : 64, right = compact ? 10 : 22, top = 16, bottom = height - 40;
   const pointInset = compact ? 8 : 32;
   const x = (index: number) => left + pointInset + index * (width - left - right - pointInset * 2) / 4;
   const y = (value: number) => bottom - (value - min) / (max - min) * (bottom - top);
@@ -161,6 +163,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
 }) {
   const [controls, setControls] = useState(readControls);
   // code null = the user cleared the comparison; absent = default to the first visible stock.
+  const [openGroup, setOpenGroup] = useState("");
   const [comparisonSelection, setComparisonSelection] = useState<{ industry: string; code: string | null } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -195,10 +198,19 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   const judgmentFor = (candidate: PublicLongTermCandidate) => isUnclassified
     ? { label: "판정 보류", tone: "mixed" as const, description: "산업 분류가 확정되지 않아 산업 대비 판단을 보류합니다." }
     : buildJudgmentMeta(candidate, trend.label);
-  const selectedReason = selectedStock
-    ? (() => { const judgment = judgmentFor(selectedStock); return [judgment.label, judgment.description, volumeKeyword(selectedStock)].filter(Boolean).join(" · "); })()
-    : "";
+  const selectedJudgment = selectedStock ? judgmentFor(selectedStock) : null;
+  const selectedReasonParts = selectedStock && selectedJudgment && row
+    ? [selectedJudgment.label, row.industry, selectedJudgment.description, volumeKeyword(selectedStock)].filter((part): part is string => Boolean(part))
+    : [];
+  const selectedTone = selectedJudgment?.tone || "mixed";
+  const visibleRows = query
+    ? rows.filter(industry => normalizeCandidateSearch(industry.industry).includes(query) || industry.samples.some(candidate => candidateMatchesSearch(candidate, query)))
+    : rows;
   const stateLabels: string[] = [...LONG_TERM_INDUSTRY_STATE_ORDER, ...new Set(rows.map(industry => industry.trendLabel).filter(label => !LONG_TERM_INDUSTRY_STATE_ORDER.includes(label as LongTermIndustryStateLabel)))];
+
+  useEffect(() => {
+    setOpenGroup(row?.trendLabel || rows[0]?.trendLabel || "");
+  }, [row?.trendLabel, rows.length]);
 
   useLayoutEffect(() => {
     if (listRef.current && listRef.current.getClientRects().length) listRef.current.scrollTop = Number(readSession(LIST_SCROLL_KEY)) || 0;
@@ -247,51 +259,63 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   if (isLoading && !rows.length) return <EmptyState title="불러오는 중" description="산업 흐름과 연결 종목을 준비하고 있습니다." />;
   if (!rows.length) return <EmptyState title="산업 데이터가 아직 없습니다" />;
 
-  const head = <SelectionHead stock={selectedStock} reason={selectedReason} detailHref={selectedStock ? candidateHrefBuilder(selectedStock) : null} onClear={() => row && setComparisonSelection({ industry: row.groupKey, code: null })} />;
-
-  return <div className={`public-industry-workspace${selectedKey ? " has-industry-selection" : ""}`}>
-    <aside className="public-industry-sidebar" aria-label="산업 선택">
-      <div className="public-industry-sidebar-list" ref={listRef} onScroll={event => { if (event.currentTarget.getClientRects().length) saveSession(LIST_SCROLL_KEY, String(event.currentTarget.scrollTop)); }}>
-        {stateLabels.map(label => {
-          const industries = rows.filter(industry => industry.trendLabel === label);
-          if (!industries.length) return null;
-          return <section className="public-industry-state-group" key={label} aria-label={label}>
-            <h2><StateSchematic label={label} /><span>{label}</span></h2>
-            <ul>{industries.map(industry => <li key={industry.groupKey}><button type="button" aria-current={selectedKey === industry.groupKey ? "true" : undefined} onClick={() => chooseIndustry(industry.groupKey)}>{industry.industry}</button></li>)}</ul>
-          </section>;
-        })}
+  const head = <SelectionHead stock={selectedStock} parts={selectedReasonParts} tone={selectedTone} detailHref={selectedStock ? candidateHrefBuilder(selectedStock) : null} onClear={() => row && setComparisonSelection({ industry: row.groupKey, code: null })} />;
+  const search = <section className="scanner-command" aria-label="종목 검색">
+    <div className="scanner-command-main">
+      <div className="field-block scanner-search-field">
+        <div className="scanner-search-heading"><label htmlFor="industry-search-input">종목명·코드·산업</label></div>
+        <div className="scanner-search-input-row public-industry-search-row">
+          <input id="industry-search-input" type="search" value={controls.search} onChange={event => updateControls({ search: event.target.value })} placeholder="예: 롯데렌탈, 089860, 운송" aria-label="종목 검색" autoComplete="off" />
+        </div>
       </div>
-    </aside>
-    {row ? <section className="public-industry-detail" aria-label={`${row.industry} 종목 비교`}>
-      <header className="public-industry-controls">
-        <div className="public-industry-selection-title">
+    </div>
+  </section>;
+
+  return <div className={`public-industry-page${selectedKey ? " has-industry-selection" : ""}`}>
+    <PublicControlShell className="scanner-public-control-shell public-industry-control" search={search}
+      meta={row ? <span className="public-industry-meta"><span>{row.industry}</span><span className={`public-industry-current-state is-${row.trendTone}`}>{row.trendLabel}</span></span> : null} />
+    <div className="public-industry-workspace">
+      <aside className="public-industry-sidebar" aria-label="산업 선택">
+        <div className="public-industry-sidebar-list" ref={listRef} onScroll={event => { if (event.currentTarget.getClientRects().length) saveSession(LIST_SCROLL_KEY, String(event.currentTarget.scrollTop)); }}>
+          {stateLabels.map(label => {
+            const industries = visibleRows.filter(industry => industry.trendLabel === label);
+            if (!industries.length) return null;
+            const open = query ? true : openGroup === label;
+            const panelId = `public-industry-group-${stateLabels.indexOf(label)}`;
+            return <section className={`public-industry-state-group${open ? " is-open" : ""}`} key={label} aria-label={label}>
+              <h2><button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpenGroup(open && !query ? "" : label)}><StateSchematic label={label} /><span>{label}</span><svg className="public-industry-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></button></h2>
+              {open ? <ul id={panelId}>{industries.map(industry => <li key={industry.groupKey}><button type="button" aria-current={selectedKey === industry.groupKey ? "true" : undefined} onClick={() => chooseIndustry(industry.groupKey)}>{industry.industry}</button></li>)}</ul> : null}
+            </section>;
+          })}
+          {query && !visibleRows.length ? <p className="public-industry-empty" role="status">일치하는 산업이 없습니다.</p> : null}
+        </div>
+      </aside>
+      {row ? <section className="public-industry-detail" aria-label={`${row.industry} 종목 비교`}>
+        <header className="public-industry-mobile-title">
           <button className="public-industry-mobile-back" type="button" aria-label="산업 목록으로 돌아가기" onClick={() => chooseIndustry(null)}>←</button>
           <h2>{row.industry}</h2>
           <span className={`public-industry-current-state is-${row.trendTone}`}>{row.trendLabel}</span>
+        </header>
+        {isUnclassified ? <section className="public-industry-chart" aria-label="기간별 수익률 비교">{head}<p className="public-industry-unavailable" role="status">산업 분류가 확정되지 않아 산업 평균과의 비교를 보류합니다.</p></section> : <ReturnComparison row={row} stock={selectedStock} head={head} />}
+        <div className="public-industry-stock-table-scroll" ref={tableRef} tabIndex={0} role="region" aria-label="종목 비교표">
+          <table className="public-industry-stock-table">
+            <thead><tr><th rowSpan={2} scope="col">종목</th><th colSpan={5} scope="colgroup" aria-sort={ariaSort("relative")}><button type="button" className="public-industry-sort" onClick={() => toggleSort("relative")}>산업 대비 수익률 (%p){sortMark("relative")}</button> <PublicInfoHint label="산업 대비 수익률" detail="표는 종목 수익률에서 같은 산업 평균 수익률을 뺀 차이(%p)입니다. +4.0%p면 산업 평균보다 4.0%p 높았다는 뜻입니다. 위 그래프는 차이를 빼지 않은 실제 수익률(%)이며, 전체 후보 평균은 공개 종목의 단순 평균으로 지수 수익률이 아닙니다. 5일은 5거래일이고 값이 없으면 비워 둡니다.">ⓘ</PublicInfoHint></th><th rowSpan={2} scope="col" aria-sort={ariaSort("judgment")}><button type="button" className="public-industry-sort" onClick={() => toggleSort("judgment")}>판단{sortMark("judgment")}</button></th></tr><tr>{HORIZONS.map(period => <th scope="col" key={period.label}>{period.label}</th>)}</tr></thead>
+            <tbody>{candidates.map(candidate => {
+              const judgment = judgmentFor(candidate);
+              const selected = selectedStock?.code === candidate.code;
+              const name = candidate.name || candidate.code;
+              const selectStock = () => setComparisonSelection({ industry: row.groupKey, code: candidate.code });
+              return <tr key={candidate.code} className={`public-industry-stock-row${selected ? " is-selected" : ""}`} onClick={event => { if (!(event.target as HTMLElement).closest("a, button, input, select")) selectStock(); }}>
+                <th scope="row"><button type="button" className="public-industry-stock-name" aria-label={`${name} 수익률 비교`} aria-pressed={selected} onClick={selectStock}>{name}</button></th>
+                {HORIZONS.map(period => { const value = isUnclassified ? null : finite(candidate[period.relative]); return <td className={`public-industry-return-value is-${value === null ? "empty" : value > 0 ? "positive" : value < 0 ? "negative" : "flat"}`} key={period.label}>{value === null ? "–" : signed(value)}</td>; })}
+                <td className={`public-industry-judgment is-${judgment.tone}`}>{judgment.label}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+          {!candidates.length ? <p className="public-industry-empty" role="status">{industryCandidates.length ? "이 산업에 일치하는 종목이 없습니다." : "종목이 없습니다."}{controls.search ? <button type="button" onClick={() => updateControls({ search: "" })}>검색 지우기</button> : null}</p> : null}
         </div>
-      </header>
-      {isUnclassified ? <section className="public-industry-chart" aria-label="기간별 수익률 비교">{head}<p className="public-industry-unavailable" role="status">산업 분류가 확정되지 않아 산업 평균과의 비교를 보류합니다.</p></section> : <ReturnComparison row={row} stock={selectedStock} head={head} />}
-      <div className="public-industry-table-tools" role="search">
-        <label className="public-industry-search"><span className="public-industry-sr-only">종목 검색</span><input type="search" placeholder="종목 검색" value={controls.search} onChange={event => updateControls({ search: event.target.value })} /></label>
-      </div>
-      <div className="public-industry-stock-table-scroll" ref={tableRef} tabIndex={0} role="region" aria-label="종목 비교표">
-        <table className="public-industry-stock-table">
-          <thead><tr><th rowSpan={2} scope="col">종목</th><th colSpan={5} scope="colgroup" aria-sort={ariaSort("relative")}><button type="button" className="public-industry-sort" onClick={() => toggleSort("relative")}>산업 대비 수익률 (%p){sortMark("relative")}</button> <PublicInfoHint label="산업 대비 수익률" detail="표는 종목 수익률에서 같은 산업 평균 수익률을 뺀 차이(%p)입니다. +4.0%p면 산업 평균보다 4.0%p 높았다는 뜻입니다. 위 그래프는 차이를 빼지 않은 실제 수익률(%)이며, 전체 후보 평균은 공개 종목의 단순 평균으로 지수 수익률이 아닙니다. 5일은 5거래일이고 값이 없으면 비워 둡니다.">ⓘ</PublicInfoHint></th><th rowSpan={2} scope="col" aria-sort={ariaSort("judgment")}><button type="button" className="public-industry-sort" onClick={() => toggleSort("judgment")}>판단{sortMark("judgment")}</button></th></tr><tr>{HORIZONS.map(period => <th scope="col" key={period.label}>{period.label}</th>)}</tr></thead>
-          <tbody>{candidates.map(candidate => {
-            const judgment = judgmentFor(candidate);
-            const selected = selectedStock?.code === candidate.code;
-            const name = candidate.name || candidate.code;
-            const selectStock = () => setComparisonSelection({ industry: row.groupKey, code: candidate.code });
-            return <tr key={candidate.code} className={`public-industry-stock-row${selected ? " is-selected" : ""}`} onClick={event => { if (!(event.target as HTMLElement).closest("a, button, input, select")) selectStock(); }}>
-              <th scope="row"><button type="button" className="public-industry-stock-name" aria-label={`${name} 수익률 비교`} aria-pressed={selected} onClick={selectStock}>{name}</button></th>
-              {HORIZONS.map(period => { const value = isUnclassified ? null : finite(candidate[period.relative]); return <td className={`public-industry-return-value is-${value === null ? "empty" : value > 0 ? "positive" : value < 0 ? "negative" : "flat"}`} key={period.label}>{value === null ? "–" : signed(value)}</td>; })}
-              <td className={`public-industry-judgment is-${judgment.tone}`}>{judgment.label}</td>
-            </tr>;
-          })}</tbody>
-        </table>
-        {!candidates.length ? <p className="public-industry-empty" role="status">{industryCandidates.length ? "검색 결과가 없습니다." : "종목이 없습니다."}{controls.search ? <button type="button" onClick={() => updateControls({ search: "" })}>검색 지우기</button> : null}</p> : null}
-      </div>
-    </section> : <div className="public-industry-unselected"><p>{selectedKey ? "선택한 산업을 찾을 수 없습니다." : "왼쪽에서 산업을 고르세요."}</p>{selectedKey ? <button type="button" onClick={() => chooseIndustry(null)}>산업 목록으로 돌아가기</button> : null}</div>}
+      </section> : <div className="public-industry-unselected"><p>{selectedKey ? "선택한 산업을 찾을 수 없습니다." : "왼쪽에서 산업을 고르세요."}</p>{selectedKey ? <button type="button" onClick={() => chooseIndustry(null)}>산업 목록으로 돌아가기</button> : null}</div>}
+    </div>
   </div>;
 }
 

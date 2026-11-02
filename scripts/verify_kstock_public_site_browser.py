@@ -2233,12 +2233,13 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
 
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
-        page.goto(base_url.rstrip("/") + "/longterm", wait_until="domcontentloaded")
+        page.goto(base_url.rstrip("/") + "/longterm/" + group, wait_until="domcontentloaded")
         sidebar = page.locator('aside[aria-label="산업 선택"]')
-        expect(sidebar).to_be_visible()
-        expect(sidebar.locator("select")).to_have_count(0)
-        sidebar.locator(".public-industry-state-group li button").filter(has_text=re.compile("^" + re.escape(label) + "$")).first.click()
-        expect(page.locator(".public-industry-selection-title h2")).to_have_text(label)
+        region = lambda name: page.get_by_role("region", name=f"{name} 종목 비교", exact=True)
+        expect(region(label)).to_be_visible()
+        if width > 900:
+            expect(sidebar.locator(".public-industry-state-group.is-open")).to_have_count(1)
+            expect(sidebar.locator('li button[aria-current="true"]')).to_have_text(label)
         assert urlsplit(page.url).path.endswith("/" + group), "Industry route lost identity"
         chart = page.get_by_role("region", name="기간별 수익률 비교", exact=True)
         stock_rows = page.locator(".public-industry-stock-row")
@@ -2251,7 +2252,7 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         second_button = page.get_by_role("button", name=f"{second['name']} 수익률 비교", exact=True)
         # The top row is compared by default so the large area always offers details.
         expect(first_button).to_have_attribute("aria-pressed", "true")
-        expect(chart.locator(".public-industry-selected-name h3")).to_have_text(first["name"])
+        expect(chart.locator(".public-industry-stock-link strong")).to_have_text(first["name"])
         detail = page.get_by_role("link", name=f"{first['name']} 자세히 보기", exact=True)
         assert urlsplit(detail.get_attribute("href") or "").path == f"/stocks/{first_code}"
         readings = []
@@ -2289,7 +2290,9 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         search = page.get_by_role("searchbox", name="종목 검색", exact=True)
         search.fill(second["name"])
         expect(stock_rows).to_have_count(1)
-        expect(chart.locator(".public-industry-selected-name h3")).to_have_text(second["name"])
+        expect(chart.locator(".public-industry-stock-link strong")).to_have_text(second["name"])
+        if width > 900:
+            expect(sidebar.locator('li button[aria-current="true"]')).to_have_text(label)
         page.reload(wait_until="domcontentloaded")
         expect(search).to_have_value(second["name"])
         expect(stock_rows).to_have_count(1)
@@ -2318,17 +2321,21 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         expect(page.locator(".chart-svg").first).to_be_visible(timeout=60_000)
         assert urlsplit(page.url).path == f"/stocks/{top_code}"
         page.go_back(wait_until="domcontentloaded")
-        expect(page.locator(".public-industry-selection-title h2")).to_have_text(label)
+        expect(region(label)).to_be_visible()
         if width <= 900:
             page.get_by_role("button", name="산업 목록으로 돌아가기", exact=True).click()
             expect(sidebar).to_be_visible()
             if evidence_dir:
                 page.screenshot(path=str(evidence_dir / f"industry-list-{width}.png"))
-        other_key = next((key for key in eligible if key != group), None)
-        if other_key:
-            other_label = labels.get(other_key, other_key)
-            sidebar.locator(".public-industry-state-group li button").filter(has_text=re.compile("^" + re.escape(other_label) + "$")).first.click()
-            expect(page.locator(".public-industry-selection-title h2")).to_have_text(other_label)
+        if True:
+            closed = sidebar.locator(".public-industry-state-group:not(.is-open) h2 button").first
+            closed.click()
+            expect(sidebar.locator(".public-industry-state-group.is-open")).to_have_count(1)
+            target = sidebar.locator(".public-industry-state-group.is-open li button").first
+            other_label = target.inner_text().strip()
+            other_key = {v: k for k, v in labels.items()}.get(other_label, other_label)
+            target.click()
+            expect(region(other_label)).to_be_visible()
             other_code = row_code(stock_rows.first, other_key)
             assert fixture["members"][other_code]["group"] == other_key
             expect(page.get_by_role("button", name=f"{fixture['members'][other_code]['name']} 수익률 비교", exact=True)).to_have_attribute("aria-pressed", "true")
