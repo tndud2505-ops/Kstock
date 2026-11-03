@@ -574,7 +574,7 @@ export function PublicStockFullChartView({
                     {!asOf && !publishedPattern.loading && dailyFreshness ? <span className="chart-data-delay" role="status" title={expectedSession ? `최신 완료 거래일 ${displayPatternDate(expectedSession)}` : "거래일 달력을 확인할 수 없습니다"}>{dailyFreshness}</span> : null}
                   </div>
                   {asOf ? <ChartReplayControls playing={playing} speed={replaySpeed} bars={replayBars} onPlayingChange={setPlaying} onSpeedChange={setReplaySpeed} onBarsChange={setReplayBars}
-                    onStep={() => { setPlaying(false); stepReplay(); }} onExit={() => setAsOf(null)} /> : null}
+                    onExit={() => setAsOf(null)} /> : null}
                 </>}
                 toolbarActions={isMobileChart ? <>
                   {fromSearch && <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과</button>}
