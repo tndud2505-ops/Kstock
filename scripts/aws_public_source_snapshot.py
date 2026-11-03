@@ -25,6 +25,9 @@ PUBLIC_FILES = frozenset({
     'scripts/verify_kstock_public_site_browser.py', 'scripts/public_release_source.py',
     'scripts/aws_public_source_snapshot.py', 'scripts/run_aws_public_source_handoff.py',
     'domains/market_data/kiwoom_rest_client.py', 'domains/market_data/public_chart_history.py',
+    # Read-only company facts collected by the existing public daily pipeline.
+    'domains/market_data/public_company_fundamentals.py',
+    'scripts/refresh_public_company_fundamentals.py',
     'scripts/refresh_public_chart_history.py', 'scripts/run_linux_autotrade_scheduler.py',
     'scripts/public_static_release_receipt.py', 'scripts/verify_public_data_quality.py',
     'scripts/sync_kstock_public_bundle.py', 'shared/testing/suite_catalog.py',

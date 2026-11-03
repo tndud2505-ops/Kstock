@@ -73,6 +73,29 @@ def _write_json(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def test_company_export_projects_cache_without_leaking_nonaccepted_or_private_fields(tmp_path: Path) -> None:
+    from scripts.export_public_pages_static_snapshots import _export_company_fundamentals
+
+    cached = {"schema_version": 1, "source": "kiwoom_rest_ka10001", "updated_at": _iso_now(), "stocks": {
+        "000001": {"code": "000001", "name": "one", "market_cap_krw": 1200000000,
+                   "per": 0, "pbr": None, "roe": -3.5, "collected_at": _iso_now(), "status": "observed",
+                   "account_no": "private"},
+        "000002": {"code": "000002", "name": "not accepted", "per": 10},
+    }}
+    _write_json(tmp_path / "cache" / "public_company_fundamentals.json", cached)
+    staging = tmp_path / "stage"
+    staging.mkdir()
+    descriptor = _export_company_fundamentals(tmp_path, staging, tmp_path / "old", ["000001", "000003"])
+    raw = (staging / "company-fundamentals.json").read_bytes()
+    payload = json.loads(raw)
+    assert set(payload["stocks"]) == {"000001", "000003"}
+    assert b"account_no" not in raw and b"private" not in raw
+    assert payload["stocks"]["000001"]["roe"] == -3.5
+    assert payload["stocks"]["000001"]["per"] == 0
+    assert payload["stocks"]["000003"]["per"] is None
+    assert descriptor["sha256"] == hashlib.sha256(raw).hexdigest()
+
+
 def _file_descriptor(path: Path, public_path: str) -> dict[str, object]:
     return {
         "path": public_path,

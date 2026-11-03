@@ -1249,7 +1249,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             )
             rest_env = root / "kiwoom.rest.env"
             pipeline_env = root / "public_pipeline.env"
-            rest_env.write_text("", encoding="utf-8")
+            rest_env.write_text("KIWOM_REST_APP_KEY=test-key\nKIWOM_REST_APP_SECRET=test-secret\n", encoding="utf-8")
             pipeline_env.write_text("", encoding="utf-8")
             args = argparse.Namespace(
                 project_root=root,
@@ -1332,6 +1332,17 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertEqual([row["code"] for row in active_rows], ["000001", "000003"])
             self.assertIn(str(active_path), commands["rest_anomaly_core"])
             self.assertIn(str(active_path), commands["longterm_research"])
+            # Company facts use the same accepted membership and daily owner,
+            # rather than a separate timer or browser-time broker request.
+            company_command = commands["rest_company_fundamentals"]
+            self.assertIn(str(active_path), company_command)
+            self.assertIn(str(root / "cache" / "public_company_fundamentals.json"), company_command)
+            stage_names = [call.args[0] for call in run_stage.call_args_list]
+            self.assertLess(stage_names.index("rest_company_fundamentals"), stage_names.index("public_static_export"))
+            company_stage = next(call for call in run_stage.call_args_list if call.args[0] == "rest_company_fundamentals")
+            self.assertEqual(company_stage.kwargs["environment"]["KIWOOM_REST_APP_KEY"], "test-key")
+            export_stage = next(call for call in run_stage.call_args_list if call.args[0] == "public_static_export")
+            self.assertNotIn("KIWOOM_REST_APP_KEY", export_stage.kwargs["environment"])
 
     def test_pipeline_rejects_empty_dynamic_active_membership(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -213,6 +213,51 @@ const zeroScoreOrder = projectPublicLongTermIndustries({ candidates: [
   { code: "222222", name: "점수 없음", longterm_score: null, return_3m_pct: 100 },
 ] }, null, [{ code: "111111", rs_group_key: "industry:보험업" }, { code: "222222", rs_group_key: "industry:보험업" }]);
 assert.equal(zeroScoreOrder.board.candidates[0].industry_relative_rank, 1, "A valid zero research score ranks before a missing score");
+// Current scanner observations reach the industry trading tab by normalized
+// stock identity; ATR and its definition must always come from the same source.
+const tradingBoard = { candidates: [
+  { code: "005930", name: "삼성전자", longterm_score: 60, return_3m_pct: 10, return_6m_pct: 20,
+    atr: null, atr_definition: null, vol_ratio: null, avg_volume_20: 123450.5, avg_trading_value_20: 123e8,
+    volatility_60d_pct: 40, max_drawdown_6m_pct: -25 },
+  { code: " A000660 ", name: "동종", longterm_score: 40, return_3m_pct: -5, return_6m_pct: null,
+    atr: 2, atr_definition: "wilder_true_range_14_v1", vol_ratio: 1.5 },
+] };
+const tradingScan = [
+  { code: "a005930", rs_group_key: "industry:반도체 제조업", atr: 6.6005, atr_definition: "wilder_true_range_14_v1", vol_ratio: .989 },
+  { code: "000660", rs_group_key: "industry:반도체 제조업", atr: null, atr_definition: "wilder_true_range_14_v1", vol_ratio: null },
+  { code: "999999", rs_group_key: "industry:반도체 제조업", atr: 99, atr_definition: "wilder_true_range_14_v1", vol_ratio: 99 },
+];
+const tradingInputs = structuredClone({ board: tradingBoard, scan: tradingScan });
+const tradingProjection = projectPublicLongTermIndustries(tradingBoard, null, tradingScan);
+const tradingStock = tradingProjection.board.candidates[0];
+assert.equal(tradingStock.atr, 6.6005);
+assert.equal(tradingStock.atr_definition, "wilder_true_range_14_v1");
+assert.equal(tradingStock.vol_ratio, .989);
+const { normalizePublicLongTermBoard } = load(resolve(root, "ui-shared/adapters/publicReadModels.ts"));
+const normalizedTradingStock = normalizePublicLongTermBoard(tradingProjection.board).candidates[0];
+for (const key of ["atr", "atr_definition", "vol_ratio", "avg_volume_20", "avg_trading_value_20", "volatility_60d_pct", "max_drawdown_6m_pct"]) {
+  assert.equal(normalizedTradingStock[key], tradingStock[key], `Workspace normalization must retain ${key}`);
+}
+for (const key of ["avg_volume_20", "avg_trading_value_20", "volatility_60d_pct", "max_drawdown_6m_pct", "longterm_score", "return_3m_pct", "return_6m_pct"]) {
+  assert.equal(tradingStock[key], tradingBoard.candidates[0][key], `Scanner facts must preserve board ${key}`);
+}
+assert.equal(tradingProjection.board.candidates[1].atr, null, "Explicit scanner null must not revive an older board ATR");
+assert.equal(tradingProjection.board.candidates[1].vol_ratio, null);
+assert.deepEqual({ board: tradingBoard, scan: tradingScan }, tradingInputs, "Fact projection never mutates either source");
+const identityOnlyScan = tradingScan.map(({ code, rs_group_key }) => ({ code, rs_group_key }));
+const identityOnlyProjection = projectPublicLongTermIndustries(tradingBoard, null, identityOnlyScan);
+assert.deepEqual(tradingProjection.taxonomy.industries, identityOnlyProjection.taxonomy.industries, "Display facts cannot change industry returns, states or scores");
+assert.equal(identityOnlyProjection.board.candidates[1].atr, 2, "Legacy scanner rows without ATR fields retain a trusted board pair");
+assert.equal(identityOnlyProjection.board.candidates[1].vol_ratio, 1.5);
+const mismatchedAtr = projectPublicLongTermIndustries(tradingBoard, null, [
+  tradingScan[0], { ...tradingScan[1], atr: 8, atr_definition: null, vol_ratio: NaN },
+]).board.candidates[1];
+assert.equal(mismatchedAtr.atr, null, "Scanner ATR cannot borrow the board's trusted definition");
+assert.equal(mismatchedAtr.atr_definition, null);
+assert.equal(mismatchedAtr.vol_ratio, null);
+const zeroTrading = projectPublicLongTermIndustries(tradingBoard, null, [{ ...tradingScan[0], atr: 0, vol_ratio: 0 }]).board.candidates[0];
+assert.equal(zeroTrading.atr, 0);
+assert.equal(zeroTrading.vol_ratio, 0);
 const insurer = { group_key: "auto", rs_group_key: "industry:보험업" };
 assert.equal(publicIndustryLabel(publicIndustryKey(insurer)), "보험업");
 assert.equal(matchesPublicIndustry(insurer, "auto"), false);
