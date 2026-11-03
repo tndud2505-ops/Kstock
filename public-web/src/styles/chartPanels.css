@@ -104,3 +104,13 @@
   .stock-chart-panes.is-split .stock-price-chart-workspace .chart-stage:not(.is-drawing) { touch-action: pan-y; }
   .stock-full-chart-layout.is-split > .stock-full-chart-rail:not(.is-collapsed) { top: auto; width: 100%; }
 }
+
+/* Past-date view: one compact row in the chart legend and one action in the bar card. */
+.chart-view-until { pointer-events: auto; justify-self: start; margin: 6px .15rem 0; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: #1d5fc2; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.chart-view-until:hover, .chart-view-until:focus-visible { background: #f2f6fd; }
+.chart-asof-bar { pointer-events: auto; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 1px 2px 1px 10px; border: 1px solid #c8d8f0; border-radius: 4px; background: #f4f8fe; font-size: 13px; }
+.chart-asof-bar strong { margin-right: 4px; color: #1d4f99; font-variant-numeric: tabular-nums; }
+.chart-asof-bar button { min-height: 30px; padding: 2px 8px; border: 0; border-radius: 4px; background: transparent; color: #1d5fc2; font: inherit; font-weight: 600; cursor: pointer; }
+.chart-asof-bar button:hover, .chart-asof-bar button:focus-visible { background: #e3edfb; }
+@media (max-width: 900px) { .chart-asof-bar button { min-height: 36px; } }
+

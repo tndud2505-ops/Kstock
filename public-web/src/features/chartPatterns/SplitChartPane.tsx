@@ -8,12 +8,13 @@ import { fetchStockChart } from "../../api/stocksApi";
 import { fetchChartHistory, fetchHistoryManifest } from "../../api/chartHistory";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { displayPatternDate } from "./patternPresentation";
+import { chartUntil } from "./asOfView";
 
 /** A second chart reuses verified public history, without a second score/search rail. */
-export function SplitChartPane({ primaryCode, primaryName, primaryChart, primaryHistoryStatus, onPrimaryRetry, calendar, mobile, onClose }: {
+export function SplitChartPane({ primaryCode, primaryName, primaryChart, primaryHistoryStatus, onPrimaryRetry, calendar, mobile, asOf, onClose }: {
   primaryCode: string; primaryName: string; primaryChart: PublicStockChart | null | undefined;
   primaryHistoryStatus?: "loading" | "ready" | "failed"; onPrimaryRetry?: () => void;
-  calendar: Parameters<typeof aggregateChart>[2]; mobile: boolean; onClose: () => void;
+  calendar: Parameters<typeof aggregateChart>[2]; mobile: boolean; asOf?: string | null; onClose: () => void;
 }) {
   const [code, setCode] = useState(primaryCode);
   const [interval, setInterval] = useState<ChartInterval>("week");
@@ -28,7 +29,8 @@ export function SplitChartPane({ primaryCode, primaryName, primaryChart, primary
   const history = useQuery({ queryKey: ["public", "chart-history", code, descriptor?.sha256, recent.data?.candles],
     queryFn: ({ signal }) => fetchChartHistory(code, descriptor!, recent.data!, signal),
     enabled: !sameStock && Boolean(descriptor && recent.data?.candles?.length), staleTime: Infinity, gcTime: 300_000, retry: false });
-  const source = sameStock ? primaryChart : history.data || recent.data;
+  // The comparison follows the main chart's past-date view.
+  const source = chartUntil(sameStock ? primaryChart : history.data || recent.data, asOf);
   const name = sameStock ? primaryName : scanner.data?.rows.find(row => row.code === code)?.name || source?.name || code;
   const chart = useMemo(() => interval === "day" ? source : aggregateChart(source || {}, interval, calendar), [source, interval, calendar]);
   const status = sameStock ? primaryHistoryStatus : history.isError ? "failed" : descriptor ? history.data ? "ready" : "loading" : undefined;

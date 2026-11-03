@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+const asOfViewImage = new URL("../../assets/changelog/2026-11-03-as-of-view.png", import.meta.url).href;
 const industryComparisonImage = new URL("../../assets/changelog/2026-11-02-industry-comparison.png", import.meta.url).href;
 const supportImage = new URL("../../assets/changelog/2026-11-02-support.png", import.meta.url).href;
 const longExtremeImage = new URL("../../assets/changelog/2026-10-30-long-extreme.png", import.meta.url).href;
@@ -16,6 +17,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-11-03",
+    changes: [
+      { title: "지난 날짜까지만 차트 보기", image: asOfViewImage, alt: "삼성전자 차트에서 10.28 캔들의 이날까지 보기 버튼과 2026.10.30까지·다음 봉·현재로 줄이 표시된 화면", description: "차트에서 날짜를 누르고 이날까지 보기를 선택하면 그 뒤 봉을 숨기고 가격·지표·차트 모양을 그날 자료로 다시 그립니다. 다음 봉으로 한 칸씩 진행하고 현재로를 누르면 돌아옵니다. 주·월봉과 비교 차트도 같은 날짜를 따릅니다." },
+    ],
+  },
   {
     date: "2026-11-02",
     changes: [

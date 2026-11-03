@@ -358,6 +358,7 @@ export function StockPriceChart({
   plotLegend,
   requestedIndicator,
   persistPreferences = true,
+  onViewUntil,
 }: {
   candleLabel?: string;
   chart: PublicStockChart | null | undefined;
@@ -382,6 +383,8 @@ export function StockPriceChart({
   plotLegend?: ReactNode;
   requestedIndicator?: SearchIndicatorRequest;
   persistPreferences?: boolean;
+  /** Offers a past-date view from the selected bar's card when the date is eligible. */
+  onViewUntil?: { allowed: (date: string) => boolean; open: (date: string) => void };
 }) {
   const overlayClipId = `pattern-clip-${useId().replace(/:/g, "")}`;
   const [hoveredMark, setHoveredMark] = useState<string | null>(null);
@@ -740,6 +743,14 @@ export function StockPriceChart({
     }
     viewportDataRef.current = { identity, count: totalCandles };
   }, [activePeriod, totalCandles, mobileMode, minVisible, stockCode, workspaceMode]);
+
+  // A past-date view ends earlier: show its final bar at the right edge.
+  const lastCandleDate = candles.length ? disclosureDateKey(candles[candles.length - 1].date) : "";
+  const lastCandleDateRef = useRef(lastCandleDate);
+  useEffect(() => {
+    if (lastCandleDate && lastCandleDateRef.current && lastCandleDate < lastCandleDateRef.current) setOffsetFromEnd(0);
+    lastCandleDateRef.current = lastCandleDate;
+  }, [lastCandleDate]);
 
   useEffect(() => {
     if (!requestedIndicator?.date || handledIndicatorRequest.current === requestedIndicator) return;
@@ -1300,6 +1311,8 @@ export function StockPriceChart({
               <div><span>시가 대비</span><strong className={selectedMovePct === null ? "" : selectedMovePct >= 0 ? "is-positive" : "is-negative"}>{signedPct(selectedMovePct)}</strong></div>
               {numberOrNull(selectedCandle.volume) !== null ? <div><span>거래량</span><strong>{displayPrice(selectedCandle.volume)}</strong></div> : null}
             </div>
+            {onViewUntil?.allowed(selectedCandle.date) ? <button type="button" className="chart-view-until" onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}
+              onClick={() => onViewUntil.open(selectedCandle.date)}>이날까지 보기</button> : null}
           </section>
         ) : null}
 
