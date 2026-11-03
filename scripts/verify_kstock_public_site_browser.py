@@ -2282,7 +2282,7 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
     if evidence_dir:
         evidence_dir.mkdir(parents=True, exist_ok=True)
 
-    def assert_reading(text: str, value: float | None, context: str) -> None:
+    def assert_reading(text: str, value: float | None, context: str, tolerance: float = .065) -> None:
         if value is None:
             assert text.strip() in {"미관측", "–", "-"}, f"Missing history became a number: {context}: {text}"
         elif "<" in text:
@@ -2290,7 +2290,7 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
             assert ("−" in text or "-" in text) == (value < 0), context
         else:
             actual = _number_from_text(text.replace("−", "-"))
-            assert abs(actual - value) <= .065, f"{context}: rendered {actual}, published {value}"
+            assert abs(actual - value) <= tolerance, f"{context}: rendered {actual}, published {value}"
 
     def row_code(row: Any, cohort: str) -> str:
         name = row.locator(".public-industry-stock-name").inner_text().strip()
@@ -2378,7 +2378,11 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
                         "baseline": None if industry_value is None or baseline_value is None else baseline_value - industry_value}
             for series, value in expected.items():
                 text = chart.locator(f".public-industry-chart-legend .is-{series} strong").inner_text()
-                assert_reading(text, value, f"{width}/{first_code}/{reading['period']}/{series}/relative")
+                # This line subtracts two means rounded to two decimals by the
+                # projection, then one decimal by the shared industry reader.
+                # Each operand can differ by .055; stock differences keep .065.
+                tolerance = .115 if series == "baseline" else .065
+                assert_reading(text, value, f"{width}/{first_code}/{reading['period']}/{series}/relative", tolerance)
                 if value is not None:
                     assert text.endswith("%p"), text
         if evidence_dir:
@@ -2564,6 +2568,13 @@ def verify_site(
             if removed_route_404_verified and "404" in message.text and url == "chrome-error://chromewebdata/":
                 return
             path = urlsplit(url).path
+            if (path == "/data/company-fundamentals.json" and "404" in message.text
+                    and urlsplit(url).netloc == urlsplit(base_url).netloc):
+                # Older coherent data bundles predate this optional snapshot;
+                # the reader explicitly renders unavailable facts for HTTP404.
+                checks.setdefault("optional_company_fundamentals_warnings", []).append(
+                    {"url": url, "message": message.text})
+                return
             optional_static = re.fullmatch(r"/data/disclosures/[0-9]{6}\.json", path) and "404" in message.text
             optional_api = re.fullmatch(r"/api/stocks/[0-9]{6}/disclosures", path) and any(
                 f"status of {code}" in message.text for code in (404, 500))
