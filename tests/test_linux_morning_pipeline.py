@@ -1249,7 +1249,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             )
             rest_env = root / "kiwoom.rest.env"
             pipeline_env = root / "public_pipeline.env"
-            rest_env.write_text("", encoding="utf-8")
+            rest_env.write_text("KIWOM_REST_APP_KEY=test-key\nKIWOM_REST_APP_SECRET=test-secret\n", encoding="utf-8")
             pipeline_env.write_text("", encoding="utf-8")
             args = argparse.Namespace(
                 project_root=root,
@@ -1332,6 +1332,17 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertEqual([row["code"] for row in active_rows], ["000001", "000003"])
             self.assertIn(str(active_path), commands["rest_anomaly_core"])
             self.assertIn(str(active_path), commands["longterm_research"])
+            # Company facts use the same accepted membership and daily owner,
+            # rather than a separate timer or browser-time broker request.
+            company_command = commands["rest_company_fundamentals"]
+            self.assertIn(str(active_path), company_command)
+            self.assertIn(str(root / "cache" / "public_company_fundamentals.json"), company_command)
+            stage_names = [call.args[0] for call in run_stage.call_args_list]
+            self.assertLess(stage_names.index("rest_company_fundamentals"), stage_names.index("public_static_export"))
+            company_stage = next(call for call in run_stage.call_args_list if call.args[0] == "rest_company_fundamentals")
+            self.assertEqual(company_stage.kwargs["environment"]["KIWOOM_REST_APP_KEY"], "test-key")
+            export_stage = next(call for call in run_stage.call_args_list if call.args[0] == "public_static_export")
+            self.assertNotIn("KIWOOM_REST_APP_KEY", export_stage.kwargs["environment"])
 
     def test_pipeline_rejects_empty_dynamic_active_membership(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1632,6 +1643,39 @@ class PublicOnlySourceSnapshotTest(unittest.TestCase):
             unpushed = commit("never pushed")
             with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
                 verify_remote_main(work, "main", unpushed, git_environment=environment)
+
+    def test_remote_main_probe_preserves_image_shallow_boundary(self):
+        from scripts.public_release_source import verify_remote_main
+        if shutil.which("git") is None:
+            self.skipTest("git is unavailable")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            origin, work, image = root / "origin.git", root / "work", root / "image.git"
+            environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            environment.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+                               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+            def git(*args, cwd=work):
+                return subprocess.run(["git", *args], cwd=cwd, env=environment, check=True,
+                                      capture_output=True, text=True).stdout.strip()
+            git("init", "--bare", "--quiet", "-b", "main", str(origin), cwd=root)
+            git("clone", "--quiet", str(origin), str(work), cwd=root)
+            git("commit", "--quiet", "--allow-empty", "-m", "baseline")
+            baseline = git("rev-parse", "HEAD")
+            git("commit", "--quiet", "--allow-empty", "-m", "installed image")
+            released = git("rev-parse", "HEAD")
+            git("branch", "public-image")
+            git("commit", "--quiet", "--allow-empty", "-m", "new main")
+            git("push", "--quiet", "origin", "main", "public-image")
+            git("clone", "--quiet", "--bare", "--depth=1", "--branch=public-image",
+                origin.as_uri(), str(image), cwd=root)
+            boundary = (image / "shallow").read_bytes()
+            image_environment = {**environment, "GIT_DIR": str(image), "GIT_WORK_TREE": str(work)}
+            verify_remote_main(work, "main", released, git_environment=image_environment)
+            # The same image must be rejected when actual main no longer contains it.
+            git("update-ref", "refs/heads/main", baseline, cwd=origin)
+            with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
+                verify_remote_main(work, "main", released, git_environment=image_environment)
+            self.assertEqual((image / "shallow").read_bytes(), boundary)
 
 
 class PublicAnomalyReuseProbeTest(unittest.TestCase):

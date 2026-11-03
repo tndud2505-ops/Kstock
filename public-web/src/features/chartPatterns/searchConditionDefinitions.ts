@@ -398,12 +398,12 @@ export const COMPARISON_OPERATOR_LABELS: Record<ComparisonOperator, string> = {
 };
 
 export const COMPARISON_OPERATOR_HELP: Record<ComparisonOperator, string> = {
-  ">": "검사하는 거래일에 비교 대상이 기준선보다 높은 종목을 찾습니다.",
-  "<": "검사하는 거래일에 비교 대상이 기준선보다 낮은 종목을 찾습니다.",
+  ">": "검사하는 거래일에 비교 대상이 기준선을 초과(>)한 종목을 찾습니다. 같은 값은 제외합니다.",
+  "<": "검사하는 거래일에 비교 대상이 기준선 미만(<)인 종목을 찾습니다. 같은 값은 제외합니다.",
   cross_up: "왼쪽 값이 오른쪽 값을 아래에서 위로 지난 종목을 찾습니다.",
   cross_down: "왼쪽 값이 오른쪽 값을 위에서 아래로 지난 종목을 찾습니다.",
-  cross_up_above: "지정 기간 안에 상향 돌파했고 최신 값도 기준선 위인 종목입니다. 기간 내내 위에 있었다는 뜻은 아닙니다.",
-  cross_down_below: "지정 기간 안에 하향 이탈했고 최신 값도 기준선 아래인 종목입니다. 기간 내내 아래에 있었다는 뜻은 아닙니다.",
+  cross_up_above: "지정 기간 안에 상향 돌파했고 최신 값도 기준선 초과(>)인 종목입니다. 같은 값은 제외하며 기간 내내 위에 있었다는 뜻은 아닙니다.",
+  cross_down_below: "지정 기간 안에 하향 이탈했고 최신 값도 기준선 미만(<)인 종목입니다. 같은 값은 제외하며 기간 내내 아래에 있었다는 뜻은 아닙니다.",
 };
 
 export const OPERATOR_LABELS: Record<RuleOperator, string> = {

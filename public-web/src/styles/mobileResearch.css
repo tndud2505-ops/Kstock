@@ -165,7 +165,8 @@
   .public-shell .scanner-selection-summary { padding: 5px 0; border: 0; background: none; }
   .public-shell .scanner-chip-row { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
   .public-shell .scanner-chip-row > button { flex-shrink: 0; max-width: 85%; }
-  .public-shell .public-mobile-nav-shell { background: #fff; border-top: 1px solid #edf0f3; box-shadow: none; padding-bottom: env(safe-area-inset-bottom); }
+  /* A filter here would anchor the fixed settings panel to the bottom nav. */
+  .public-shell .public-mobile-nav-shell { background: #fff; border-top: 1px solid #edf0f3; box-shadow: none; backdrop-filter: none; padding-bottom: env(safe-area-inset-bottom); }
   .public-shell .public-mobile-nav { background: #fff; min-height: 54px; gap: 0; }
   .public-shell .public-mobile-nav > :is(a,button) { color: var(--muted); background: none; border: 0; border-radius: 0; min-height: 52px; padding: 6px 3px; gap: 3px; }
   .public-shell .public-mobile-nav svg { width: 21px; height: 21px; }

@@ -1,5 +1,38 @@
 # Public Web Service Implementation Notes
 
+## November 4 — selected-company industry information (implementation)
+
+The industry workspace keeps the existing left industry accordion and lower
+stock-selection table. The selected row drives the upper return/company/trading/
+short-sale-and-lending tabs; tab changes do not reorder or replace the lower
+list. Return mode and visible-series controls sit above the plot. Subjective
+stock judgments and volume adjectives are removed from this public surface;
+classification formulas and private trading logic are unchanged.
+
+`domains/market_data/public_company_fundamentals.py` owns the public-only
+projection of Kiwoom `ka10001` market capitalization (`mac`, provider units of
+100 million KRW), PER, PBR and ROE. Dividend yield is intentionally excluded.
+`scripts/refresh_public_company_fundamentals.py` uses the existing REST transport,
+credentials and rate limit. The existing daily pipeline invokes it with the
+accepted active universe before the static export; no new scheduler is added.
+Cache-only/resumed publication reuses cached observations without broker calls.
+
+`cache/public_company_fundamentals.json` is projected to the accepted published
+membership in `data/company-fundamentals.json`. The static exporter, manifest
+hashes, release receipt and quarantine keep that file coherent. This optional
+dataset does not impose an all-stock coverage gate. Failed observations retain
+their original timestamp and stale status, or explicit unavailable values.
+Only the public metric whitelist is exported; no account/order fields or raw
+broker response is serialized. The browser reads this public snapshot.
+
+`collected_at` records retrieval, not the fiscal reporting date. Kiwoom describes
+PER/ROE as external-vendor data updated weekly or around earnings announcements.
+Do not invent TTM/forward/consolidated bases or a fiscal period absent from the
+source. Missing data remains null; signed ROE is preserved. Rollback is the prior
+source/release; optional snapshots are backward compatible and have no execution
+authority. Actual validation and deployment status are in the November 4 history.
+User guide: `project-communication/kstock-chart-reading.html`.
+
 ## October17 shared long-term industry definition
 
 `config/industry_groups.json` is shared by the public reader, route generator and

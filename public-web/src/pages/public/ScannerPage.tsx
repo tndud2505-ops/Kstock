@@ -845,7 +845,10 @@ export function ScannerPage() {
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
   const includeUserScore = userScore.customActive;
-  const resultMetricRules = useMemo(() => metricRules.filter(rule => !isScoreRule(rule)), [metricRules]);
+  const resultMetricRules = useMemo(() => metricRules.filter((rule, index) => !isScoreRule(rule)
+    // Latest price bounds read the same close; keep the rules but show it once.
+    && !(rule.field === "current_price" && !rule.recentDays && metricRules.slice(0, index)
+      .some(previous => previous.field === rule.field && !previous.recentDays))), [metricRules]);
   const resultMetricLabel = (rule: NumericRule) => resultMetricRules.filter(other => other.field === rule.field).length > 1
     ? metricChipLabel(rule).replace(/^기존 조건 · /, "").replace(/ · 최신 (일봉|자료) 기준$/, "") : metricColumnLabel(rule);
   const activeResultMetric = resultMetricRules.find(rule => metricSortKey(rule) === sortBy);

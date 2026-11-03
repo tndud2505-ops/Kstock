@@ -64,6 +64,27 @@ _STOCK_EXPORT_CHECKPOINT_VERSION = "public-stock-export-checkpoint-v1"
 _STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-history-box-status-v3"
 _STOCK_EXPORT_CHECKPOINT_NAME = ".stock-export-checkpoint"
 
+
+def _export_company_fundamentals(project_root: Path, staging: Path, previous_root: Path, accepted_codes: list[str]) -> dict[str, Any]:
+    """Publish only whitelisted company metrics; missing optional data stays explicit."""
+    from domains.market_data.public_company_fundamentals import project_public_company_fundamentals
+
+    payload = None
+    for path in (project_root / "cache" / "public_company_fundamentals.json", previous_root / "company-fundamentals.json"):
+        if not path.is_file():
+            continue
+        try:
+            candidate = json.loads(path.read_text(encoding="utf-8-sig"))
+            if isinstance(candidate, dict) and isinstance(candidate.get("stocks"), dict):
+                payload = candidate
+                break
+        except (OSError, ValueError):
+            print(json.dumps({"warning": "company_fundamentals_cache_unreadable", "file": path.name}), flush=True)
+    projected = project_public_company_fundamentals(payload, accepted_codes)
+    path = staging / "company-fundamentals.json"
+    path.write_text(json.dumps(projected, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+    return _artifact_descriptor(path, public_path="data/company-fundamentals.json")
+
 _ANOMALY_SCAN_PROJECTION_FIELDS = (
     "anomaly_risk_score",
     "anomaly_risk_coverage_ratio",
@@ -824,6 +845,9 @@ def export_bundle(
             )
         }
         artifact_hashes["data/chart-analysis.json"] = chart_analysis["descriptor"]
+        artifact_hashes["data/company-fundamentals.json"] = _export_company_fundamentals(
+            project_root, staging, data_root, [str(export["code"]) for export in stock_exports],
+        )
         if chart_analysis.get("search_history"):
             artifact_hashes[chart_analysis["search_history"]["path"]] = chart_analysis["search_history"]
         manifest = {

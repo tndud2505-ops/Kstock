@@ -23,6 +23,10 @@ const statusLabels: Record<string, string> = {
   insufficient_sample: "표본 부족",
 };
 
+const statusOrder: Record<string, number> = Object.fromEntries(
+  Object.keys(statusLabels).map((status, index) => [status, index]),
+);
+
 const mobileSortLabels: Record<SortKey, string> = {
   name: "종목",
   industry: "업종",
@@ -83,6 +87,7 @@ const DAILY_LEAD_LAG_HELP: Record<string, ReactNode> = {
       <p><strong>뜻</strong> 지금 선행·후행 관계가 어느 단계인지 보여줍니다.</p>
       <p><strong>단계 기준</strong> 과거 관계가 유효할 때 격차 지표가 양수이고 후행주의 최신 업종조정 수익률이 직전 3거래일 평균보다 높으면 반응 시작, 그렇지 않으면 후행 대기입니다. 반응 시작은 주가 상승 전환을 뜻하지 않습니다. 격차 지표가 0 이하이면 반응 완료이며 관계 이탈·미확인은 과거 관계가 약해졌거나 확인되지 않은 상태입니다.</p>
       <p><strong>예시</strong> 선행주가 먼저 오른 뒤 후행주의 최근 반응도 양수로 바뀌면 ‘후행 반응 시작’으로 표시합니다.</p>
+      <p><strong>오름차순</strong> 선행주 → 후행 대기 → 후행 반응 시작 → 후행 반응 완료 → 관계 이탈 → 관계 미확인 → 표본 부족 순서입니다. 내림차순은 역순입니다.</p>
       <p><strong>해석 제한</strong> 후행 대기와 후행 반응 시작만 확인된 후행점수로 인정하며, 단계명은 매수 지시가 아닙니다.</p>
     </>
   ),
@@ -135,7 +140,7 @@ function valueFor(row: PublicSignalRow, key: SortKey): string | number | null {
   if (key === "industry") return industryLabel(row);
   if (key === "leader") return leaderLabel(row);
   if (key === "lag") return isLeader(row) ? -1 : row.lead_lag_days ?? null;
-  if (key === "status") return statusLabel(row);
+  if (key === "status") return statusOrder[row.lead_lag_status ?? ""] ?? statusOrder.relationship_unconfirmed;
   return scoreFor(row);
 }
 

@@ -103,6 +103,35 @@ def _make_partial_tree(root: Path, accepted_codes: list[str]) -> None:
             (root / "stocks" / f"{code}-chart.json").unlink()
 
 
+def test_company_information_is_optional_but_sealed_and_public_only(tmp_path: Path) -> None:
+    import hashlib
+    from domains.market_data.public_company_fundamentals import project_public_company_fundamentals
+
+    source = tmp_path / "source"
+    _static_tree(source)
+    company_path = source / "company-fundamentals.json"
+    _write_json(company_path, project_public_company_fundamentals(None, ["000001", "000002", "000003"]))
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    def update_descriptor():
+        raw = company_path.read_bytes()
+        manifest.setdefault("artifact_hashes", {})["data/company-fundamentals.json"] = {
+            "path": "data/company-fundamentals.json", "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+        }
+        _write_json(manifest_path, manifest)
+    update_descriptor()
+    receipt = tmp_path / "receipt.json"
+    write_receipt(source, receipt)
+    verify_receipt(source, receipt)
+
+    payload = json.loads(company_path.read_text(encoding="utf-8"))
+    payload["stocks"]["000001"]["account_no"] = "must-not-publish"
+    _write_json(company_path, payload)
+    update_descriptor()
+    with pytest.raises((RuntimeError, ValueError)):
+        write_receipt(source, tmp_path / "unsafe-receipt.json")
+
+
 def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) -> None:
     source = tmp_path / "source"
     dist = tmp_path / "dist"

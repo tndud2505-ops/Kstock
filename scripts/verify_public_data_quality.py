@@ -1379,6 +1379,14 @@ def validate_public_data(
         except (ValueError, KeyError, TypeError, OSError) as exc:
             raise QualityError(f"Public chart history integrity failed: {exc}") from exc
         missing_hashed_artifacts = expected_hashed_artifacts - set(artifact_hashes)
+        if "data/company-fundamentals.json" in artifact_hashes:
+            expected_hashed_artifacts.add("data/company-fundamentals.json")
+            from domains.market_data.public_company_fundamentals import validate_public_company_fundamentals
+            try:
+                company_payload = json.loads((data_root / "company-fundamentals.json").read_text(encoding="utf-8-sig"))
+                validate_public_company_fundamentals(company_payload, [str(row.get("code") or "") for row in manifest.get("stock_exports", [])])
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                raise QualityError(f"Public company information contract failed: {exc}") from exc
         if hash_contract_present and missing_hashed_artifacts:
             raise QualityError(
                 f"manifest artifact_hashes is missing required artifacts: {sorted(missing_hashed_artifacts)}"
