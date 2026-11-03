@@ -1,8 +1,13 @@
 # Strategy Review Index
 
-Updated at: 2026-11-02 KST
+Updated at: 2026-11-03 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
+
+November3 [entry evidence recording check](2026-11-03-entry-evidence-recording-check.md)
+finds facts, long-term price basis and the evening outcome job working, but few matured
+samples. Short-term anchors were saved from provisional same-day bars (28 of 35 lost),
+no BUY has exercised the intent link yet, and retries multiply long-term facts.
 
 November2 [intraday no-buy review](2026-11-02-intraday-no-buy-review.md)
 finds two causes. A chart-worker bug blocked the chart lane through its opening window:
