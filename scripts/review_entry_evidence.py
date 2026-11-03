@@ -1,4 +1,9 @@
-"""Private read-only ledger review / SQLite online backup; never submits orders."""
+"""Private ledger review / SQLite online backup; never submits orders.
+
+Reports are read-only by default: outcomes are recomputed in memory and nothing
+is appended to the evidence store. --persist writes outcome events like the
+scheduled evening run; --restore-order-facts always writes restored facts.
+"""
 from __future__ import annotations
 
 import argparse
@@ -56,6 +61,8 @@ def main():
     parser.add_argument("--positions", type=Path)
     parser.add_argument("--database", type=Path)
     parser.add_argument("--restore-order-facts", action="store_true")
+    parser.add_argument("--persist", action="store_true",
+                        help="append outcome/confirmation events like the scheduled evening run")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--status", action="store_true", help="private database integrity and row counts only")
@@ -84,16 +91,24 @@ def main():
     if not args.as_of or not args.output:
         parser.error("--as-of and --output are required for a private report")
     from domains.execution.entry_performance import update_entry_outcomes
+    from datetime import datetime
+    from domains.longterm.entry_risk_policy import session_date
+    from scripts.market_data_lifecycle import KST, latest_completed_session_date
+    # An unfinished session cannot mature a horizon: during the session an
+    # as-of of today otherwise reports today's targets as missing, not pending.
+    completed = session_date(latest_completed_session_date(datetime.now(KST)))
+    as_of = min(session_date(args.as_of) or args.as_of, completed)
     orders = rows(args.orders or args.project_root/"cache/orders.json","orders")
     positions = rows(args.positions or args.project_root/"cache/positions.json","positions")
     if args.restore_order_facts:
         orders = restore_order_facts(store, orders)
-    report = update_entry_outcomes(project_root=args.project_root, as_of=args.as_of,
-                                  orders=orders, positions=positions, store=store)
+    report = update_entry_outcomes(project_root=args.project_root, as_of=as_of,
+                                  orders=orders, positions=positions, store=store, persist=args.persist)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     # Canonical content is rerunnable; no generated wall clock is part of result.
     args.output.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)+"\n",encoding="utf-8")
-    print(json.dumps({"output":str(args.output),"candidate_samples":report["candidate_sample_count"],
+    print(json.dumps({"output":str(args.output),"as_of":as_of,"persisted":args.persist,
+        "candidate_samples":report["candidate_sample_count"],
         "fill_count":report["fill_count"], "groups":report["groups"],
         "reconciliation":{k:v for k,v in report["reconciliation"].items() if k!="per_sell"},
         "missing_buy_sells":len(report["missing_buy_sells"]),"excluded_fill_rows":len(report["excluded_fill_rows"])},ensure_ascii=False))

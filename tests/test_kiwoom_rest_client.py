@@ -703,6 +703,7 @@ class KiwoomRestMarketDataClientTest(unittest.TestCase):
             self.assertEqual(frame["date"].iloc[-1], "20260715")
             self.assertEqual(pd.read_pickle(cache_dir / "005930.pkl")["date"].iloc[-1], "20260715")
             self.assertEqual(frame.attrs["basis_verified_through"], "20260715")
+            self.assertEqual(frame.attrs["basis_fetched_at"], preopen.isoformat(timespec="seconds"))
 
             # A placeholder already stored by an older version is ignored on read.
             stored = pd.read_pickle(cache_dir / "005930.pkl")

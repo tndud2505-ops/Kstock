@@ -279,3 +279,55 @@ def test_incomplete_fill_diagnostics_export_nonfinite_values_as_null_without_rep
     assert incomplete["fee"] is nan_fee
     assert incomplete["metadata"]["broker_values"][1]["fee"] is nan_fee
     assert incomplete["tax"] == float("inf")
+
+
+def _settled_frame(dates, closes, fetched_at):
+    frame=pd.DataFrame({"date":[d.replace("-","") for d in dates],"close":closes,"volume":1000})
+    frame.attrs.update(price_basis=ADJUSTED_DAILY_BASIS,basis_verified_from=frame["date"].iloc[0],
+                       basis_verified_through=frame["date"].iloc[-1],basis_fetched_at=fetched_at)
+    return frame
+
+
+def test_final_session_close_rejects_intraday_and_unsettled_fetches():
+    # October30: anchors came from an intraday capture (030190 17,350 vs final 17,320).
+    from domains.longterm.entry_risk_policy import final_session_close
+    day=trading_sessions("2026-06-01","2026-06-05")[0]
+    for fetched,expected in (("2026-06-01T14:00:00+09:00",None),("2026-06-01T15:35:00+09:00",None),
+                             ("2026-06-01T15:45:00+09:00",100.0),("2026-06-02T07:00:00+09:00",100.0),
+                             ("",None),("2026-06-01T15:45:00",None)):
+        assert final_session_close(_settled_frame([day],[100.0],fetched),day)==expected, fetched
+
+
+def test_unsettled_fact_is_confirmed_once_and_matures_without_repairing_old_facts(tmp_path):
+    from domains.execution.entry_evidence import EntryEvidenceStore, build_evidence
+    from domains.execution.entry_performance import SOURCE_CLOSE_CONFIRMATION, update_entry_outcomes
+    import sqlite3
+    d0,d1=trading_sessions("2026-06-01","2026-06-05")[:2]
+    store=EntryEvidenceStore(tmp_path/"evidence.sqlite3")
+    new=build_evidence({"code":"005930","source_session_date":d0,"price_basis_reason":"source_session_bar_not_final"},
+                       owner="legacy",current_price=101)
+    old=build_evidence({"code":"000660","source_session_date":d0},owner="legacy",current_price=101)
+    store.record(new); store.record(old)
+    daily=tmp_path/"cache"/"daily"; daily.mkdir(parents=True)
+    def write(dates,closes,fetched):
+        for code in ("005930","000660"):
+            _settled_frame(dates,closes,fetched).to_pickle(daily/f"{code}.pkl")
+    def events():
+        with sqlite3.connect(store.path) as connection:
+            return connection.execute("SELECT kind, COUNT(*) FROM entry_events GROUP BY kind").fetchall()
+    write([d0],[100.0],"2026-06-01T16:30:00+09:00")
+    before=events()
+    update_entry_outcomes(project_root=tmp_path,as_of=d0,orders=[],positions=[],store=store,persist=False)
+    assert events()==before  # a review writes nothing
+    update_entry_outcomes(project_root=tmp_path,as_of=d0,orders=[],positions=[],store=store)
+    confirmed=store.events_of_kind(SOURCE_CLOSE_CONFIRMATION)
+    assert list(confirmed)==[new.candidate_id] and confirmed[new.candidate_id]["source_close"]==100.0
+    write([d0,d1],[100.0,103.0],"2026-06-02T16:30:00+09:00")
+    report=update_entry_outcomes(project_root=tmp_path,as_of=d1,orders=[],positions=[],store=store)
+    one={o["candidate_id"]:o for o in report["candidate_outcomes"] if o["horizon_sessions"]==1}
+    assert one[new.candidate_id]["state"]=="ready"
+    assert round(one[new.candidate_id]["return_pct"],6)==round((103/101-1)*100,6)
+    assert one[old.candidate_id]["reason"]=="price_adjustment_basis_unknown_or_mismatch"
+    with sqlite3.connect(store.path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM entry_events WHERE kind=?",(SOURCE_CLOSE_CONFIRMATION,)).fetchone()[0]==1
+

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -12,6 +12,10 @@ from scripts.market_data_lifecycle import parse_closed_dates
 
 ENTRY_RISK_POLICY = "longterm-runup-63-30-21-20-loss-exit-15-v1"
 ADJUSTED_DAILY_BASIS = "kiwoom:ka10081:adjusted:1:KRX"
+# A daily bar fetched within this margin after the close may not hold the
+# closing auction result yet; treat it as provisional.
+FINAL_DAILY_BAR_SETTLE = timedelta(minutes=10)
+NOT_FINAL_SOURCE_BAR = "source_session_bar_not_final"
 
 
 def session_date(value: Any) -> str:
@@ -30,6 +34,36 @@ def positive(value: Any) -> float | None:
         return number if not isinstance(value, bool) and math.isfinite(number) and number > 0 else None
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def final_session_close(frame: Any, source_session_date: Any) -> float | None:
+    """Close of a completed session, only when it was fetched after that session settled.
+
+    The verified basis range alone also covers a bar captured during the
+    session. On October 30 short-term facts saved such intraday captures as
+    the anchor (030190: 17,350 vs final 17,320), so later evaluation read the
+    difference as a price adjustment and dropped 28 of 35 samples.
+    """
+    source = session_date(source_session_date)
+    attrs = dict(getattr(frame, "attrs", {}) or {})
+    first = session_date(attrs.get("basis_verified_from"))
+    if (not source or attrs.get("price_basis") != ADJUSTED_DAILY_BASIS or not first
+            or not first <= source <= session_date(attrs.get("basis_verified_through"))):
+        return None
+    try:
+        fetched = datetime.fromisoformat(str(attrs.get("basis_fetched_at") or ""))
+    except ValueError:
+        return None
+    if fetched.tzinfo is None:
+        return None
+    from scripts.market_data_lifecycle import latest_completed_session_date
+    if session_date(latest_completed_session_date(fetched - FINAL_DAILY_BAR_SETTLE)) < source:
+        return None
+    try:
+        matches = frame[frame["date"].map(session_date) == source]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+    return positive(matches.iloc[0]["close"]) if len(matches) == 1 else None
 
 
 def trading_sessions(start: str, end: str) -> list[str]:

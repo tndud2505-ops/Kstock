@@ -279,6 +279,17 @@ class EntryEvidenceStore:
                                      (entry_evidence_id,)).fetchone()
             return json.loads(row["payload"]) if row else None
 
+    def events_of_kind(self, kind: str) -> dict[str, Any]:
+        """First payload per candidate for one append-only event kind."""
+        if not self.path.is_file():
+            return {}
+        result: dict[str, Any] = {}
+        with self.connection() as connection:
+            for row in connection.execute(
+                    "SELECT candidate_id, payload FROM entry_events WHERE kind=? ORDER BY observed_at, rowid", (kind,)):
+                result.setdefault(row["candidate_id"], json.loads(row["payload"]))
+        return result
+
     def backup(self, destination: str | Path) -> None:
         destination = Path(destination)
         if destination.resolve() == self.path.resolve():

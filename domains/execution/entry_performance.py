@@ -16,7 +16,10 @@ from typing import Any, Mapping
 from domains.execution.entry_evidence import EntryEvidenceStore, canonical, evidence_path, identity, json_value
 from domains.execution.execution_cost_learning import DEFAULT_ROUND_TRIP_COST_BPS
 from domains.execution.strategy_instance_ledger import order_owner
-from domains.longterm.entry_risk_policy import ADJUSTED_DAILY_BASIS, positive, session_date, trading_sessions
+from domains.longterm.entry_risk_policy import (
+    ADJUSTED_DAILY_BASIS, NOT_FINAL_SOURCE_BAR, final_session_close, positive, session_date, trading_sessions)
+
+SOURCE_CLOSE_CONFIRMATION = "source_close_confirmation"
 
 
 def number(value):
@@ -439,7 +442,7 @@ def trade_performance(orders, positions, *, evidence_by_id=None, round_trip_cost
                        "gross win rate/PF only for reconciled closed episodes with known type; no annualized/account return"]}
 
 
-def candidate_outcome(snapshot, horizon, frame, *, as_of, benchmark=None):
+def candidate_outcome(snapshot, horizon, frame, *, as_of, benchmark=None, confirmation=None):
     source = session_date(snapshot.get("source_session_date"))
     result = {"candidate_id": snapshot["candidate_id"], "entry_evidence_id": snapshot["entry_evidence_id"],
         "horizon_sessions": horizon, "return_pct": None, "excess_return_pct": None,
@@ -457,6 +460,10 @@ def candidate_outcome(snapshot, horizon, frame, *, as_of, benchmark=None):
     facts = snapshot.get("facts") or {}
     basis = facts.get("price_basis") or (facts.get("runup_guard") or {}).get("price_basis")
     anchor = positive((facts.get("runup_guard") or {}).get("anchor_close") or facts.get("source_close") or facts.get("close"))
+    if not basis and isinstance(confirmation, Mapping):
+        # A fact observed before the session settled carries no anchor; the
+        # first evening run links the settled close as a separate event.
+        basis, anchor = confirmation.get("price_basis"), positive(confirmation.get("source_close"))
     if frame is None or price is None:
         return {**result, "reason": "price_data_missing"}
     attrs = dict(getattr(frame, "attrs", {}) or {})
@@ -515,19 +522,28 @@ def candidate_groups(samples, outcomes):
     return rows
 
 
-def update_entry_outcomes(*, project_root=".", as_of: str, orders=None, positions=None, store=None):
+def _confirmable(sample, as_of):
+    """Only new facts explicitly marked unsettled, within one session of their source."""
+    facts = sample.get("facts") or {}
+    source, current = session_date(sample.get("source_session_date")), session_date(as_of)
+    return bool(facts.get("price_basis_reason") == NOT_FINAL_SOURCE_BAR and not facts.get("price_basis")
+                and source and current and source <= current and len(trading_sessions(source, current)) <= 2)
+
+
+def update_entry_outcomes(*, project_root=".", as_of: str, orders=None, positions=None, store=None, persist=True):
+    """Recompute outcomes. persist=False is a review that writes nothing to the store."""
     import pandas as pd
     root = Path(project_root)
     store = store or EntryEvidenceStore(evidence_path(root))
+    emit = store.event if persist else (lambda *args, **kwargs: "")
     # The existing close owner also retains all sealed chart decision signals,
     # including those never reaching the four-minute entry window.
     from domains.recommendation.chart_live_strategy import STRATEGY_ID, watch_candidates
     from domains.execution.entry_evidence import record_candidates
     try:
-        signals = json.loads((root / "cache/strategy-inputs" / STRATEGY_ID / "signals.json").read_text(encoding="utf-8"))
+        signals = json.loads((root / "cache/strategy-inputs" / STRATEGY_ID / "signals.json").read_text(encoding="utf-8")) if persist else {}
         if signals.get("authority") == "decision_only" and signals.get("orders_authorized") is False:
             candidates = watch_candidates(signals)
-            from domains.longterm.entry_risk_policy import ADJUSTED_DAILY_BASIS, session_date
             source = session_date(signals.get("as_of"))
             # Capture a verified price basis for today's first observation only.
             # Older immutable samples are never repaired with today's state.
@@ -537,16 +553,11 @@ def update_entry_outcomes(*, project_root=".", as_of: str, orders=None, position
                     if len(code) != 6 or not code.isdigit():
                         continue
                     try:
-                        frame = pd.read_pickle(root / "cache/daily" / f"{code}.pkl")
-                        attrs = frame.attrs
-                        matches = frame[frame["date"].map(session_date) == source]
-                        if (attrs.get("price_basis") == ADJUSTED_DAILY_BASIS
-                                and session_date(attrs.get("basis_verified_from")) <= source
-                                and session_date(attrs.get("basis_verified_through")) >= source
-                                and len(matches) == 1):
-                            close = number(matches.iloc[0]["close"])
-                            if close is not None and close > 0:
-                                candidate.update(price_basis=ADJUSTED_DAILY_BASIS, source_close=close)
+                        close = final_session_close(pd.read_pickle(root / "cache/daily" / f"{code}.pkl"), source)
+                        if close is not None:
+                            candidate.update(price_basis=ADJUSTED_DAILY_BASIS, source_close=close)
+                        else:
+                            candidate.setdefault("price_basis_reason", NOT_FINAL_SOURCE_BAR)
                     except (OSError, ValueError, TypeError, KeyError, EOFError):
                         pass
             record_candidates(store, candidates, owner=STRATEGY_ID,
@@ -558,6 +569,7 @@ def update_entry_outcomes(*, project_root=".", as_of: str, orders=None, position
     samples = {}
     for row in snapshots:
         samples.setdefault(row["candidate_id"], row)
+    confirmations = store.events_of_kind(SOURCE_CLOSE_CONFIRMATION)
     outcomes, frames = [], {}
     for sample in samples.values():
         code = sample["code"]
@@ -566,10 +578,20 @@ def update_entry_outcomes(*, project_root=".", as_of: str, orders=None, position
                 frames[code] = pd.read_pickle(root / "cache" / "daily" / f"{code}.pkl")
             except (OSError, ValueError, EOFError, TypeError):
                 frames[code] = None
+        cid = sample["candidate_id"]
+        if cid not in confirmations and frames[code] is not None and _confirmable(sample, as_of):
+            close = final_session_close(frames[code], sample.get("source_session_date"))
+            if close is not None:
+                attrs = frames[code].attrs
+                confirmations[cid] = {"price_basis": ADJUSTED_DAILY_BASIS, "source_close": close,
+                    "source_session_date": session_date(sample.get("source_session_date")),
+                    "basis_fetched_at": attrs.get("basis_fetched_at"),
+                    "basis_verified_through": attrs.get("basis_verified_through")}
+                emit(sample, SOURCE_CLOSE_CONFIRMATION, confirmations[cid])
         horizons = (1, 5, 10, 21, 63, 126) if sample["strategy_owner"] == "longterm" else (1, 5, 10)
         for horizon in horizons:
-            outcome = candidate_outcome(sample, horizon, frames[code], as_of=as_of)
-            store.event(sample, "candidate_outcome", outcome)
+            outcome = candidate_outcome(sample, horizon, frames[code], as_of=as_of, confirmation=confirmations.get(cid))
+            emit(sample, "candidate_outcome", outcome)
             outcomes.append(outcome)
     def read_rows(name, field):
         try:
@@ -586,11 +608,11 @@ def update_entry_outcomes(*, project_root=".", as_of: str, orders=None, position
         for evidence_id in link["episode_entry_evidence_ids"]:
             evidence = evidence_lookup.get(evidence_id)
             if evidence:
-                store.event(evidence, "actual_fill_holding_link", link)
+                emit(evidence, "actual_fill_holding_link", link)
     report.update(as_of=as_of, candidate_sample_count=len(samples), candidate_outcomes=outcomes,
                   candidate_groups=candidate_groups(list(samples.values()), outcomes),
                   candidate_sample_unit="first immutable observation per owner, symbol, source session and signal",
                   candidate_limitations=["overlapping horizons and repeat symbols are dependent samples",
                                          "elapsed weeks alone do not establish statistical sufficiency"])
-    store.event({"candidate_id": "research_report"}, "performance_report", report)
+    emit({"candidate_id": "research_report"}, "performance_report", report)
     return report

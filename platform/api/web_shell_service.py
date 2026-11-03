@@ -4119,7 +4119,8 @@ class WebShellService:
 
     def _record_entry_candidates(self, rows, *, owner, context=None):
         from domains.execution.entry_evidence import EntryEvidenceStore, evidence_path, record_candidates
-        from domains.longterm.entry_risk_policy import ADJUSTED_DAILY_BASIS, session_date
+        from domains.longterm.entry_risk_policy import (
+            ADJUSTED_DAILY_BASIS, NOT_FINAL_SOURCE_BAR, final_session_close, session_date)
         from scripts.market_data_lifecycle import latest_completed_session_date
         import pandas as pd
         order_path = Path(self.order_store.path)
@@ -4130,16 +4131,14 @@ class WebShellService:
             row.setdefault("source_session_date", source)
             try:
                 frame = pd.read_pickle(order_path.parent / "daily" / f"{row['code']}.pkl")
-                attrs = frame.attrs
-                if (attrs.get("price_basis") == ADJUSTED_DAILY_BASIS
-                        and session_date(attrs.get("basis_verified_from")) <= source
-                        and session_date(attrs.get("basis_verified_through")) >= source):
-                    matches = frame[frame["date"].map(session_date) == source]
-                    if len(matches) == 1:
-                        close = float(matches.iloc[0]["close"])
-                        if math.isfinite(close) and close > 0:
-                            row.update(price_basis=ADJUSTED_DAILY_BASIS, source_close=close)
-                            row.setdefault("close", close)
+                # Only a settled close is an anchor. An intraday capture is
+                # marked so the evening outcome run can confirm the final close.
+                close = final_session_close(frame, source)
+                if close is not None:
+                    row.update(price_basis=ADJUSTED_DAILY_BASIS, source_close=close)
+                    row.setdefault("close", close)
+                else:
+                    row.setdefault("price_basis_reason", NOT_FINAL_SOURCE_BAR)
             except (OSError, ValueError, TypeError, KeyError, EOFError):
                 pass
         return record_candidates(EntryEvidenceStore(lambda: evidence_path(order_path.parent.parent,

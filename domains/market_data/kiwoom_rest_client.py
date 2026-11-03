@@ -773,7 +773,9 @@ class KiwoomRestMarketDataClient:
         from domains.longterm.entry_risk_policy import ADJUSTED_DAILY_BASIS
         basis = {"price_basis": ADJUSTED_DAILY_BASIS,
                  "basis_verified_from": str(frame["date"].min()),
-                 "basis_verified_through": str(frame["date"].max())}
+                 "basis_verified_through": str(frame["date"].max()),
+                 # Lets evidence tell a settled close from an intraday capture.
+                 "basis_fetched_at": _daily_now().isoformat(timespec="seconds")}
         revisions: list[dict[str, Any]] = []
         if cached is not None and force_refresh:
             revisions = _daily_bar_revisions(cached, frame)
