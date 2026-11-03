@@ -1,6 +1,6 @@
 # Entry evidence and performance
 
-Last reviewed: 2026-10-30 KST. This contract owns original-fact retention,
+Last reviewed: 2026-11-03 KST. This contract owns original-fact retention,
 identity links, reproducible outcomes and review interpretation. Exact trading
 values belong in the [strategy catalog](strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy);
 runtime clocks belong in [trading operations](trading-operations-strategy.md).
@@ -98,6 +98,22 @@ fill historical holes. Later corrections are separately linked facts/events.
 
 ## Candidate outcomes
 
+An anchor (`price_basis` with `source_close`) is saved only from a settled
+daily bar. Every ka10081 fetch stores `basis_fetched_at`, and
+`final_session_close` accepts a source-session close only when that fetch
+happened at least ten minutes after the session's close. The verified basis
+range alone is not enough, because an intraday capture also covers the same day.
+On October 30, short-term facts observed after the close saved intraday closes
+(030190: 17,350 vs final 17,320). The evaluator then read the difference as a
+price adjustment and dropped 28 of 35 samples.
+
+A short-term or chart fact observed before its source bar settled carries
+`price_basis_reason=source_session_bar_not_final` and no anchor. The evening
+outcome run appends one `source_close_confirmation` event with the settled
+close, at most one session after the source. Only facts carrying that explicit
+reason are confirmed. Older facts and facts with a saved anchor are never
+repaired. Long-term provenance is unchanged.
+
 Use the stored reference price and completed trading sessions:1/5/10 for all,
 plus21/63/126 for long-term. Return is `100 × (future close / reference − 1)`.
 The sample is the first immutable observation, not every poll. Mature valid,
@@ -158,6 +174,11 @@ python scripts/review_entry_evidence.py --as-of YYYY-MM-DD --output C:/DeVelop/K
 python scripts/review_entry_evidence.py --status
 python scripts/review_entry_evidence.py --backup C:/DeVelop/KIWOM_Data/strategy-review/YYYY-MM-DD/evidence-backup.sqlite3
 ```
+
+A report is read-only by default: outcomes are recomputed in memory and the
+store is untouched. `--persist` writes events like the scheduled run. An
+`--as-of` later than the latest completed session is clamped to it, so an
+intraday run reports today's targets as pending, never missing.
 
 For frozen historical analysis pass explicit `--orders`, `--positions` and a
 separate `--database`; `--restore-order-facts` creates original-order-only
