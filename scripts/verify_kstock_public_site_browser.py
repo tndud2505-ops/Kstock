@@ -2449,7 +2449,11 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         page.goto(base_url.rstrip("/") + "/longterm/" + group + "?stock_sort=judgment&stock_dir=asc", wait_until="domcontentloaded")
         expect(month_header).to_have_attribute("aria-sort", "ascending")
         six_month_sort = table.get_by_role("button", name=re.compile("^6개월"))
-        six_month_header = table.locator("thead th").filter(has=six_month_sort)
+        # `has` resolves inside each header; a table-rooted locator would
+        # incorrectly look for another table region nested inside that header.
+        six_month_header = table.locator("thead th").filter(
+            has=page.get_by_role("button", name=re.compile("^6개월"))
+        )
         six_month_sort.click()
         assert parse_qs(urlsplit(page.url).query).get("stock_sort") == ["industry_excess_return_6m_pct"]
         page.reload(wait_until="domcontentloaded")
