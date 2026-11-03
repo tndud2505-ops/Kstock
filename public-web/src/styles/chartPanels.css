@@ -105,12 +105,31 @@
   .stock-full-chart-layout.is-split > .stock-full-chart-rail:not(.is-collapsed) { top: auto; width: 100%; }
 }
 
-/* Past-date view: one compact row in the chart legend and one action in the bar card. */
+/* Chart replay: entry action in the bar card and one compact control group beside the quote. */
 .chart-view-until { pointer-events: auto; justify-self: start; margin: 6px .15rem 0; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: #1d5fc2; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .chart-view-until:hover, .chart-view-until:focus-visible { background: #f2f6fd; }
-.chart-asof-bar { pointer-events: auto; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 1px 2px 1px 10px; border: 1px solid #c8d8f0; border-radius: 4px; background: #f4f8fe; font-size: 13px; }
-.chart-asof-bar strong { margin-right: 4px; color: #1d4f99; font-variant-numeric: tabular-nums; }
-.chart-asof-bar button { min-height: 30px; padding: 2px 8px; border: 0; border-radius: 4px; background: transparent; color: #1d5fc2; font: inherit; font-weight: 600; cursor: pointer; }
-.chart-asof-bar button:hover, .chart-asof-bar button:focus-visible { background: #e3edfb; }
-@media (max-width: 900px) { .chart-asof-bar button { min-height: 36px; } }
-
+.chart-replay { position: relative; flex: 0 0 auto; align-self: center; pointer-events: auto; }
+.chart-replay-controls { display: inline-flex; align-items: center; height: 34px; padding: 1px; border: 1px solid #c8d8f0; border-radius: 4px; background: #f4f8fe; }
+.chart-replay-controls button { display: inline-flex; justify-content: center; align-items: center; flex: 0 0 auto; width: 32px; height: 30px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: #1d4f99; font: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; }
+.chart-replay-controls .chart-replay-settings { width: 108px; gap: 8px; margin: 0 2px; border-left: 1px solid #dce6f4; border-right: 1px solid #dce6f4; border-radius: 0; }
+.chart-replay-controls .chart-replay-toggle, .chart-replay-controls button:hover, .chart-replay-controls button[aria-expanded="true"] { background: #e3edfb; }
+.chart-replay-controls button:focus-visible, .chart-replay-choices button:focus-visible { outline: 2px solid #1d5fc2; outline-offset: 2px; }
+.chart-replay-controls svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.chart-replay-controls svg.is-filled { fill: currentColor; stroke: none; }
+.chart-replay-controls svg.chart-replay-chevron { width: 10px; height: 6px; stroke: #7185a0; }
+.chart-replay-settings[aria-expanded="true"] .chart-replay-chevron { transform: rotate(180deg); }
+.chart-replay-menu { position: absolute; z-index: 12; top: 40px; left: 0; width: 272px; padding: 8px; border: 1px solid #c8d8f0; border-radius: 4px; background: #fff; }
+.chart-replay-row { display: grid; grid-template-columns: 66px minmax(0, 1fr); align-items: center; gap: 8px; }
+.chart-replay-row + .chart-replay-row { margin-top: 6px; }
+.chart-replay-row > span { color: #526b89; font-size: 12px; white-space: nowrap; }
+.chart-replay-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.chart-replay-choices button { height: 32px; min-width: 0; padding: 0 5px; border: 1px solid transparent; border-radius: 3px; background: #fff; color: #1d4f99; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.chart-replay-choices button[aria-checked="true"] { background: #f4f8fe; border-color: #c8d8f0; font-weight: 650; }
+.chart-replay-choices button:hover { background: #f4f8fe; }
+@media (max-width: 900px) {
+  .chart-replay-controls { height: 38px; }
+  .chart-replay-controls button { width: 36px; height: 36px; }
+  .chart-replay-controls .chart-replay-settings { width: 108px; }
+  .chart-replay-menu { top: 44px; width: min(272px, calc(100vw - 20px)); }
+  .chart-replay-choices button { height: 36px; }
+}

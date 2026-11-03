@@ -45,8 +45,10 @@ import { SearchResultsPanel } from "../../features/chartPatterns/SearchResultsPa
 import { remainingSearchConditions } from "../../features/chartPatterns/searchConditionSummary";
 import { NUMERIC_FIELD_CONFIG } from "../../features/chartPatterns/searchConditionDefinitions";
 import { analyzeAsOf, anchoredBy, canViewUntil, chartUntil, nextViewDate } from "../../features/chartPatterns/asOfView";
+import { ChartReplayControls } from "../../features/chartPatterns/ChartReplayControls";
 
 const MIN_RENDERABLE_CANDLES = 20;
+const REPLAY_STEP_MS = 700;
 const DEFAULT_INFO_RAIL_WIDTH = 384;
 const MIN_INFO_RAIL_WIDTH = 320;
 const MAX_INFO_RAIL_WIDTH = 576;
@@ -255,6 +257,9 @@ export function PublicStockFullChartView({
   const expectedSession = useMarketSession(publishedPattern.marketCalendar);
   // Past-date view: every chart calculation below uses only closes up to asOf.
   const [asOf, setAsOf] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState(1);
+  const [replayBars, setReplayBars] = useState(1);
   const fullSource = displayChart || chart;
   const viewSource = useMemo(() => chartUntil(fullSource, asOf), [fullSource, asOf]);
   const viewCandles = completeCandles(asOf ? viewSource : chart);
@@ -263,8 +268,16 @@ export function PublicStockFullChartView({
     [asOf, viewSource, parameterSettings.scoreBasis, patternOptions.lookback]);
   const viewUntil = useMemo(() => ({
     allowed: (date: string) => candleDateKey(date) !== (asOf ? candleDateKey(asOf) : "") && canViewUntil(fullSource, date),
-    open: (date: string) => { setFocusedOverlay(null); setAsOf(candleDateKey(date)); },
+    open: (date: string) => { setFocusedOverlay(null); setAsOf(candleDateKey(date)); setPlaying(true); },
   }), [asOf, fullSource]);
+  // Replay advances one bar of the viewed interval; reaching the latest close ends it.
+  const stepReplay = () => setAsOf(current => current ? nextViewDate(fullSource, current, interval, publishedPattern.marketCalendar, replayBars) : null);
+  useEffect(() => {
+    if (!asOf) { setPlaying(false); return; }
+    if (!playing) return;
+    const timer = window.setTimeout(stepReplay, REPLAY_STEP_MS / replaySpeed);
+    return () => window.clearTimeout(timer);
+  }, [asOf, playing, interval, fullSource, publishedPattern.marketCalendar, replaySpeed, replayBars]);
   const intervalChart = useMemo(() => interval === "day" ? viewSource
     : aggregateChart(viewSource || {}, interval, publishedPattern.marketCalendar),
     [interval, viewSource, publishedPattern.marketCalendar]);
@@ -560,12 +573,8 @@ export function PublicStockFullChartView({
                     <span className="chart-stock-date">{displayDate(quoteCandle?.date)} 종가</span>
                     {!asOf && !publishedPattern.loading && dailyFreshness ? <span className="chart-data-delay" role="status" title={expectedSession ? `최신 완료 거래일 ${displayPatternDate(expectedSession)}` : "거래일 달력을 확인할 수 없습니다"}>{dailyFreshness}</span> : null}
                   </div>
-                  {asOf ? <div className="chart-asof-bar" role="group" aria-label="지난 날짜 보기" onPointerDown={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}>
-                    <strong role="status">{displayPatternDate(asOf)}까지</strong>
-                    <button type="button" onClick={() => setAsOf(current => current ? nextViewDate(fullSource, current, interval, publishedPattern.marketCalendar) : null)}>다음 봉 →</button>
-                    <button type="button" onClick={() => setAsOf(null)}>현재로</button>
-                    <PublicInfoHint label="지난 날짜 보기" detail="고른 날의 장 마감까지 자료만으로 가격·이동평균·보조지표·차트 모양을 다시 그립니다. 그 뒤 봉과 그 뒤에 생긴 검색 표시는 숨깁니다. 다음 봉을 누르면 지금 보는 봉 간격으로 한 칸씩 진행합니다. 종목정보의 점수·공매도·산업 값과 매매 판단은 최신 자료 기준입니다.">ⓘ</PublicInfoHint>
-                  </div> : null}
+                  {asOf ? <ChartReplayControls playing={playing} speed={replaySpeed} bars={replayBars} onPlayingChange={setPlaying} onSpeedChange={setReplaySpeed} onBarsChange={setReplayBars}
+                    onStep={() => { setPlaying(false); stepReplay(); }} onExit={() => setAsOf(null)} /> : null}
                 </>}
                 toolbarActions={isMobileChart ? <>
                   {fromSearch && <button type="button" className="chart-search-results-trigger" aria-expanded={infoOpen && infoTab === "results"} aria-controls="stock-full-chart-results-panel" onClick={() => openRail("results")}>검색결과</button>}
@@ -655,7 +664,6 @@ export function PublicStockFullChartView({
                 </div>
                 <div id="stock-full-chart-analysis-panel" role="tabpanel" aria-labelledby="stock-full-chart-analysis-tab" hidden={infoTab !== "analysis"}>
                   {interval !== "day" ? <p className="search-results-status" data-timeframe-analysis={interval}>{INTERVAL_LABELS[interval]} 분석 · {displayPatternDate(intervalPatterns?.analysis.asOf)}까지 마감된 봉 · 점수 미반영{intervalLast && !intervalLast.complete ? " · 진행 중인 봉 제외" : ""}</p> : null}
-                  {interval === "day" && asOf ? <p className="search-results-status" data-as-of-analysis={asOf}>{displayPatternDate(asOf)}까지 일봉으로 다시 찾은 모양 · 점수·매매는 최신 일봉 기준</p> : null}
                   <ChartAnalysisPanel recommendationStatus={interval !== "day" || asOf || evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !asOf && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={intervalPatterns?.analysis ?? dayAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={interval === "day" ? !asOf && evidenceLoading : historyStatus === "loading"} onRetry={interval === "day" ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : historyStatus === "failed" ? onHistoryRetry : undefined} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>

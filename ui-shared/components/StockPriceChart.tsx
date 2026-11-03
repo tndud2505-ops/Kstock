@@ -1312,7 +1312,7 @@ export function StockPriceChart({
               {numberOrNull(selectedCandle.volume) !== null ? <div><span>거래량</span><strong>{displayPrice(selectedCandle.volume)}</strong></div> : null}
             </div>
             {onViewUntil?.allowed(selectedCandle.date) ? <button type="button" className="chart-view-until" onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}
-              onClick={() => onViewUntil.open(selectedCandle.date)}>이날까지 보기</button> : null}
+              onClick={() => { onViewUntil.open(selectedCandle.date); setSelectedCandleDate(null); }}>▶ 여기서 재생</button> : null}
           </section>
         ) : null}
 

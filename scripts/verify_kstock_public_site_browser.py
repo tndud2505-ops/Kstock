@@ -2158,7 +2158,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
 
 
 def verify_as_of_view(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Past-date view: later closes disappear, quote/date follow the source, steps advance one bar, current view returns."""
+    """Chart replay: later closes disappear, quote follows the source, play/step/bars advance, exit returns to latest."""
     from playwright.sync_api import expect
     manifest = _load_object(data_root / "manifest.json")
     available = manifest.get("chart_history", {}).get("stocks", {})
@@ -2167,9 +2167,9 @@ def verify_as_of_view(page: Any, base_url: str, data_root: Path, evidence_dir: P
     closes = {str(bar["date"]).replace("-", "")[:8]: float(bar["close"]) for bar in history["candles"] if bar.get("close")}
     sessions = sorted(closes)
     results = []
-    def rendered_dates() -> list[str]:
+    def rendered_last() -> str:
         labels = page.locator(".candle-selectable").evaluate_all("nodes => nodes.map(n => n.getAttribute('aria-label') || '')")
-        return ["20" + digits[:6] for digits in (re.sub(r"\D", "", label) for label in labels) if len(digits) >= 6]
+        return max("20" + digits[:6] for digits in (re.sub(r"\D", "", label) for label in labels) if len(digits) >= 6)
     def quote_close() -> float:
         return _number_from_text(page.locator(".stock-full-chart-quote strong").first.inner_text())
     for width in (1440, 390):
@@ -2178,41 +2178,47 @@ def verify_as_of_view(page: Any, base_url: str, data_root: Path, evidence_dir: P
         page.wait_for_function("!document.querySelector('.chart-history-status')")
         nodes = page.locator(".candle-selectable")
         expect(nodes.first).to_be_visible()
-        target = nodes.nth(nodes.count() - 8)
+        target = nodes.nth(nodes.count() - 30)
         target.focus(); page.keyboard.press("Enter")
         card = page.locator(".chart-selected-candle")
         expect(card).to_be_visible()
-        card.get_by_role("button", name="이날까지 보기", exact=True).click()
-        bar = page.locator(".chart-asof-bar")
-        expect(bar).to_be_visible()
-        as_of = max(rendered_dates())
-        assert as_of in closes and abs(quote_close() - closes[as_of]) <= 1, (as_of, quote_close())
-        expect(bar).to_contain_text(f"{as_of[:4]}.{as_of[4:6]}.{as_of[6:]}까지")
-        page.locator(".chart-selected-candle-close").click()
-        bar.get_by_role("button", name="다음 봉 →", exact=True).click()
-        stepped = sessions[sessions.index(as_of) + 1]
-        expect(bar).to_contain_text(f"{stepped[:4]}.{stepped[4:6]}.{stepped[6:]}까지")
-        assert max(rendered_dates()) == stepped and abs(quote_close() - closes[stepped]) <= 1
-        page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label="주봉")
-        expect(bar).to_be_visible()
-        assert max(rendered_dates()) <= stepped
-        hint = bar.get_by_label("지난 날짜 보기 도움말")
-        if width < 900:
-            hint.tap()
-        else:
-            hint.focus(); page.keyboard.press("Enter")
-        expect(page.get_by_role("tooltip")).to_contain_text("최신 자료 기준")
+        card.get_by_role("button", name="여기서 재생").click()
+        controls = page.locator(".chart-replay")
+        controls.get_by_role("button", name="일시정지", exact=True).click()
+        start = rendered_last()
+        assert start < sessions[-1] and abs(quote_close() - closes[start]) <= 1, (start, quote_close())
+        controls.get_by_role("button", name="1봉 앞으로", exact=True).click()
+        stepped = sessions[sessions.index(start) + 1]
+        expect(page.locator(".stock-full-chart-quote")).to_contain_text(f"{stepped[:4]}.{stepped[4:6]}.{stepped[6:]}")
+        assert rendered_last() == stepped and abs(quote_close() - closes[stepped]) <= 1
+        controls.get_by_role("button", name=re.compile("^재생 설정")).click()
+        page.get_by_role("radio", name="5봉씩 이동", exact=True).click()
+        page.get_by_role("radio", name="속도 2배", exact=True).click()
+        expect(controls.get_by_role("button", name=re.compile("^재생 설정"))).to_contain_text("2× · 5봉")
         if evidence_dir:
             evidence_dir.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(evidence_dir / f"as-of-view-{width}.png"))
+            page.screenshot(path=str(evidence_dir / f"replay-menu-{width}.png"))
         page.keyboard.press("Escape")
+        controls.get_by_role("button", name="5봉 앞으로", exact=True).click()
+        jumped = sessions[sessions.index(stepped) + 5]
+        assert rendered_last() == jumped and abs(quote_close() - closes[jumped]) <= 1, (rendered_last(), jumped)
+        controls.get_by_role("button", name="재생", exact=True).click()
+        page.wait_for_timeout(800)
+        controls.get_by_role("button", name="일시정지", exact=True).click()
+        played = rendered_last()
+        assert jumped < played <= sessions[-1], (jumped, played)
+        page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label="주봉")
+        expect(controls).to_be_visible()
+        assert rendered_last() <= played
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"replay-{width}.png"))
         page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label="일봉")
-        bar.get_by_role("button", name="현재로", exact=True).click()
-        expect(bar).to_have_count(0)
-        assert max(rendered_dates()) == sessions[-1], (max(rendered_dates()), sessions[-1])
+        controls.get_by_role("button", name="재생 끝내기", exact=True).click()
+        expect(controls).to_have_count(0)
+        assert rendered_last() == sessions[-1], (rendered_last(), sessions[-1])
         overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         assert overflow <= 1, overflow
-        results.append({"width": width, "as_of": as_of, "stepped": stepped, "close": closes[stepped], "latest": sessions[-1]})
+        results.append({"width": width, "start": start, "stepped": stepped, "jumped_5": jumped, "played_to": played, "close": closes[jumped], "latest": sessions[-1]})
     page.set_viewport_size({"width": 1440, "height": 1000})
     return results
 
