@@ -149,6 +149,15 @@ a period condition exists. Reuse `verify_period_pattern_search` for mixed
 daily/period tabs, period reactivation and daily numeric navigation on desktop
 and mobile, along with the existing source-identity checks.
 
+## Past-date chart view
+
+The detail chart's 이날까지 보기 truncates the source with `chartUntil` before every
+derived calculation: daily/period bars, indicators, shapes (same precompute scorer on
+the prefix), comparison pane and disclosure markers. Hide current-only levels and any
+search drawing anchored after the date; keep score/info/trading values on latest data
+and say so in the one help hint. A new chart feature must read the truncated source,
+not `chart` directly. `verify_as_of_view` checks quote/date against source closes.
+
 ## Verify proportionately
 
 For public industry comparison, reuse the existing published parent groups and
