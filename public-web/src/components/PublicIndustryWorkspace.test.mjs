@@ -6,11 +6,16 @@ import { createRequire } from "node:module";
 const requirePublic = createRequire(new URL("../../package.json", import.meta.url));
 const ts = requirePublic("typescript");
 // Load the actual pure exports without mounting React or loading stylesheet imports.
-const source = readFileSync(new URL("./PublicIndustryWorkspace.tsx", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } });
-const exported = {};
-new Function("exports", "require", outputText)(exported, () => ({}));
-const { buildPublicIndustryComparisonSeries, publicIndustryComparisonPath } = exported;
+function load(relativePath, dependencies = {}) {
+  const source = readFileSync(new URL(relativePath, import.meta.url), "utf8");
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } });
+  const exported = {};
+  new Function("exports", "require", outputText)(exported, name => dependencies[name] || {});
+  return exported;
+}
+const { buildPublicIndustryComparisonSeries, publicIndustryComparisonPath, defaultPublicIndustrySeries, readPublicIndustryControls, comparePublicIndustryCandidates, publicIndustryTabIndex } = load("./PublicIndustryWorkspace.tsx");
+const { parseCompanyFundamentalsSnapshot, fetchCompanyFundamentals } = load("../api/companyFundamentals.ts");
+const { formatCompanyMeasurement, formatCompanyMarketCap } = load("./IndustryCompanyDetails.tsx");
 
 test("the comparison plots absolute returns, preserving each missing horizon and the fixed candidate baseline", () => {
   const industry = {
@@ -35,4 +40,172 @@ test("missing points break a line and an observed zero remains a plotted point",
   const path = publicIndustryComparisonPath([null, 5, null, 0, -1], i => i * 10, value => value * 2);
   assert.equal(path, "M10.00,10.00 M30.00,0.00 L40.00,-2.00");
   assert.equal(publicIndustryComparisonPath([null, null, null, null, null], i => i, value => value), "");
+});
+
+test("relative mode uses the published stock difference and needs an observed industry reference", () => {
+  const row = { industry: "산업", industryReturn12m: null, industryReturn6m: 5, industryReturn3m: 0, industryReturn1m: -2, industryReturn5d: 1,
+    baselineReturn12m: 10, baselineReturn6m: 1, baselineReturn3m: 0, baselineReturn1m: -3, baselineReturn5d: null };
+  const stock = { code: "000001", name: "기업", return_12m_pct: 20, return_6m_pct: 7, return_3m_pct: 0, return_1m_pct: null, return_5d_pct: 3,
+    industry_excess_return_12m_pct: null, industry_excess_return_6m_pct: 2, industry_excess_return_3m_pct: 0, industry_excess_return_1m_pct: null, industry_excess_return_5d_pct: 2 };
+  assert.deepEqual(buildPublicIndustryComparisonSeries(row, stock, "relative").map(line => line.values), [
+    [null, 2, 0, null, 2], [null, 0, 0, 0, 0], [null, -4, 0, -1, null],
+  ]);
+  assert.deepEqual(defaultPublicIndustrySeries(false), { stock: false, industry: true, baseline: true });
+  assert.deepEqual(defaultPublicIndustrySeries(true), { stock: true, industry: true, baseline: false });
+});
+
+test("legacy sort URLs resolve to an observed column and missing values stay last in either direction", () => {
+  for (const legacy of ["", "?stock_sort=judgment", "?stock_sort=relative", "?stock_sort=unknown"]) {
+    assert.equal(readPublicIndustryControls(legacy).sort, "industry_excess_return_1m_pct");
+  }
+  const controls = readPublicIndustryControls("?stock_sort=industry_excess_return_6m_pct&stock_dir=asc&stock_q=005930");
+  assert.equal(controls.sort, "industry_excess_return_6m_pct");
+  assert.equal(controls.direction, "asc");
+  assert.equal(controls.search, "005930");
+  const rows = [{ code: "000001", name: "가", industry_excess_return_6m_pct: null }, { code: "000002", name: "나", industry_excess_return_6m_pct: 0 },
+    { code: "000003", name: "다", industry_excess_return_6m_pct: -2 }, { code: "000004", name: "라", industry_excess_return_6m_pct: 3 }];
+  const ordered = direction => [...rows].sort((a, b) => comparePublicIndustryCandidates(a, b, controls.sort, direction)).map(row => row.code);
+  assert.deepEqual(ordered("asc"), ["000003", "000002", "000004", "000001"]);
+  assert.deepEqual(ordered("desc"), ["000004", "000002", "000003", "000001"]);
+  assert.equal(readPublicIndustryControls("?stock_sort=name").direction, "asc");
+});
+
+test("tabs support wraparound, Home and End keyboard navigation", () => {
+  assert.equal(publicIndustryTabIndex(0, "ArrowLeft"), 3);
+  assert.equal(publicIndustryTabIndex(3, "ArrowRight"), 0);
+  assert.equal(publicIndustryTabIndex(2, "Home"), 0);
+  assert.equal(publicIndustryTabIndex(1, "End"), 3);
+  assert.equal(publicIndustryTabIndex(2, "Tab"), 2);
+});
+
+const snapshot = () => ({ schema_version: 1, source: "kiwoom_rest_ka10001", updated_at: "2026-11-03T08:00:00+09:00", stocks: {
+  "000001": { code: "000001", name: "기업", market_cap_krw: 3.25e12, per: -4.2, pbr: 0, roe: null, collected_at: "2026-11-03T07:59:00+09:00", status: "observed" },
+} });
+
+test("fundamentals validate public source and exact code identity while retaining negatives, zero and missing", () => {
+  const input = snapshot();
+  input.stocks["000002"] = { ...input.stocks["000001"], code: "000003" };
+  input.stocks["A000001"] = { ...input.stocks["000001"], code: "A000001" };
+  input.stocks["000004"] = { ...input.stocks["000001"], code: "000004", status: "stale", per: "12", pbr: Infinity, roe: -8, collected_at: "bad-date" };
+  input.stocks["000005"] = { ...input.stocks["000001"], code: "000005", status: "unavailable" };
+  const parsed = parseCompanyFundamentalsSnapshot(input);
+  assert.deepEqual(Object.keys(parsed.stocks), ["000001", "000004", "000005"]);
+  assert.equal(parsed.stocks["000001"].per, -4.2);
+  assert.equal(parsed.stocks["000001"].pbr, 0);
+  assert.equal(parsed.stocks["000001"].roe, null);
+  assert.equal(parsed.stocks["000004"].status, "stale");
+  assert.equal(parsed.stocks["000004"].per, null);
+  assert.equal(parsed.stocks["000004"].pbr, null);
+  assert.equal(parsed.stocks["000004"].roe, -8);
+  assert.equal(parsed.stocks["000004"].collected_at, null);
+  assert.equal(parsed.stocks["000005"].market_cap_krw, null);
+  assert.equal(parseCompanyFundamentalsSnapshot({ ...input, source: "other" }), null);
+  assert.equal(parseCompanyFundamentalsSnapshot({ ...input, schema_version: 2 }), null);
+  assert.equal(parseCompanyFundamentalsSnapshot({ ...input, updated_at: null }), null);
+});
+
+test("fundamentals fetch only the optional public file and never substitute a missing response", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => { calls.push([url, options]); return { ok: true, json: async () => snapshot() }; });
+  assert.equal((await fetchCompanyFundamentals()).stocks["000001"].code, "000001");
+  assert.equal(calls[0][0], "/data/company-fundamentals.json");
+  globalThis.fetch = async url => { calls.push([url]); return { ok: false }; };
+  assert.equal(await fetchCompanyFundamentals(), null);
+  globalThis.fetch = async () => { throw new Error("offline"); };
+  assert.equal(await fetchCompanyFundamentals(), null);
+  assert.equal(calls.length, 2);
+});
+
+test("company units do not invent zero or financial periods", () => {
+  assert.equal(formatCompanyMarketCap(3.25e12), "3.25조 원");
+  assert.equal(formatCompanyMarketCap(450e8), "450억 원");
+  assert.equal(formatCompanyMarketCap(null), "미관측");
+  assert.equal(formatCompanyMeasurement(-4.2, "배"), "-4.2배");
+  assert.equal(formatCompanyMeasurement(0, "%"), "0%");
+  assert.equal(formatCompanyMeasurement(NaN, "%"), "미관측");
+  assert.equal(formatCompanyMeasurement(undefined, "배"), "미관측");
+  assert.equal(formatCompanyMeasurement(-0.001, "%"), "−<0.01%");
+});
+
+// Exercise the component's actual handlers with a small hook/JSX adapter.
+// This covers state wiring; rendered layout and focus are verified by the site harness.
+function workspaceHarness() {
+  const state = [];
+  let cursor = 0;
+  const jsx = (type, props, key) => ({ type, props, key });
+  const stocks = [
+    { code: "000001", name: "가 기업", industry_excess_return_1m_pct: 1 },
+    { code: "000002", name: "나 기업", industry_excess_return_1m_pct: 2 },
+  ];
+  const row = { groupKey: "example", industry: "산업", trendLabel: "상승 추세", trendTone: "positive", samples: stocks };
+  const dependencies = {
+    react: {
+      useState(initial) { const index = cursor++; if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial; return [state[index], value => { state[index] = typeof value === "function" ? value(state[index]) : value; }]; },
+      useMemo: fn => fn(), useRef: () => ({ current: null }), useId: () => "test-industry", useEffect() {}, useLayoutEffect() {},
+    },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "@shared/adapters/publicReadModels": { normalizePublicLongTermBoard: value => structuredClone(value), normalizePublicLongTermTaxonomy: value => value },
+    "@shared/utils/longTermIndustryStates": { LONG_TERM_INDUSTRY_STATE_ORDER: ["상승 추세"] },
+    "@shared/utils/formatters": { formatNumber: value => String(value) },
+    "@shared/components/LongTermIndustryExplorer": { buildIndustryRows: () => [row], normalizeIndustryGroupKey: value => value },
+    "@shared/components/LongTermStockWorkspace": { candidateMatchesSearch: () => true, isUnclassifiedIndustrySelection: () => false, normalizeCandidateSearch: value => value },
+    "./IndustryCompanyDetails": load("./IndustryCompanyDetails.tsx", { "react/jsx-runtime": { jsx, jsxs: jsx } }),
+  };
+  const { PublicIndustryWorkspace } = load("./PublicIndustryWorkspace.tsx", dependencies);
+  return () => {
+    cursor = 0;
+    const tree = PublicIndustryWorkspace({ board: { candidates: stocks }, taxonomy: {}, selectedIndustry: "example", onSelectIndustry() {}, candidateHrefBuilder: stock => `/stocks/${stock.code}` });
+    const nodes = [];
+    function visit(node) { if (Array.isArray(node)) return node.forEach(visit); if (!node || typeof node !== "object") return; nodes.push(node); visit(node.props?.children); }
+    visit(tree);
+    return { nodes, one: predicate => { const found = nodes.find(predicate); assert.ok(found, "expected component element"); return found; } };
+  };
+}
+
+test("one selected row and the lower table persist through upper tabs, collapse and series changes", () => {
+  const render = workspaceHarness();
+  let view = render();
+  const isChart = node => node.type?.name === "ReturnComparison";
+  assert.equal(view.one(isChart).props.stock, null);
+  view.one(node => node.type === "button" && node.props.className === "public-industry-stock-name").props.onClick();
+  view = render();
+  const selectedCode = view.one(isChart).props.stock.code;
+  assert.deepEqual(view.one(isChart).props.choices, defaultPublicIndustrySeries(true));
+  view.one(isChart).props.onChoices({ stock: true, industry: false, baseline: true });
+  view.one(isChart).props.onMode("relative");
+  for (const tab of ["company", "trading", "flows", "returns"]) {
+    view.one(node => node.props?.role === "tab" && node.props.id.endsWith(`-${tab}`)).props.onClick();
+    view = render();
+    assert.equal(view.nodes.filter(node => node.type === "table").length, 1);
+    assert.equal(view.nodes.filter(node => node.type === "tr" && node.props.className?.includes("is-selected")).length, 1);
+    assert.equal(view.nodes.filter(node => node.props?.className === "public-industry-stock-name" && node.props["aria-pressed"]).length, 1);
+    if (tab !== "returns") assert.equal(view.one(node => node.type?.name === "IndustryCompanyDetails").props.stock.code, selectedCode);
+  }
+  assert.equal(view.one(isChart).props.stock.code, selectedCode);
+  assert.equal(view.one(isChart).props.mode, "relative");
+  assert.deepEqual(view.one(isChart).props.choices, { stock: true, industry: false, baseline: true });
+  const collapse = node => node.props?.className === "public-industry-collapse";
+  view.one(collapse).props.onClick();
+  view = render();
+  assert.equal(view.one(collapse).props["aria-expanded"], false);
+  assert.equal(view.one(node => node.props?.id === "test-industry-content").props.hidden, true);
+  view.one(collapse).props.onClick();
+  view = render();
+  assert.equal(view.one(collapse).props["aria-expanded"], true);
+  assert.equal(view.one(isChart).props.stock.code, selectedCode);
+  assert.equal(view.one(isChart).props.mode, "relative");
+  assert.deepEqual(view.one(isChart).props.choices, { stock: true, industry: false, baseline: true });
+  view.one(node => node.type?.name === "SelectionHead").props.onClear();
+  view = render();
+  assert.equal(view.one(isChart).props.stock, null);
+  assert.deepEqual(view.one(isChart).props.choices, defaultPublicIndustrySeries(false));
+  view.one(node => node.props?.role === "tab" && node.props.id.endsWith("-company")).props.onClick();
+  view = render();
+  assert.equal(view.nodes.filter(node => node.type?.name === "IndustryCompanyDetails").length, 0);
+  assert.equal(view.nodes.filter(node => node.type === "table").length, 1);
+  assert.ok(view.one(node => node.type === "p" && node.props.role === "status"));
+  view.one(node => node.props?.className === "public-industry-stock-name" && node.props.children === "가 기업").props.onClick();
+  view = render();
+  assert.equal(view.one(node => node.type?.name === "IndustryCompanyDetails").props.stock.code, "000001");
+  assert.equal(view.nodes.filter(node => node.type === "tr" && node.props.className?.includes("is-selected")).length, 1);
 });

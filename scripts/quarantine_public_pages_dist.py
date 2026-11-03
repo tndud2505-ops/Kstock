@@ -75,6 +75,21 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         raise ValueError("quarantine would leave zero stock exports")
 
     removed_files: list[str] = []
+    company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-fundamentals.json")
+    if company_descriptor is not None:
+        from scripts.verify_public_data_quality import _validate_artifact_descriptor
+        _validate_artifact_descriptor(data_root, company_descriptor, expected_public_path="data/company-fundamentals.json")
+        company_path = data_root / "company-fundamentals.json"
+        company_payload = _load_object(company_path)
+        from domains.market_data.public_company_fundamentals import validate_public_company_fundamentals
+        validate_public_company_fundamentals(company_payload, export_codes)
+        company_payload["stocks"] = {code: row for code, row in company_payload["stocks"].items() if code in accepted_codes}
+        company_raw = (json.dumps(company_payload, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+        company_path.write_bytes(company_raw)
+        manifest["artifact_hashes"]["data/company-fundamentals.json"] = {
+            "path": "data/company-fundamentals.json", "bytes": len(company_raw),
+            "sha256": hashlib.sha256(company_raw).hexdigest(),
+        }
     history = manifest.get("chart_history")
     if history is not None:
         for code in sorted(rejected_codes):

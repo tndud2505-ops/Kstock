@@ -30,12 +30,13 @@ export function canViewUntil(chart: PublicStockChart | null | undefined, date: s
   return index >= AS_OF_MIN_BARS - 1 && index < days.length - 1;
 }
 
-/** One bar of the viewed interval later. Returns null when that reaches the latest close. */
-export function nextViewDate(chart: PublicStockChart | null | undefined, asOf: string, interval: ChartInterval, calendar?: Calendar): string | null {
+/** `count` bars of the viewed interval later. Returns null when that reaches the latest close. */
+export function nextViewDate(chart: PublicStockChart | null | undefined, asOf: string, interval: ChartInterval, calendar?: Calendar, count = 1): string | null {
   const cutoff = candleDateKey(asOf);
   const days = complete(chart).map(bar => candleDateKey(bar.date));
   const bars = interval === "day" ? days : aggregateChart(chart || {}, interval, calendar).candles.map(bar => candleDateKey(bar.date));
-  const next = bars.find(date => date > cutoff);
+  const start = bars.findIndex(date => date > cutoff);
+  const next = start < 0 ? undefined : bars[Math.min(bars.length - 1, start + Math.max(1, Math.floor(count)) - 1)];
   return !next || next >= days[days.length - 1] ? null : next;
 }
 

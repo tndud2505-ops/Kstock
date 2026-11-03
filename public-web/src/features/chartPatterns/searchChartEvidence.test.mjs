@@ -13,6 +13,24 @@ const facts = { status: "ok", setups: [], source: { current_price: 119, ma20: 10
 const analysis = { status: "ok", asOf: "20260920", matches: [] };
 const options = { kind: "", facts: [], setups: [], lookback: 120, recent: 10, stage: "active", volume: false };
 
+test("250-session evidence keeps the published highest close/date and requires complete history", () => {
+  const bars = Array.from({ length: 250 }, (_, i) => ({ date: new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10).replaceAll("-", ""), close: i === 10 ? 200 : 100 }));
+  const last = bars.at(-1), history = { dates: [last.date], columns: { current_price: [100], pullback250: [50] } };
+  const run = (candles, expected = 50) => build({ candles }, { ...facts, source: { current_price: 100, pullback250: expected } }, { ...analysis, asOf: last.date }, options,
+    new URLSearchParams("rule=pullback250:>=:3:metric:::::2"), { history: { ...history, columns: { ...history.columns, pullback250: [expected] } } }).items[0];
+  const evidence = run(bars);
+  assert.equal(evidence.overlay.marks[0].date, bars[10].date);
+  assert.equal(evidence.overlay.marks[0].price, 200);
+  assert.deepEqual(evidence.overlay.scalePrices, [200]);
+  assert.ok(evidence.observations.some(row => row.value.includes("2025.01.11") && row.value.includes("200원")));
+  assert.equal(evidence.overlay.paths[0].points.at(-1).price, 200);
+  assert.equal(evidence.overlay.measurements[0].to.price, 100);
+  for (const item of [run(bars.slice(-240)), run(bars.map((bar, i) => i === 20 ? { ...bar, close: null } : bar)), run(bars, 45)]) {
+    assert.deepEqual(item.overlay.paths, []);
+    assert.ok(!item.observations.some(row => row.label.includes("최고")));
+  }
+});
+
 test("price bounds group only the same verified latest observation and preserve original rules", () => {
   const params = new URLSearchParams();
   params.append("rule", "current_price:>=:100:metric:::::2");

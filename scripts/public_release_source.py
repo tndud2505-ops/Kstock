@@ -79,7 +79,8 @@ def _remote_main_contains(project_root: Path, branch: str, commit: str, git_envi
         url = git(['remote', 'get-url', 'origin'], base)
         if common.returncode or url.returncode or not url.stdout.strip():
             return False
-        objects = (Path(project_root) / common.stdout.strip()).resolve() / 'objects'
+        common_directory = (Path(project_root) / common.stdout.strip()).resolve()
+        objects = common_directory / 'objects'
         if not objects.is_dir():
             return False
         with tempfile.TemporaryDirectory(prefix='kstock-main-probe-') as temporary:
@@ -92,6 +93,11 @@ def _remote_main_contains(project_root: Path, branch: str, commit: str, git_envi
             alternates = Path(temporary) / 'objects' / 'info' / 'alternates'
             # Write bytes: a CRLF line ending would become part of the path.
             alternates.write_bytes((objects.as_posix() + '\n').encode('utf-8'))
+            # Alternates share objects, not the shallow boundary of an immutable
+            # image. Preserve it in the probe so Git does not walk absent parents.
+            shallow = common_directory / 'shallow'
+            if shallow.is_file():
+                (Path(temporary) / 'shallow').write_bytes(shallow.read_bytes())
             if git(['update-ref', 'refs/kstock/probe-base', commit], probe).returncode:
                 return False
             fetched_ref = f'refs/kstock/remote-{branch}'

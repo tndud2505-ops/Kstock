@@ -52,3 +52,6 @@
 - `C:/DeVelop/KIWOM_Data/strategy-review/2026-11-02/performance.json`(11/02 기준 보고서)
 - 원격 `/tmp/perf-1103.json`(11/03 장중 실행, 위 5번의 영향을 받음)
 - 점검 스크립트: `tmp/hb/evidence_review_1103*.py`, `tmp/hb/evidence_basis_1103*.py`, `tmp/hb/evidence_anchor_1103.py`
+
+- 11/03 결과: 7b498344a0 배포 성공. 11/02 단기 30건 1일 성과 모두 회복. 오늘 새 단기·차트 사실 33건 모두 확정 종가 기준가. 11/02 장기 1,981건 중 302건만 ready(1,581건은 11/02 종가 이전 자료로 기록된 것으로 보임). 장 마감 공개 게시는 검증 스크립트의 tap 문제로 실패 중(daily_history 2026-11-03 참고).
+
