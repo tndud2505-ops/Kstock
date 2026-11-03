@@ -2,9 +2,10 @@ import type { PublicSignalRow, PublicQualityDetailWeights } from "../types/publi
 import type { PublicParameterSettings } from "./publicParameterSettings";
 import { computePublicAnomalyPenaltyMetrics } from "./anomalySimulationSettings";
 import { normalizeWeightMap, qualityScoreBreakdown } from "./userScore";
+import { formatNumber } from "./formatters";
 
 export type ScoreExplanationRow = { label: string; value: string };
-const number = (value: number | null | undefined, suffix = "점") => typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(1)}${suffix}` : "자료 없음";
+const number = (value: number | null | undefined, suffix = "점") => typeof value === "number" && Number.isFinite(value) ? `${formatNumber(value, 1)}${suffix}` : "자료 없음";
 export const LEAD_LAG_FORMULA = "선행 = 현재 강도 × 50% + 과거 선행관계 × 50%. 후행 = 과거 관계 × 70% + 현재 반응 × 30%. 유효한 두 점수 중 높은 하나를 반영합니다.";
 export const LEAD_LAG_STATUS: Record<string, string> = { leader: "선행주", waiting: "후행 대기", reaction_start: "후행 반응 시작", caught_up: "후행 반응 완료", relationship_departed: "관계 이탈", relationship_unconfirmed: "관계 미확인", insufficient_sample: "표본 부족" };
 

@@ -1,4 +1,5 @@
 import type { ChartComparison } from "@shared/types/chartComparison";
+import { formatNumber } from "@shared/utils/formatters";
 import { comparisonSummary, evidenceState, evidenceContributionSteps, trendContributionSteps } from "./comparisonPresentation";
 
 export function comparisonStateLabel(c?: ChartComparison): string {
@@ -18,7 +19,7 @@ export function comparisonScoreRows(c: ChartComparison | undefined, bucket: "pat
   if (!c || c.status !== "ok" || score == null) return [{ label, value: "미산출" }, { label: "자료", value: c?.reason || "점수 자료 없음" }];
   const items = c.evidence.filter(e => (bucket === "pattern" ? e.bucket === "pattern" : e.bucket !== "pattern") && e.selected && e.contribution);
   const overlapping = c.evidence.filter(e => e.bucket === "pattern" && !e.selected && e.contribution);
-  return [{ label, value: `${score.toFixed(1)}점` }, { label: "계산 근거", value: comparisonSummary(c, bucket) },
+  return [{ label, value: `${formatNumber(score, 1)}점` }, { label: "계산 근거", value: comparisonSummary(c, bucket) },
     ...items.map(e => ({ label: `${e.direction > 0 ? "상승" : "하락"} 근거 · ${e.label}`, value: bucket === "pattern"
       ? [evidenceState(e), ...evidenceContributionSteps(e).map(row => `${row.label === "현재 기여" ? "현재 반영" : row.label}  ${row.value}`)].join("\n")
       : [evidenceState(e), ...trendContributionSteps(e).map(row => `${row.label === "현재 기여" ? "현재 반영" : row.label}  ${row.value}`)].join("\n") })),

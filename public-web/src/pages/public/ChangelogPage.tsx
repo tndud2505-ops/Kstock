@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+const readabilityImage = new URL("../../assets/changelog/2026-11-03-readability.png", import.meta.url).href;
 const asOfViewImage = new URL("../../assets/changelog/2026-11-03-as-of-view.png", import.meta.url).href;
 const industryComparisonImage = new URL("../../assets/changelog/2026-11-02-industry-comparison.png", import.meta.url).href;
 const supportImage = new URL("../../assets/changelog/2026-11-02-support.png", import.meta.url).href;
@@ -21,6 +22,7 @@ const releases = [
     date: "2026-11-03",
     changes: [
       { title: "지난 날짜부터 차트 재생", image: asOfViewImage, alt: "삼성전자 차트 가격 옆 재생 블록에 속도 0.5×·1×·2×와 1봉·5봉·20봉 선택이 한 줄로 펼쳐진 화면", description: "차트에서 날짜를 누르고 여기서 재생을 고르면 그 뒤 봉을 숨기고 자동으로 넘겨 보여 줍니다. 가격 옆 재생 블록에서 멈추거나 다시 재생하고, 설정을 누르면 속도와 한 번에 넘길 봉 수가 한 줄로 펼쳐집니다. 가격·지표·차트 모양과 비교 차트도 같은 날짜를 따릅니다." },
+      { title: "차트·검색 화면의 읽기 어려운 부분 정리", image: readabilityImage, alt: "NICE평가정보 차트에 250일 최고 종가 18,200원 기준선과 날짜가 함께 표시된 화면", description: "250일 고점 조건에 기준 최고 종가와 날짜, 기준선을 함께 보여 줍니다. 거래량 숫자와 패턴 가격 라벨, 산업 비교 그래프 글자가 겹치지 않게 했고, 선행·후행의 현재 단계 정렬과 모바일 설정창, 같은 점수가 화면마다 0.1 다르게 보이던 반올림, 미만·이하 조건 설명을 바로잡았습니다." },
     ],
   },
   {
