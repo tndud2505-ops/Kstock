@@ -63,6 +63,7 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
       const geometry = resolveNumeric(rule.field, selected.date, selected.value);
       overlay = geometry?.overlay ? { ...geometry.overlay, id, label } : null;
       details = geometry?.details || geometry?.explanation;
+      if (geometry?.observations) observations.push(...geometry.observations);
       const eventBar = byDate.get(selected.date), recordedClose = history?.columns.current_price?.[history.dates.indexOf(selected.date)];
       if (overlay && (overlay.paths.length || overlay.marks.length || overlay.measurements?.length) && eventBar && positive(eventBar.close) && positive(recordedClose) && Math.abs(eventBar.close - recordedClose) < .011) {
         const dateLabel = displayPatternDate(selected.date), transition = `${rule.transition === "exit" ? "이탈" : "진입"} 확인`;

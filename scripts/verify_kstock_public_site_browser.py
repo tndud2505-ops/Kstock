@@ -2158,7 +2158,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
 
 
 def verify_as_of_view(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Past-date view: later closes disappear, quote/date follow the source, steps advance one bar, current view returns."""
+    """Chart replay: later closes disappear, quote follows the source, play advances by the chosen bars, exit returns to latest."""
     from playwright.sync_api import expect
     manifest = _load_object(data_root / "manifest.json")
     available = manifest.get("chart_history", {}).get("stocks", {})
@@ -2167,9 +2167,9 @@ def verify_as_of_view(page: Any, base_url: str, data_root: Path, evidence_dir: P
     closes = {str(bar["date"]).replace("-", "")[:8]: float(bar["close"]) for bar in history["candles"] if bar.get("close")}
     sessions = sorted(closes)
     results = []
-    def rendered_dates() -> list[str]:
+    def rendered_last() -> str:
         labels = page.locator(".candle-selectable").evaluate_all("nodes => nodes.map(n => n.getAttribute('aria-label') || '')")
-        return ["20" + digits[:6] for digits in (re.sub(r"\D", "", label) for label in labels) if len(digits) >= 6]
+        return max("20" + digits[:6] for digits in (re.sub(r"\D", "", label) for label in labels) if len(digits) >= 6)
     def quote_close() -> float:
         return _number_from_text(page.locator(".stock-full-chart-quote strong").first.inner_text())
     for width in (1440, 390):
@@ -2178,41 +2178,46 @@ def verify_as_of_view(page: Any, base_url: str, data_root: Path, evidence_dir: P
         page.wait_for_function("!document.querySelector('.chart-history-status')")
         nodes = page.locator(".candle-selectable")
         expect(nodes.first).to_be_visible()
-        target = nodes.nth(nodes.count() - 8)
+        target = nodes.nth(nodes.count() - 40)
         target.focus(); page.keyboard.press("Enter")
         card = page.locator(".chart-selected-candle")
         expect(card).to_be_visible()
-        card.get_by_role("button", name="이날까지 보기", exact=True).click()
-        bar = page.locator(".chart-asof-bar")
-        expect(bar).to_be_visible()
-        as_of = max(rendered_dates())
-        assert as_of in closes and abs(quote_close() - closes[as_of]) <= 1, (as_of, quote_close())
-        expect(bar).to_contain_text(f"{as_of[:4]}.{as_of[4:6]}.{as_of[6:]}까지")
-        page.locator(".chart-selected-candle-close").click()
-        bar.get_by_role("button", name="다음 봉 →", exact=True).click()
-        stepped = sessions[sessions.index(as_of) + 1]
-        expect(bar).to_contain_text(f"{stepped[:4]}.{stepped[4:6]}.{stepped[6:]}까지")
-        assert max(rendered_dates()) == stepped and abs(quote_close() - closes[stepped]) <= 1
-        page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label="주봉")
-        expect(bar).to_be_visible()
-        assert max(rendered_dates()) <= stepped
-        hint = bar.get_by_label("지난 날짜 보기 도움말")
-        if width < 900:
-            hint.tap()
-        else:
-            hint.focus(); page.keyboard.press("Enter")
-        expect(page.get_by_role("tooltip")).to_contain_text("최신 자료 기준")
+        card.get_by_role("button", name="여기서 재생").click()
+        controls = page.locator(".chart-replay")
+        controls.get_by_role("button", name="일시정지", exact=True).click()
+        start = rendered_last()
+        assert start < sessions[-1] and abs(quote_close() - closes[start]) <= 1, (start, quote_close())
+        settings = controls.get_by_role("button", name=re.compile("^재생 설정"))
+        settings.click()
+        controls.get_by_role("radio", name="5봉씩 이동", exact=True).click()
+        controls.get_by_role("radio", name="속도 2배", exact=True).click()
+        box = controls.bounding_box()
+        assert box and box["x"] + box["width"] <= width + 1 and box["height"] <= 40, box
         if evidence_dir:
             evidence_dir.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(evidence_dir / f"as-of-view-{width}.png"))
+            page.screenshot(path=str(evidence_dir / f"replay-menu-{width}.png"))
         page.keyboard.press("Escape")
+        expect(settings).to_contain_text("2× · 5봉")
+        assert rendered_last() == start
+        controls.get_by_role("button", name="재생", exact=True).click()
+        page.wait_for_timeout(800)
+        controls.get_by_role("button", name="일시정지", exact=True).click()
+        played = rendered_last()
+        moved = sessions.index(played) - sessions.index(start)
+        assert moved >= 5 and (moved % 5 == 0 or played == sessions[-2]), (start, played, moved)
+        assert abs(quote_close() - closes[played]) <= 1
+        page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label="주봉")
+        expect(controls).to_be_visible()
+        assert rendered_last() <= played
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"replay-{width}.png"))
         page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label="일봉")
-        bar.get_by_role("button", name="현재로", exact=True).click()
-        expect(bar).to_have_count(0)
-        assert max(rendered_dates()) == sessions[-1], (max(rendered_dates()), sessions[-1])
+        controls.get_by_role("button", name="재생 끝내기", exact=True).click()
+        expect(controls).to_have_count(0)
+        assert rendered_last() == sessions[-1], (rendered_last(), sessions[-1])
         overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         assert overflow <= 1, overflow
-        results.append({"width": width, "as_of": as_of, "stepped": stepped, "close": closes[stepped], "latest": sessions[-1]})
+        results.append({"width": width, "start": start, "played_to": played, "bars_moved": moved, "close": closes[played], "latest": sessions[-1]})
     page.set_viewport_size({"width": 1440, "height": 1000})
     return results
 
@@ -2258,7 +2263,7 @@ def _industry_comparison_fixture(data_root: Path) -> dict[str, Any]:
 
 
 def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidence_dir: Path | None = None) -> dict[str, Any]:
-    """Select an industry/stock and compare plotted percentages with published inputs."""
+    """Select a lower-table company, inspect upper tabs and verify published return readings."""
     from playwright.sync_api import expect
     fixture = _industry_comparison_fixture(data_root)
     eligible = [key for key, rows in fixture["cohorts"].items()
@@ -2306,16 +2311,51 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         stock_rows = page.locator(".public-industry-stock-row")
         expect(stock_rows.first).to_be_visible()
         expect(page.locator(".public-industry-row-control")).to_have_count(0)
+        expect(page.locator(".public-industry-judgment, .public-industry-reason")).to_have_count(0)
         first_code = row_code(stock_rows.first, group)
         second_code = row_code(stock_rows.nth(1), group)
         first, second = fixture["members"][first_code], fixture["members"][second_code]
-        first_button = page.get_by_role("button", name=f"{first['name']} 수익률 비교", exact=True)
-        second_button = page.get_by_role("button", name=f"{second['name']} 수익률 비교", exact=True)
-        # The top row is compared by default so the large area always offers details.
+        first_button = page.get_by_role("button", name=f"{first['name']} 기업 선택", exact=True)
+        second_button = page.get_by_role("button", name=f"{second['name']} 기업 선택", exact=True)
+        tabs = page.get_by_role("tablist", name="선택 기업 정보", exact=True)
+        returns_tab = tabs.get_by_role("tab", name="수익률", exact=True)
+        table = page.get_by_role("region", name="종목 비교표", exact=True)
+        row_count = stock_rows.count()
+        expect(first_button).to_have_attribute("aria-pressed", "false")
+        expect(stock_rows.filter(has=page.locator('button[aria-pressed="true"]'))).to_have_count(0)
+        expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+        expect(chart.locator(".public-industry-plot-series")).to_have_count(2)
+        expect(chart.get_by_role("checkbox", name="산업 평균", exact=True)).to_be_checked()
+        expect(chart.get_by_role("checkbox", name="전체 후보 평균", exact=True)).to_be_checked()
+        # Extended interaction QA belongs to an explicit local evidence run,
+        # not another daily-publication blocker.
+        if evidence_dir:
+            for tab_name in ("기업 정보", "거래·변동", "수급"):
+                tabs.get_by_role("tab", name=tab_name, exact=True).click()
+                expect(page.get_by_role("tabpanel")).to_contain_text("아래 표에서 기업을 선택하세요.")
+                expect(table).to_be_visible()
+                expect(stock_rows).to_have_count(row_count)
+            tabs.get_by_role("tab", name="수급", exact=True).focus()
+            page.keyboard.press("ArrowRight")
+            expect(returns_tab).to_be_focused()
+            expect(returns_tab).to_have_attribute("aria-selected", "true")
+        stock_rows.first.locator("td").first.click()
         expect(first_button).to_have_attribute("aria-pressed", "true")
-        expect(chart.locator(".public-industry-stock-link strong")).to_have_text(first["name"])
+        expect(page.locator(".public-industry-stock-row.is-selected")).to_have_count(1)
+        expect(region(label).locator(".public-industry-stock-link strong")).to_have_text(first["name"])
         detail = page.get_by_role("link", name=f"{first['name']} 자세히 보기", exact=True)
         assert urlsplit(detail.get_attribute("href") or "").path == f"/stocks/{first_code}"
+        company_series = chart.get_by_role("checkbox", name="선택 기업", exact=True)
+        industry_series = chart.get_by_role("checkbox", name="산업 평균", exact=True)
+        baseline_series = chart.get_by_role("checkbox", name="전체 후보 평균", exact=True)
+        expect(company_series).to_be_checked()
+        expect(industry_series).to_be_checked()
+        expect(baseline_series).not_to_be_checked()
+        if evidence_dir:
+            company_series.uncheck()
+            expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+            company_series.check()
+        baseline_series.check()
         readings = []
         for index, period in enumerate(periods):
             chart.locator(".public-industry-period-target").nth(index).click()
@@ -2330,11 +2370,47 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
             readings.append({"period": period, **expected, "relative": relative})
         finite_count = sum(_finite(first.get(f"return_{period}_pct")) is not None for period in periods)
         expect(chart.locator(".public-industry-plot-series.is-stock circle")).to_have_count(finite_count)
+        chart.get_by_role("button", name="산업 대비 (%p)", exact=True).click()
+        for index, reading in enumerate(readings):
+            chart.locator(".public-industry-period-target").nth(index).click()
+            industry_value, baseline_value = reading["industry"], reading["baseline"]
+            expected = {"stock": reading["relative"], "industry": None if industry_value is None else 0,
+                        "baseline": None if industry_value is None or baseline_value is None else baseline_value - industry_value}
+            for series, value in expected.items():
+                text = chart.locator(f".public-industry-chart-legend .is-{series} strong").inner_text()
+                assert_reading(text, value, f"{width}/{first_code}/{reading['period']}/{series}/relative")
+                if value is not None:
+                    assert text.endswith("%p"), text
+        if evidence_dir:
+            industry_series.uncheck()
+            expect(chart.locator(".public-industry-plot-series.is-industry")).to_have_count(0)
+            for tab_name in ("기업 정보", "거래·변동", "수급"):
+                tabs.get_by_role("tab", name=tab_name, exact=True).click()
+                expect(first_button).to_have_attribute("aria-pressed", "true")
+                expect(page.locator(".public-industry-stock-row.is-selected")).to_have_count(1)
+                expect(table).to_be_visible()
+                expect(stock_rows).to_have_count(row_count)
+            page.get_by_role("button", name="상단 접기", exact=True).click()
+            expand = page.get_by_role("button", name="상단 펼치기", exact=True)
+            expect(expand).to_have_attribute("aria-expanded", "false")
+            expect(tabs).to_be_hidden()
+            expect(table).to_be_visible()
+            expand.click()
+            expect(tabs.get_by_role("tab", name="수급", exact=True)).to_have_attribute("aria-selected", "true")
+            returns_tab.click()
+            expect(first_button).to_have_attribute("aria-pressed", "true")
+            expect(chart.get_by_role("button", name="산업 대비 (%p)", exact=True)).to_have_attribute("aria-pressed", "true")
+            expect(company_series).to_be_checked()
+            expect(industry_series).not_to_be_checked()
+            expect(baseline_series).to_be_checked()
+            industry_series.check()
+        baseline_series.uncheck()
+        chart.get_by_role("button", name="등락률 (%)", exact=True).click()
         chart.locator(".public-industry-period-target").nth(2).focus()
         page.keyboard.press("ArrowRight")
         expect(chart.locator(".public-industry-period-target").nth(3)).to_have_attribute("aria-pressed", "true")
-        page.get_by_label("산업 대비 수익률 도움말", exact=True).click()
-        expect(page.get_by_role("tooltip")).to_contain_text("지수 수익률이 아닙니다")
+        page.get_by_label("수익률 그래프 도움말", exact=True).click()
+        expect(page.get_by_role("tooltip")).to_contain_text("시장지수가 아닙니다")
         page.keyboard.press("Escape")
         expect(page.get_by_role("tooltip")).to_have_count(0)
         second_button.focus()
@@ -2343,7 +2419,7 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         expect(first_button).to_have_attribute("aria-pressed", "false")
         expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(1)
         expect(page.get_by_role("link", name=f"{second['name']} 자세히 보기", exact=True)).to_be_visible()
-        page.get_by_role("button", name=f"{second['name']} 비교 해제", exact=True).click()
+        page.get_by_role("button", name=f"{second['name']} 선택 해제", exact=True).click()
         expect(chart.locator(".public-industry-plot-series")).to_have_count(2)
         expect(page.get_by_role("link", name=re.compile("자세히 보기$"))).to_have_count(0)
         stock_rows.first.locator("td").first.click()
@@ -2351,27 +2427,35 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         search = page.get_by_role("searchbox", name="종목 검색", exact=True)
         search.fill(second["name"])
         expect(stock_rows).to_have_count(1)
-        expect(chart.locator(".public-industry-stock-link strong")).to_have_text(second["name"])
+        expect(second_button).to_have_attribute("aria-pressed", "false")
+        expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+        second_button.click()
+        expect(region(label).locator(".public-industry-stock-link strong")).to_have_text(second["name"])
         if width > 900:
             expect(sidebar.locator('li button[aria-current="true"]')).to_have_text(label)
         page.reload(wait_until="domcontentloaded")
         expect(search).to_have_value(second["name"])
         expect(stock_rows).to_have_count(1)
+        expect(second_button).to_have_attribute("aria-pressed", "false")
         search.fill("")
-        judgment_header = page.locator("thead th").filter(has=page.get_by_role("button", name=re.compile("^판단")))
-        expect(judgment_header).to_have_attribute("aria-sort", "descending")
-        page.get_by_role("button", name=re.compile("^산업 대비 수익률")).click()
-        assert parse_qs(urlsplit(page.url).query).get("stock_sort") == ["relative"]
+        month_header = table.locator("thead th").filter(has=page.get_by_role("button", name=re.compile("^1개월")))
+        expect(month_header).to_have_attribute("aria-sort", "descending")
+        expect(table.get_by_role("button", name=re.compile("^판단"))).to_have_count(0)
+        # A legacy judgment bookmark maps to the existing numeric 1-month column.
+        page.goto(base_url.rstrip("/") + "/longterm/" + group + "?stock_sort=judgment&stock_dir=asc", wait_until="domcontentloaded")
+        expect(month_header).to_have_attribute("aria-sort", "ascending")
+        six_month_sort = table.get_by_role("button", name=re.compile("^6개월"))
+        six_month_header = table.locator("thead th").filter(has=six_month_sort)
+        six_month_sort.click()
+        assert parse_qs(urlsplit(page.url).query).get("stock_sort") == ["industry_excess_return_6m_pct"]
         page.reload(wait_until="domcontentloaded")
-        relative_header = page.locator("thead th").filter(has=page.get_by_role("button", name=re.compile("^산업 대비 수익률")))
-        expect(relative_header).to_have_attribute("aria-sort", "descending")
-        page.get_by_role("button", name=re.compile("^판단")).click()
-        expect(judgment_header).to_have_attribute("aria-sort", "descending")
-        page.get_by_role("button", name=re.compile("^판단")).click()
-        expect(judgment_header).to_have_attribute("aria-sort", "ascending")
-        page.get_by_role("button", name=re.compile("^판단")).click()
+        expect(six_month_header).to_have_attribute("aria-sort", "descending")
+        six_month_sort.click()
+        expect(six_month_header).to_have_attribute("aria-sort", "ascending")
+        six_month_sort.click()
         top_code = row_code(stock_rows.first, group)
         top = fixture["members"][top_code]
+        page.get_by_role("button", name=f"{top['name']} 기업 선택", exact=True).click()
         chart.locator(".public-industry-period-target").nth(3).click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "Industry page overflows horizontally"
         if evidence_dir:
@@ -2399,9 +2483,13 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
             expect(region(other_label)).to_be_visible()
             other_code = row_code(stock_rows.first, other_key)
             assert fixture["members"][other_code]["group"] == other_key
-            expect(page.get_by_role("button", name=f"{fixture['members'][other_code]['name']} 수익률 비교", exact=True)).to_have_attribute("aria-pressed", "true")
+            other_button = page.get_by_role("button", name=f"{fixture['members'][other_code]['name']} 기업 선택", exact=True)
+            expect(other_button).to_have_attribute("aria-pressed", "false")
+            expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+            other_button.click()
+            expect(other_button).to_have_attribute("aria-pressed", "true")
         records.append({"width": width, "industry": group, "stock": first_code, "replacement": second_code,
-                        "readings": readings, "default_selection_sort_search_detail_link": True})
+                        "readings": readings, "lower_selection_tabs_series_sort_search_detail_link": True})
     page.set_viewport_size({"width": 1440, "height": 1000})
     return {"status": "verified", "viewports": records}
 

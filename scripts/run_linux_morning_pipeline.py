@@ -1549,7 +1549,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             )
             _write_status(status_path, status)
             continue
-        stage_environment = environment if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core"} else _without_secrets(environment)
+        stage_environment = environment if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core", "rest_company_fundamentals"} else _without_secrets(environment)
         status["current_stage"] = name
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
         _write_status(status_path, status)
@@ -1669,6 +1669,21 @@ def run_pipeline(args: argparse.Namespace) -> int:
                             str(expected_scan_count),
                             "--min-return-coverage",
                             str(max(1, expected_scan_count - 10)),
+                        ],
+                    ),
+                    (
+                        "rest_company_fundamentals",
+                        [
+                            python,
+                            script("refresh_public_company_fundamentals.py"),
+                            "--env-file",
+                            rest_env,
+                            "--universe-path",
+                            str(active_universe_path),
+                            "--output",
+                            str(project_root / "cache" / "public_company_fundamentals.json"),
+                            "--progress-every",
+                            "100",
                         ],
                     ),
                     (

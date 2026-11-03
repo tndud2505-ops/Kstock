@@ -90,8 +90,10 @@ export function StockIndustryPerformance({
     .map(numberValue)
     .filter((value): value is number => value !== null));
   const maxAbs = Math.max(5, ...values.map((value) => Math.abs(value)));
-  const xAt = (index: number) => periods.length <= 1 ? 50 : 20 + index * (240 / (periods.length - 1));
-  const yAt = (value: number) => 48 - (value / maxAbs) * 31;
+  const xAt = (index: number) => periods.length <= 1 ? 140 : 20 + index * (240 / (periods.length - 1));
+  // Reserve a separate axis strip below every possible return, including the
+  // most negative series. The old -maxAbs point shared the label baseline.
+  const yAt = (value: number) => 43 - (value / maxAbs) * 27;
   const industryLabel = formatPublicIndustryLabel(performance.industry_label || performance.group_key);
   const href = `/longterm/${encodeURIComponent(performance.group_key.trim().replace(/[\s\/-]+/g, "_").toLowerCase())}`;
   const unclassifiedIndustry = isUnclassifiedIndustry(performance);
@@ -138,8 +140,8 @@ export function StockIndustryPerformance({
           <span><i className="is-industry" />산업군 평균</span>
           <span title="장기 연구 대상 전체 후보 평균이며 KOSPI·KOSDAQ 지수 수익률은 아닙니다."><i className="is-market" />시장 평균(전체 후보)</span>
         </div>
-        <svg viewBox="0 0 280 84" role="img" aria-label={`${industryLabel} 산업군, 시장 평균과 종목의 기간별 가격 수익률`}>
-          <line className="stock-full-chart-industry-zero" x1="14" y1="48" x2="266" y2="48" />
+        <svg viewBox="0 0 280 104" role="img" aria-label={`${industryLabel} 산업군, 시장 평균과 종목의 기간별 가격 수익률`}>
+          <line className="stock-full-chart-industry-zero" x1="14" y1={yAt(0)} x2="266" y2={yAt(0)} />
           <path className="stock-full-chart-industry-market-line" d={pathFor(periods, "market_return_pct", xAt, yAt)} />
           <path className="stock-full-chart-industry-stock-line" d={pathFor(periods, "stock_return_pct", xAt, yAt)} />
           <path className="stock-full-chart-industry-industry-line" d={pathFor(periods, "industry_return_pct", xAt, yAt)} />
@@ -153,7 +155,7 @@ export function StockIndustryPerformance({
                 {market !== null ? <circle className="stock-full-chart-industry-market-dot" cx={x} cy={yAt(market)} r="2.6" /> : null}
                 {stock !== null ? <circle className="stock-full-chart-industry-stock-dot" cx={x} cy={yAt(stock)} r="2.8" /> : null}
                 {industry !== null ? <circle className="stock-full-chart-industry-industry-dot" cx={x} cy={yAt(industry)} r="3" /> : null}
-                <text className="stock-full-chart-industry-axis-label" x={x} y="76" textAnchor="middle">{period.label}</text>
+                <text className="stock-full-chart-industry-axis-label" x={x} y="94" textAnchor="middle">{period.label}</text>
               </g>
             );
           })}

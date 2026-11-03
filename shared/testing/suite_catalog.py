@@ -186,6 +186,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_public_five_year_history",
         "test_public_static_export_contract",
         "test_public_stock_disclosures",
+        "test_public_company_fundamentals",
         "test_recommendation_query_cache",
         "test_research_shared_contract",
         "test_rest_read_path_contract",

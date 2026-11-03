@@ -37,6 +37,8 @@ test('weekly view on a mid-week date leaves that week open', () => {
 
 test('next bar follows the viewed interval and ends at the latest close', () => {
   assert.equal(nextViewDate(chart, days[50], 'day', cal), days[51]);
+  assert.equal(nextViewDate(chart, days[50], 'day', cal, 5), days[55]);
+  assert.equal(nextViewDate(chart, days[150], 'day', cal, 20), null); // passing the latest close ends replay
   const friday = nextViewDate(chart, days[52], 'week', cal);
   assert.equal(new Date(`${friday.slice(0,4)}-${friday.slice(4,6)}-${friday.slice(6)}T00:00:00Z`).getUTCDay(), 5);
   assert.equal(nextViewDate(chart, days[158], 'day', cal), null);

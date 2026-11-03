@@ -171,6 +171,14 @@ def build_receipt(
     files = _static_files(root)
     actual_paths = {path.relative_to(root).as_posix() for path in files}
     expected_paths = set(ROOT_DATA_FILES)
+    company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-fundamentals.json")
+    if company_descriptor is not None:
+        from scripts.verify_public_data_quality import _validate_artifact_descriptor
+        from domains.market_data.public_company_fundamentals import validate_public_company_fundamentals
+
+        _validate_artifact_descriptor(root, company_descriptor, expected_public_path="data/company-fundamentals.json")
+        validate_public_company_fundamentals(_read_json(root / "company-fundamentals.json"), manifest_codes)
+        expected_paths.add("company-fundamentals.json")
     from domains.market_data.public_chart_history import validate_exported_histories
     expected_paths.update(validate_exported_histories(root, manifest))
     if manifest.get("chart_analysis") is not None:

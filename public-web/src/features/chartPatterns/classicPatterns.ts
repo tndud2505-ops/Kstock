@@ -288,7 +288,7 @@ function boundedMatches(bars: Bar[], ps: Pivot[], short: boolean, sink?: Candida
     }
     if (kind) {
       const match = makeMatch(bars, kind, points, upper, lower, expected,
-        kind === "range" ? "반복된 고점·저점과 두 수평 경계입니다. 기존 분위수 박스 지표와는 별개입니다."
+        kind === "range" ? "반복된 고점·저점과 거의 수평인 두 경계입니다. 관측점을 이은 경계는 허용폭 안에서 약간 기울 수 있으며 기존 분위수 박스 지표와는 별개입니다."
           : "각 경계를 두 번 이상 접촉하고 변동폭이 줄어드는지 검사합니다. 돌파 방향은 미리 고정하지 않습니다.", false, sink);
       if (match) found.push(match);
     }
