@@ -2046,8 +2046,9 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             page.evaluate("localStorage.removeItem('kstock.panel-display.info')")
             page.goto(base_url.rstrip('/') + '/stocks/005930?' + urlencode({'rule': 'macd_histogram:>:0:metric:::20::2'}), wait_until='domcontentloaded')
             expect(page.locator('.chart-svg').first).to_be_visible()
+            # The server smoke context has no touch support; click() works with and without it.
             if width <= 900:
-                page.get_by_role('button', name='차트분석', exact=True).tap()
+                page.get_by_role('button', name='차트분석', exact=True).click()
             else:
                 page.get_by_role('tab', name='차트분석', exact=True).click()
             analysis = page.locator('#stock-full-chart-analysis-panel')
@@ -2102,9 +2103,9 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             page.goto(base_url.rstrip('/') + '/stocks/005930', wait_until='domcontentloaded')
             expect(page.locator('.chart-svg').first).to_be_visible()
             if width <= 900:
-                page.get_by_role('button', name='종목정보', exact=True).tap()
+                page.get_by_role('button', name='종목정보', exact=True).click()
             info_tab = page.get_by_role('tab', name='종목정보', exact=True)
-            info_tab.tap() if width <= 900 else info_tab.click()
+            info_tab.click()
             panel = page.locator('.stock-info-panel')
             toggles = panel.get_by_role('group', name='표시 항목', exact=True)
             expect(toggles.get_by_role('button')).to_have_count(5)
@@ -2129,12 +2130,12 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             assert chart.evaluate('(el) => el === document.activeElement')
             for name in ('공매도', '공시'):
                 button = toggles.get_by_role('button', name=name, exact=True)
-                button.tap() if width <= 900 else button.click()
+                button.click()
             capture('score-industry')
             # Local storage and native disclosures survive tab navigation and reload.
             page.reload(wait_until='domcontentloaded')
             if width <= 900:
-                page.get_by_role('button', name='종목정보', exact=True).tap()
+                page.get_by_role('button', name='종목정보', exact=True).click()
             else:
                 page.get_by_role('tab', name='종목정보', exact=True).click()
             panel = page.locator('.stock-info-panel');toggles = panel.get_by_role('group', name='표시 항목', exact=True)
