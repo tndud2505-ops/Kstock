@@ -2005,7 +2005,7 @@ def verify_search_overlay_focus(page: Any, base_url: str, data_root: Path, evide
         first.get_by_role("button", name="이 조건만 보기", exact=True).click()
         restore = first.get_by_role("button", name="이전 표시로", exact=True)
         expect(restore).to_have_attribute("aria-pressed", "true")
-        expect(panel.locator('.search-result-toggle:checked')).to_have_count(1)
+        assert toggles.evaluate_all("nodes => nodes.map(n => n.checked)") == original, "Temporary focus changed checked selections"
         expect(page.locator(".chart-indicator-pane")).to_have_count(indicator_count)
         if evidence_dir:
             page.screenshot(path=str(evidence_dir / f"search-focus-{width}.png"))
@@ -2031,6 +2031,132 @@ def verify_search_overlay_focus(page: Any, base_url: str, data_root: Path, evide
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "Chart page overflows"
         records.append({"width": width, "code": "005930", "range": [lower, upper], "focus_restore": True, "search_and_settings_preserved": True})
     return records
+
+
+def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
+    """Checked items own legend membership; chips only control display."""
+    from playwright.sync_api import expect
+    results = []
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+    saved = page.evaluate("localStorage.getItem('kstock.panel-display.info')")
+    try:
+        for width in (1440, 390):
+            page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 1140})
+            page.evaluate("localStorage.removeItem('kstock.panel-display.info')")
+            page.goto(base_url.rstrip('/') + '/stocks/005930?' + urlencode({'rule': 'macd_histogram:>:0:metric:::20::2'}), wait_until='domcontentloaded')
+            expect(page.locator('.chart-svg').first).to_be_visible()
+            if width <= 900:
+                page.get_by_role('button', name='차트분석', exact=True).tap()
+            else:
+                page.get_by_role('tab', name='차트분석', exact=True).click()
+            analysis = page.locator('#stock-full-chart-analysis-panel')
+            condition = analysis.locator('[data-condition-id^="metric:macd_histogram:"]').first
+            expect(condition.locator('input[type=checkbox]')).to_be_checked()
+            label = condition.locator('input').get_attribute('aria-label')
+            legend = page.locator('.chart-indicator-active-legend')
+            chip = legend.get_by_role('button', name=label, exact=True)
+            expect(chip).to_have_count(1)
+            # A selected condition with numeric evidence follows the same rule as a price overlay.
+            chip.click()
+            expect(chip).to_have_attribute('aria-pressed', 'false')
+            expect(condition.locator('input')).to_be_checked()
+            condition.locator('input').uncheck()
+            expect(chip).to_have_count(0)
+            condition.locator('input').check()
+            expect(chip).to_have_attribute('aria-pressed', 'true')
+            # Manually selected indicators keep membership while their chips are hidden.
+            ma60 = analysis.get_by_role('checkbox', name='MA60 지표 선택', exact=True)
+            ma60.check()
+            ma_chip = legend.get_by_role('button', name='MA60 차트 표시', exact=True)
+            ma_chip.click()
+            expect(ma60).to_be_checked()
+            expect(ma_chip).to_have_attribute('aria-pressed', 'false')
+            ma60.uncheck()
+            expect(ma_chip).to_have_count(0)
+            combo = analysis.locator('.search-recommendation-combo')
+            if combo.count():
+                combo.locator('input').check()
+                expect(combo.locator('input')).to_have_count(1)
+                expect(legend.get_by_role('button', name='추천 조합 차트 표시', exact=True)).to_have_count(1)
+                combo.locator('summary').first.click()
+                assert combo.locator('ol > li').count() > 0
+                combo.locator('summary').first.click()
+            shape = analysis.locator('[data-condition-id^="analysis:pattern:"] input').first
+            if shape.count():
+                shape.check()
+                shape_chip = legend.get_by_role('button', name=shape.get_attribute('aria-label'), exact=True)
+                shape_chip.click()
+                expect(shape).to_be_checked()
+                expect(shape_chip).to_have_attribute('aria-pressed', 'false')
+            close_card = page.get_by_role('button', name='일봉 정보 닫기', exact=True)
+            if close_card.is_visible():
+                close_card.click()
+            page.mouse.move(2, 2)
+            if evidence_dir:
+                if width <= 900:
+                    page.locator('.stock-full-chart-view').evaluate('(el) => el.scrollTop = 0')
+                page.screenshot(path=str(evidence_dir / f'A-{width}.png'), full_page=True)
+            if width > 900:
+                page.set_viewport_size({'width': width, 'height': 1140})
+            page.goto(base_url.rstrip('/') + '/stocks/005930', wait_until='domcontentloaded')
+            expect(page.locator('.chart-svg').first).to_be_visible()
+            if width <= 900:
+                page.get_by_role('button', name='종목정보', exact=True).tap()
+            info_tab = page.get_by_role('tab', name='종목정보', exact=True)
+            info_tab.tap() if width <= 900 else info_tab.click()
+            panel = page.locator('.stock-info-panel')
+            toggles = panel.get_by_role('group', name='표시 항목', exact=True)
+            expect(toggles.get_by_role('button')).to_have_count(5)
+            expect(panel.locator('section[hidden]')).to_have_count(0)
+            expect(panel.locator('.stock-info-details[open]')).to_have_count(0)
+            expect(panel.locator('.stock-info-facts dt').filter(has_text='시가총액')).to_have_count(1)
+            def capture(state):
+                if evidence_dir:
+                    if width > 900:
+                        page.locator('.stock-full-chart-rail-body').evaluate('(el) => el.scrollTop = 0')
+                        page.screenshot(path=str(evidence_dir / f'C2-{state}-{width}.png'))
+                    else:
+                        # Expand the capture canvas only; preserve the rendered panel width and content.
+                        # A fixed, scrolling ancestor clips a tall element screenshot into blank bands.
+                        page.locator('.stock-full-chart-view').evaluate('(el) => el.scrollTop = 0')
+                        page.locator('.stock-full-chart-rail').screenshot(path=str(evidence_dir / f'C2-{state}-{width}.png'), style="body { overflow:visible!important; } .stock-full-chart-view { position:absolute!important; height:auto!important; overflow:visible!important; } .stock-full-chart-rail-header { position:static!important; }")
+            capture('all')
+            chart = toggles.get_by_role('button', name='차트 상태', exact=True)
+            chart.focus(); page.keyboard.press('Space')
+            expect(chart).to_have_attribute('aria-pressed', 'false')
+            expect(panel.locator('#c2-section-chart')).to_be_hidden()
+            assert chart.evaluate('(el) => el === document.activeElement')
+            for name in ('공매도', '공시'):
+                button = toggles.get_by_role('button', name=name, exact=True)
+                button.tap() if width <= 900 else button.click()
+            capture('score-industry')
+            # Local storage and native disclosures survive tab navigation and reload.
+            page.reload(wait_until='domcontentloaded')
+            if width <= 900:
+                page.get_by_role('button', name='종목정보', exact=True).tap()
+            else:
+                page.get_by_role('tab', name='종목정보', exact=True).click()
+            panel = page.locator('.stock-info-panel');toggles = panel.get_by_role('group', name='표시 항목', exact=True)
+            expect(toggles.get_by_role('button', name='차트 상태', exact=True)).to_have_attribute('aria-pressed', 'false')
+            for name in ('차트 상태', '공매도', '공시'):
+                toggles.get_by_role('button', name=name, exact=True).click()
+            for name in ('차트 상태 자세히', '공매도 자세히'):
+                panel.get_by_label(name, exact=True).click()
+            capture('detail-open')
+            for name in ('점수', '산업', '차트 상태', '공시'):
+                toggles.get_by_role('button', name=name, exact=True).click()
+            # Collapsing one section does not reset its own disclosure state.
+            toggles.get_by_role('button', name='차트 상태', exact=True).click()
+            expect(panel.locator('#c2-section-chart details')).to_have_attribute('open', '')
+            toggles.get_by_role('button', name='차트 상태', exact=True).click()
+            panel.get_by_label('공매도 자세히', exact=True).click()
+            capture('one')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 2')
+            results.append({'width': width, 'status': 'verified', 'legend_membership': True, 'hidden_stays_checked': True, 'persisted_toggles': True, 'disclosure_preserved': True, 'touch_enabled': page.evaluate('navigator.maxTouchPoints > 0')})
+    finally:
+        page.evaluate("value => value === null ? localStorage.removeItem('kstock.panel-display.info') : localStorage.setItem('kstock.panel-display.info', value)", saved)
+    return results
 
 
 def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field: str = "rsi14", evidence_dir: Path | None = None) -> dict[str, Any]:
@@ -2154,6 +2280,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
         result["long_term_extreme_search"] = verify_long_term_extreme_search(page, base_url, data_root, evidence_dir)
         result["search_overlay_focus"] = verify_search_overlay_focus(page, base_url, data_root, evidence_dir)
         result["as_of_view"] = verify_as_of_view(page, base_url, data_root, evidence_dir)
+        result["detail_panel_selection"] = verify_detail_panel_selection(page, base_url, evidence_dir)
     return result
 
 
@@ -2321,21 +2448,30 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         returns_tab = tabs.get_by_role("tab", name="수익률", exact=True)
         table = page.get_by_role("region", name="종목 비교표", exact=True)
         row_count = stock_rows.count()
-        expect(first_button).to_have_attribute("aria-pressed", "false")
-        expect(stock_rows.filter(has=page.locator('button[aria-pressed="true"]'))).to_have_count(0)
-        expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+        expect(first_button).to_have_attribute("aria-pressed", "true")
+        expect(stock_rows.filter(has=page.locator('button[aria-pressed="true"]'))).to_have_count(1)
+        expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(1)
         expect(chart.locator(".public-industry-plot-series")).to_have_count(2)
         expect(chart.get_by_role("checkbox", name="산업 평균", exact=True)).to_be_checked()
-        expect(chart.get_by_role("checkbox", name="전체 후보 평균", exact=True)).to_be_checked()
+        expect(chart.get_by_role("checkbox", name="전체 후보 평균", exact=True)).not_to_be_checked()
         # Extended interaction QA belongs to an explicit local evidence run,
         # not another daily-publication blocker.
         if evidence_dir:
-            for tab_name in ("기업 정보", "거래·변동", "수급"):
+            for tab_name in ("종목 정보",):
                 tabs.get_by_role("tab", name=tab_name, exact=True).click()
-                expect(page.get_by_role("tabpanel")).to_contain_text("아래 표에서 기업을 선택하세요.")
+                expect(first_button).to_have_attribute("aria-pressed", "true")
+                expect(page.locator(".public-industry-facts > .company-fact")).to_have_count(8)
+                expect(page.locator(".public-industry-facts dt")).to_have_text(["시가총액", "PER", "PBR", "ROE", "14일 ATR", "거래량 배율", "공매도 거래량 비중", "대차잔고 5일 변화"])
+                expect(tabs.get_by_role("tab")).to_have_count(2)
+                more = page.locator(".public-industry-more > summary")
+                more.focus()
+                page.keyboard.press("Enter")
+                expect(page.locator(".public-industry-more")).to_have_attribute("open", "")
+                expect(page.locator(".public-industry-more-facts > .company-fact")).to_have_count(8)
+                page.keyboard.press("Enter")
                 expect(table).to_be_visible()
                 expect(stock_rows).to_have_count(row_count)
-            tabs.get_by_role("tab", name="수급", exact=True).focus()
+            tabs.get_by_role("tab", name="종목 정보", exact=True).focus()
             page.keyboard.press("ArrowRight")
             expect(returns_tab).to_be_focused()
             expect(returns_tab).to_have_attribute("aria-selected", "true")
@@ -2388,7 +2524,7 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         if evidence_dir:
             industry_series.uncheck()
             expect(chart.locator(".public-industry-plot-series.is-industry")).to_have_count(0)
-            for tab_name in ("기업 정보", "거래·변동", "수급"):
+            for tab_name in ("종목 정보",):
                 tabs.get_by_role("tab", name=tab_name, exact=True).click()
                 expect(first_button).to_have_attribute("aria-pressed", "true")
                 expect(page.locator(".public-industry-stock-row.is-selected")).to_have_count(1)
@@ -2400,7 +2536,7 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
             expect(tabs).to_be_hidden()
             expect(table).to_be_visible()
             expand.click()
-            expect(tabs.get_by_role("tab", name="수급", exact=True)).to_have_attribute("aria-selected", "true")
+            expect(tabs.get_by_role("tab", name="종목 정보", exact=True)).to_have_attribute("aria-selected", "true")
             returns_tab.click()
             expect(first_button).to_have_attribute("aria-pressed", "true")
             expect(chart.get_by_role("button", name="산업 대비 (%p)", exact=True)).to_have_attribute("aria-pressed", "true")
@@ -2423,6 +2559,14 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         expect(first_button).to_have_attribute("aria-pressed", "false")
         expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(1)
         expect(page.get_by_role("link", name=f"{second['name']} 자세히 보기", exact=True)).to_be_visible()
+        if evidence_dir:
+            page.screenshot(path=str(evidence_dir / f"industry-returns-{width}.png"), full_page=True)
+            tabs.get_by_role("tab", name="종목 정보", exact=True).click()
+            expect(second_button).to_have_attribute("aria-pressed", "true")
+            expect(page.locator(".public-industry-facts > .company-fact")).to_have_count(8)
+            page.screenshot(path=str(evidence_dir / f"industry-info-{width}.png"), full_page=True)
+            returns_tab.click()
+            expect(second_button).to_have_attribute("aria-pressed", "true")
         page.get_by_role("button", name=f"{second['name']} 선택 해제", exact=True).click()
         expect(chart.locator(".public-industry-plot-series")).to_have_count(2)
         expect(page.get_by_role("link", name=re.compile("자세히 보기$"))).to_have_count(0)
@@ -2431,8 +2575,8 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         search = page.get_by_role("searchbox", name="종목 검색", exact=True)
         search.fill(second["name"])
         expect(stock_rows).to_have_count(1)
-        expect(second_button).to_have_attribute("aria-pressed", "false")
-        expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+        expect(second_button).to_have_attribute("aria-pressed", "true")
+        expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(1)
         second_button.click()
         expect(region(label).locator(".public-industry-stock-link strong")).to_have_text(second["name"])
         if width > 900:
@@ -2440,7 +2584,7 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         page.reload(wait_until="domcontentloaded")
         expect(search).to_have_value(second["name"])
         expect(stock_rows).to_have_count(1)
-        expect(second_button).to_have_attribute("aria-pressed", "false")
+        expect(second_button).to_have_attribute("aria-pressed", "true")
         search.fill("")
         month_header = table.locator("thead th").filter(has=page.get_by_role("button", name=re.compile("^1개월")))
         expect(month_header).to_have_attribute("aria-sort", "descending")
@@ -2458,8 +2602,10 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
         assert parse_qs(urlsplit(page.url).query).get("stock_sort") == ["industry_excess_return_6m_pct"]
         page.reload(wait_until="domcontentloaded")
         expect(six_month_header).to_have_attribute("aria-sort", "descending")
+        selected_before_sort = page.locator(".public-industry-stock-link strong").inner_text()
         six_month_sort.click()
         expect(six_month_header).to_have_attribute("aria-sort", "ascending")
+        expect(page.locator(".public-industry-stock-link strong")).to_have_text(selected_before_sort)
         six_month_sort.click()
         top_code = row_code(stock_rows.first, group)
         top = fixture["members"][top_code]
@@ -2492,8 +2638,8 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
             other_code = row_code(stock_rows.first, other_key)
             assert fixture["members"][other_code]["group"] == other_key
             other_button = page.get_by_role("button", name=f"{fixture['members'][other_code]['name']} 기업 선택", exact=True)
-            expect(other_button).to_have_attribute("aria-pressed", "false")
-            expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(0)
+            expect(other_button).to_have_attribute("aria-pressed", "true")
+            expect(chart.locator(".public-industry-plot-series.is-stock")).to_have_count(1)
             other_button.click()
             expect(other_button).to_have_attribute("aria-pressed", "true")
         records.append({"width": width, "industry": group, "stock": first_code, "replacement": second_code,

@@ -8,6 +8,26 @@ import { numericRuleToken, lineRuleToken, type NumericSearchRule } from "./searc
 import { parseNumericToken, parseLineToken } from "./searchConditionDrafts";
 import { ruleSources } from "./recommendationSelection";
 
+/** One selected recommendation combination owns all its constituent evidence. */
+export function combineRecommendationEvidence(items: SearchChartEvidence[]): SearchChartEvidence[] {
+  const members = items.filter(item => {
+    if (item.id.startsWith("analysis:recommendation:")) return true;
+    const rule = item.id.startsWith("metric:") ? parseNumericToken(item.id.slice(7)) : item.id.startsWith("compare:") ? parseLineToken(item.id.slice(8)) : null;
+    return rule?.origin === "quick" && ruleSources(rule).every(source => source !== "manual");
+  });
+  if (!members.length) return items;
+  const components = [...new Map(members.flatMap(item => item.components || [item]).map(item => [item.id, item])).values()];
+  const id = "analysis:recommendation:combo", label = "추천 조합";
+  const overlays = members.flatMap(item => item.overlay ? [item.overlay] : []);
+  const unique = <T,>(values: T[]) => [...new Map(values.map(value => [JSON.stringify(value), value])).values()];
+  return [{ id, label, explanation: "검색·관측 조건", components,
+    representedLabels: [...members.flatMap(item => [item.label, ...(item.representedLabels || [])]), ...components.map(item => item.label)],
+    overlay: { id, label, legendLabel: label, search: true, color: "#3762c4",
+      paths: unique(overlays.flatMap(item => item.paths)), marks: unique(overlays.flatMap(item => item.marks)),
+      measurements: unique(overlays.flatMap(item => item.measurements || [])), bands: unique(overlays.flatMap(item => item.bands || [])),
+      readouts: unique(overlays.flatMap(item => item.readouts || [])) } }, ...items.filter(item => !members.includes(item))];
+}
+
 /** Render the scanner's saved inputs; never infer missing flags or crossing dates from candles. */
 export function buildRecommendationEvidence(chart: PublicStockChart | null | undefined, facts: ChartFacts | undefined,
   analysis: PatternAnalysis, row: PublicSignalRow | undefined, lookback: 60 | 120 | 240, selectedKeys?: string[]): SearchChartEvidence[] {
@@ -49,7 +69,7 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
     const id = `analysis:recommendation:${key}`;
     const overlays = parts.flatMap(part => part.overlay ? [part.overlay] : []);
     const unique = <T,>(values: T[]) => [...new Map(values.map(value => [JSON.stringify(value), value])).values()];
-    items.push({ id, label, help, caution, explanation: "조건 충족",
+    items.push({ id, label, help, caution, components: parts, explanation: "조건 충족",
       details: parts.map(part => `${part.label}\n${part.explanation}${part.details ? `\n${part.details}` : ""}`).join("\n\n"),
       overlay: overlays.length ? { id, label, search: true, color: caution ? "#a16207" : "#2563eb",
         paths: unique(overlays.flatMap(overlay => overlay.paths)), marks: unique(overlays.flatMap(overlay => overlay.marks)),

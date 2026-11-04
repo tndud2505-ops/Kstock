@@ -1,0 +1,89 @@
+import { useQuery } from "@tanstack/react-query";
+import type { ComponentProps, ReactNode } from "react";
+import type { PublicStockDetail, PublicStockCandle, PublicStockIndustryPerformance, PublicStockDisclosurePayload } from "@shared/types/publicStocks";
+import { PublicScoreExplanation } from "@shared/components/PublicScoreExplanation";
+import { totalExplanation, leadLagExplanation, qualityExplanation, penaltyExplanation, LEAD_LAG_FORMULA } from "@shared/utils/publicScoreExplanation";
+import { effectivePublicScore, type PublicParameterSettings } from "@shared/utils/publicParameterSettings";
+import { formatNumber, formatInteger } from "@shared/utils/formatters";
+import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
+import { boxLevelText } from "@shared/utils/publicBoxObservation";
+import { rsiReading } from "@shared/components/chartIndicators";
+import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
+import { fetchCompanyFundamentals } from "../../api/companyFundamentals";
+import { formatCompanyMarketCap, formatCompanyMeasurement, formatCompanyObservationTime } from "../../components/CompanyFacts";
+import { ComparisonEvidenceDetails } from "./ComparisonEvidenceDetails";
+import { comparisonStateLabel } from "./comparisonScoreView";
+import { usePanelDisplayOptions } from "./PanelDisplayOptions";
+import { displayPatternDate } from "./patternPresentation";
+
+type Risk = { score: unknown; penalty: number | null; ratio: unknown; ratio5: unknown; ratio20: unknown; value: unknown; valueRatio: unknown; value40: unknown; average: unknown; loanChange: unknown; loanBalance: unknown; date?: string | null };
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const measurement = (value: unknown, digits = 2, suffix = "") => finite(value) ? `${formatNumber(value, digits)}${suffix}` : "—";
+const signed = (value: unknown, suffix = "%") => finite(value) ? `${value > 0 ? "+" : ""}${formatNumber(value, 2)}${suffix}` : "—";
+const money = (value: unknown) => finite(value) ? `${formatInteger(value)}원` : "—";
+const penaltyText = (value: number | null) => value === null ? "—" : `${value > 0 ? "−" : ""}${formatNumber(value, 1)}점`;
+function Rows({ rows }: { rows: Array<[string, ReactNode]> }) {
+  return <dl className="stock-info-rows">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+}
+function Facts({ rows }: { rows: Array<[string, ReactNode]> }) {
+  return <dl className="stock-info-facts">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+}
+
+export function StockInfoPanel({ code, name, detail, scores, parameterSettings, comparison, characteristics, latest, latestRsi, rsiDate, industry, industryState, foreignAverage, risk, disclosures, mobile }: {
+  code: string; name: string; detail: PublicStockDetail | null; scores: ReturnType<typeof effectivePublicScore> | null;
+  parameterSettings: PublicParameterSettings; comparison: ComponentProps<typeof ComparisonEvidenceDetails>["comparison"];
+  characteristics: ReactNode; latest?: PublicStockCandle; latestRsi?: number | null; rsiDate?: string;
+  industryState?: string; industry?: PublicStockIndustryPerformance | null; foreignAverage: { key: string; value: number } | null;
+  risk: Risk; disclosures?: PublicStockDisclosurePayload | null; mobile: boolean;
+}) {
+  const display = usePanelDisplayOptions("info");
+  // Keep the existing preference identities so earlier choices survive the redesign.
+  const options = [{ id: "score", label: "점수" }, { id: "industry", label: "산업" }, { id: "chart", label: "차트 상태" }, { id: "risk", label: "공매도" }, { id: "disclosures", label: "공시" }];
+  const sections: Record<string, string> = { score: "score", industry: "industry", chart: "chart", risk: "short", disclosures: "filing" };
+  const fundamentals = useQuery({ queryKey: ["public", "company-fundamentals"], queryFn: ({ signal }) => fetchCompanyFundamentals({ signal }), staleTime: 5 * 60 * 1000, retry: false });
+  const company = fundamentals.data?.stocks[code];
+  const availableCompany = company?.code === code && company.status !== "unavailable" ? company : null;
+  const companyValue = (value: number | null | undefined, unit = "") => finite(value) ? formatCompanyMeasurement(value, unit) : "—";
+  const score = scores?.totalScore ?? null;
+  const tone = score === null ? "is-muted" : score >= 70 ? "is-positive" : score < 50 ? "is-warning" : "is-neutral";
+  const filingRows = [...(disclosures?.disclosures || [])].filter(item => item.title?.trim()).sort((a, b) => disclosureDateKey(b.received_at).localeCompare(disclosureDateKey(a.received_at))).slice(0, 8);
+  return <div className="stock-info-panel">
+    <div className="stock-info-display-row"><span id="display-items-label">표시 항목</span><div role="group" aria-labelledby="display-items-label">{options.map(option => <button key={option.id} type="button" aria-pressed={!display.hidden.includes(option.id)} aria-controls={`c2-section-${sections[option.id]}`} onClick={() => display.toggle(option.id)}>{option.label}</button>)}</div></div>
+    {mobile && <div className="stock-mobile-info-source"><strong>{name}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div>}
+    <section id="c2-section-score" hidden={display.hidden.includes("score")} className="stock-info-group stock-full-chart-section-score">
+      <div className="stock-info-heading"><h2>{parameterSettings.customActive.score || parameterSettings.customActive.anomaly ? "사용자 비교점수" : "현재 비교 점수"}</h2><strong className={`stock-full-chart-score-value ${tone}`}>{measurement(score, 1)}</strong></div>
+      <Facts rows={[["선행·후행", measurement(scores?.leadLagScore, 1)], ["차트 점수", measurement(scores?.chartTypeScore, 1)], ["추세·가격 위치", measurement(scores?.trendStructureScore, 1)], ["거래 품질", measurement(scores?.qualityScore, 1)]]} />
+      <details className="stock-info-details"><summary>점수 근거</summary><div className="stock-info-detail-content">
+        {scores && detail && <><PublicScoreExplanation title="종합점수 계산" rows={totalExplanation(scores, parameterSettings)} /><PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(detail)} detail={LEAD_LAG_FORMULA} /><PublicScoreExplanation title="거래 품질 점수 근거" rows={qualityExplanation(detail, parameterSettings.qualityWeights)} detail="ATR은 0%보다 크고 3%보다 작을 때 (1 − ATR ÷ 3) × 100점입니다. 거래량은 평소의 1.2배에서 100점이며 0.5~3배 밖은 0점입니다. 미관측 항목은 제외하고 관측된 항목에 비중을 재배분합니다." /><PublicScoreExplanation title="공매도·대차 감점 근거" rows={penaltyExplanation(detail, parameterSettings)} /></>}
+        {parameterSettings.scoreBasis === "comparison" && <ComparisonEvidenceDetails comparison={comparison} />}
+      </div></details>
+    </section>
+    <section id="c2-section-industry" hidden={display.hidden.includes("industry")} className="stock-info-group stock-full-chart-section-industry">
+      <div className="stock-info-heading"><h2>{industry ? formatPublicIndustryLabel(industry.industry_label || industry.group_key) : "산업"}</h2><span className="stock-info-industry-state">{industryState || "—"}</span></div>
+      <Rows rows={[["1개월 산업 대비", signed(industry?.periods.find(period => period.key === "1m")?.excess_return_pct, "%p")]]} />
+      <p className="stock-info-company-label">기업 정보</p><div className="stock-info-company"><Facts rows={[["시가총액", finite(availableCompany?.market_cap_krw) ? formatCompanyMarketCap(availableCompany.market_cap_krw) : "—"], ["PER", companyValue(availableCompany?.per, "배")], ["PBR", companyValue(availableCompany?.pbr, "배")], ["ROE", companyValue(availableCompany?.roe, "%")]]} /></div>
+      <p className="stock-info-meta">출처 키움증권 · 수집 {company?.collected_at ? formatCompanyObservationTime(company.collected_at) : "—"}{company?.status === "stale" ? " · 자료 지연" : ""}</p>
+      <div className="stock-info-industry-actions">{industry && <a href={`/longterm/${encodeURIComponent(industry.group_key)}?stock=${encodeURIComponent(code)}`}>산업군 전체 보기 →</a>}</div>
+      <details className="stock-info-details"><summary aria-label="산업 자세히">자세히</summary><div className="stock-info-detail-content">
+        <p>{industry?.candidate_count ?? "—"}종목{industry?.sub_industry_label ? ` · 세부 업종 ${industry.sub_industry_label}` : ""}</p>
+        <p>PER·PBR·ROE는 공개 자료 기준이며, 재무 기준기간과 연결·별도 기준은 제공되지 않습니다. 산업 대비는 종목 수익률에서 산업군 평균을 뺀 %p입니다. 전체 후보 평균은 시장 지수가 아닙니다.</p>
+        <div className="stock-info-period-scroll"><table className="stock-info-period-table" aria-label="기간별 산업군 수익률 비교"><thead><tr><th>기간</th><th>종목</th><th>산업</th><th>전체 후보</th><th>대비</th></tr></thead><tbody>{industry?.periods.map(period => <tr key={period.key}><th scope="row">{period.label}</th><td>{signed(period.stock_return_pct)}</td><td>{signed(period.industry_return_pct)}</td><td>{signed(period.market_return_pct)}</td><td>{signed(period.excess_return_pct, "%p")}</td></tr>)}</tbody></table></div>
+      </div></details>
+    </section>
+    <section id="c2-section-chart" hidden={display.hidden.includes("chart")} className="stock-info-group stock-full-chart-section-chart">
+      <div className="stock-info-heading"><h2>차트 상태</h2><span className="stock-info-meta">{displayPatternDate(latest?.date)}</span></div><Rows rows={[["차트 특징", characteristics], ["RSI(14)", measurement(latestRsi)], ["20일선과 거리", signed(detail?.gap20)], ["14일 ATR", measurement(detail?.atr_definition === "wilder_true_range_14_v1" ? detail.atr : null, 2, "%")]]} />
+      <details className="stock-info-details"><summary aria-label="차트 상태 자세히">자세히</summary><div className="stock-info-detail-content"><Rows rows={[
+        ["기여 상태", comparisonStateLabel(comparison)], ["기존 보조 신호", ({ BULLISH_CANDIDATE: "상승 신호 우세", NEUTRAL: "관망", BEARISH_WATCH: "하락 주의", BREAKDOWN: "지지 이탈", READ_ONLY: "읽기 전용" } as Record<string, string>)[detail?.signal_state || ""] || "—"], ["RSI(14) 구간", finite(latestRsi) ? `${rsiReading(latestRsi)} · ${displayPatternDate(rsiDate)}` : "자료 부족"], ["시가", money(latest?.open)], ["고가 / 저가", `${money(latest?.high)} / ${money(latest?.low)}`], ["거래량", finite(latest?.volume) ? `${formatInteger(latest.volume)}주` : "—"], ["5일·20일 평균 거래량 비율", measurement(detail?.vol_ratio, 2, "배")], ["60일선과 거리", signed(detail?.gap60)], ["40거래일 박스 상단", boxLevelText(detail?.box_upper, detail?.box_status)], ["40거래일 박스 하단", boxLevelText(detail?.box_lower, detail?.box_status)], [foreignAverage ? `외국인 ${foreignAverage.key.replace("d", "일")} 매수 평균가` : "외국인 20일 매수 평균가", money(foreignAverage?.value)],
+      ]} /><p>RSI는 0~100 지표입니다. ATR은 갭을 포함한 14일 평균 진폭의 종가 대비 비율이며 방향을 뜻하지 않습니다. 외국인 매수 평균가는 실제 보유 평단가가 아닙니다.</p></div></details>
+    </section>
+    <section id="c2-section-short" hidden={display.hidden.includes("risk")} className="stock-info-group stock-full-chart-section-risk">
+      <div className="stock-info-heading"><h2>공매도·대차</h2><span className="stock-info-meta">{displayPatternDate(risk.date)}</span></div><Facts rows={[["공매도 거래량 비중", measurement(risk.ratio, 2, "%")], ["대차잔고 5일 변화", signed(risk.loanChange)]]} />
+      <details className="stock-info-details"><summary aria-label="공매도 자세히">자세히</summary><div className="stock-info-detail-content"><Rows rows={[["KSTOCK 위험점수", measurement(risk.score, 1)], ["추천 감점", penaltyText(risk.penalty)], ["5일 평균 공매도 비중", measurement(risk.ratio5, 2, "%")], ["20일 평균 공매도 비중", measurement(risk.ratio20, 2, "%")], ["공매도 거래대금", money(risk.value)], ["공매도 거래대금 비중", measurement(risk.valueRatio, 2, "%")], ["직전 40관측일 대비", measurement(risk.value40, 2, "배")], ["공매도 평균 체결가", money(risk.average)], ["대차잔고", finite(risk.loanBalance) ? `${formatInteger(risk.loanBalance)}주` : "—"]]} /><p>공매도 비중은 거래량 기준입니다. 대차잔고는 공매도 잔고와 다르며, 미관측 값은 0으로 바꾸지 않습니다.</p></div></details>
+    </section>
+    <section id="c2-section-filing" hidden={display.hidden.includes("disclosures")} className="stock-info-group stock-full-chart-section-disclosures" aria-label="최근 공시">
+      <div className="stock-info-heading"><h2>공시</h2><a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 검색 ↗</a></div>
+      {filingRows[0] && <p className="stock-info-latest-filing">{filingRows[0].title}</p>}
+      <details className="stock-info-details"><summary aria-label="공시 자세히">자세히</summary><div className="stock-info-detail-content">{filingRows.length ? <ul className="stock-info-filings">{filingRows.map((item, index) => <li key={item.receipt_no || index}><span>{formatDisclosureDate(item.received_at)}</span>{officialDisclosureUrl(item.source_url) ? <a href={officialDisclosureUrl(item.source_url)!} target="_blank" rel="noreferrer">{item.title}</a> : <span>{item.title}</span>}</li>)}</ul> : <p>{disclosures === undefined ? "공시 자료 불러오는 중…" : disclosures === null ? "공시 자료를 제공하지 않습니다. DART에서 확인하세요." : "최근 공시 없음"}</p>}</div></details>
+    </section>
+  </div>;
+}

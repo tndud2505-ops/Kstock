@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import { buildIndustryRows } from "@shared/components/LongTermIndustryExplorer";
 import { buildPublicStockIndustryPerformance } from "@shared/utils/stockIndustryPerformance";
 import {
   anomalySettingsProfileFingerprint,
@@ -93,16 +94,13 @@ export function StockDetailPage() {
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
     parameterDefaults?.config_fingerprint,
   );
-  const industryPerformance = useMemo(() => {
-    const comparison = projectPublicLongTermIndustries(
-      normalizePublicLongTermBoard(longTermBoardQuery.data),
-      normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data), scannerQuery.data?.rows);
-    return buildPublicStockIndustryPerformance({
-      code,
-      board: comparison.board,
-      taxonomy: comparison.taxonomy,
-    });
-  }, [code, longTermBoardQuery.data, longTermTaxonomyQuery.data, scannerQuery.data?.rows]);
+  const industryComparison = useMemo(() => projectPublicLongTermIndustries(
+    normalizePublicLongTermBoard(longTermBoardQuery.data),
+    normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data), scannerQuery.data?.rows),
+    [longTermBoardQuery.data, longTermTaxonomyQuery.data, scannerQuery.data?.rows]);
+  const industryPerformance = useMemo(() => buildPublicStockIndustryPerformance({ code, ...industryComparison }), [code, industryComparison]);
+  const industryState = useMemo(() => buildIndustryRows(industryComparison.board, industryComparison.taxonomy, true)
+    .find(row => row.groupKey === industryPerformance?.group_key)?.trendLabel, [industryComparison, industryPerformance?.group_key]);
   const routeState = location.state as { from?: unknown; scannerMatch?: unknown } | null;
   const storedMatch = useMemo(() => restoreScannerMatchContext(code, location.search), [code, location.key, location.search]);
   const routedMatch = readScannerMatchContext(routeState?.scannerMatch, code);
@@ -144,6 +142,7 @@ export function StockDetailPage() {
         onChartRetry={() => { void chartQuery.refetch(); }}
         disclosures={disclosureQuery.data}
         industryPerformance={industryPerformance}
+        industryState={industryState}
         anomalySummary={anomalyQuery.data}
         defaultParameterSettings={defaultParameterSettings}
         profileFingerprint={anomalyProfileFingerprint}

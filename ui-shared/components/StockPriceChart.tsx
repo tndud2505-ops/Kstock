@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { measureChartRange, type ChartMeasurement } from "../utils/chartMeasurement";
 import { PublicInfoHint } from "./PublicInfoHint";
 import type { PeriodCandle } from "./chartTimeframe";
@@ -361,7 +362,9 @@ export function StockPriceChart({
   requestedIndicator,
   persistPreferences = true,
   onViewUntil,
+  indicatorPanelTarget,
 }: {
+  indicatorPanelTarget?: HTMLElement | null;
   candleLabel?: string;
   chart: PublicStockChart | null | undefined;
   disclosureDates?: string[];
@@ -416,6 +419,14 @@ export function StockPriceChart({
   const chartTypeLabel = CHART_TYPES.find((item) => item.id === chartType)!.label;
   const [technicalSettings, setTechnicalSettings] = useState(readIndicatorSettings);
   const manualTechnicalSettings = useRef(technicalSettings);
+  const withRequestedIndicators = (manual: IndicatorSettings, fields = requestedIndicator?.fields) => {
+    const next = withSearchIndicators(manual, fields);
+    if (workspaceMode) for (const field of fields || []) {
+      const kind = SEARCH_INDICATORS[field];
+      if (manual[kind].added) next[kind] = { ...next[kind], visible: manual[kind].visible };
+    }
+    return next;
+  };
   const [activeOscillator, setActiveOscillator] = useState<OscillatorKind>("rsi");
   const [hoverDate, setHoverDate] = useState<string | null>(null);
   const [hoverY, setHoverY] = useState<number | null>(null);
@@ -432,7 +443,7 @@ export function StockPriceChart({
   useEffect(() => { onLineColorsChange?.(lineColors); }, [lineColors, onLineColorsChange]);
   const [selectedCandleDate, setSelectedCandleDate] = useState<string | null>(null);
   useEffect(() => {
-    setTechnicalSettings(withSearchIndicators(manualTechnicalSettings.current, requestedIndicator?.fields));
+    setTechnicalSettings(withRequestedIndicators(manualTechnicalSettings.current));
     if (requestedIndicator) setActiveOscillator(SEARCH_INDICATORS[requestedIndicator.focus]);
   }, [requestedIndicator]);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("navigate");
@@ -1077,6 +1088,24 @@ export function StockPriceChart({
     setIndicatorToggles((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const selectLegacyIndicator = (key: IndicatorToggleKey, selected: boolean) => {
+    setSelectedIndicators(previous => ({ ...previous, [key]: selected }));
+    setIndicatorToggles(previous => ({ ...previous, [key]: selected }));
+  };
+  const selectTechnicalIndicator = (kind: typeof INDICATOR_KINDS[number], selected: boolean) => {
+    manualTechnicalSettings.current = { ...manualTechnicalSettings.current, [kind]: { ...technicalSettings[kind], added: selected, visible: selected } };
+    setTechnicalSettings(withRequestedIndicators(manualTechnicalSettings.current));
+    try { if (persistPreferences) window.localStorage.setItem(INDICATOR_STORAGE_KEY, JSON.stringify(manualTechnicalSettings.current)); } catch { /* Optional preference. */ }
+  };
+  const catalogSettings = Object.fromEntries(INDICATOR_KINDS.map(kind => [kind, { ...technicalSettings[kind], added: manualTechnicalSettings.current[kind].added, visible: manualTechnicalSettings.current[kind].added }])) as IndicatorSettings;
+  const changeCatalogSettings = (next: IndicatorSettings) => {
+    const changed = INDICATOR_KINDS.find(kind => next[kind].visible !== catalogSettings[kind].visible || next[kind].added !== catalogSettings[kind].added);
+    if (changed) { selectTechnicalIndicator(changed, next[changed].added && next[changed].visible); return; }
+    // Settings updates preserve a selected-but-hidden indicator's visibility.
+    const configs = Object.fromEntries(INDICATOR_KINDS.map(kind => [kind, { ...next[kind], added: manualTechnicalSettings.current[kind].added, visible: manualTechnicalSettings.current[kind].visible }])) as IndicatorSettings;
+    changeTechnicalSettings(withRequestedIndicators(configs));
+  };
+
   const updateLineColor = (key: ChartColorTargetKey, value: string) => {
     if (!workspaceMode || !isHexColor(value)) return;
     setLineColors((prev) => ({ ...prev, [key]: value.toLowerCase() }));
@@ -1114,6 +1143,10 @@ export function StockPriceChart({
 
   return (
     <section className={`chart-shell${workspaceMode ? " stock-price-chart-workspace" : ""}${mobileMode ? " is-mobile-chart" : ""}`}>
+      {indicatorPanelTarget && createPortal(<div className="chart-panel-indicators">
+        {[...availableLegendItems.filter(item => item.key.startsWith("ma")), ...availableLegendItems.filter(item => !item.key.startsWith("ma"))].map(item => <label key={item.key}><input type="checkbox" aria-label={`${item.label} 지표 선택`} checked={selectedIndicators[item.key]} onChange={event => selectLegacyIndicator(item.key, event.target.checked)} /><span>{item.label}</span></label>)}
+        {INDICATOR_KINDS.map(kind => <label key={kind}><input type="checkbox" aria-label={`${INDICATOR_NAMES[kind]} 지표 선택`} checked={manualTechnicalSettings.current[kind].added} onChange={event => selectTechnicalIndicator(kind, event.target.checked)} /><span>{INDICATOR_NAMES[kind]}</span></label>)}
+      </div>, indicatorPanelTarget)}
       <div className="chart-toolbar">
         <div className="chart-summary">
           <strong>{chart?.name || chart?.code || "가격 흐름"}</strong>
@@ -1174,10 +1207,10 @@ export function StockPriceChart({
           <details className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
             <summary>지표</summary>
             <div className="chart-tools-menu-body">
-          {chartDataReady ? <ChartIndicatorControls candleLabel={candleLabel} settings={technicalSettings} onChange={changeTechnicalSettings}
-            legacyItems={availableLegendItems.map((item) => ({ ...item,
+          {chartDataReady ? <ChartIndicatorControls candleLabel={candleLabel} settings={catalogSettings} onChange={changeCatalogSettings}
+            legacyItems={availableLegendItems.map((item) => ({ ...item, active: selectedIndicators[item.key],
               color: workspaceMode ? lineColors[item.key] : undefined,
-              onToggle: () => toggleIndicator(item.key),
+              onToggle: () => selectLegacyIndicator(item.key, !selectedIndicators[item.key]),
               onColorChange: workspaceMode ? (value: string) => updateLineColor(item.key, value) : undefined,
             }))} /> : null}
           {chartDataReady && disclosureDateKeys.size ? (
@@ -1266,11 +1299,11 @@ export function StockPriceChart({
           {availableLegendItems.filter((item) => selectedIndicators[item.key]).map((item) => <button key={item.key} type="button" aria-label={`${item.label} 차트 표시`} aria-pressed={item.active} title={item.active ? "차트에서 숨기기" : "차트에 표시하기"} onClick={() => toggleIndicator(item.key)}>
             <i style={{ background: lineColors[item.key] }} />{item.label}
           </button>)}
-          {INDICATOR_KINDS.filter(kind => technicalSettings[kind].added).map(kind => <button key={kind} type="button" aria-label={`${INDICATOR_NAMES[kind]} 차트 표시`} aria-pressed={technicalSettings[kind].visible} title={technicalSettings[kind].visible ? "차트에서 숨기기" : "차트에 표시하기"}
+          {INDICATOR_KINDS.filter(kind => manualTechnicalSettings.current[kind].added).map(kind => <button key={kind} type="button" aria-label={`${INDICATOR_NAMES[kind]} 차트 표시`} aria-pressed={technicalSettings[kind].visible} title={technicalSettings[kind].visible ? "차트에서 숨기기" : "차트에 표시하기"}
             onClick={() => changeTechnicalSettings({ ...technicalSettings, [kind]: { ...technicalSettings[kind], visible: !technicalSettings[kind].visible } })}>
             <i style={{ background: kind === "volume" ? "#64748b" : technicalSettings[kind].color }} />{INDICATOR_NAMES[kind]}
           </button>)}
-          {overlayLegendItems.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.legendLabel} 차트 표시`} title={overlay.visible ? "차트에서 숨기기" : "차트에 표시하기"} aria-pressed={overlay.visible}
+          {overlayLegendItems.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.label} 차트 표시`} title={overlay.visible ? "차트에서 숨기기" : "차트에 표시하기"} aria-pressed={overlay.visible}
             onPointerDown={event => event.stopPropagation()} onClick={() => onToggleOverlay?.(overlay.id)}>
             <i style={{ background: overlay.colorLineKey ? lineColors[overlay.colorLineKey] : overlay.color }} />{overlay.legendLabel}
           </button>)}

@@ -8,6 +8,7 @@ import "../../ui-shared/styles/stockDetailV2.css";
 import "./styles/scannerFilters.css";
 import "./styles/chartPanels.css";
 import "./styles/mobileResearch.css";
+import "./styles/stockInfoPanel.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

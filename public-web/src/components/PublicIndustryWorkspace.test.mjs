@@ -15,7 +15,7 @@ function load(relativePath, dependencies = {}) {
 }
 const { buildPublicIndustryComparisonSeries, publicIndustryComparisonPath, defaultPublicIndustrySeries, readPublicIndustryControls, comparePublicIndustryCandidates, publicIndustryTabIndex } = load("./PublicIndustryWorkspace.tsx");
 const { parseCompanyFundamentalsSnapshot, fetchCompanyFundamentals } = load("../api/companyFundamentals.ts");
-const { formatCompanyMeasurement, formatCompanyMarketCap } = load("./IndustryCompanyDetails.tsx");
+const { formatCompanyMeasurement, formatCompanyMarketCap, getCompanyFacts } = load("./CompanyFacts.tsx");
 
 test("the comparison plots absolute returns, preserving each missing horizon and the fixed candidate baseline", () => {
   const industry = {
@@ -71,11 +71,11 @@ test("legacy sort URLs resolve to an observed column and missing values stay las
 });
 
 test("tabs support wraparound, Home and End keyboard navigation", () => {
-  assert.equal(publicIndustryTabIndex(0, "ArrowLeft"), 3);
-  assert.equal(publicIndustryTabIndex(3, "ArrowRight"), 0);
-  assert.equal(publicIndustryTabIndex(2, "Home"), 0);
-  assert.equal(publicIndustryTabIndex(1, "End"), 3);
-  assert.equal(publicIndustryTabIndex(2, "Tab"), 2);
+  assert.equal(publicIndustryTabIndex(0, "ArrowLeft"), 1);
+  assert.equal(publicIndustryTabIndex(1, "ArrowRight"), 0);
+  assert.equal(publicIndustryTabIndex(1, "Home"), 0);
+  assert.equal(publicIndustryTabIndex(0, "End"), 1);
+  assert.equal(publicIndustryTabIndex(1, "Tab"), 1);
 });
 
 const snapshot = () => ({ schema_version: 1, source: "kiwoom_rest_ka10001", updated_at: "2026-11-03T08:00:00+09:00", stocks: {
@@ -125,6 +125,12 @@ test("company units do not invent zero or financial periods", () => {
   assert.equal(formatCompanyMeasurement(NaN, "%"), "미관측");
   assert.equal(formatCompanyMeasurement(undefined, "배"), "미관측");
   assert.equal(formatCompanyMeasurement(-0.001, "%"), "−<0.01%");
+  const source = parseCompanyFundamentalsSnapshot(snapshot());
+  assert.deepEqual(getCompanyFacts("000001", source).facts.map(fact => fact.value), ["3.25조 원", "-4.2배", "0배", "미관측"]);
+  assert.ok(getCompanyFacts("000002", source).facts.every(fact => fact.value === "미관측"));
+  source.stocks["000001"].code = "000002";
+  assert.ok(getCompanyFacts("000001", source).facts.every(fact => fact.value === "미관측"));
+  assert.equal(getCompanyFacts("000001", source).collectedAt, null);
 });
 
 // Exercise the component's actual handlers with a small hook/JSX adapter.
@@ -166,14 +172,15 @@ test("one selected row and the lower table persist through upper tabs, collapse 
   const render = workspaceHarness();
   let view = render();
   const isChart = node => node.type?.name === "ReturnComparison";
-  assert.equal(view.one(isChart).props.stock, null);
-  view.one(node => node.type === "button" && node.props.className === "public-industry-stock-name").props.onClick();
+  assert.equal(view.one(isChart).props.stock.code, "000002");
+  assert.equal(view.nodes.filter(node => node.props?.role === "tab").length, 2);
+  view.one(node => node.props?.className === "public-industry-stock-name" && node.props.children === "가 기업").props.onClick();
   view = render();
   const selectedCode = view.one(isChart).props.stock.code;
   assert.deepEqual(view.one(isChart).props.choices, defaultPublicIndustrySeries(true));
   view.one(isChart).props.onChoices({ stock: true, industry: false, baseline: true });
   view.one(isChart).props.onMode("relative");
-  for (const tab of ["company", "trading", "flows", "returns"]) {
+  for (const tab of ["company", "returns"]) {
     view.one(node => node.props?.role === "tab" && node.props.id.endsWith(`-${tab}`)).props.onClick();
     view = render();
     assert.equal(view.nodes.filter(node => node.type === "table").length, 1);

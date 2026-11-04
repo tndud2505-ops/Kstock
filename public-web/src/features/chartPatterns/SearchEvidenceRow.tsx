@@ -23,8 +23,14 @@ export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, onSho
   const barReadouts = item.overlay?.readouts?.filter(readout => readout.bars?.length) || [];
   const swatch = item.overlay?.colorLineKey ? `var(--chart-${item.overlay.colorLineKey}-color, ${item.overlay.color})` : item.overlay?.color;
   const label = item.label.replace(/ · 최신 (일봉|자료) 기준$/, "");
+  if (item.components) return <article className="search-result-row search-recommendation-combo" data-condition-id={item.id}>
+    <input className="search-result-toggle" type="checkbox" aria-label={`${label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} />
+    <div><div className="search-result-combo-title">{label}</div><details className="search-result-combo-parts"><summary>구성 조건 {item.components.length}개</summary><ol>{item.components.map(part => <li key={part.id}><strong>{part.label}</strong><p>{part.compactSummary || part.explanation}</p>{part.details && <p>{part.details}</p>}{part.help && <details><summary>조건 설명</summary><p>{part.help}</p></details>}</li>)}</ol>
+      {onShowOnly && <div className="search-result-display-actions"><button type="button" aria-pressed={focused} onClick={onShowOnly}>{focused ? "이전 표시로" : "이 조건만 보기"}</button></div>}
+    </details></div>
+  </article>;
   return <article className="search-result-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
-    {drawable ? <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} /> : <span className="search-result-no-plot" aria-hidden="true">·</span>}
+    <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} />
     <details className="search-result-disclosure">
       <summary aria-label={`${label} 상세 내용${item.caution ? " · 주의" : ""}`} onClick={() => { if (kind && drawable) { onActivate?.(); if (!checked) onToggle(true); } }}>
         <span className="search-result-title">{kind && <PatternSchematic kind={kind} compact roleReversal={roleReversal} />}{drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}<span className="search-result-title-text" title={label}>{label}</span></span>

@@ -8,7 +8,7 @@ import { candidateMatchesSearch, isUnclassifiedIndustrySelection, normalizeCandi
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { EmptyState } from "@shared/components/EmptyState";
 import { PublicControlShell } from "@shared/components/PublicControlShell";
-import { IndustryCompanyDetails, type IndustryCompanyDetailTab } from "./IndustryCompanyDetails";
+import { IndustryCompanyDetails } from "./IndustryCompanyDetails";
 import type { CompanyFundamentalsSnapshot } from "../api/companyFundamentals";
 import "./PublicIndustryWorkspace.css";
 
@@ -25,9 +25,9 @@ type ReturnMode = "absolute" | "relative";
 type SeriesChoices = Record<ComparisonSeries["key"], boolean>;
 type StockSortKey = "name" | typeof HORIZONS[number]["relative"];
 type StockControls = { search: string; sort: StockSortKey; direction: "asc" | "desc" };
-type UpperTab = "returns" | IndustryCompanyDetailTab;
+type UpperTab = "returns" | "company";
 const UPPER_TABS: Array<{ key: UpperTab; label: string }> = [
-  { key: "returns", label: "수익률" }, { key: "company", label: "기업 정보" }, { key: "trading", label: "거래·변동" }, { key: "flows", label: "수급" },
+  { key: "returns", label: "수익률" }, { key: "company", label: "종목 정보" },
 ];
 const DEFAULT_SORT: StockSortKey = "industry_excess_return_1m_pct";
 
@@ -247,7 +247,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
     .sort((left, right) => comparePublicIndustryCandidates(left, right, controls.sort, controls.direction)),
   [industryCandidates, controls.sort, controls.direction, query]);
   const explicit = comparisonSelection?.industry === selectedKey ? comparisonSelection : null;
-  const selectedStock = candidates.find(candidate => candidate.code === explicit?.code) || null;
+  const selectedStock = explicit?.code === null ? null : candidates.find(candidate => candidate.code === explicit?.code) || candidates[0] || null;
   const choiceContext = selectedStock ? "company" : "averages";
   const visibleRows = query
     ? rows.filter(industry => normalizeCandidateSearch(industry.industry).includes(query) || industry.samples.some(candidate => candidateMatchesSearch(candidate, query)))
@@ -263,16 +263,17 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   }, [Boolean(selectedKey), rows.length]);
 
   useEffect(() => {
-    if (previousIndustry.current === selectedIndustry) return;
-    previousIndustry.current = selectedIndustry;
-    setControls(readControls());
-    setComparisonSelection(null);
-    if (tableRef.current) tableRef.current.scrollTop = 0;
-  }, [selectedIndustry]);
-
-  useEffect(() => {
-    if (explicit?.code && !selectedStock) setComparisonSelection({ industry: explicit.industry, code: null });
-  }, [explicit, selectedStock]);
+    if (previousIndustry.current !== selectedIndustry) {
+      previousIndustry.current = selectedIndustry;
+      setControls(readControls());
+      setComparisonSelection(null);
+      if (tableRef.current) tableRef.current.scrollTop = 0;
+      return;
+    }
+    // Seal the initial row and a filtered-out replacement so later sorting or
+    // switching the information tab cannot change the selected company.
+    if (selectedKey && selectedStock && explicit?.code !== selectedStock.code) setComparisonSelection({ industry: selectedKey, code: selectedStock.code });
+  }, [selectedIndustry, controls, explicit?.code, selectedKey, selectedStock?.code]);
 
   useEffect(() => {
     const restore = () => setControls(readControls());
@@ -365,8 +366,8 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
             </div>
             <div className="public-industry-tab-panel" id={`${upperId}-panel`} role="tabpanel" aria-labelledby={`${upperId}-${upperTab}`} tabIndex={0}>
               {upperTab === "returns" ? <ReturnComparison row={row} stock={selectedStock} mode={returnMode} choices={seriesChoices[choiceContext]} onMode={setReturnMode} onChoices={choices => setSeriesChoices(previous => ({ ...previous, [choiceContext]: choices }))} />
-                : selectedStock ? <IndustryCompanyDetails stock={selectedStock} tab={upperTab} fundamentals={fundamentals} fundamentalsLoading={fundamentalsLoading} observedAt={normalizedBoard.snapshot_scanned_at || normalizedBoard.updated_at} />
-                  : <p className="public-industry-unavailable" role="status">아래 표에서 기업을 선택하세요.</p>}
+                : selectedStock ? <IndustryCompanyDetails stock={selectedStock} fundamentals={fundamentals} fundamentalsLoading={fundamentalsLoading} observedAt={normalizedBoard.snapshot_scanned_at || normalizedBoard.updated_at} />
+                  : <p className="public-industry-unavailable" role="status">{candidates.length ? "선택된 종목이 없습니다." : "현재 조건에 맞는 종목이 없습니다."}</p>}
             </div>
           </div>
         </div>

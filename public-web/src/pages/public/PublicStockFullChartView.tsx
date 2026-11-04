@@ -4,34 +4,25 @@ import { aggregateChart, dateInPeriod, INTERVAL_LABELS, type ChartInterval, type
 import { analyzeTimeframePatterns } from "../../features/chartPatterns/timeframePatterns";
 import { useMarketSession } from "../../features/chartPatterns/useMarketSession";
 import { dailyFreshnessLabel } from "../../features/chartPatterns/marketSession";
-import { PUBLIC_METRIC_HELP } from "@shared/utils/publicMetricHelp";
-import { boxLevelText } from "@shared/utils/publicBoxObservation";
-import { PublicScoreExplanation } from "@shared/components/PublicScoreExplanation";
-import { totalExplanation, leadLagExplanation, qualityExplanation, penaltyExplanation, LEAD_LAG_FORMULA } from "@shared/utils/publicScoreExplanation";
-import { normalizeWeightMap } from "@shared/utils/userScore";
-import { ComparisonEvidenceDetails } from "../../features/chartPatterns/ComparisonEvidenceDetails";
-import { comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
-import { CHART_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HELP, QUALITY_SCORE_HELP, SHORT_LOAN_PENALTY_HELP } from "@shared/utils/publicChartScoreHelp";
 import { useQuery } from "@tanstack/react-query";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { factsMatchRow } from "../../features/chartPatterns/publishedAnalysis";
-import { buildRecommendationEvidence, groupRecommendationSearchEvidence } from "../../features/chartPatterns/recommendationEvidence";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { buildRecommendationEvidence, groupRecommendationSearchEvidence, combineRecommendationEvidence } from "../../features/chartPatterns/recommendationEvidence";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
-import { StockIndustryPerformance } from "@shared/components/StockIndustryPerformance";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
-import { rsiReading, searchIndicatorField, type SearchIndicatorRequest, type SearchIndicatorField } from "@shared/components/chartIndicators";
+import { searchIndicatorField, type SearchIndicatorRequest, type SearchIndicatorField } from "@shared/components/chartIndicators";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
 import type { PublicStockChart, PublicStockCandle, PublicStockDisclosurePayload, PublicStockDetail, PublicStockIndustryPerformance } from "@shared/types/publicStocks";
-import { formatInteger, formatNumber } from "@shared/utils/formatters";
+import { formatNumber } from "@shared/utils/formatters";
 import { hasReadablePublicCandidateScoreModel } from "@shared/utils/dailyLeadLagScore";
 import {
   computePublicAnomalyPenaltyMetrics,
 } from "@shared/utils/anomalySimulationSettings";
 import { PUBLIC_PARAMETER_SETTINGS_EVENT, effectivePublicScore, readPublicParameterSettings, type PublicParameterSettings } from "@shared/utils/publicParameterSettings";
-import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
+import { disclosureDateKey } from "@shared/utils/publicDisclosures";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
-import { PanelDisplayOptions, usePanelDisplayOptions } from "../../features/chartPatterns/PanelDisplayOptions";
+import { StockInfoPanel } from "../../features/chartPatterns/StockInfoPanel";
 import { DetailAdBanner } from "../../app/DetailAdBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
 import { DEFAULT_PATTERN_OPTIONS, availablePatternMatches, readPatternOptions, displayPatternDate, candleDateKey, PATTERN_LABELS, patternStageLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
@@ -43,7 +34,6 @@ import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacte
 import { buildSearchChartEvidence, groupCurrentPriceEvidence, hasPriceGeometry, type SearchChartEvidence } from "../../features/chartPatterns/searchChartEvidence";
 import { SearchResultsPanel } from "../../features/chartPatterns/SearchResultsPanel";
 import { remainingSearchConditions } from "../../features/chartPatterns/searchConditionSummary";
-import { NUMERIC_FIELD_CONFIG } from "../../features/chartPatterns/searchConditionDefinitions";
 import { analyzeAsOf, anchoredBy, canViewUntil, chartUntil, nextViewDate } from "../../features/chartPatterns/asOfView";
 import { ChartReplayControls } from "../../features/chartPatterns/ChartReplayControls";
 
@@ -63,56 +53,6 @@ type InfoRailResizeSession = {
 
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function displayNumber(value: unknown, digits = 1, suffix = "") {
-  const numeric = numberValue(value);
-  return numeric === null ? "미관측" : `${formatNumber(numeric, digits)}${suffix}`;
-}
-
-function displayPrice(value: unknown) {
-  const numeric = numberValue(value);
-  return numeric === null ? "미관측" : `${formatNumber(numeric, 0)}원`;
-}
-
-function displayWon(value: unknown) {
-  const numeric = numberValue(value);
-  return numeric === null ? "미관측" : `${formatInteger(numeric)}원`;
-}
-
-function displayMultiple(value: unknown) {
-  const numeric = numberValue(value);
-  return numeric === null ? "미관측" : `${formatNumber(numeric, 2)}배`;
-}
-
-function displayDate(value: string | null | undefined) {
-  if (!value) return "기준일 미관측";
-  if (/^\d{8}$/.test(value)) return `${value.slice(0, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
-  return value;
-}
-
-function displaySignedPercent(value: unknown) {
-  const numeric = numberValue(value);
-  if (numeric === null) return "미관측";
-  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 2)}%`;
-}
-
-function labelForSignalState(value: string | null | undefined) {
-  const labels: Record<string, string> = {
-    BULLISH_CANDIDATE: "상승 신호 우세",
-    NEUTRAL: "관망",
-    BEARISH_WATCH: "하락 주의",
-    BREAKDOWN: "지지 이탈",
-    READ_ONLY: "읽기 전용",
-  };
-  return value ? labels[value] || value.replace(/_/g, " ") : "상태 미분류";
-}
-
-function scoreTone(value: number | null) {
-  if (value === null) return "is-muted";
-  if (value >= 70) return "is-positive";
-  if (value < 50) return "is-warning";
-  return "is-neutral";
 }
 
 function completeCandles(chart: PublicStockChart | null | undefined) {
@@ -143,54 +83,6 @@ function foreignAverageLabel(key: string) {
   return `외국인 ${days} 매수 평균가`;
 }
 
-function RailRows({
-  rows,
-}: {
-  rows: Array<{ key?: string; label: ReactNode; value: ReactNode; muted?: boolean }>;
-}) {
-  return (
-    <dl className="stock-full-chart-rows">
-      {rows.map((row, index) => (
-        <div key={row.key || index}>
-          <dt>{row.label}</dt>
-          <dd className={row.muted ? "is-muted" : undefined}>{row.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function helpLabel(label: string, detail: ReactNode) {
-  return (
-    <PublicInfoHint label={label} detail={detail} focusable={false}>
-      <span className="stock-full-chart-help-label">
-        <span>{label}</span>
-        <button
-          type="button"
-          className="stock-full-chart-help-mark"
-          data-public-info-trigger="true"
-          aria-label={`${label} 도움말`}
-        >?</button>
-      </span>
-    </PublicInfoHint>
-  );
-}
-
-const RAIL_HELP = {
-  leader: LEAD_LAG_SCORE_HELP,
-  stability: QUALITY_SCORE_HELP,
-  shortLoanPenalty: SHORT_LOAN_PENALTY_HELP,
-  gap20: NUMERIC_FIELD_CONFIG.gap20.detail,
-  gap60: NUMERIC_FIELD_CONFIG.gap60.detail,
-  atr14: NUMERIC_FIELD_CONFIG.atr.detail,
-  volumeRatio: NUMERIC_FIELD_CONFIG.vol_ratio.detail,
-  open: "선택된 최신 일봉의 시가입니다. 배당을 포함한 총수익률 값이 아닙니다.",
-  highLow: "선택된 최신 일봉의 장중 고가와 저가입니다.",
-  volume: "선택된 최신 일봉의 거래량입니다. 미관측 값은 0으로 바꾸지 않습니다.",
-  foreignAverage: "외국인 기간 총매수대금 ÷ 기간 총매수수량입니다. 실제 보유 평단가가 아닙니다.",
-  ...PUBLIC_METRIC_HELP,
-} as const;
-
 export function PublicStockFullChartView({
   code,
   searchQuery = "",
@@ -206,7 +98,7 @@ export function PublicStockFullChartView({
   chartError,
   onChartRetry,
   disclosures,
-  industryPerformance,
+  industryPerformance, industryState,
   anomalySummary,
   defaultParameterSettings,
   profileFingerprint,
@@ -230,6 +122,7 @@ export function PublicStockFullChartView({
   onChartRetry: () => void;
   disclosures?: PublicStockDisclosurePayload | null;
   industryPerformance?: PublicStockIndustryPerformance | null;
+  industryState?: string;
   anomalySummary?: PublicAnomalySummary | null;
   defaultParameterSettings: PublicParameterSettings;
   profileFingerprint?: string;
@@ -240,6 +133,7 @@ export function PublicStockFullChartView({
   const detail = normalizePublicStockDetail(detailData);
   const [periodSearch] = useState(() => readPeriodPattern(new URLSearchParams(searchQuery)));
   const [interval, setInterval] = useState<ChartInterval>(() => periodSearch?.interval ?? "day");
+  const [indicatorPanelTarget, setIndicatorPanelTarget] = useState<HTMLDivElement | null>(null);
   const [splitChart, setSplitChart] = useState(false);
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const [requestedIndicator, setRequestedIndicator] = useState<SearchIndicatorRequest | undefined>(() => {
@@ -247,6 +141,7 @@ export function PublicStockFullChartView({
     return fields.length ? { fields, focus: fields[0] } : undefined;
   });
   const originalOptions = useMemo(() => readPatternOptions(originalSearch), [originalSearch]);
+  const [overlaySelection, setOverlaySelection] = useState<Record<string, boolean>>({});
   const [overlayVisibility, setOverlayVisibility] = useState<Record<string, boolean>>({});
   const [focusedOverlay, setFocusedOverlay] = useState<{ key: string; interval: ChartInterval } | null>(null);
   const [evidenceLineColors, setEvidenceLineColors] = useState<Record<string, string>>({});
@@ -309,7 +204,6 @@ export function PublicStockFullChartView({
   const quoteClose = numberValue(quoteCandle?.close);
   const movePct = closeMovePct(candles);
   const foreignAverage = pickForeignAverage(chart);
-  const atr = detail?.atr_definition === "wilder_true_range_14_v1" ? numberValue(detail.atr) : null;
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
   const disclosureRows = [...(disclosures?.disclosures || [])]
     .filter((item) => Boolean(String(item?.title || "").trim()))
@@ -320,13 +214,6 @@ export function PublicStockFullChartView({
   const [infoOpen, setInfoOpen] = useState(() => !window.matchMedia("(max-width: 900px)").matches);
   const [infoTab, setInfoTab] = useState<"info" | "analysis" | "results">(fromSearch ? "results" : "analysis");
   const railRef = useRef<HTMLElement>(null);
-  const infoDisplay = usePanelDisplayOptions("info");
-  const infoOptions = [
-    { id: "score", label: "비교 점수" }, { id: "chart", label: "차트 상태" },
-    { id: "market", label: "객관 지표" },
-    ...(industryPerformance ? [{ id: "industry", label: "산업 비교" }] : []),
-    { id: "risk", label: "공매도·대차" }, { id: "disclosures", label: "최근 공시" },
-  ];
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
   const anomalySettings = parameterSettings.anomaly;
@@ -343,10 +230,10 @@ export function PublicStockFullChartView({
   useEffect(() => {
     if (initialIndicatorDate && initialIndicatorField) setRequestedIndicator(current => ({ fields: current?.fields ?? [initialIndicatorField], focus: initialIndicatorField, date: initialIndicatorDate }));
   }, [initialIndicatorDate, initialIndicatorField]);
-  const searchEvidence = useMemo(() => ({ ...rawSearchEvidence, items: groupCurrentPriceEvidence(groupRecommendationSearchEvidence(rawSearchEvidence.items,
+  const searchEvidence = useMemo(() => ({ ...rawSearchEvidence, items: combineRecommendationEvidence(groupCurrentPriceEvidence(groupRecommendationSearchEvidence(rawSearchEvidence.items,
     chart, publishedPattern.facts, patternAnalysis,
     !scannerMatch || scannerMatch.snapshotAsOf === publishedPattern.scannerAsOf ? recommendationRow : undefined,
-    originalOptions.lookback, originalSearch)) }),
+    originalOptions.lookback, originalSearch))) }),
     [rawSearchEvidence, chart, publishedPattern.facts, publishedPattern.scannerAsOf, patternAnalysis, recommendationRow, scannerMatch, originalOptions.lookback, originalSearch]);
   const otherConditions = remainingSearchConditions(originalOptions, originalSearch, searchEvidence.items, scannerMatch?.conditions,
     recommendationSnapshot.data?.rows.find(row => row.code === code));
@@ -358,7 +245,7 @@ export function PublicStockFullChartView({
       overlay: observedPatternOverlay(match, source) };
   }), ...(asOf ? [] : buildRecommendationEvidence(chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback))],
     [availableMatches, asOf, viewSource, chart, publishedPattern.facts, patternAnalysis, recommendationRow, patternOptions.lookback]);
-  const analysisItems = intervalPatterns?.items ?? dailyAnalysisItems;
+  const analysisItems = intervalPatterns?.items ?? combineRecommendationEvidence(dailyAnalysisItems).map(item => item.components ? searchEvidence.items.find(searched => searched.id === item.id) ?? item : item);
   const visibleEvidenceItems = interval === "day" ? [...searchEvidence.items, ...analysisItems] : analysisItems;
   // Search and analysis share a saved event only when its actual identity matches.
   const overlayKey = (id: string) => [...searchEvidence.items, ...analysisItems, ...(searchedPeriodPatterns?.items ?? [])].find(item => item.id === id)?.overlay?.id || id;
@@ -371,39 +258,42 @@ export function PublicStockFullChartView({
     && (!originalSearch.get("period_asof") || requestedPeriodMatch.asOf === originalSearch.get("period_asof"))
     && (!originalSearch.get("period_source") || originalSearch.get("period_source") === (displayChart ? historySourceSha256 : publishedPattern.chartSha256)));
   const searchedPeriodItems = periodMatchVerified ? searchedPeriodPatterns?.items.filter(item => item.id === `analysis:pattern:${periodSearch?.interval}:${requestedPeriodMatch?.id}`) ?? [] : [];
-  const defaultOverlayVisible = (id: string) => periodMatchVerified && id === `analysis:pattern:${periodSearch?.interval}:${requestedPeriodMatch?.id}`
-    || searchEvidence.items.some((item) => overlayKey(item.id) === overlayKey(id) && item.overlay);
+  const defaultOverlaySelected = (id: string) => periodMatchVerified && id === `analysis:pattern:${periodSearch?.interval}:${requestedPeriodMatch?.id}`
+    || searchEvidence.items.some(item => overlayKey(item.id) === overlayKey(id));
+  const isOverlaySelected = (id: string) => overlaySelection[overlayKey(id)] ?? defaultOverlaySelected(id);
   const focusedOverlayKey = focusedOverlay?.interval === interval ? focusedOverlay.key : null;
-  const isOverlayVisible = (id: string) => focusedOverlayKey ? overlayKey(id) === focusedOverlayKey : overlayVisibility[overlayKey(id)] ?? defaultOverlayVisible(id);
-  const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter((item) => !isOverlayVisible(item.id)).map((item) => item.id));
+  const isOverlayVisible = (id: string) => isOverlaySelected(id) && (focusedOverlayKey ? overlayKey(id) === focusedOverlayKey : overlayVisibility[overlayKey(id)] ?? true);
+  const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter(item => !isOverlaySelected(item.id)).map(item => item.id));
   const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => {
-    // A checkbox changes only its own choice; temporary focus must not save other hidden rows.
-    const changed = items.filter(item => !hidden.has(item.id) !== isOverlayVisible(item.id));
+    const changed = items.filter(item => !hidden.has(item.id) !== isOverlaySelected(item.id));
     setFocusedOverlay(null);
-    setOverlayVisibility(previous => {
+    setOverlaySelection(previous => {
       const next = { ...previous };
       for (const item of changed) next[overlayKey(item.id)] = !hidden.has(item.id);
       return next;
     });
+    setOverlayVisibility(previous => {
+      const next = { ...previous };
+      for (const item of changed) if (!hidden.has(item.id)) next[overlayKey(item.id)] = true;
+      return next;
+    });
   };
   const overlayLegendItems = visibleEvidenceItems.filter((item, index, all) => all.findIndex(other => overlayKey(other.id) === overlayKey(item.id)) === index)
-    // A past-date view omits drawings whose anchors were observed after that date.
-    .flatMap((item) => item.overlay && hasPriceGeometry(item) && (!asOf || anchoredBy(item.overlay, asOf)) && (isOverlayVisible(item.id) || Object.prototype.hasOwnProperty.call(overlayVisibility, overlayKey(item.id)))
-      ? [{ ...item.overlay, id: overlayKey(item.id), legendLabel: item.overlay.legendLabel || item.label, readouts: undefined, visible: isOverlayVisible(item.id) }] : []);
+    .flatMap(item => isOverlaySelected(item.id) && (!asOf || !item.overlay || anchoredBy(item.overlay, asOf))
+      ? [{ paths: [], marks: [], color: "#3567cc", ...item.overlay, id: overlayKey(item.id), label: item.label, legendLabel: item.label.replace(/ · 최근.*$/, ""), readouts: hasPriceGeometry(item) || searchIndicatorField(item.id) ? undefined : item.overlay?.readouts, visible: isOverlayVisible(item.id) }] : []);
   const searchOverlays = overlayLegendItems.filter(item => item.visible);
   const toggleOverlay = (id: string) => {
     const visible = isOverlayVisible(id);
     setFocusedOverlay(null);
     setOverlayVisibility(previous => ({ ...previous, [overlayKey(id)]: !visible }));
   };
-  const score = scores?.totalScore ?? null;
-  const weights = normalizeWeightMap(parameterSettings.mainWeights);
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
   const openRail = (tab: "info" | "analysis" | "results") => {
     document.querySelectorAll<HTMLDetailsElement>(".stock-full-chart-canvas details.chart-tools-menu[open]").forEach((menu) => { menu.open = false; });
     setInfoTab(tab); setInfoOpen(true);
     requestAnimationFrame(() => {
       railRef.current?.querySelector<HTMLButtonElement>(`#stock-full-chart-${tab}-tab`)?.focus({ preventScroll: true });
+      if (isMobileChart) railRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
     });
   };
 
@@ -423,20 +313,11 @@ export function PublicStockFullChartView({
   }, []);
   useEffect(() => {
     if (!isMobileChart || !infoOpen) return;
-    const view = railRef.current?.closest(".stock-full-chart-view");
-    const background = view?.querySelectorAll<HTMLElement>(".stock-full-chart-header, .stock-full-chart-canvas, .mobile-chart-bottom-ad");
-    background?.forEach(element => element.setAttribute("inert", ""));
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); closeRail(); return; }
-      if (event.key !== "Tab") return;
-      const focusable = Array.from(railRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select, summary, [tabindex="0"]') ?? [])
-        .filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
-      const first = focusable[0], last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !railRef.current?.contains(document.activeElement))) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && (document.activeElement === last || !railRef.current?.contains(document.activeElement))) { event.preventDefault(); first?.focus(); }
     };
     document.addEventListener("keydown", onKey);
-    return () => { background?.forEach(element => element.removeAttribute("inert")); document.removeEventListener("keydown", onKey); };
+    return () => document.removeEventListener("keydown", onKey);
   }, [isMobileChart, infoOpen, infoTab]);
 
   const clampInfoRailWidth = (value: number) => Math.min(MAX_INFO_RAIL_WIDTH, Math.max(MIN_INFO_RAIL_WIDTH, Math.round(value)));
@@ -516,6 +397,23 @@ export function PublicStockFullChartView({
     };
   }, []);
 
+  const searchPanel = <SearchResultsPanel dailyRequested={Boolean(originalOptions.kind || originalOptions.facts.length || originalOptions.setups.length || ["pattern", "quick_pattern", "condition", "rule", "compare", "event"].some(key => originalSearch.has(key)))} interval={interval} onIntervalChange={value => { setFocusedOverlay(null); setInterval(value); }}
+                    focusedId={focusedOverlayKey} onShowOnly={(id, target) => {
+                      const key = overlayKey(id);
+                      if (!isOverlaySelected(id)) setOverlaySelection(previous => ({ ...previous, [key]: true }));
+                      setInterval(target);
+                      setFocusedOverlay(current => current?.key === key && current.interval === target ? null : { key, interval: target });
+                    }}
+                    period={periodSearch ? { interval: periodSearch.interval, items: searchedPeriodItems, hidden: hiddenItems(searchedPeriodItems), loading: historyStatus === "loading", verified: periodMatchVerified, label: periodFilterLabel(periodSearch), onChange: hidden => showConditions(searchedPeriodItems, hidden) } : undefined} items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => { setInterval("day"); showConditions(searchEvidence.items, hidden); }}
+                    onSelectDate={(id, date) => {
+                      setInterval("day");
+                      setSearchMatchDates(previous => ({ ...previous, [id]: date }));
+                      if (asOf) setAsOf(canViewUntil(fullSource, date) ? candleDateKey(date) : null);
+                      const field = searchIndicatorField(id);
+                      if (field) setRequestedIndicator(current => ({ fields: [...new Set([...(current?.fields ?? []), field])], focus: field, date }));
+                    }}
+                    asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} loading={evidenceLoading} error={chartError || patternAnalysis.status === "invalid"} onRetry={() => { if (chartError) onChartRetry(); else publishedPattern.retry(); }} otherConditions={otherConditions} />;
+
   return (
     <div
       className="stock-full-chart-view"
@@ -536,7 +434,8 @@ export function PublicStockFullChartView({
               <StockPriceChart
                 key={`${code}:${interval}`}
                 candleLabel={INTERVAL_LABELS[interval]}
-                requestedIndicator={intervalRequest}
+                indicatorPanelTarget={indicatorPanelTarget}
+                requestedIndicator={intervalRequest ? { ...intervalRequest, fields: intervalRequest.fields.filter(field => searchEvidence.items.some(item => searchIndicatorField(item.id) === field && isOverlaySelected(item.id) && (overlayVisibility[overlayKey(item.id)] ?? true))) } : undefined}
                 chart={interval === "day" && !asOf ? { ...intervalChart, box_upper: numberValue(detail?.box_upper), box_lower: numberValue(detail?.box_lower) } : intervalChart}
                 disclosureDates={disclosureRows.filter((item) => !asOf || disclosureDateKey(item.received_at) <= asOf).map((item) => interval === "day" ? item.received_at : dateInPeriod(periodCandles, item.received_at) || "").filter(Boolean)}
                 onViewUntil={viewUntil}
@@ -570,7 +469,7 @@ export function PublicStockFullChartView({
                   <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
                     <strong>{quoteClose === null ? "종가 미관측" : `${formatNumber(quoteClose, 0)}원`}</strong>
                     {quoteMovePct !== null ? <span title={interval === "day" ? "전일 종가 대비" : "이전 봉 종가 대비"} className={quoteMovePct >= 0 ? "is-positive" : "is-negative"}>{quoteMovePct > 0 ? "+" : ""}{formatNumber(quoteMovePct, 2)}%</span> : null}
-                    <span className="chart-stock-date">{displayDate(quoteCandle?.date)} 종가</span>
+                    <span className="chart-stock-date">{displayPatternDate(quoteCandle?.date)} 종가</span>
                     {!asOf && !publishedPattern.loading && dailyFreshness ? <span className="chart-data-delay" role="status" title={expectedSession ? `최신 완료 거래일 ${displayPatternDate(expectedSession)}` : "거래일 달력을 확인할 수 없습니다"}>{dailyFreshness}</span> : null}
                   </div>
                   {asOf ? <ChartReplayControls playing={playing} speed={replaySpeed} bars={replayBars} onPlayingChange={setPlaying} onSpeedChange={setReplaySpeed} onBarsChange={setReplayBars}
@@ -616,8 +515,7 @@ export function PublicStockFullChartView({
           </div>
         ) : null}
 
-        {isMobileChart && infoOpen ? <div className="stock-full-chart-backdrop" aria-hidden="true" onClick={closeRail} /> : null}
-        <aside ref={railRef} className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} role={isMobileChart && infoOpen ? "dialog" : undefined} aria-modal={isMobileChart && infoOpen ? true : undefined} aria-label="종목정보와 차트분석 및 검색결과">
+        <aside ref={railRef} className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} role={isMobileChart && infoOpen ? "dialog" : undefined} aria-modal={undefined} aria-label="종목정보와 차트분석 및 검색결과">
           <div className="stock-full-chart-rail-header">
             <div className="stock-full-chart-rail-tabs" role="tablist" aria-label="종목 상세 패널" onKeyDown={(event) => {
               if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -646,167 +544,20 @@ export function PublicStockFullChartView({
             <>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
                 <div id="stock-full-chart-results-panel" role="tabpanel" aria-labelledby="stock-full-chart-results-tab" hidden={infoTab !== "results"}>
-                  <SearchResultsPanel dailyRequested={Boolean(originalOptions.kind || originalOptions.facts.length || originalOptions.setups.length || ["pattern", "quick_pattern", "condition", "rule", "compare", "event"].some(key => originalSearch.has(key)))} interval={interval} onIntervalChange={value => { setFocusedOverlay(null); setInterval(value); }}
-                    focusedId={focusedOverlayKey} onShowOnly={(id, target) => {
-                      const key = overlayKey(id);
-                      setInterval(target);
-                      setFocusedOverlay(current => current?.key === key && current.interval === target ? null : { key, interval: target });
-                    }}
-                    period={periodSearch ? { interval: periodSearch.interval, items: searchedPeriodItems, hidden: hiddenItems(searchedPeriodItems), loading: historyStatus === "loading", verified: periodMatchVerified, label: periodFilterLabel(periodSearch), onChange: hidden => showConditions(searchedPeriodItems, hidden) } : undefined} items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => { setInterval("day"); showConditions(searchEvidence.items, hidden); }}
-                    onSelectDate={(id, date) => {
-                      setInterval("day");
-                      setSearchMatchDates(previous => ({ ...previous, [id]: date }));
-                      if (asOf) setAsOf(canViewUntil(fullSource, date) ? candleDateKey(date) : null);
-                      const field = searchIndicatorField(id);
-                      if (field) setRequestedIndicator(current => ({ fields: [...new Set([...(current?.fields ?? []), field])], focus: field, date }));
-                    }}
-                    asOf={displayPatternDate(searchHistory?.dates[searchHistory.dates.length - 1] || latest?.date)} loading={evidenceLoading} error={chartError || patternAnalysis.status === "invalid"} onRetry={() => { if (chartError) onChartRetry(); else publishedPattern.retry(); }} otherConditions={otherConditions} />
+                  {infoTab === "results" && searchPanel}
                 </div>
                 <div id="stock-full-chart-analysis-panel" role="tabpanel" aria-labelledby="stock-full-chart-analysis-tab" hidden={infoTab !== "analysis"}>
+                  {infoTab === "analysis" && fromSearch && searchPanel}
                   {interval !== "day" ? <p className="search-results-status" data-timeframe-analysis={interval}>{INTERVAL_LABELS[interval]} 분석 · {displayPatternDate(intervalPatterns?.analysis.asOf)}까지 마감된 봉 · 점수 미반영{intervalLast && !intervalLast.complete ? " · 진행 중인 봉 제외" : ""}</p> : null}
-                  <ChartAnalysisPanel recommendationStatus={interval !== "day" || asOf || evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !asOf && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={intervalPatterns?.analysis ?? dayAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={interval === "day" ? !asOf && evidenceLoading : historyStatus === "loading"} onRetry={interval === "day" ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : historyStatus === "failed" ? onHistoryRetry : undefined} />
+                  <ChartAnalysisPanel indicatorTargetRef={setIndicatorPanelTarget} recommendationStatus={interval !== "day" || asOf || evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !asOf && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={intervalPatterns?.analysis ?? dayAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={interval === "day" ? !asOf && evidenceLoading : historyStatus === "loading"} onRetry={interval === "day" ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : historyStatus === "failed" ? onHistoryRetry : undefined} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
-          <PanelDisplayOptions options={infoOptions} {...infoDisplay} />
-          {isMobileChart ? <div className="stock-mobile-info-source"><strong>{detail?.name || code}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div> : null}
-          <section hidden={infoDisplay.hidden.includes("score")} className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
-            <div className="stock-full-chart-section-head">
-              <div>
-                <span>KSTOCK</span>
-                <h2>{parameterSettings.customActive.score || parameterSettings.customActive.anomaly ? "사용자 비교점수" : "현재 비교 점수"}</h2>
-              </div>
-              <span className={`stock-full-chart-score-value ${scoreTone(score)}`}>
-                {score === null ? "—" : formatNumber(score, 1)}
-              </span>
-            </div>
-            <RailRows
-              rows={[
-                { key: "leader", label: helpLabel(`선행·후행 ${formatNumber(weights.lead_lag, 0)}%`, RAIL_HELP.leader), value: displayNumber(scores?.leadLagScore, 1) },
-                { key: "chart-type-score", label: helpLabel(`차트 점수 ${formatNumber(weights.chart_type, 0)}%`, CHART_SCORE_HELP), value: displayNumber(scores?.chartTypeScore, 1) },
-                { key: "trend-structure-score", label: helpLabel(`추세·가격 위치 ${formatNumber(weights.trend_structure, 0)}%`, TREND_SCORE_HELP), value: displayNumber(scores?.trendStructureScore, 1) },
-                { key: "stability", label: helpLabel(`거래 품질 ${formatNumber(weights.quality, 0)}%`, RAIL_HELP.stability), value: displayNumber(scores?.qualityScore, 1) },
-                { key: "short-loan-penalty", label: helpLabel("공매도·대차 감점", RAIL_HELP.shortLoanPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
-              ]}
-            />
-            {scores && detail && <>
-              <PublicScoreExplanation title="종합점수 계산" rows={totalExplanation(scores, parameterSettings)} />
-              <PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(detail)} detail={LEAD_LAG_FORMULA} />
-              <PublicScoreExplanation title="거래 품질 점수 근거" rows={qualityExplanation(detail, parameterSettings.qualityWeights)} detail="ATR은 0%보다 크고 3%보다 작을 때 (1 − ATR ÷ 3) × 100점입니다. 거래량은 평소의 1.2배에서 100점이며 0.5~3배 밖은 0점입니다. 미관측 항목은 제외하고 관측된 항목에 비중을 재배분합니다." />
-              <PublicScoreExplanation title="공매도·대차 감점 근거" rows={penaltyExplanation(detail, parameterSettings)} />
-            </>}
-            {parameterSettings.scoreBasis === "comparison" && <ComparisonEvidenceDetails comparison={recommendationRow ? publishedPattern.comparison : undefined} />}
-          </section>
-
-          <div hidden={infoDisplay.hidden.includes("chart")} className="stock-info-section"><section className="stock-full-chart-section stock-full-chart-section-chart">
-            <div className="stock-full-chart-section-head">
-              <div>
-                <span>CHART</span>
-                <h2>차트 상태</h2>
-              </div>
-              <span className="stock-full-chart-state">{comparisonStateLabel(publishedPattern.comparison)}</span>
-            </div>
-            <RailRows
-              rows={[
-                { key: "pattern", label: "차트 특징", value: <ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={originalOptions} loading={publishedPattern.loading} /> },
-                { key: "rsi14", label: helpLabel("최근 공개 RSI(14)", NUMERIC_FIELD_CONFIG.rsi14.detail), value: <span>
-                  {latestRsi == null ? "자료 부족 · 검색 자료 갱신 필요" : `${formatNumber(latestRsi, 2)} · ${rsiReading(latestRsi)} · ${displayPatternDate(rsiDate ?? "")}`}
-                </span> },
-                { key: "snapshot-state", label: helpLabel("기존 보조 신호", "공개 스냅샷에 저장된 기존 신호입니다. 모양·진행 상태에 따른 차트 점수 및 위 차트 상태와 별개이며, 점수 근거로 다시 더하지 않습니다."), value: labelForSignalState(detail?.signal_state) },
-                { key: "gap20", label: helpLabel(NUMERIC_FIELD_CONFIG.gap20.label, RAIL_HELP.gap20), value: `${(detail?.gap20 ?? 0) > 0 ? "+" : ""}${displayNumber(detail?.gap20, 2, "%")}` },
-                { key: "gap60", label: helpLabel(NUMERIC_FIELD_CONFIG.gap60.label, RAIL_HELP.gap60), value: `${(detail?.gap60 ?? 0) > 0 ? "+" : ""}${displayNumber(detail?.gap60, 2, "%")}` },
-                ...(atr === null ? [] : [{ key: "atr14", label: helpLabel(NUMERIC_FIELD_CONFIG.atr.label, RAIL_HELP.atr14), value: `${formatNumber(atr, 2)}%` }]),
-                { key: "volume-ratio", label: helpLabel(NUMERIC_FIELD_CONFIG.vol_ratio.label, RAIL_HELP.volumeRatio), value: numberValue(detail?.vol_ratio) === null ? "미관측" : `${formatNumber(detail?.vol_ratio, 2)}배` },
-              ]}
-            />
-          </section>
-
-          </div>
-          <div hidden={infoDisplay.hidden.includes("market")} className="stock-info-section"><section className="stock-full-chart-section stock-full-chart-section-market">
-            <div className="stock-full-chart-section-head">
-              <div>
-                <span>MARKET DATA</span>
-                <h2>객관 지표</h2>
-              </div>
-              <span>{formatInteger(candles.length)}개 일봉</span>
-            </div>
-            <RailRows
-              rows={[
-                { key: "open", label: "시가", value: displayPrice(latest?.open) },
-                { key: "high-low", label: "고가 / 저가", value: `${displayPrice(latest?.high)} / ${displayPrice(latest?.low)}` },
-                { key: "volume", label: "거래량", value: numberValue(latest?.volume) === null ? "미관측" : formatInteger(latest?.volume) },
-                { key: "box-upper", label: helpLabel("40거래일 박스 상단", RAIL_HELP.boxUpper), value: boxLevelText(detail?.box_upper, detail?.box_status) },
-                { key: "box-lower", label: helpLabel("40거래일 박스 하단", RAIL_HELP.boxLower), value: boxLevelText(detail?.box_lower, detail?.box_status) },
-                ...(foreignAverage ? [{ key: "foreign-average", label: helpLabel(foreignAverageLabel(foreignAverage.key), RAIL_HELP.foreignAverage), value: displayPrice(foreignAverage.value) }] : []),
-              ]}
-            />
-          </section>
-
-          </div>
-          {industryPerformance ? <div hidden={infoDisplay.hidden.includes("industry")} className="stock-info-section"><StockIndustryPerformance performance={industryPerformance} /></div> : null}
-
-          <div hidden={infoDisplay.hidden.includes("risk")} className="stock-info-section"><section className="stock-full-chart-section stock-full-chart-section-risk">
-            <div className="stock-full-chart-section-head">
-              <div>
-                <span>RISK</span>
-                <h2>공매도·대차 관측</h2>
-              </div>
-              <span>{displayDate(anomalyAsOfDate)}</span>
-            </div>
-            <RailRows
-              rows={[
-                { key: "risk-score", label: helpLabel("KSTOCK 위험점수", RAIL_HELP.riskScore), value: displayNumber(anomalyRiskScore, 1), muted: numberValue(anomalyRiskScore) === null },
-                { key: "recommendation-penalty", label: helpLabel("추천 감점", RAIL_HELP.recommendationPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점", muted: anomalyPenalty === null },
-                { key: "short-trade-ratio", label: helpLabel("기준일 공매도 거래량 비중", RAIL_HELP.shortTradeRatio), value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
-                { key: "short-trade-ratio-5d", label: helpLabel("5일 평균 거래량 비중", RAIL_HELP.shortTradeRatio5d), value: displayNumber(shortTradeRatio5d, 2, "%"), muted: numberValue(shortTradeRatio5d) === null },
-                { key: "short-trade-ratio-20d", label: helpLabel("20일 평균 거래량 비중", RAIL_HELP.shortTradeRatio20d), value: displayNumber(shortTradeRatio20d, 2, "%"), muted: numberValue(shortTradeRatio20d) === null },
-                { key: "short-trade-value", label: helpLabel("기준일 공매도 거래대금", RAIL_HELP.shortTradeValue), value: displayWon(shortTradeValue), muted: numberValue(shortTradeValue) === null },
-                { key: "short-trade-value-ratio", label: helpLabel("기준일 공매도 거래대금 비중", RAIL_HELP.shortTradeValueRatio), value: displayNumber(shortTradeValueRatio, 2, "%"), muted: numberValue(shortTradeValueRatio) === null },
-                { key: "short-trade-value-40d", label: helpLabel("직전 40관측일 대비", RAIL_HELP.shortTradeValue40d), value: displayMultiple(shortTradeValue40dMultiple), muted: numberValue(shortTradeValue40dMultiple) === null },
-                { key: "short-average-price", label: helpLabel("기준일 공매도 평균 체결가", RAIL_HELP.shortAveragePrice), value: displayPrice(shortAveragePrice), muted: numberValue(shortAveragePrice) === null },
-                { key: "loan-change-5d", label: helpLabel("대차잔고 5일 변화", RAIL_HELP.loanChange5d), value: displaySignedPercent(loanChange), muted: numberValue(loanChange) === null },
-                { key: "loan-balance", label: helpLabel("기준일 대차잔고", RAIL_HELP.loanBalance), value: numberValue(loanBalance) === null ? "미관측" : formatInteger(numberValue(loanBalance) as number), muted: numberValue(loanBalance) === null },
-              ]}
-            />
-          </section>
-
-          </div>
-          <div hidden={infoDisplay.hidden.includes("disclosures")} className="stock-info-section"><section className="stock-full-chart-disclosures stock-full-chart-section stock-full-chart-section-disclosures" aria-label="최근 공시">
-            <div className="stock-full-chart-section-head">
-              <div>
-                <span>DISCLOSURES</span>
-                <h2>최근 공시</h2>
-              </div>
-              <div className="stock-full-chart-disclosure-meta">
-                <span>{disclosures === undefined ? "불러오는 중" : disclosures === null ? "자료 미제공" : `${disclosureRows.length}건`}</span>
-                <a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 검색</a>
-              </div>
-            </div>
-            {disclosureRows.length ? (
-              <ul className="stock-full-chart-disclosure-list">
-                {disclosureRows.map((item, index) => {
-                  const sourceUrl = officialDisclosureUrl(item.source_url);
-                  return (
-                    <li key={item.receipt_no || `${item.received_at}-${item.title}-${index}`}>
-                      <span>{formatDisclosureDate(item.received_at)}</span>
-                      <div className="stock-full-chart-disclosure-copy">
-                        <span className="stock-full-chart-disclosure-category">{item.category || "공시"}</span>
-                        {sourceUrl ? (
-                          <a href={sourceUrl} target="_blank" rel="noreferrer" title={item.title || "공시 원문"} aria-label={`${item.title || "공시 원문"} DART 원문 열기`}>
-                            {item.title || "공시 원문"}
-                          </a>
-                        ) : (
-                          <strong title={item.title || "공시"}>{item.title || "공시"}</strong>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="stock-full-chart-footnote">{disclosures === undefined ? "공시 자료 불러오는 중…" : disclosures === null ? "공시 자료를 제공하지 않습니다. DART에서 확인하세요." : "최근 공시 없음"}</p>
-            )}
-          </section>
-          </div>
+                  <StockInfoPanel code={code} name={detail?.name || code} detail={detail} scores={scores}
+                    parameterSettings={parameterSettings} comparison={recommendationRow ? publishedPattern.comparison : undefined}
+                    characteristics={<ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={originalOptions} loading={publishedPattern.loading} />}
+                    latest={latest} latestRsi={latestRsi} rsiDate={rsiDate} industry={industryPerformance} industryState={industryState} foreignAverage={foreignAverage}
+                    risk={{ score: anomalyRiskScore, penalty: anomalyPenalty, ratio: shortTradeRatio, ratio5: shortTradeRatio5d, ratio20: shortTradeRatio20d, value: shortTradeValue, valueRatio: shortTradeValueRatio, value40: shortTradeValue40dMultiple, average: shortAveragePrice, loanChange, loanBalance, date: anomalyAsOfDate }}
+                    disclosures={disclosures} mobile={isMobileChart} />
                 </div>
               </div>
             </>
