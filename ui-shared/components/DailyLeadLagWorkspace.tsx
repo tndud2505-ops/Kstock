@@ -151,7 +151,9 @@ function compareRows(left: PublicSignalRow, right: PublicSignalRow, key: SortKey
   if (a === null) return 1;
   if (b === null) return -1;
   const compared = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "ko");
-  return (direction === "asc" ? compared : -compared) || left.code.localeCompare(right.code);
+  // Within one stage/industry/leader, show the strongest relationship first.
+  const tie = key === "score" ? 0 : (scoreFor(right) ?? Number.NEGATIVE_INFINITY) - (scoreFor(left) ?? Number.NEGATIVE_INFINITY);
+  return (direction === "asc" ? compared : -compared) || tie || left.code.localeCompare(right.code);
 }
 
 function SortHeader({ sortKey, activeKey, direction, children, onSort }: {

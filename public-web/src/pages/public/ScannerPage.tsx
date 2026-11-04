@@ -123,7 +123,8 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
   bearish_score: (row) => row.bearish_score ?? Number.NEGATIVE_INFINITY,
   breakdown_score: (row) => row.breakdown_score ?? Number.NEGATIVE_INFINITY,
   rs_score: (row) => row.rs_score ?? Number.NEGATIVE_INFINITY,
-  quality_score: (row) => row.quality_score ?? Number.NEGATIVE_INFINITY,
+  // A stock without a computed total (e.g. no trading) has no meaningful quality reading.
+  quality_score: (row) => row.total_score == null ? Number.NEGATIVE_INFINITY : row.quality_score ?? Number.NEGATIVE_INFINITY,
   chart_type_score: (row) => row.chart_type_score ?? Number.NEGATIVE_INFINITY,
   trend_structure_score: (row) => row.trend_structure_score ?? Number.NEGATIVE_INFINITY,
   similarity: (row) => row.similarity ?? Number.NEGATIVE_INFINITY,
@@ -552,7 +553,7 @@ function numericValue(row: PublicSignalRow, field: NumericField, displayScores?:
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   if (field === "quality_score") {
-    const value = displayScores?.qualityScoreByCode?.get(row.code) ?? row.quality_score;
+    const value = row.total_score == null ? null : displayScores?.qualityScoreByCode?.get(row.code) ?? row.quality_score;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   if (field === "trend_structure_score" && displayScores?.trendScoreByCode) return displayScores.trendScoreByCode.get(row.code) ?? null;
@@ -836,7 +837,10 @@ export function ScannerPage() {
   const displayTotalScoreByCode = useMemo(
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.totalScore])), [effectiveScores]);
   const qualityScoreByCode = useMemo(
-    () => new Map([...effectiveScores].map(([code, score]) => [code, score.qualityScore])), [effectiveScores]);
+    () => new Map(rows.flatMap((row) => {
+      const score = effectiveScores.get(row.code);
+      return score && row.total_score != null ? [[row.code, score.qualityScore] as [string, number]] : [];
+    })), [effectiveScores, rows]);
   const chartTypeScoreByCode = useMemo(
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.chartTypeScore])), [effectiveScores]);
   const trendScoreByCode = useMemo(() => new Map([...effectiveScores].map(([code, score]) => [code, score.trendStructureScore])), [effectiveScores]);

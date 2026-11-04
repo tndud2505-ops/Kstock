@@ -19,6 +19,8 @@ import { displayPatternDate } from "./patternPresentation";
 type Risk = { score: unknown; penalty: number | null; ratio: unknown; ratio5: unknown; ratio20: unknown; value: unknown; valueRatio: unknown; value40: unknown; average: unknown; loanChange: unknown; loanBalance: unknown; date?: string | null };
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const measurement = (value: unknown, digits = 2, suffix = "") => finite(value) ? `${formatNumber(value, digits)}${suffix}` : "—";
+// Keep a tiny nonzero ATR visibly nonzero instead of rounding it to 0.00%.
+const atrText = (value: unknown) => finite(value) && value > 0 && value < 0.005 ? "0.01% 미만" : measurement(value, 2, "%");
 const signed = (value: unknown, suffix = "%") => finite(value) ? `${value > 0 ? "+" : ""}${formatNumber(value, 2)}${suffix}` : "—";
 const money = (value: unknown) => finite(value) ? `${formatInteger(value)}원` : "—";
 const penaltyText = (value: number | null) => value === null ? "—" : `${value > 0 ? "−" : ""}${formatNumber(value, 1)}점`;
@@ -52,7 +54,7 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
     {mobile && <div className="stock-mobile-info-source"><strong>{name}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div>}
     <section id="c2-section-score" hidden={display.hidden.includes("score")} className="stock-info-group stock-full-chart-section-score">
       <div className="stock-info-heading"><h2>{parameterSettings.customActive.score || parameterSettings.customActive.anomaly ? "사용자 비교점수" : "현재 비교 점수"}</h2><strong className={`stock-full-chart-score-value ${tone}`}>{measurement(score, 1)}</strong></div>
-      <Facts rows={[["선행·후행", measurement(scores?.leadLagScore, 1)], ["차트 점수", measurement(scores?.chartTypeScore, 1)], ["추세·가격 위치", measurement(scores?.trendStructureScore, 1)], ["거래 품질", measurement(scores?.qualityScore, 1)]]} />
+      <Facts rows={[["선행·후행", measurement(scores?.leadLagScore, 1)], ["차트 점수", measurement(scores?.chartTypeScore, 1)], ["추세·가격 위치", measurement(scores?.trendStructureScore, 1)], ["거래 품질", detail?.total_score == null ? "—" : measurement(scores?.qualityScore, 1)]]} />
       <details className="stock-info-details"><summary>점수 근거</summary><div className="stock-info-detail-content">
         {scores && detail && <><PublicScoreExplanation title="종합점수 계산" rows={totalExplanation(scores, parameterSettings)} /><PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(detail)} detail={LEAD_LAG_FORMULA} /><PublicScoreExplanation title="거래 품질 점수 근거" rows={qualityExplanation(detail, parameterSettings.qualityWeights)} detail="ATR은 0%보다 크고 3%보다 작을 때 (1 − ATR ÷ 3) × 100점입니다. 거래량은 평소의 1.2배에서 100점이며 0.5~3배 밖은 0점입니다. 미관측 항목은 제외하고 관측된 항목에 비중을 재배분합니다." /><PublicScoreExplanation title="공매도·대차 감점 근거" rows={penaltyExplanation(detail, parameterSettings)} /></>}
         {parameterSettings.scoreBasis === "comparison" && <ComparisonEvidenceDetails comparison={comparison} />}
@@ -71,7 +73,7 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
       </div></details>
     </section>
     <section id="c2-section-chart" hidden={display.hidden.includes("chart")} className="stock-info-group stock-full-chart-section-chart">
-      <div className="stock-info-heading"><h2>차트 상태</h2><span className="stock-info-meta">{displayPatternDate(latest?.date)}</span></div><Rows rows={[["차트 특징", characteristics], ["RSI(14)", measurement(latestRsi)], ["20일선과 거리", signed(detail?.gap20)], ["14일 ATR", measurement(detail?.atr_definition === "wilder_true_range_14_v1" ? detail.atr : null, 2, "%")]]} />
+      <div className="stock-info-heading"><h2>차트 상태</h2><span className="stock-info-meta">{displayPatternDate(latest?.date)}</span></div><Rows rows={[["차트 특징", characteristics], ["RSI(14)", measurement(latestRsi)], ["20일선과 거리", signed(detail?.gap20)], ["14일 ATR", atrText(detail?.atr_definition === "wilder_true_range_14_v1" ? detail.atr : null)]]} />
       <details className="stock-info-details"><summary aria-label="차트 상태 자세히">자세히</summary><div className="stock-info-detail-content"><Rows rows={[
         ["기여 상태", comparisonStateLabel(comparison)], ["기존 보조 신호", ({ BULLISH_CANDIDATE: "상승 신호 우세", NEUTRAL: "관망", BEARISH_WATCH: "하락 주의", BREAKDOWN: "지지 이탈", READ_ONLY: "읽기 전용" } as Record<string, string>)[detail?.signal_state || ""] || "—"], ["RSI(14) 구간", finite(latestRsi) ? `${rsiReading(latestRsi)} · ${displayPatternDate(rsiDate)}` : "자료 부족"], ["시가", money(latest?.open)], ["고가 / 저가", `${money(latest?.high)} / ${money(latest?.low)}`], ["거래량", finite(latest?.volume) ? `${formatInteger(latest.volume)}주` : "—"], ["5일·20일 평균 거래량 비율", measurement(detail?.vol_ratio, 2, "배")], ["60일선과 거리", signed(detail?.gap60)], ["40거래일 박스 상단", boxLevelText(detail?.box_upper, detail?.box_status)], ["40거래일 박스 하단", boxLevelText(detail?.box_lower, detail?.box_status)], [foreignAverage ? `외국인 ${foreignAverage.key.replace("d", "일")} 매수 평균가` : "외국인 20일 매수 평균가", money(foreignAverage?.value)],
       ]} /><p>RSI는 0~100 지표입니다. ATR은 갭을 포함한 14일 평균 진폭의 종가 대비 비율이며 방향을 뜻하지 않습니다. 외국인 매수 평균가는 실제 보유 평단가가 아닙니다.</p></div></details>
