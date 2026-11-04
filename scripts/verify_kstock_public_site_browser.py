@@ -2110,7 +2110,7 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             expect(toggles.get_by_role('button')).to_have_count(5)
             expect(panel.locator('section[hidden]')).to_have_count(0)
             expect(panel.locator('.stock-info-details[open]')).to_have_count(0)
-            expect(panel.locator('.stock-info-facts dt').filter(has_text='시가총액')).to_have_count(1)
+            expect(panel.locator('.stock-info-pairs dt').filter(has_text='시가총액')).to_have_count(1)
             def capture(state):
                 if evidence_dir:
                     if width > 900:

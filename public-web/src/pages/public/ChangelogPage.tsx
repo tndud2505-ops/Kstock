@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+const compactInfoImage = new URL("../../assets/changelog/2026-11-04-compact-info.png", import.meta.url).href;
 const tidyPanelsImage = new URL("../../assets/changelog/2026-11-04-tidy-panels.png", import.meta.url).href;
 const readabilityImage = new URL("../../assets/changelog/2026-11-03-readability.png", import.meta.url).href;
 const asOfViewImage = new URL("../../assets/changelog/2026-11-03-as-of-view.png", import.meta.url).href;
@@ -22,6 +23,7 @@ const releases = [
   {
     date: "2026-11-04",
     changes: [
+      { title: "종목정보를 한 줄 두 칸으로 촘촘하게", image: compactInfoImage, alt: "삼성전자 종목정보에서 선행·후행 50.0, 차트 점수 50.0처럼 한 줄에 항목 두 개씩 이름과 숫자가 나란히 놓인 패널", description: "종목정보의 숫자를 한 줄에 두 개씩 이름 옆에 붙여 같은 화면에 더 많이 보이게 했습니다. 묶음 제목은 옅은 바탕으로 구분하고, 오르고 내린 값은 빨강·파랑으로 표시합니다. 나머지 숫자는 그대로 각 묶음의 자세히 안에 있습니다." },
       { title: "종목정보·산업군·차트 표시를 한 가지 규칙으로 정리", image: tidyPanelsImage, alt: "종목정보 탭 아래 점수·산업·차트 상태·공매도·공시 표시 버튼과 핵심 숫자만 남긴 패널", description: "차트 위 목록에는 오른쪽에서 체크한 항목만 나오고, 누르면 차트에서 보였다 숨습니다. 종목정보는 표시 버튼으로 묶음을 켜고 끄며 핵심 숫자만 보이고 나머지는 자세히에 있습니다. 산업군은 수익률·종목 정보 두 탭으로 줄였고 고른 종목이 탭을 바꿔도 유지됩니다." },
     ],
   },
