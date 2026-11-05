@@ -3,11 +3,15 @@
 .public-industry-page button, .public-industry-page input, .public-industry-page select { font: inherit; }
 .public-industry-page :is(button, a, [tabindex]):focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
 .public-industry-page button { cursor: pointer; }
-.public-industry-search-row { grid-template-columns: minmax(0, 28.36rem); }
+.public-industry-search-row { grid-template-columns: minmax(0, 1fr); }
+.public-industry-left { display:flex; flex-direction:column; gap:8px; min-width:0; min-height:0; }
+.public-industry-left > .public-industry-control { flex:none; }
+.public-industry-left > .public-industry-sidebar { flex:1; }
+.public-industry-page .public-industry-control .public-control-header { grid-template-columns:minmax(0,1fr); padding:0; }
 .public-industry-meta { display: inline-flex; align-items: center; gap: 0.45rem; }
 .public-industry-meta > span:first-child { color: var(--text); }
 
-.public-industry-workspace { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 16px; min-width: 0; height: clamp(32rem, calc(100dvh - 19rem), 48rem); }
+.public-industry-workspace { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 16px; min-width: 0; height: clamp(32rem, calc(100dvh - 15rem), 52rem); }
 .public-industry-sidebar, .public-industry-detail, .public-industry-unselected { min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
 
 /* Left rail: one open state group at a time. */
@@ -135,6 +139,7 @@ a.public-industry-stock-link:hover strong { text-decoration: underline; text-und
 @media (max-width: 760px) {
   .public-industry-search-row { grid-template-columns: minmax(0, 1fr); }
   .public-industry-workspace { display: block; height: auto; }
+  .public-industry-left { margin-bottom:8px; }
   .public-industry-sidebar { border: 0; border-radius: 0; background: transparent; }
   .public-industry-sidebar-list { height: auto; padding: 0; }
   .public-industry-state-group h2 button { height: 54px; }

@@ -347,16 +347,17 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
       <div className="field-block scanner-search-field">
         <div className="scanner-search-heading"><label htmlFor="industry-search-input">종목명·코드·산업</label></div>
         <div className="scanner-search-input-row public-industry-search-row">
-          <input id="industry-search-input" type="search" value={controls.search} onChange={event => updateControls({ search: event.target.value })} placeholder="예: 롯데렌탈, 089860, 운송" aria-label="종목 검색" autoComplete="off" />
+          <input id="industry-search-input" type="search" value={controls.search} onChange={event => updateControls({ search: event.target.value })} placeholder="종목명·코드·산업" aria-label="종목 검색" autoComplete="off" />
         </div>
       </div>
     </div>
   </section>;
 
   return <div className={`public-industry-page${selectedKey ? " has-industry-selection" : ""}`}>
-    <PublicControlShell className="scanner-public-control-shell public-industry-control" search={search}
-      meta={row ? <span className="public-industry-meta"><span>{row.industry}</span><span className={`public-industry-current-state is-${row.trendTone}`}>{row.trendLabel}</span></span> : null} />
     <div className="public-industry-workspace">
+      <div className="public-industry-left">
+      <PublicControlShell className="scanner-public-control-shell public-industry-control" search={search}
+        meta={row ? <span className="public-industry-meta"><span>{row.industry}</span><span className={`public-industry-current-state is-${row.trendTone}`}>{row.trendLabel}</span></span> : null} />
       <aside className="public-industry-sidebar" aria-label="산업 선택">
         <div className="public-industry-sidebar-list" ref={listRef} onScroll={event => { if (event.currentTarget.getClientRects().length) saveSession(LIST_SCROLL_KEY, String(event.currentTarget.scrollTop)); }}>
           {stateLabels.map(label => {
@@ -372,6 +373,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
           {query && !visibleRows.length ? <p className="public-industry-empty" role="status">일치하는 산업이 없습니다.</p> : null}
         </div>
       </aside>
+      </div>
       {row ? <section className="public-industry-detail" aria-label={`${row.industry} 종목 비교`}>
         <header className="public-industry-mobile-title">
           <button className="public-industry-mobile-back" type="button" aria-label="산업 목록으로 돌아가기" onClick={() => chooseIndustry(null)}>←</button>
