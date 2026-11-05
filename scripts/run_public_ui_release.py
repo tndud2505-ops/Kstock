@@ -65,7 +65,7 @@ def assert_ui_paths(paths: list[str]) -> None:
         p.startswith(("public-web/src/", "ui-shared/components/", "docs/", "project-communication/"))
         # Agent skill notes are documentation; nothing under .agents is built into the site.
         or (p.startswith(".agents/skills/") and p.endswith(".md"))
-        or p in HARNESS_FILES | PRESENTATION_FILES | {"AGENTS.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css"}
+        or p in HARNESS_FILES | PRESENTATION_FILES | {"AGENTS.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css", "ui-shared/styles/stockDetailV2.css"}
     )]
     if rejected:
         raise RuntimeError(f"Not a UI-only release; use the owning release workflow: {rejected}")

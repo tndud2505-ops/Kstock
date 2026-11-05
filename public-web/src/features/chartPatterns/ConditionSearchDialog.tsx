@@ -1,7 +1,6 @@
 import { PeriodPatternControls } from "./PeriodPatternControls";
 import { periodFilterLabel, type PeriodPatternFilter } from "./timeframeSearch";
 import { useEffect, useRef, useState } from "react";
-import { PublicInfoHint } from "./ConditionInfoHint";
 import { scannerIndustryLabel } from "../publicComparisonIndustry";
 import { formatChartSearchCondition as formatPublicChartCondition } from "./recommendationDefinitions";
 import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, PresetCrossRuleBuilder, selectEventItem, RuleHelp } from "./SearchConditionBuilders";
@@ -36,6 +35,50 @@ const SECTIONS: { key: Section; label: string }[] = [
   { key: "events", label: "이벤트" }, { key: "chart", label: "차트 모양" }, { key: "score", label: "점수" },
   { key: "category", label: "테마·산업군" },
 ];
+// Presentation groups only: each choice keeps its original selection handler and identity.
+const RECOMMENDATION_GROUPS = [
+  { key: "trend", label: "추세", choices: ["setup:UP_CHANNEL", "preset:bullish_alignment"] },
+  { key: "pullback", label: "눌림", choices: ["preset:trend_pullback", "setup:TIGHT_BASE"] },
+  { key: "recovery", label: "회복", choices: ["setup:EARLY_TURN", "preset:early_turn", "preset:support_check"] },
+  { key: "position", label: "가격 위치", choices: ["setup:BREAKOUT_READY", "preset:breakout_watch", "condition:BOX_TOP_NEAR"] },
+];
+const VOLUME_CHOICE = "condition:VOLUME_EXPANSION";
+const RISK_CHOICES = ["condition:EXTENDED", "condition:VOLATILITY_EXPANSION"];
+const RECOMMENDATION_SUMMARIES: Record<string, string> = {
+  "setup:UP_CHANNEL": "20·60일 종가 추세 상승 · 20일선 거리·변동폭 확인",
+  "preset:bullish_alignment": "종가 상승 추세 · 현재가와 5·20·60·120일선 정배열",
+  "preset:trend_pullback": "20일선 근처 · 최근 고점 대비 조정 · 종가 추세 상승",
+  "setup:TIGHT_BASE": "20일선 근처 · 최근 고점 대비 조정 · 작은 변동폭",
+  "setup:EARLY_TURN": "이평선 혼조 · 종가 흐름 회복 · 최근 저점 대비 반등",
+  "preset:early_turn": "단기 흐름 회복 · 최근 5·20일선 상향 교차",
+  "preset:support_check": "최근 종가의 20일선 상향 돌파 · 현재 20일선 근처",
+  "setup:BREAKOUT_READY": "20일 최고 종가 근처 · 종가 추세·거래량 확인",
+  "preset:breakout_watch": "20일 최고 종가 근처 · 40일 추정 상단 동시 근접",
+  "condition:BOX_TOP_NEAR": "40일 추정 상단 근처 또는 좁은 가격대·20일 최고 종가 근처",
+  "condition:VOLUME_EXPANSION": "평균 거래량 증가 · 상승 방향과 별개",
+  "condition:EXTENDED": "현재가가 20일선보다 10% 초과 또는 60일선보다 18% 초과 높음",
+  "condition:VOLATILITY_EXPANSION": "최근 일별 가격 흔들림이 큰 상태",
+};
+type RecommendationOption = {
+  id: string; label: string; detail: string; inheritedSetup?: string;
+  selected: boolean; onSelect: () => void;
+};
+function RecommendationChoice({ option }: { option: RecommendationOption }) {
+  const summary = RECOMMENDATION_SUMMARIES[option.id];
+  const summaryId = `recommendation-summary-${option.id}`;
+  return <div className={`condition-recommendation-choice${option.selected ? " is-selected" : ""}`}>
+    <button type="button" className="condition-recommendation-toggle" aria-label={option.label}
+      aria-describedby={summary ? summaryId : undefined} aria-pressed={option.selected} onClick={option.onSelect}>
+      <span className="condition-recommendation-mark" aria-hidden="true">{option.selected ? "✓" : "+"}</span>
+      <span><strong>{option.label}</strong>{summary && <span id={summaryId} className="condition-recommendation-summary">{summary}</span>}</span>
+    </button>
+    <details className="condition-recommendation-help">
+      <summary aria-label={`${option.label} 조건 전체 보기`}>조건 전체</summary>
+      <p>{option.detail}</p>
+      {option.inheritedSetup && <p><strong>함께 적용되는 {SETUP_LABELS[option.inheritedSetup]} 조건</strong>{SETUP_DETAILS[option.inheritedSetup]}</p>}
+    </details>
+  </div>;
+}
 const sectionOf = (entry: Entry): Section => entry.kind === "event" || entry.kind === "line" && entry.value.operator.startsWith("cross_")
   ? "events" : entry.kind === "metric" && isScoreField(entry.value.field) ? "score" : "general";
 const itemOf = (entry: Entry) => entry.kind === "event" ? entry.value.kind === "numeric" ? metricParameters(entry.value.field).family : entry.value.kind
@@ -193,6 +236,22 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
   };
   const activeHelp = active ? conditionHelp(active, comparison) : "";
   const items = section === "general" || section === "events" || section === "score" ? CONDITION_ITEMS[section] : [];
+  const recommendationOptions: RecommendationOption[] = [
+    ...presets.map(item => ({ id: `preset:${item.key}`, label: item.label, detail: item.detail,
+      inheritedSetup: SETUP_DETAILS[item.patternName] ? item.patternName : undefined,
+      selected: presetKeys.has(item.key), onSelect: () => choosePreset(item) })),
+    ...quickConditions.map(item => ({ id: `condition:${item.key}`, label: item.label, detail: item.detail,
+      selected: directConditions.includes(item.key), onSelect: () => chooseQuick(item.key) })),
+    ...Object.entries(SETUP_LABELS).map(([key, label]) => ({ id: `setup:${key}`, label, detail: SETUP_DETAILS[key],
+      selected: pattern.setups.includes(key), onSelect: () => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern,
+        setups: prev.classicPattern.setups.includes(key) ? prev.classicPattern.setups.filter(value => value !== key) : [...prev.classicPattern.setups, key] } })) })),
+  ];
+  const optionsFor = (ids: string[]) => ids.flatMap(id => recommendationOptions.find(option => option.id === id) ?? []);
+  const selectedRecommendations = recommendationOptions.filter(option => option.selected);
+  const volumeOption = recommendationOptions.find(option => option.id === VOLUME_CHOICE);
+  const riskOptions = optionsFor(RISK_CHOICES);
+  const groupedIds = new Set([...RECOMMENDATION_GROUPS.flatMap(group => group.choices), VOLUME_CHOICE, ...RISK_CHOICES]);
+  const otherOptions = recommendationOptions.filter(option => !groupedIds.has(option.id));
   return <dialog ref={dialog} className="condition-search-dialog" aria-labelledby="condition-dialog-title"
     onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <header className="condition-dialog-header"><h2 id="condition-dialog-title">검색 필터</h2><button type="button" aria-label="검색 필터 닫기" onClick={onClose}>×</button></header>
@@ -239,17 +298,47 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
           </section>}
           {query && (categoryKind === "theme" ? !themes.some(item => categoryMatches(item.label)) : !visibleIndustries.length) && <p role="status">일치하는 항목이 없습니다.</p>}
         </div>}
-        {section === "quick" && <div className="condition-choice-grid condition-preset-grid">
-          {presets.map(item => <PublicInfoHint key={item.key} label={item.label} detail={item.detail} focusable={false}>
-            <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} aria-pressed={presetKeys.has(item.key)} onClick={() => choosePreset(item)}>{item.label}<span aria-hidden="true">{presetKeys.has(item.key) ? "✓" : "+"}</span></button>
-          </PublicInfoHint>)}
-          {quickConditions.map(item => <PublicInfoHint key={item.key} label={item.label} detail={item.detail} focusable={false}>
-            <button type="button" className="condition-choice" aria-label={`${item.label}. ${item.detail}`} aria-pressed={directConditions.includes(item.key)} onClick={() => chooseQuick(item.key)}>{item.label}<span aria-hidden="true">{directConditions.includes(item.key) ? "✓" : "+"}</span></button>
-          </PublicInfoHint>)}
-          {Object.entries(SETUP_LABELS).map(([key, label]) => <PublicInfoHint key={key} label={label} detail={SETUP_DETAILS[key]} focusable={false}>
-            <button type="button" className="condition-choice" aria-label={`${label}. ${SETUP_DETAILS[key]}`} aria-pressed={pattern.setups.includes(key)} onClick={() => setSelection(prev => ({ ...prev, classicPattern: { ...prev.classicPattern, setups: prev.classicPattern.setups.includes(key) ? prev.classicPattern.setups.filter(v => v !== key) : [...prev.classicPattern.setups, key] } }))}>{label}<span aria-hidden="true">{pattern.setups.includes(key) ? "✓" : "+"}</span></button>
-          </PublicInfoHint>)}
+        {section === "quick" && <div className="condition-recommendations">
+          {selectedRecommendations.length > 0 && <div className="condition-recommendation-selected" role="group" aria-label="선택한 추천·보조·주의 조건">
+            <span>선택 {selectedRecommendations.length}개</span>
+            {selectedRecommendations.map(option => <button key={option.id} type="button" aria-label={`${option.label} 선택 해제`} onClick={event => {
+              const next = event.currentTarget.nextElementSibling ?? event.currentTarget.previousElementSibling;
+              option.onSelect();
+              (next instanceof HTMLButtonElement ? next : document.getElementById("condition-nav-quick"))?.focus();
+            }}>
+              {option.label}<span aria-hidden="true">×</span>
+            </button>)}
+          </div>}
+          {RECOMMENDATION_GROUPS.map(group => {
+            const [primary, ...variants] = optionsFor(group.choices);
+            if (!primary) return null;
+            const selectedVariants = variants.filter(option => option.selected).length;
+            return <section className="condition-recommendation-group" aria-labelledby={`recommendation-group-${group.key}`} key={group.key}>
+              <h3 id={`recommendation-group-${group.key}`}>{group.label}</h3>
+              <RecommendationChoice option={primary} />
+              {variants.length > 0 && <details className="condition-recommendation-variants">
+                <summary>{group.label}의 다른 조합 {variants.length}개{selectedVariants > 0 && <span className="condition-recommendation-selected-count"> · {selectedVariants}개 선택</span>}</summary>
+                {variants.map(option => <RecommendationChoice key={option.id} option={option} />)}
+              </details>}
+            </section>;
+          })}
+          {volumeOption && <section className="condition-recommendation-group" aria-labelledby="recommendation-volume-title">
+            <h3 id="recommendation-volume-title">거래량 보조 조건</h3>
+            <RecommendationChoice option={volumeOption} />
+          </section>}
+          {otherOptions.length > 0 && <section className="condition-recommendation-group" aria-labelledby="recommendation-other-title">
+            <h3 id="recommendation-other-title">다른 추천 조합</h3>
+            {otherOptions.map(option => <RecommendationChoice key={option.id} option={option} />)}
+          </section>}
+          {riskOptions.length > 0 && <button type="button" className="condition-risk-link" onClick={() => {
+            changeSection("general"); document.getElementById("condition-nav-general")?.focus();
+          }}>이격·변동폭 주의 상태 조건 보기 →</button>}
         </div>}
+        {section === "general" && riskOptions.length > 0 && <section className="condition-recommendation-group condition-risk-conditions" aria-labelledby="recommendation-risk-title">
+          <h3 id="recommendation-risk-title">주의 상태 조건</h3>
+          <p className="condition-recommendation-note">선택하면 해당 주의 상태의 종목만 찾습니다. 다른 조건과 함께 선택하면 결과가 없을 수 있습니다.</p>
+          {riskOptions.map(option => <RecommendationChoice key={option.id} option={option} />)}
+        </section>}
         {items.length > 0 && <>
           <input className="condition-item-search" type="search" aria-label="항목 검색" placeholder="항목 검색" value={query} onChange={event => setQuery(event.target.value)} />
           <div className="condition-choice-grid" aria-label={`${SECTIONS.find(s => s.key === section)!.label} 항목`}>
@@ -300,7 +389,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
                 return { ...prev, conditionSources: { ...prev.conditionSources, [key]: owners }, selectedChartConditions: owners.length ? prev.selectedChartConditions : prev.selectedChartConditions.filter(item => item !== key) };
               })}>해제</button></li>)}
             </ul></details><button type="button" aria-label={`${preset.label} 해제`} onClick={() => removePreset(preset.key)}>×</button></div>)}
-          {directConditions.map(key => <div className="condition-selected-row" key={key}><span className="condition-selected-type">추천 조합</span><span>{formatPublicChartCondition(key)}{volatilityConflict && key === "VOLATILITY_EXPANSION" ? " · 변동폭 조건 충돌" : ""}</span><button type="button" aria-label={`${formatPublicChartCondition(key)} 해제`} onClick={() => chooseQuick(key)}>×</button></div>)}
+          {directConditions.map(key => <div className="condition-selected-row" key={key}><span className="condition-selected-type">{RISK_CHOICES.includes(`condition:${key}`) ? "주의 상태" : `condition:${key}` === VOLUME_CHOICE ? "거래량 보조" : "추천 조합"}</span><span>{formatPublicChartCondition(key)}{volatilityConflict && key === "VOLATILITY_EXPANSION" ? " · 변동폭 조건 충돌" : ""}</span><button type="button" aria-label={`${formatPublicChartCondition(key)} 해제`} onClick={() => chooseQuick(key)}>×</button></div>)}
           {patternRows.map(row => <div className="condition-selected-row" key={row.key}><span className="condition-selected-type">{row.key.startsWith("setup") ? "추천 조합" : "차트 모양"}</span>{row.key.startsWith("setup-") ? <details className="condition-composition"><summary>{row.label}</summary><p>{SETUP_DETAILS[row.key.slice(6)]}</p></details> : <span>{row.label}</span>}<button type="button" aria-label={`${row.label} 해제`} onClick={row.remove}>×</button></div>)}
           {selection.patternName && <div className="condition-selected-row"><span className="condition-selected-type">이전 조건</span><span>{selection.patternName}</span><button type="button" aria-label="이전 조건 해제" onClick={() => setSelection(prev => ({ ...prev, patternName: "" }))}>×</button></div>}
           {entries.filter(entry => section !== "quick" || entry.kind === "event" || ruleSources(entry.value).includes(MANUAL_SOURCE)).map(entry => <div className={`condition-selected-row${validEntry(entry) ? "" : " is-invalid"}`} key={entry.id}>

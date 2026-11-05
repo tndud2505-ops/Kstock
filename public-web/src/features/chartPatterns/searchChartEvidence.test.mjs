@@ -43,6 +43,7 @@ test("price bounds group only the same verified latest observation and preserve 
   assert.equal(grouped[0].selectedDate, history.dates[0]);
   assert.deepEqual(grouped[0].representedLabels, items.map(item => item.label));
   assert.match(grouped[0].label, /100~130/);
+  assert.deepEqual(grouped[0].comparisons.map(row => [row.value, row.criterion]), [["119원", "100원~130원 (양끝 포함)"]]);
   assert.equal(JSON.stringify(items), original);
   assert.equal(params.getAll("rule").length, 2);
   assert.deepEqual(remainingSearchConditions(options, params, grouped, items.map(item => item.label)), []);
@@ -112,6 +113,7 @@ test("dated search evidence switches between actual matching sessions", () => {
   const initial = build({ candles }, facts, analysis, options, params, { history }).items[0];
   assert.equal(initial.selectedDate, "20260919");
   assert.equal(initial.matchedDates.length, 4);
+  assert.deepEqual(initial.comparisons.map(row => [row.value, row.criterion]), [["18%", "15%~18% (양끝 포함)"]]);
   assert.equal(initial.overlay.measurements[0].to.date, "20260919");
   const changed = build({ candles }, facts, analysis, options, params, { history, selectedDates: { [initial.id]: "20260916" } }).items[0];
   assert.equal(changed.overlay.measurements[0].to.date, "20260916");
@@ -291,16 +293,18 @@ test("250-session result evidence uses the saved matching date and ignores later
   }
 });
 
-test("ATR graphic compares the saved Wilder magnitude with the actual gap-aware daily TR", () => {
+test("ATR readout compares Wilder magnitude with daily TR without drawing TR as ATR price evidence", () => {
   const bars=[...candles.slice(0,-1),{...candles.at(-1),high:124,low:120,close:122}];
   const source={...facts.source,current_price:122,atr:2,atr_definition:"wilder_true_range_14_v1"};
   const result=build({candles:bars},{...facts,source},analysis,options,new URLSearchParams("rule=atr:<=:3&rule=ma20_ma60_gap_pct:>=:0"));
   const atr=result.items[0].overlay;
   assert.deepEqual(atr.readouts[0].bars.map(b=>b.value),[2.44,6]);
   assert.equal(atr.readouts[0].barUnit,"원");
-  assert.equal(atr.measurements[0].from.price,118); // previous close below today's low
-  assert.equal(atr.measurements[0].to.price,124);
-  assert.match(atr.measurements[0].label,/기준일 TR/);
+  assert.deepEqual(atr.measurements, []);
+  assert.deepEqual(atr.marks, []);
+  assert.deepEqual(atr.paths, []);
+  assert.equal(result.items[0].comparisons[0].value, "2%");
+  assert.equal(result.items[0].comparisons[0].criterion, "3% 이하");
   const gap=result.items[1].overlay;
   assert.deepEqual(gap.paths.map(p=>p.endLabel),["60일선","20일선"]);
   assert.notEqual(gap.paths[0].lineKey,gap.paths[1].lineKey);
@@ -345,4 +349,37 @@ test("six-filter evidence uses actual regression, previous MA and 5-over-20 volu
   assert.equal(result.items[4].overlay.measurements[0].from.date, candles[18].date);
   assert.equal(result.items[4].overlay.measurements[0].to.price, 100.9);
   assert.equal(result.items[5].label, "20일선이 5일선보다 높음");
+});
+
+test("structured comparisons retain raw precision, missing values, ranges and current line ordering", () => {
+  const source = { slope20: -0.00000012, slope60: 0, total_score: 60, current_price: 119, ma20: 100 };
+  const result = build(null, { ...facts, source }, analysis, options,
+    new URLSearchParams("rule=slope20:<=:-0.0000001&rule=slope60:>=:0&rule=total_score:>=:60&rule=gap20:between:-2:metric::3&compare=current_price:>:ma20"),
+    { scannerValues: { total_score: null } }).items;
+  assert.equal(result[0].comparisons[0].value, "-0.00000012%/일");
+  assert.equal(result[0].comparisons[0].criterion, "-0.0000001%/일 이하");
+  assert.equal(result[1].comparisons[0].value, "0%/일");
+  assert.equal(result[2].comparisons[0].value, "미관측");
+  assert.equal(result[2].overlay, null);
+  assert.deepEqual(result[3].comparisons.map(row => [row.value, row.criterion]), [["미관측", "-2%~3% (양끝 포함)"]]);
+  assert.deepEqual(result[4].comparisons, [{ label: "종가 · 20일선", value: "119원 / 100원", criterion: "종가 > 20일선" }]);
+  assert.equal(result[4].overlay, null, "Published comparisons cannot invent aligned geometry");
+});
+
+test("setup comparisons include all inherited thresholds without candles and never zero-fill missing observations", () => {
+  const source = { gap20: 1, gap60: null, rebound20: 5, slope20: 0.030001, slope60: 0.00000012, atr: null, vol_ratio: 0.9 };
+  const setups = ["TIGHT_BASE", "BREAKOUT_READY", "EARLY_TURN", "UP_CHANNEL"];
+  const items = build(null, { ...facts, source, setups }, analysis, { ...options, setups }, new URLSearchParams()).items;
+  for (const item of items) {
+    assert.ok(item.comparisons.length >= 4 && item.help && item.details);
+    assert.equal(item.overlay, null);
+    assert.ok(item.comparisons.some(row => row.value === "0.00000012%/일"));
+    assert.ok(!item.comparisons.some(row => row.value.includes("NaN") || row.value.includes("undefined")));
+  }
+  assert.ok(items[2].comparisons.some(row => row.value === "미관측" && row.criterion === "-3% 이상"));
+  assert.ok(items[2].comparisons.some(row => row.value === "미관측" && row.criterion === "3% 미만"));
+  assert.ok(items[2].comparisons.some(row => row.value === "0.030001%/일" && row.criterion === "0.03%/일 초과"), "Near-boundary values must not round into apparent equality");
+  assert.match(items[2].details, /이평선 혼조/);
+  assert.ok(items[1].comparisons.some(row => row.criterion === "0.9배 이상"));
+  assert.ok(items[3].comparisons.some(row => row.criterion === "-1.5%~8% (양끝 포함)"));
 });

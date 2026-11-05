@@ -279,7 +279,7 @@ export function PublicStockFullChartView({
     });
   };
   const overlayLegendItems = visibleEvidenceItems.filter((item, index, all) => all.findIndex(other => overlayKey(other.id) === overlayKey(item.id)) === index)
-    .flatMap(item => isOverlaySelected(item.id) && (!asOf || !item.overlay || anchoredBy(item.overlay, asOf))
+    .flatMap(item => (hasPriceGeometry(item) || Boolean(searchIndicatorField(item.id))) && isOverlaySelected(item.id) && (!asOf || !item.overlay || anchoredBy(item.overlay, asOf))
       ? [{ paths: [], marks: [], color: "#3567cc", ...item.overlay, id: overlayKey(item.id), label: item.label, legendLabel: item.label.replace(/ · 최근.*$/, ""), readouts: hasPriceGeometry(item) || searchIndicatorField(item.id) ? undefined : item.overlay?.readouts, visible: isOverlayVisible(item.id) }] : []);
   const searchOverlays = overlayLegendItems.filter(item => item.visible);
   const toggleOverlay = (id: string) => {
@@ -307,7 +307,7 @@ export function PublicStockFullChartView({
   }, [infoTab]);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 900px)");
-    const change = () => { setIsMobileChart(media.matches); if (media.matches) setInfoOpen(false); };
+    const change = () => { setIsMobileChart(media.matches); };
     media.addEventListener("change", change);
     return () => media.removeEventListener("change", change);
   }, []);
@@ -397,13 +397,15 @@ export function PublicStockFullChartView({
     };
   }, []);
 
+  const focusCondition = (id: string, target: ChartInterval) => {
+    const key = overlayKey(id);
+    if (!isOverlaySelected(id)) setOverlaySelection(previous => ({ ...previous, [key]: true }));
+    setInterval(target);
+    setFocusedOverlay(current => current?.key === key && current.interval === target ? null : { key, interval: target });
+  };
+  const allowConditionFocus = overlayLegendItems.filter(item => item.visible).length > 1;
   const searchPanel = <SearchResultsPanel dailyRequested={Boolean(originalOptions.kind || originalOptions.facts.length || originalOptions.setups.length || ["pattern", "quick_pattern", "condition", "rule", "compare", "event"].some(key => originalSearch.has(key)))} interval={interval} onIntervalChange={value => { setFocusedOverlay(null); setInterval(value); }}
-                    focusedId={focusedOverlayKey} onShowOnly={(id, target) => {
-                      const key = overlayKey(id);
-                      if (!isOverlaySelected(id)) setOverlaySelection(previous => ({ ...previous, [key]: true }));
-                      setInterval(target);
-                      setFocusedOverlay(current => current?.key === key && current.interval === target ? null : { key, interval: target });
-                    }}
+                    focusedId={focusedOverlayKey} allowFocus={allowConditionFocus} onShowOnly={focusCondition}
                     period={periodSearch ? { interval: periodSearch.interval, items: searchedPeriodItems, hidden: hiddenItems(searchedPeriodItems), loading: historyStatus === "loading", verified: periodMatchVerified, label: periodFilterLabel(periodSearch), onChange: hidden => showConditions(searchedPeriodItems, hidden) } : undefined} items={searchEvidence.items} hidden={hiddenItems(searchEvidence.items)} onChange={(hidden) => { setInterval("day"); showConditions(searchEvidence.items, hidden); }}
                     onSelectDate={(id, date) => {
                       setInterval("day");
@@ -464,7 +466,7 @@ export function PublicStockFullChartView({
                   </button>
                 </>}
                 plotLegend={<>
-                  <div className="chart-stock-heading"><strong>{detail?.name || chart?.name || code}</strong><span>{detail?.code || chart?.code || code} · {INTERVAL_LABELS[interval]}</span></div>
+                  <div className="chart-stock-heading"><strong>{detail?.name || chart?.name || code}</strong><span aria-label="종목 코드">{detail?.code || chart?.code || code}</span></div>
                   {interval !== "day" && intervalLast ? <span className="chart-period-help"><span className="chart-period-status" role="status">{displayPatternDate(intervalLast.periodStart)}~{displayPatternDate(intervalLast.periodEnd)} · {intervalLast.complete ? "마감" : "마감 전 · 수록 자료 기준"}</span><PublicInfoHint label="봉 간격" detail="주봉은 한 주, 월봉은 한 달의 첫 시가·최고가·최저가·마지막 종가와 거래량 합계입니다. 이동평균과 보조지표의 기간은 선택한 봉 수입니다. 패턴은 마감된 봉으로 다시 찾으며 진행 중인 봉은 제외합니다. 주·월봉 패턴도 검색할 수 있으며, 지표 검색·점수·매매 판단은 일봉 기준입니다. 자료가 짧으면 지표나 패턴이 나오지 않을 수 있습니다.">ⓘ</PublicInfoHint></span> : null}
                   <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
                     <strong>{quoteClose === null ? "종가 미관측" : `${formatNumber(quoteClose, 0)}원`}</strong>
@@ -547,9 +549,8 @@ export function PublicStockFullChartView({
                   {infoTab === "results" && searchPanel}
                 </div>
                 <div id="stock-full-chart-analysis-panel" role="tabpanel" aria-labelledby="stock-full-chart-analysis-tab" hidden={infoTab !== "analysis"}>
-                  {infoTab === "analysis" && fromSearch && searchPanel}
                   {interval !== "day" ? <p className="search-results-status" data-timeframe-analysis={interval}>{INTERVAL_LABELS[interval]} 분석 · {displayPatternDate(intervalPatterns?.analysis.asOf)}까지 마감된 봉 · 점수 미반영{intervalLast && !intervalLast.complete ? " · 진행 중인 봉 제외" : ""}</p> : null}
-                  <ChartAnalysisPanel indicatorTargetRef={setIndicatorPanelTarget} recommendationStatus={interval !== "day" || asOf || evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !asOf && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={intervalPatterns?.analysis ?? dayAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={interval === "day" ? !asOf && evidenceLoading : historyStatus === "loading"} onRetry={interval === "day" ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : historyStatus === "failed" ? onHistoryRetry : undefined} />
+                  <ChartAnalysisPanel focusedId={focusedOverlayKey} allowFocus={allowConditionFocus} onShowOnly={id => focusCondition(id, interval)} indicatorTargetRef={setIndicatorPanelTarget} recommendationStatus={interval !== "day" || asOf || evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !asOf && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={intervalPatterns?.analysis ?? dayAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={interval === "day" ? !asOf && evidenceLoading : historyStatus === "loading"} onRetry={interval === "day" ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : historyStatus === "failed" ? onHistoryRetry : undefined} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
                   <StockInfoPanel code={code} name={detail?.name || code} detail={detail} scores={scores}

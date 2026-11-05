@@ -2,13 +2,16 @@ import { displayPatternDate, type PatternAnalysis } from "./patternPresentation"
 import { type SearchChartEvidence } from "./searchChartEvidence";
 import { SearchEvidenceRow } from "./SearchEvidenceRow";
 
-export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading, onRetry, recommendationStatus, onRecommendationRetry, indicatorTargetRef }: {
+export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading, onRetry, recommendationStatus, onRecommendationRetry, indicatorTargetRef, onShowOnly, focusedId, allowFocus = false }: {
+  onShowOnly?: (id: string) => void; focusedId?: string | null; allowFocus?: boolean;
   indicatorTargetRef?: (element: HTMLDivElement | null) => void;
   analysis: PatternAnalysis; items: SearchChartEvidence[]; hidden: Set<string>;
   onChange: (hidden: Set<string>) => void; loading: boolean; onRetry?: () => void; recommendationStatus?: string; onRecommendationRetry?: () => void;
 }) {
   const groups = [
-    { id: "recommendations", label: "추천 조합", entries: items.filter(item => item.id.startsWith("analysis:recommendation:")) },
+    { id: "recommendations", label: "추천 조합", entries: items.filter(item => item.id.startsWith("analysis:recommendation:") && !item.caution && !item.id.endsWith(":VOLUME_EXPANSION")) },
+    { id: "supplementary", label: "거래량", entries: items.filter(item => item.id.endsWith(":VOLUME_EXPANSION")) },
+    { id: "cautions", label: "주의 상태", entries: items.filter(item => item.caution) },
     { id: "patterns", label: "차트 모양", entries: items.filter(item => item.id.startsWith("analysis:pattern:")) },
   ];
   return <div className="search-results-panel chart-analysis-panel">
@@ -19,6 +22,7 @@ export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading,
     {!loading && groups.filter(group => group.entries.length).map(group => <section className="search-results-group" key={group.label} aria-label={group.label}>
       <h2>{group.label}<span>{group.entries.length}</span></h2>
       {group.entries.map(item => <SearchEvidenceRow key={item.id} item={item} asOf={displayPatternDate(analysis.asOf)} checked={!hidden.has(item.id)}
+        focused={focusedId === (item.overlay?.id || item.id)} onShowOnly={onShowOnly && (allowFocus || focusedId === (item.overlay?.id || item.id)) ? () => onShowOnly(item.id) : undefined}
         onToggle={visible => { const next = new Set(hidden); if (visible) next.delete(item.id); else next.add(item.id); onChange(next); }}
         />)}
     </section>)}

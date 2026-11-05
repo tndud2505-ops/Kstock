@@ -10,7 +10,7 @@ import { buildEventEvidence, priceRangeBand } from "./searchEventEvidence";
 import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
 
 export type SearchChartEvidence = { id: string; patternKind?: PatternOptions["kind"]; group?: "general" | "events" | "scores"; label: string; caution?: boolean; explanation: string; compactSummary?: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string;
-  observations?: { label: string; value: string }[]; representedLabels?: string[]; components?: SearchChartEvidence[]; overlay: StockChartOverlay | null };
+  observations?: { label: string; value: string }[]; comparisons?: { label: string; value: string; criterion: string }[]; representedLabels?: string[]; components?: SearchChartEvidence[]; overlay: StockChartOverlay | null };
 export const hasPriceGeometry = (item: SearchChartEvidence) => Boolean(item.overlay && (item.overlay.paths.some((path) => path.points.length) || item.overlay.marks.length || item.overlay.measurements?.length || item.overlay.bands?.length));
 
 /** Present two verified latest-price bounds together without changing either search rule. */
@@ -34,6 +34,7 @@ export function groupCurrentPriceEvidence(items: SearchChartEvidence[]): SearchC
   const explanation = `${displayPatternDate(firstMark.date)} · 종가 ${firstMark.price.toLocaleString("ko-KR")}원 · 범위 충족`;
   const grouped: SearchChartEvidence = { ...a.item, id, label, matchedDates: undefined,
     representedLabels: [a.item.label, b.item.label], explanation, compactSummary: explanation,
+    comparisons: numericComparisons({ field: "current_price", operator: "between", value: a.value, upper: b.value }, firstMark.price),
     observations: undefined, details: `${a.item.label}\n${b.item.label}`,
     overlay: { ...a.item.overlay!, id, label, legendLabel: label } };
   const first = Math.min(items.indexOf(a.item), items.indexOf(b.item));
@@ -45,6 +46,27 @@ const price = (value: number) => value.toLocaleString("ko-KR", { maximumFraction
 const pct = (value: number) => `${value.toFixed(2)}%`;
 const maLabels: Record<string, string> = { current_price: "종가", ma5: "5일선", ma20: "20일선", ma60: "60일선", ma120: "120일선" };
 const operators: Record<string, string> = { ">=": "이상", ">": "초과", "<=": "이하", "<": "미만", between: "사이" };
+// Retain tiny nonzero observations (including signed slopes) instead of rounding
+// them into an apparent zero. Criteria come from rule values, never parsed prose.
+function evidenceValue(field: NumericField, value: unknown, significantDigits?: number): string {
+  if (!number(value)) return "미관측";
+  const config = NUMERIC_FIELD_CONFIG[field], scaled = value * (config.inputScale ?? 1);
+  if (significantDigits) return `${(scaled === 0 ? 0 : scaled).toLocaleString("ko-KR", { maximumSignificantDigits: significantDigits })}${config.unit}`;
+  return scaled !== 0 && Math.abs(scaled) < .0001
+    ? `${scaled.toLocaleString("ko-KR", { maximumSignificantDigits: 4 })}${config.unit}`
+    : numericRuleValueLabel(field, value);
+}
+function numericComparisons(rule: NumericSearchRule, observed: unknown): NonNullable<SearchChartEvidence["comparisons"]> {
+  const value = (n: number) => evidenceValue(rule.field, n, 15);
+  const bounds = rule.operator === "between" && number(rule.upper) ? [rule.value, rule.upper] : [rule.value];
+  const distance = number(observed) ? Math.min(...bounds.map(bound => Math.abs(observed - bound))) : Infinity;
+  // A value just above/below a limit must not round into apparent equality.
+  const digits = number(observed) && distance < Math.max(.0001, Math.abs(observed) * 1e-8)
+    ? distance === 0 ? 15 : Math.min(15, Math.max(6, Math.ceil(Math.log10(Math.abs(observed) / distance)) + 2)) : undefined;
+  return [{ label: NUMERIC_FIELD_CONFIG[rule.field].label, value: evidenceValue(rule.field, observed, digits),
+    criterion: rule.operator === "between" ? `${value(rule.value)}~${number(rule.upper) ? value(rule.upper) : "미관측"} (양끝 포함)`
+      : `${value(rule.value)} ${operators[rule.operator]}` }];
+}
 const colors = ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"];
 const lineColors: Record<string, string> = { current_price: "#334155", ma5: "#b45309", ma20: "#047857", ma60: "#7c3aed", ma120: "#be185d" };
 const signedPct = (value: number) => `${value > 0 ? "+" : ""}${pct(value)}`;
@@ -160,9 +182,8 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       const tr = high - low, atrPrice = close * actual / 100;
       explanation = `14일 ATR ${price(atrPrice)}원 ÷ 기준 종가 ${price(close)}원 = ${pct(actual)} · 기준일 TR ${price(tr)}원`;
       return { actual, explanation,
-        paths: [], marks: [current(high, "기준일 TR 상단"), current(low, "기준일 TR 하단")],
-        measurements: [{ from: current(low, ""), to: current(high, ""), label: `기준일 TR ${price(tr)}원`, color: "#7c3aed" }],
-        readouts: [{ label: NUMERIC_FIELD_CONFIG.atr.label, value: pct(actual), context: "TR은 당일 고가·저가와 전일 종가를 포함한 폭입니다. ATR은 이를 완화한 값이며 예상 가격 범위가 아닙니다.",
+        paths: [], marks: [], measurements: [],
+        readouts: [{ label: NUMERIC_FIELD_CONFIG.atr.label, value: evidenceValue("atr", actual), context: "TR은 당일 고가·저가와 전일 종가를 포함한 폭입니다. ATR은 이를 완화한 값이며 예상 가격 범위가 아닙니다.",
           barUnit: "원", bars: [{ label: "14일 ATR", value: atrPrice }, { label: "기준일 TR", value: tr }] }] };
     } else if (parameters.family === "regression") {
       const period = Number(field.slice(5)), bars = candles.slice(-period);
@@ -217,7 +238,8 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const timingHelp = rule.recentDays || !numeric && rule.operator.startsWith("cross_") ? HISTORICAL_PRICE_HELP : "최신 확정 일봉 기준입니다.";
     const help = `${numeric ? NUMERIC_FIELD_CONFIG[rule.field].detail : COMPARISON_OPERATOR_HELP[rule.operator]} ${timingHelp}${numeric && rule.operator === "between" ? " 범위는 하한과 상한을 모두 포함합니다." : ""}`;
     if (!selected || !context.history || !chart) {
-      items.push({ id, label, help, explanation: evaluation.insufficient ? "자료 부족 · 선택한 기간의 계산 자료가 없습니다." : "선택한 기간에 충족한 날짜가 없습니다.", overlay: null });
+      items.push({ id, label, help, comparisons: numeric ? numericComparisons(rule, selected?.value) : undefined,
+        explanation: evaluation.insufficient ? "자료 부족 · 선택한 기간의 계산 자료가 없습니다." : "선택한 기간에 충족한 날짜가 없습니다.", overlay: null });
       return;
     }
     const index = context.history.dates.indexOf(selected.date);
@@ -229,11 +251,12 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       { ...options, kind: "", facts: [], setups: [] }, single,
       { values: historicalSource, resolvedDate: true, crossingAge: 0 });
     const item = resolved.items[0];
-    const valueText = numeric ? numericRuleValueLabel(rule.field, selected.value) : `${maLabels[rule.left]} ${price(selected.value)}원 · ${maLabels[rule.right]} ${price(selected.right!)}원`;
+    const valueText = numeric ? evidenceValue(rule.field, selected.value) : `${maLabels[rule.left]} ${price(selected.value)}원 · ${maLabels[rule.right]} ${price(selected.right!)}원`;
     items.push({ ...(item || { overlay: null }), id, label, help, matchedDates: evaluation.matches, selectedDate: selected.date,
+      comparisons: numeric ? numericComparisons(rule, selected.value) : item?.comparisons,
       explanation: `${displayPatternDate(selected.date)} 기준${rule.requireCurrent ? ` · 현재 ${evaluation.current ? "충족" : "미충족"}` : ""}${evaluation.insufficient ? " · 일부 날짜 자료 부족" : ""}`,
       observations: [...(item?.observations || []), { label: rule.recentDays || !numeric && rule.operator.startsWith("cross_") ? "충족 당시 수치" : "최신 수치", value: valueText }],
-      details: item?.explanation,
+      details: [item?.explanation, item?.details].filter(Boolean).join("\n") || undefined,
       overlay: item?.overlay ? { ...item.overlay, id, label, ...(numeric && rule.operator === "between" ? { bands: priceRangeBand(chart, rule.field, rule.value, rule.upper!, selected.date) } : {}) } : { id, label, paths: [], marks: [], readouts: [{ label, value: valueText, context: `${displayPatternDate(selected.date)} 충족` }] },
     });
   };
@@ -248,19 +271,25 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
         : "검색에 해당한 패턴 좌표를 확인할 수 없습니다." });
   }
   const setupFields: Record<string, string[]> = { TIGHT_BASE: ["gap20", "pullback20"], BREAKOUT_READY: ["pullback20", "gap20"], EARLY_TURN: ["gap20", "gap60", "rebound20"], UP_CHANNEL: ["gap20"] };
-  const setupProof: Record<string, Array<[string, string, string]>> = {
-    TIGHT_BASE: [["gap20", "20일선 거리", "−2~+3%"], ["pullback20", "고점 대비 조정", "3~12%"], ["slope20", "20일 종가 기울기", ">0.02%"], ["slope60", "60일 종가 기울기", "≥0%"], ["atr", "ATR", "<1.8%"]],
-    BREAKOUT_READY: [["pullback20", "고점 대비 조정", "0~4%"], ["gap20", "20일선 거리", "≥−1%"], ["slope20", "20일 종가 기울기", "≥0%"], ["slope60", "60일 종가 기울기", "≥0%"], ["vol_ratio", "5일/20일 평균 거래량", "≥0.9배"]],
-    EARLY_TURN: [["gap20", "20일선 거리", "−2.5~+4%"], ["gap60", "60일선 거리", "≥−3%"], ["rebound20", "저점 대비 반등", "≥5%"], ["slope20", "20일 종가 기울기", ">0.03%"], ["slope60", "60일 종가 기울기", "≥0%"], ["atr", "ATR", "<3%"]],
-    UP_CHANNEL: [["gap20", "20일선 거리", "−1.5~+8%"], ["slope20", "20일 종가 기울기", ">0.03%"], ["slope60", "60일 종가 기울기", ">0.01%"], ["atr", "ATR", "<3.8%"]],
+  // Presentation of the published setup contract only; never evaluated here.
+  const setupProof: Record<string, NumericSearchRule[]> = {
+    TIGHT_BASE: [{ field: "gap20", operator: "between", value: -2, upper: 3 }, { field: "pullback20", operator: "between", value: 3, upper: 12 },
+      { field: "slope20", operator: ">", value: .02 }, { field: "slope60", operator: ">=", value: 0 }, { field: "atr", operator: "<", value: 1.8 }],
+    BREAKOUT_READY: [{ field: "pullback20", operator: "between", value: 0, upper: 4 }, { field: "gap20", operator: ">=", value: -1 },
+      { field: "slope20", operator: ">=", value: 0 }, { field: "slope60", operator: ">=", value: 0 }, { field: "vol_ratio", operator: ">=", value: .9 }],
+    EARLY_TURN: [{ field: "gap20", operator: "between", value: -2.5, upper: 4 }, { field: "gap60", operator: ">=", value: -3 },
+      { field: "rebound20", operator: ">=", value: 5 }, { field: "slope20", operator: ">", value: .03 }, { field: "slope60", operator: ">=", value: 0 }, { field: "atr", operator: "<", value: 3 }],
+    UP_CHANNEL: [{ field: "gap20", operator: "between", value: -1.5, upper: 8 }, { field: "slope20", operator: ">", value: .03 },
+      { field: "slope60", operator: ">", value: .01 }, { field: "atr", operator: "<", value: 3.8 }],
   };
   for (const setup of options.setups) {
     const components = (setupFields[setup] || []).map(geometry);
     const available = facts?.status === "ok" && facts.setups.includes(setup) && components.length && components.every(Boolean);
     const label = SETUP_LABELS[setup], id = `setup:${setup}`;
-    const proof = (setupProof[setup] || []).map(([field, name, criterion]) => `${NUMERIC_FIELD_CONFIG[field as NumericField]?.label || name} ${number(source[field]) ? source[field].toFixed(4).replace(/0+$/, "").replace(/\.$/, "") : "미관측"}${field === "vol_ratio" ? "배" : field.startsWith("slope") ? "%/일" : "%"} · 기준 ${criterion}${field.startsWith("slope") ? "/일" : ""}`).join("\n");
+    const comparisons = (setupProof[setup] || []).flatMap(rule => numericComparisons(rule, source[rule.field]));
+    const proof = comparisons.map(({ label, value, criterion }) => `${label} ${value} · 기준 ${criterion}`).join("\n");
     items.push({ id, label, explanation: available ? components.flatMap((item) => item!.measurements?.map((measurement) => measurement.label) || []).join("\n") : "검색 기준과 일봉이 일치하는 자료가 필요합니다.",
-      help: SETUP_DETAILS[setup], details: available ? `${setup === "EARLY_TURN" ? "이평선 혼조\n" : ""}${proof}` : undefined,
+      help: SETUP_DETAILS[setup], comparisons, details: `${setup === "EARLY_TURN" ? "이평선 혼조\n" : ""}${proof}`,
       overlay: available ? { id, label, paths: components.flatMap((item) => item!.paths), marks: components.flatMap((item) => item!.marks), measurements: components.flatMap((item) => item!.measurements || []) } : null });
   }
   for (const raw of [...new Set(params.getAll("rule"))]) {
@@ -278,16 +307,18 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     if (matches) {
       addGeometry(`metric:${raw}`, label, value);
       items[items.length - 1].overlay!.legendLabel = metricLegend(field as NumericField);
-      Object.assign(items[items.length - 1], { compactSummary: `${value.actual.toLocaleString("ko-KR", { maximumFractionDigits: field.startsWith("slope") ? 4 : 2 })}${definition.unit}`, help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : field === "atr" ? "변동폭 비교" : "가격 차트" });
+      Object.assign(items[items.length - 1], { comparisons: numericComparisons(rule, hasScannerValue ? scannerValue : criterionValue),
+        compactSummary: evidenceValue(rule.field, value.actual), help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : field === "atr" ? "변동폭 비교" : "가격 차트" });
     } else {
       const observed = hasScannerValue ? scannerValue : source[field] ?? context.values?.[field];
       const basis = hasScannerValue ? "검색 당시" : definition.unit === "점" ? "현재 값 · 검색 당시 값 없음" : "공개 자료";
-      const valueText = number(observed) ? `${observed.toLocaleString("ko-KR", { maximumFractionDigits: field.includes("slope") ? 4 : 2 })}${definition.unit}` : hasScannerValue ? "미관측" : "자료 확인 필요";
+      const valueText = number(observed) ? evidenceValue(rule.field, observed) : hasScannerValue ? "미관측" : "자료 확인 필요";
       const id = `metric:${raw}`;
       const note = definition.unit === "점" ? "점수는 가격 좌표가 아닌 수치로 표시합니다." : "가격선 대신 공개 수치를 표시합니다.";
       const fulfills = satisfies(observed, rule);
-      items.push({ id, label, help: definition.detail, explanation: `${basis} ${valueText}${number(observed) && !fulfills ? " · 기준 불충족" : ""}`, details: note, presentation: number(observed) ? "수치" : "자료 확인",
-        overlay: number(observed) ? { id, label, paths: [], marks: [], readouts: [{ label: definition.label, value: valueText, context: `${basis} · 기준 ${threshold}${definition.unit} ${operators[operator]}` }] } : null });
+      const comparisons = numericComparisons(rule, observed);
+      items.push({ id, label, comparisons, help: definition.detail, explanation: `${basis} ${valueText}${number(observed) && !fulfills ? " · 기준 불충족" : ""}`, details: note, presentation: number(observed) ? "수치" : "자료 확인",
+        overlay: number(observed) ? { id, label, paths: [], marks: [], readouts: [{ label: definition.label, value: valueText, context: `${basis} · 기준 ${comparisons[0].criterion}` }] } : null });
     }
   }
   for (const raw of [...new Set(params.getAll("compare"))]) {
@@ -329,7 +360,10 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
         }
       } else if (!aligned) reason = "검색 기준과 일봉이 일치하는 자료가 필요합니다.";
       addGeometry(`compare:${raw}`, label, value);
-      Object.assign(items[items.length - 1], { explanation: value?.explanation || reason, help: COMPARISON_OPERATOR_HELP[operator as ComparisonOperator], presentation: value ? "교차 지점" : "자료 확인" });
+      Object.assign(items[items.length - 1], { comparisons: [{ label: `${maLabels[left]} · ${maLabels[right]} 교차`,
+        value: number(age) ? `${age}거래일 전${positive(a) && positive(b) ? ` · 현재 ${maLabels[left]} ${a > b ? ">" : a < b ? "<" : "="} ${maLabels[right]}` : ""}` : "미관측",
+        criterion: `${direction}${rule.withinDays != null ? ` · 0~${rule.withinDays}거래일 전` : ""}${operator.endsWith("_above") ? " · 현재 위" : operator.endsWith("_below") ? " · 현재 아래" : ""}` }],
+        explanation: value?.explanation || reason, help: COMPARISON_OPERATOR_HELP[operator as ComparisonOperator], presentation: value ? "교차 지점" : "자료 확인" });
       if (!value) deferred.push(raw);
       continue;
     }
@@ -337,7 +371,12 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     addGeometry(`compare:${raw}`, label, valid ? { actual: a! - b!, explanation: `${maLabels[left]} ${price(a as number)}원 · ${maLabels[right]} ${price(b as number)}원`,
       paths: [left, right].filter((field) => field !== "current_price").map((field) => line(field)), marks: [],
       measurements: [{ from: current(b as number, ""), to: current(a as number, ""), label: `${maLabels[left]} ${operator} ${maLabels[right]}`, color: lineColors[right], lineKey: maKey(right) }] } : null);
-    Object.assign(items[items.length - 1], { help: COMPARISON_OPERATOR_HELP[operator as ComparisonOperator], presentation: valid ? "가격 차트" : "자료 확인" });
+    const observedLeft = aligned ? a : source[left] ?? context.values?.[left];
+    const observedRight = aligned ? b : source[right] ?? context.values?.[right];
+    Object.assign(items[items.length - 1], { comparisons: [{ label: `${maLabels[left]} · ${maLabels[right]}`,
+      value: `${number(observedLeft) ? `${price(observedLeft)}원` : "미관측"} / ${number(observedRight) ? `${price(observedRight)}원` : "미관측"}`,
+      criterion: `${maLabels[left]} ${operator} ${maLabels[right]}` }],
+      help: COMPARISON_OPERATOR_HELP[operator as ComparisonOperator], presentation: valid ? "가격 차트" : "자료 확인" });
   }
   if (!context.resolvedDate) items.push(...buildEventEvidence(chart, params, context, (field, selectedDate, observed) => {
     if (!chart || !context.history) return null;

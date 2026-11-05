@@ -18,7 +18,7 @@ function load(path) {
   return module.exports;
 }
 const { CHART_FILTER_PRESETS: presets, matchesRecommendation, chartConditionsForRow } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationDefinitions.ts"));
-const { buildRecommendationEvidence, groupRecommendationSearchEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationEvidence.ts"));
+const { buildRecommendationEvidence, groupRecommendationSearchEvidence, combineRecommendationEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationEvidence.ts"));
 const { buildSearchChartEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/searchChartEvidence.ts"));
 const { remainingSearchConditions } = load(resolve(root, "public-web/src/features/chartPatterns/searchConditionSummary.ts"));
 const { numericRuleToken, lineRuleToken } = load(resolve(root, "public-web/src/features/chartPatterns/searchRuleHistory.ts"));
@@ -56,7 +56,7 @@ assert.equal(buildRecommendationEvidence(null, facts, analysis, { ...row, atr: 0
 assert.equal(buildRecommendationEvidence(null, facts, analysis, undefined, 120).length, 0, "Missing snapshot cannot authorize saved setup matches");
 const representativeOnly = buildRecommendationEvidence(null, { ...facts, source: {}, setups: [] }, analysis, aligned, 120);
 assert.ok(representativeOnly.some(item => item.id.endsWith(":bullish_alignment")), "Representative state remains independent of setup membership");
-assert.ok(representativeOnly.find(item => item.id.endsWith(":bullish_alignment")).details.includes("공개 검색 분류"));
+assert.ok(representativeOnly.find(item => item.id.endsWith(":bullish_alignment")).components.some(item => item.label === "공개 검색 분류"));
 const explain = overrides => {
   const values = { ...breakout, breakout_proximity_pct: 3.5, box_width_pct: 12, pullback20: 2, ...overrides };
   return buildRecommendationEvidence(null, { status: "ok", source: values, setups: ["BREAKOUT_READY"] }, analysis, values, 120);
@@ -117,8 +117,9 @@ const windFacts = { status: "ok", source: wind, setups: [] };
 const windAnalysis = { ...analysis, asOf: "20261008" };
 const extended = groupRecommendationSearchEvidence([], windChart, windFacts, windAnalysis, wind, 120, new URLSearchParams("condition=EXTENDED"));
 assert.equal(extended.length, 1);
-assert.match(extended[0].details, /19.06%/);
-assert.doesNotMatch(extended[0].details, /20일선/);
+assert.match(extended[0].components[0].explanation, /19.06%/);
+assert.doesNotMatch(extended[0].components[0].explanation, /20일선/);
+assert.equal(extended[0].details, undefined, "Recursive rendering already retains each component's explanation");
 assert.ok(extended[0].overlay.paths.some(path => path.lineKey === "ma60"));
 assert.equal(groupRecommendationSearchEvidence([], windChart, windFacts, windAnalysis, wind, 120,
   new URLSearchParams("condition=VOLATILITY_EXPANSION&condition=VOLUME_EXPANSION")).length, 2);
@@ -132,10 +133,77 @@ const groupedPullback = groupRecommendationSearchEvidence(rawPullback, null, pul
 assert.equal(rawPullback.length, 7);
 assert.equal(groupedPullback.length, 1);
 assert.equal(groupedPullback[0].id, "analysis:recommendation:trend_pullback");
-assert.match(groupedPullback[0].details, /-2%~3%/);
+assert.ok(groupedPullback[0].comparisons.some(item => item.criterion.includes("-2%~3%")));
+assert.equal(groupedPullback[0].details, undefined);
 const incompleteQuery = new URLSearchParams(pullbackQuery);
 incompleteQuery.delete("compare");
 assert.deepEqual(groupRecommendationSearchEvidence(rawPullback, null, pullbackFacts, analysis, pullback, 120, incompleteQuery), rawPullback);
+
+// Every recommendation retains its own identity, caution, branches and recursive
+// details; the compatibility function must never manufacture a flattened combo.
+const independent = [...combined, ...extended, ...groupedPullback, manual];
+const untouched = structuredClone(independent);
+const preserved = combineRecommendationEvidence([...independent, combined[0]]);
+assert.deepEqual(preserved, untouched);
+assert.ok(preserved.every((item, index) => item === independent[index]));
+assert.equal(preserved[1].caution, true);
+assert.match(preserved[0].help, /또는.*16%/);
+assert.ok(preserved[0].observations.length && preserved[0].components.length);
+assert.ok(extended[0].comparisons.every(item => item.criterion.includes("OR")), "An unfulfilled alternative cannot become another AND requirement");
+assert.equal(combined[0].comparisons.filter(item => item.label.includes("분기")).length, 3, "Both box alternatives retain their complete criteria");
+assert.ok(combined[0].comparisons.filter(item => item.label.includes("분기")).every(item => /또는|OR/.test(item.criterion)));
+
+// Base setups replace their own raw setup row, without consuming manual or
+// historical rules, or another independently selected setup/preset.
+const setupValues = { ...aligned, gap20: 2, gap60: -1, rebound20: 8, atr: 2, pullback20: 2, vol_ratio: 1.1 };
+const setupFacts = { status: "ok", source: setupValues, setups: ["UP_CHANNEL", "EARLY_TURN"] };
+const setupQuery = new URLSearchParams("setup=UP_CHANNEL&setup=UP_CHANNEL&setup=EARLY_TURN");
+const historicalToken = numericRuleToken({ field: "gap20", operator: ">=", value: 0, recentDays: 5, origin: "quick", sourceKey: "bullish_alignment" });
+const historical = { id: `metric:${historicalToken}`, label: "과거 조건", explanation: "과거 관측", overlay: null };
+setupQuery.append("rule", manualRule); setupQuery.append("rule", historicalToken);
+const rawSetups = buildSearchChartEvidence(null, setupFacts, analysis, { ...DEFAULT_PATTERN_OPTIONS, setups: ["UP_CHANNEL", "EARLY_TURN"] }, new URLSearchParams()).items;
+const baseGroups = groupRecommendationSearchEvidence([...rawSetups, manual, historical], null, setupFacts, analysis, setupValues, 120, setupQuery);
+assert.deepEqual(baseGroups.map(item => item.id), ["analysis:recommendation:UP_CHANNEL", "analysis:recommendation:EARLY_TURN", manual.id, historical.id]);
+assert.ok(baseGroups.includes(manual) && baseGroups.includes(historical));
+for (const item of baseGroups.slice(0, 2)) {
+  assert.ok(item.comparisons.some(row => row.label.includes("ATR") && row.value === "2%"));
+  assert.ok(item.help && item.components[0].details);
+  assert.equal(item.details, undefined);
+}
+assert.ok(!baseGroups[0].representedLabels.includes(baseGroups[1].label), "A setup may only claim its own labels");
+assert.deepEqual(groupRecommendationSearchEvidence(rawSetups, null, setupFacts, analysis, undefined, 120, setupQuery), rawSetups);
+const combinedSetupQuery = new URLSearchParams(query); combinedSetupQuery.append("setup", "BREAKOUT_READY");
+const rawBase = buildSearchChartEvidence({ candles }, measuredFacts, measuredAnalysis, { ...DEFAULT_PATTERN_OPTIONS, setups: ["BREAKOUT_READY"] }, new URLSearchParams()).items;
+const bothSelected = group(combinedSetupQuery, measured, [...raw, ...rawBase]);
+assert.deepEqual(bothSelected.map(item => item.id), ["analysis:recommendation:breakout_watch", "analysis:recommendation:BREAKOUT_READY"]);
+
+// Inherited setup limits remain visible even when no aligned chart geometry is
+// available; saved representative state and setup membership stay independent.
+const alignmentEvidence = buildRecommendationEvidence(null, setupFacts, analysis, setupValues, 120, ["bullish_alignment"])[0];
+for (const criterion of ["-1.5%~8% (양끝 포함)", "0.03%/일 초과", "0.01%/일 초과", "3.8% 미만"])
+  assert.ok(alignmentEvidence.comparisons.some(row => row.criterion === criterion), criterion);
+assert.match(alignmentEvidence.comparisons[0].criterion, /종가 > 5일선/);
+assert.ok(alignmentEvidence.comparisons.findIndex(row => row.criterion === "-1.5%~8% (양끝 포함)") < alignmentEvidence.comparisons.findIndex(row => row.criterion === "0.03%/일 초과"));
+assert.equal(alignmentEvidence.comparisons.at(-1).criterion, "3.8% 미만");
+
+// Parent overlays remove regressions and same-date arrows only; constituents
+// retain exact manual geometry and published crossing evidence for expansion.
+const trendBars = Array.from({ length: 60 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10), close: 100 + i, ma5: 157, ma20: 155, ma60: 150, ma120: 145 }));
+const trendValues = { primary_chart_state: "UP_CHANNEL", current_price: 159, ma5: 157, ma20: 155, ma60: 150, ma120: 145, slope20: 100 / 149.5, slope60: 100 / 129.5 };
+const trendEvidence = buildRecommendationEvidence({ candles: trendBars }, { status: "ok", source: trendValues, setups: [] }, { ...analysis, asOf: trendBars.at(-1).date }, trendValues, 120, ["bullish_alignment"])[0];
+assert.ok(trendEvidence.overlay.paths.length);
+assert.deepEqual(trendEvidence.overlay.measurements, []);
+const slopeParts = trendEvidence.components.filter(item => item.overlay?.slope);
+assert.equal(slopeParts.length, 2);
+assert.ok(slopeParts.every(item => item.overlay.paths.length && !trendEvidence.overlay.paths.includes(item.overlay.paths[0])));
+assert.ok(trendEvidence.components.some(item => item.overlay?.measurements?.length));
+const crossingBars = [{ date: "20260929", close: 99, ma20: 100 }, { date: "20260930", close: 101, ma20: 100 }];
+const crossingValues = { current_price: 101, ma20: 100, gap20: 1, days_since_price_cross_above_ma20: 0 };
+const crossingEvidence = buildRecommendationEvidence({ candles: crossingBars }, { status: "ok", source: crossingValues, setups: [] }, analysis, crossingValues, 120, ["support_check"])[0];
+assert.ok(crossingEvidence.overlay.marks.some(mark => mark.kind === "crossing"));
+assert.deepEqual(crossingEvidence.overlay.measurements, []);
+assert.ok(crossingEvidence.components.some(item => item.overlay?.measurements?.length));
+assert.ok(crossingEvidence.comparisons.some(item => item.criterion.includes("0~10거래일")));
 // Official industry drives labels and filters without touching the stored risk group.
 const { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText, matchesPublicIndustry } = load(resolve(root, "public-web/src/features/publicIndustry.ts"));
 const { projectPublicLongTermIndustries } = load(resolve(root, "public-web/src/features/publicLongTermIndustries.ts"));

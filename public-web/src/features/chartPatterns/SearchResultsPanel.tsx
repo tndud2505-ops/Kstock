@@ -4,12 +4,12 @@ import type { SearchChartEvidence } from "./searchChartEvidence";
 import { SearchEvidenceRow } from "./SearchEvidenceRow";
 import "./searchResults.css";
 
-export function SearchResultsPanel({ items, hidden, onChange, onSelectDate, onShowOnly, focusedId, asOf, loading, error = false, onRetry, otherConditions = [], interval, onIntervalChange, period, dailyRequested }: {
+export function SearchResultsPanel({ items, hidden, onChange, onSelectDate, onShowOnly, focusedId, allowFocus = false, asOf, loading, error = false, onRetry, otherConditions = [], interval, onIntervalChange, period, dailyRequested }: {
   items: SearchChartEvidence[]; hidden: Set<string>; onChange: (hidden: Set<string>) => void;
   onSelectDate: (id: string, date: string) => void; asOf: string; loading: boolean;
   otherConditions?: string[]; error?: boolean; onRetry?: () => void;
   dailyRequested: boolean;
-  onShowOnly: (id: string, interval: ChartInterval) => void; focusedId?: string | null;
+  onShowOnly: (id: string, interval: ChartInterval) => void; focusedId?: string | null; allowFocus?: boolean;
   interval: ChartInterval; onIntervalChange: (interval: ChartInterval) => void;
   period?: { interval: "week" | "month"; items: SearchChartEvidence[]; hidden: Set<string>; loading: boolean; verified: boolean; label: string; onChange: (hidden: Set<string>) => void };
 }) {
@@ -22,7 +22,7 @@ export function SearchResultsPanel({ items, hidden, onChange, onSelectDate, onSh
   const selected = groups.find(group => group.interval === interval) ?? groups[0];
   const renderRows = (entries: SearchChartEvidence[], hiddenRows: Set<string>, change: (hidden: Set<string>) => void, target: ChartInterval) => entries.map(item =>
     <SearchEvidenceRow key={item.id} item={item} checked={!hiddenRows.has(item.id)} asOf={asOf} onSelectDate={onSelectDate} onActivate={() => onIntervalChange(target)}
-      focused={focusedId === (item.overlay?.id || item.id)} onShowOnly={() => onShowOnly(item.id, target)}
+      focused={focusedId === (item.overlay?.id || item.id)} onShowOnly={allowFocus || focusedId === (item.overlay?.id || item.id) ? () => onShowOnly(item.id, target) : undefined}
       onToggle={visible => { onIntervalChange(target); const next = new Set(hiddenRows); if (visible) next.delete(item.id); else next.add(item.id); change(next); }} />);
   return <div className="search-results-panel">
     {selected && <section className="search-results-group" aria-label="검색한 차트 패턴" data-period-search-status={period ? period.loading ? "loading" : period.verified ? "matched" : "unavailable" : undefined}>

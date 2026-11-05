@@ -39,7 +39,7 @@ class PublicUiReleaseTests(unittest.TestCase):
                          "public-web/scripts/generate-route-shells.mjs",
                          "tests/test_public_route_shell_contract.py",
                          "public-web/scripts/verify-adsense-readiness.mjs",
-                         "ui-shared/styles/chartSeries.css"])
+                         "ui-shared/styles/chartSeries.css", "ui-shared/styles/stockDetailV2.css"])
 
     def test_publication_identity_includes_source_data_and_assets(self):
         base = dict(git_commit="source", data_sha256="data", asset_sha256="assets")

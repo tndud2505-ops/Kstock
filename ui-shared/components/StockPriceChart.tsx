@@ -26,6 +26,7 @@ import { CHART_TYPES, CHART_TYPE_STORAGE_KEY, ChartTypeIcon, readChartType, Stoc
 import { ChartIndicatorControls } from "./ChartIndicatorControls";
 import { ChartIndicatorPane } from "./ChartIndicatorPane";
 import { calculateChartIndicators, indicatorPath, readIndicatorSettings, INDICATOR_KINDS, INDICATOR_NAMES, INDICATOR_STORAGE_KEY, withSearchIndicators, retainManualIndicatorChanges, SEARCH_INDICATORS, type SearchIndicatorRequest, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
+import "./StockPriceChart.css";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
 type RegressionSlope = { period: number; mean: number; perDay: number; percent: number; color: string; from: { date: string; price: number }; to: { date: string; price: number } };
@@ -1148,11 +1149,11 @@ export function StockPriceChart({
         {INDICATOR_KINDS.map(kind => <label key={kind}><input type="checkbox" aria-label={`${INDICATOR_NAMES[kind]} 지표 선택`} checked={manualTechnicalSettings.current[kind].added} onChange={event => selectTechnicalIndicator(kind, event.target.checked)} /><span>{INDICATOR_NAMES[kind]}</span></label>)}
       </div>, indicatorPanelTarget)}
       <div className="chart-toolbar">
-        <div className="chart-summary">
+        {!workspaceMode || !plotLegend ? <div className="chart-summary stock-price-chart-summary">
           <strong>{chart?.name || chart?.code || "가격 흐름"}</strong>
-          {chartView ? <span>{`${dateLabel(chartView.firstDate)} - ${dateLabel(chartView.lastDate)}`}</span> : null}
+          {chart?.code || stockCode ? <span className="chart-summary-code" aria-label="종목 코드">{chart?.code || stockCode}</span> : null}
           {latestClose !== null || latestMovePct !== null ? (
-            <span className="chart-summary-quote" aria-label="최근 종가와 당일 등락률">
+            <span className="chart-summary-quote" aria-label="표시 구간 마지막 봉 가격과 시가 대비 등락률">
               {latestClose !== null ? <strong>{`${formatNumber(latestClose, 0)}원`}</strong> : null}
               {latestMovePct !== null ? (
                 <span className={latestMovePct >= 0 ? "is-positive" : "is-negative"}>
@@ -1161,8 +1162,10 @@ export function StockPriceChart({
               ) : null}
             </span>
           ) : null}
-          {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
-        </div>
+          {latestCandle ? <span className="chart-summary-date" title="표시 구간 마지막 봉의 수록 자료 기준">
+            {dateLabel(latestCandle.date)} {latestCandle.complete === false ? "마감 전" : "종가"} · 수록 자료 기준
+          </span> : null}
+        </div> : null}
         <div className="chart-controls" ref={chartControlsRef}>
           {toolbarStart}
           {mobileMode && toolbarActions ? <div className="chart-workspace-actions">{toolbarActions}</div> : null}
@@ -1226,7 +1229,10 @@ export function StockPriceChart({
               className="chart-annotation-toolbar"
               role="toolbar"
               aria-label="차트 그리기 도구"
-              onClick={(event) => { if ((event.target as Element).closest("button")) event.currentTarget.closest("details")!.open = false; }}
+              onClick={(event) => {
+                const target = event.target as Element;
+                if (target.closest("button") && !target.closest("[data-public-info-trigger='true']")) event.currentTarget.closest("details")!.open = false;
+              }}
               onPointerDown={(event) => event.stopPropagation()}
               onPointerMove={(event) => event.stopPropagation()}
               onPointerUp={(event) => event.stopPropagation()}
@@ -1235,9 +1241,14 @@ export function StockPriceChart({
               <button type="button" className={annotationTool === "line" ? "is-active" : ""} aria-label="직선 그리기" aria-pressed={annotationTool === "line"} title="직선 그리기" onClick={() => toggleAnnotationTool("line")}>
                 <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 19 6" /><path d="M14 6h5v5" /></svg><span>직선</span>
               </button>
-              {workspaceMode && <button type="button" aria-label="차트 구간 측정" aria-pressed={annotationTool === "measure"} onClick={() => { toggleAnnotationTool("measure"); setSelectedCandleDate(null); }}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17 17 4l4 4L8 21ZM8 13l3 3M11 10l2 2M14 7l3 3" /></svg><span>구간 측정</span>
-              </button>}
+              {workspaceMode && <span className="chart-measure-tool" role="group" aria-label="구간 측정">
+                <button type="button" aria-label="차트 구간 측정" aria-pressed={annotationTool === "measure"} onClick={() => { toggleAnnotationTool("measure"); setSelectedCandleDate(null); }}>
+                  <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17 17 4l4 4L8 21ZM8 13l3 3M11 10l2 2M14 7l3 3" /></svg><span>구간 측정</span>
+                </button>
+                <PublicInfoHint focusable={false} label="구간 측정" detail={<><p>두 지점을 누르거나 드래그하세요. 선택한 높이의 가격으로 계산하며 종가에 자동으로 맞추지 않습니다. 키보드에서는 봉에 초점을 두고 Enter를 두 번 눌러 종가 사이를 측정합니다.</p><p>등락률은 첫 가격 대비 두 번째 가격의 변화입니다. 봉 간격은 두 봉 사이의 칸 수(같은 봉은 0), 기간은 표시 날짜 사이의 주말·휴일 포함 일수입니다. 주·월봉 날짜는 각 봉에 수록된 마지막 거래일입니다.</p><p>진행 중인 봉은 갱신될 수 있습니다. 배당·수수료를 반영한 투자 수익률이 아니며, 측정은 새로고침하거나 종목·봉 간격을 바꾸면 사라집니다. Esc는 측정을 취소하고 ×는 결과를 지웁니다.</p></>}>
+                  <button type="button" className="chart-measure-help-button" data-public-info-trigger="true" aria-label="구간 측정 도움말"><span aria-hidden="true">ⓘ</span></button>
+                </PublicInfoHint>
+              </span>}
               <button type="button" className={annotationTool === "point" ? "is-active" : ""} aria-label="점 찍기" aria-pressed={annotationTool === "point"} title="점 찍기" onClick={() => toggleAnnotationTool("point")}>
                 <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" /></svg><span>점</span>
               </button>
@@ -1248,7 +1259,6 @@ export function StockPriceChart({
                 <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10l-1 11H8L7 8Z" /><path d="M9 8V5h6v3M5 8h14" /></svg><span>전체 지우기</span>
               </button>
             </div>
-                {workspaceMode && <PublicInfoHint label="구간 측정" detail={<><p>구간 측정을 선택한 뒤 두 지점을 누르거나 드래그하세요. 선택한 높이의 가격으로 계산하며 종가에 자동으로 맞추지 않습니다. 키보드에서는 봉에 초점을 두고 Enter를 두 번 눌러 종가 사이를 측정합니다.</p><p>등락률은 첫 가격 대비 두 번째 가격의 변화입니다. 봉 간격은 두 봉 사이의 칸 수(같은 봉은 0), 기간은 표시 날짜 사이의 주말·휴일 포함 일수입니다. 주·월봉 날짜는 각 봉에 수록된 마지막 거래일입니다.</p><p>진행 중인 봉은 갱신될 수 있습니다. 배당·수수료를 반영한 투자 수익률이 아니며, 측정은 새로고침하거나 종목·봉 간격을 바꾸면 사라집니다. Esc는 측정을 취소하고 ×는 결과를 지웁니다.</p></>}><span className="chart-measure-help">구간 측정 ⓘ</span></PublicInfoHint>}
                 {workspaceMode ? <label className="chart-drawing-color">그리기 색상<input type="color" className="chart-inline-color" value={lineColors.drawing} aria-label="그리기 색상 선택" onInput={(event) => updateLineColor("drawing", event.currentTarget.value)} /></label> : null}
               </div>
             </details>
