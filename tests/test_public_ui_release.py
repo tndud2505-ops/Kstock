@@ -8,9 +8,32 @@ from unittest.mock import patch
 from scripts import run_public_ui_release as release_module
 from scripts.run_public_ui_release import assert_ui_paths, identity
 from scripts.verify_kstock_public_site_browser import _public_industry_keys
+from scripts import resolve_public_release_validation_profile as validation
 
 
 class PublicUiReleaseTests(unittest.TestCase):
+    def test_external_input_reuses_live_marker_only_when_data_and_calculation_match(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = root / "verified-data"
+            data.mkdir()
+            (data / "manifest.json").write_text('{}')
+            baseline = root / "previous-production.json"
+            baseline.write_text(json.dumps(dict(git_commit="approved", data_sha256=validation._sha256_tree(data))))
+            def git(_root, *args, **kwargs):
+                if args[0] == "rev-parse": return "approved"
+                return ""
+            with patch.object(validation, "_git", side_effect=git):
+                result = validation.resolve_profile(root, "ui-fast", baseline, data)
+                self.assertEqual(result["effective_profile"], "ui-fast")
+                self.assertEqual(validation.resolve_profile(root, "ui-fast", baseline)["effective_profile"], "full")
+                (data / "manifest.json").write_text('{"changed":true}')
+                self.assertEqual(validation.resolve_profile(root, "ui-fast", baseline, data)["effective_profile"], "full")
+                (data / "manifest.json").write_text('{}')
+                with patch.object(validation, "_git", side_effect=lambda _root, *args, **kw:
+                                  "public-web/src/features/chartPatterns/comparisonScoring.ts" if args[0] == "diff" else git(_root, *args, **kw)):
+                    self.assertEqual(validation.resolve_profile(root, "ui-fast", baseline, data)["effective_profile"], "full")
+
     def test_browser_industry_choices_follow_stored_public_identity(self):
         self.assertEqual(_public_industry_keys([
             {"group_key": "auto", "rs_group_key": "industry:보험업"},
@@ -69,6 +92,8 @@ class PublicUiReleaseTests(unittest.TestCase):
             def build(_root, script, *args):
                 self.assertEqual(script, "build_public_pages_bundle.ps1")
                 staged = Path(args[args.index("-DataRoot") + 1])
+                self.assertEqual(args[args.index("-ValidationProfile") + 1], "ui-fast")
+                self.assertEqual(json.loads(Path(args[args.index("-ComparisonReceipt") + 1]).read_text()), before)
                 self.assertEqual((staged / "production").read_text(), "verified production")
                 self.assertEqual((target / "original").read_text(), "checkout")
                 raise RuntimeError("build failed")

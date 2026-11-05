@@ -1862,7 +1862,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 "--smoke-receipt",
                 str(smoke_receipt_path),
                 "--browser-profile",
-                "full",
+                "ui-fast",
             ],
             cwd=project_root,
             environment=build_environment,

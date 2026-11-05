@@ -1128,6 +1128,11 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 call.args[0]: call.args[1]
                 for call in run_stage.call_args_list
             }
+            seal = commands_by_stage["public_dist_seal"]
+            smoke = commands_by_stage["public_smoke"]
+            self.assertEqual(seal[seal.index("--validation-profile") + 1], "full")
+            self.assertEqual(smoke[smoke.index("--browser-profile") + 1], "ui-fast")
+            self.assertEqual(seal[seal.index("--dist-root") + 1], smoke[smoke.index("--dist-root") + 1])
             for stage_name in ("public_static_export", "public_source_quality"):
                 command = commands_by_stage[stage_name]
                 minimum_index = command.index("--min-scan-rows")

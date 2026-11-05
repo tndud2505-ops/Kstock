@@ -1398,7 +1398,7 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
         expect(page.locator('[data-period-search-status]')).to_have_attribute("data-period-search-status", "matched")
         pattern = page.locator('#stock-full-chart-results-panel .search-result-row').filter(has=page.locator('input:checked')).first
         expect(pattern).to_be_visible()
-        pattern.locator('.search-result-disclosure > summary').click()
+        pattern.locator('.detail-panel-disclosure > summary').click()
         expect(pattern).to_contain_text("점수·매매 반영")
         expect(pattern.locator(".pattern-schematic").first).to_be_visible()
         expect(page.get_by_role("button", name="전체 보기", exact=True)).to_have_count(0)
@@ -1413,7 +1413,14 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
         page.get_by_role("combobox", name="봉 간격", exact=True).select_option("day")
         if width < 900:
             page.get_by_role("button", name="검색결과", exact=True).click()
-        pattern.locator(".search-result-disclosure > summary").click()
+        # Disclosure only reveals evidence; selection activates its own timeframe.
+        # Bind identity before unchecking: the original locator filters checked rows.
+        pattern_id = pattern.get_attribute("data-condition-id")
+        assert pattern_id
+        pattern_toggle = page.locator('#stock-full-chart-results-panel').locator(
+            f'[data-condition-id={json.dumps(pattern_id)}] input[type="checkbox"]')
+        pattern_toggle.uncheck()
+        pattern_toggle.check()
         expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
         if width < 900:
             page.get_by_role("button", name="정보 패널 접기", exact=True).click()
@@ -1429,7 +1436,7 @@ def verify_period_pattern_search(page: Any, base_url: str, data_root: Path, evid
         results_panel.get_by_role("tab", name="주봉 결과" if interval == "week" else "월봉 결과", exact=True).click()
         expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
         metric_row = results_panel.locator('[data-condition-id="metric:rsi14:>:0:metric:::::2"]')
-        metric_row.locator(".search-result-disclosure > summary").click()
+        metric_row.locator(".detail-panel-disclosure > summary").click()
         metric_row.locator(".search-result-value-link").click()
         expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value("day")
         if evidence_dir:
@@ -1731,7 +1738,9 @@ def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_
             page.wait_for_function("!document.querySelector('.chart-history-status')")
             page.get_by_role("combobox", name="봉 간격", exact=True).select_option(label=label)
             expect(page.get_by_role("combobox", name="봉 간격", exact=True)).to_have_value(interval)
-            expect(page.locator(".chart-stock-heading")).to_contain_text(label)
+            # The heading now identifies the stock; the selector owns timeframe.
+            expect(page.locator('.chart-stock-heading [aria-label="종목 코드"]')).to_have_text(code)
+            expect(page.locator(".chart-period-status")).to_be_visible()
             if width < 900:
                 page.get_by_role("button", name="차트분석", exact=True).click()
             panel = page.locator("#stock-full-chart-analysis-panel")
@@ -1740,7 +1749,7 @@ def verify_chart_timeframes(page: Any, base_url: str, data_root: Path, evidence_
             has_pattern = pattern.count() > 0
             if has_pattern:
                 pattern.locator("input[type=checkbox]").check()
-                pattern.locator(".search-result-disclosure > summary").click()
+                pattern.locator(".detail-panel-disclosure > summary").click()
                 expect(pattern).to_contain_text("점수·매매 반영")
                 expect(pattern).to_contain_text("반영하지 않음")
             else:
@@ -1925,10 +1934,10 @@ def verify_long_term_extreme_search(page: Any, base_url: str, data_root: Path, e
         page.get_by_role("tab", name="검색결과", exact=True).click()
         result_row = page.locator(f'[data-condition-id="metric:{token}"]')
         expect(result_row).to_have_attribute("data-selected-date", latest_day)
-        result_row.locator(".search-result-disclosure > summary").click()
-        assert abs(_number_from_text(result_row.locator(".search-result-current").inner_text()) - expected_value) <= .011
-        result_row.locator(".search-result-help > summary").click()
-        expect(result_row.locator(".search-result-help")).to_contain_text("52주")
+        result_row.locator(".detail-panel-disclosure > summary").click()
+        current = result_row.locator(":scope > .detail-panel-comparisons tbody tr").first.locator("td").first
+        assert abs(_number_from_text(current.inner_text()) - expected_value) <= .011
+        expect(result_row.locator(".detail-evidence-proof")).to_contain_text("52주")
         if evidence_dir:
             page.screenshot(path=str(evidence_dir / f"extreme-{field}-{width}-detail.png"))
         # Legacy dated URLs remain distinct from the latest-only general editor.
@@ -1944,11 +1953,12 @@ def verify_long_term_extreme_search(page: Any, base_url: str, data_root: Path, e
                 page.get_by_role("button", name="검색결과", exact=True).click()
             page.get_by_role("tab", name="검색결과", exact=True).click()
             historical_row = page.locator(f'[data-condition-id="metric:{historical_token}"]')
-            historical_row.locator(".search-result-disclosure > summary").click()
+            historical_row.locator(".detail-panel-disclosure > summary").click()
             historical_day = past_days[0]
             historical_row.locator(".search-result-date select").select_option(historical_day)
             expect(historical_row).to_have_attribute("data-selected-date", historical_day)
-            actual = _number_from_text(historical_row.locator(".search-result-current").inner_text())
+            current = historical_row.locator(":scope > .detail-panel-comparisons tbody tr").first.locator("td").first
+            actual = _number_from_text(current.inner_text())
             assert abs(actual - independent[(field, historical_day)]) <= .02, "Historical value used another date's extrema"
             if evidence_dir:
                 page.screenshot(path=str(evidence_dir / f"extreme-{field}-{width}-historical.png"))
@@ -1986,8 +1996,11 @@ def verify_search_overlay_focus(page: Any, base_url: str, data_root: Path, evide
         panel = page.locator("#stock-full-chart-results-panel")
         grouped = panel.locator('.search-result-row[data-condition-id^="price-range:"]')
         expect(grouped).to_have_count(1, timeout=60000)
-        grouped.locator("summary").first.click()
-        expect(grouped).to_contain_text(f"{lower:,}~{upper:,}원")
+        grouped.locator(".detail-panel-disclosure > summary").click()
+        criterion = grouped.locator(":scope > .detail-panel-comparisons tbody tr").first.locator("td").nth(1)
+        expect(criterion).to_contain_text(f"{lower:,}원")
+        expect(criterion).to_contain_text(f"{upper:,}원")
+        expect(criterion).to_contain_text("양끝 포함")
         assert len(parse_qs(urlsplit(page.url).query).get("rule", [])) == len(rules)
         boxes = panel.locator('.search-result-row[data-condition-id^="metric:box"]')
         expect(boxes).to_have_count(3)
@@ -1998,11 +2011,10 @@ def verify_search_overlay_focus(page: Any, base_url: str, data_root: Path, evide
         before_url = page.url
         indicator_count = page.locator(".chart-indicator-pane").count()
         first = boxes.first
-        first.locator("summary").first.click()
-        first.get_by_role("button", name="이 조건만 보기 도움말", exact=True).click()
-        expect(page.get_by_role("tooltip")).to_contain_text("검색 조건과 직접 고른 지표는 유지")
-        page.keyboard.press("Escape")
-        first.get_by_role("button", name="이 조건만 보기", exact=True).click()
+        # Focus is an inline row action; verify preservation through its behavior.
+        focus = first.get_by_role("button", name="이 조건만 보기", exact=True)
+        expect(focus).to_be_visible()
+        focus.click()
         restore = first.get_by_role("button", name="이전 표시로", exact=True)
         expect(restore).to_have_attribute("aria-pressed", "true")
         assert toggles.evaluate_all("nodes => nodes.map(n => n.checked)") == original, "Temporary focus changed checked selections"
@@ -2044,21 +2056,23 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
         for width in (1440, 390):
             page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 1140})
             page.evaluate("localStorage.removeItem('kstock.panel-display.info')")
-            page.goto(base_url.rstrip('/') + '/stocks/005930?' + urlencode({'rule': 'macd_histogram:>:0:metric:::20::2'}), wait_until='domcontentloaded')
+            rules = [('rule', 'macd_histogram:>:0:metric:::20::2'), ('rule', 'box20_width:>=:0:metric:::::2')]
+            page.goto(base_url.rstrip('/') + '/stocks/005930?' + urlencode(rules), wait_until='domcontentloaded')
             expect(page.locator('.chart-svg').first).to_be_visible()
-            # The server smoke context has no touch support; click() works with and without it.
+            # Search evidence now lives only in Search Results. Use a drawable
+            # numeric condition for the checkbox/legend membership contract.
             if width <= 900:
-                page.get_by_role('button', name='차트분석', exact=True).click()
+                page.get_by_role('button', name='검색결과', exact=True).click()
             else:
-                page.get_by_role('tab', name='차트분석', exact=True).click()
-            analysis = page.locator('#stock-full-chart-analysis-panel')
-            condition = analysis.locator('[data-condition-id^="metric:macd_histogram:"]').first
+                page.get_by_role('tab', name='검색결과', exact=True).click()
+            search_panel = page.locator('#stock-full-chart-results-panel')
+            condition = search_panel.locator('[data-condition-id^="metric:box20_width:"]').first
             expect(condition.locator('input[type=checkbox]')).to_be_checked()
             label = condition.locator('input').get_attribute('aria-label')
             legend = page.locator('.chart-indicator-active-legend')
             chip = legend.get_by_role('button', name=label, exact=True)
             expect(chip).to_have_count(1)
-            # A selected condition with numeric evidence follows the same rule as a price overlay.
+            # Hiding a selected drawing must not remove its checked membership.
             chip.click()
             expect(chip).to_have_attribute('aria-pressed', 'false')
             expect(condition.locator('input')).to_be_checked()
@@ -2066,7 +2080,13 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             expect(chip).to_have_count(0)
             condition.locator('input').check()
             expect(chip).to_have_attribute('aria-pressed', 'true')
-            # Manually selected indicators keep membership while their chips are hidden.
+            # Manual indicators remain in Analysis; search rows are not duplicated there.
+            if width <= 900:
+                page.get_by_role('button', name='차트분석', exact=True).click()
+            else:
+                page.get_by_role('tab', name='차트분석', exact=True).click()
+            analysis = page.locator('#stock-full-chart-analysis-panel')
+            expect(analysis.locator('[data-condition-id^="metric:box20_width:"]')).to_have_count(0)
             ma60 = analysis.get_by_role('checkbox', name='MA60 지표 선택', exact=True)
             ma60.check()
             ma_chip = legend.get_by_role('button', name='MA60 차트 표시', exact=True)
@@ -2075,14 +2095,19 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             expect(ma_chip).to_have_attribute('aria-pressed', 'false')
             ma60.uncheck()
             expect(ma_chip).to_have_count(0)
-            combo = analysis.locator('.search-recommendation-combo')
+            # Recommendations are independent evidence rows with their own labels.
+            combo = analysis.locator('[data-condition-id^="analysis:recommendation:"]').first
             if combo.count():
-                combo.locator('input').check()
-                expect(combo.locator('input')).to_have_count(1)
-                expect(legend.get_by_role('button', name='추천 조합 차트 표시', exact=True)).to_have_count(1)
-                combo.locator('summary').first.click()
-                assert combo.locator('ol > li').count() > 0
-                combo.locator('summary').first.click()
+                combo_toggle = combo.locator('input[type="checkbox"]')
+                if combo_toggle.count():
+                    combo_toggle.check()
+                    expect(combo_toggle).to_have_count(1)
+                    expect(legend.get_by_role('button', name=combo_toggle.get_attribute('aria-label'), exact=True)).to_have_count(1)
+                disclosure = combo.locator('.detail-panel-disclosure')
+                disclosure.locator(':scope > summary').click()
+                expect(disclosure.locator('.detail-evidence-component').first).to_be_visible()
+                expect(disclosure.locator('.detail-evidence-component h4').first).not_to_be_empty()
+                disclosure.locator(':scope > summary').click()
             shape = analysis.locator('[data-condition-id^="analysis:pattern:"] input').first
             if shape.count():
                 shape.check()
@@ -2222,7 +2247,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
             page.get_by_role("button", name="검색결과", exact=True).click()
         page.get_by_role("tab", name="검색결과", exact=True).click()
         result_row = page.locator(f'[data-condition-id="metric:{token}"]')
-        disclosure = result_row.locator(".search-result-disclosure")
+        disclosure = result_row.locator(".detail-panel-disclosure")
         if disclosure.get_attribute("open") is None:
             disclosure.locator(":scope > summary").click()
         select = result_row.locator(".search-result-date select")

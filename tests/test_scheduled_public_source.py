@@ -14,6 +14,94 @@ from scripts import run_aws_public_source_handoff as handoff
 
 
 class ScheduledPublicSourceTest(unittest.TestCase):
+    def test_calculation_sources_cannot_enter_ui_only_lane(self):
+        from shared.analysis.chart_factors import SOURCE_PATHS
+        from scripts.resolve_public_release_validation_profile import _is_sensitive
+        from scripts.run_public_ui_release import assert_ui_paths
+
+        for path in SOURCE_PATHS:
+            with self.subTest(path=path):
+                self.assertTrue(_is_sensitive(path))
+                self.assertTrue(_is_sensitive(path.replace('/', '\\')))
+                with self.assertRaisesRegex(RuntimeError, 'Not a UI-only release'):
+                    assert_ui_paths([path])
+        presentation = 'public-web/src/features/chartPatterns/patternExplanations.ts'
+        self.assertFalse(_is_sensitive(presentation))
+        assert_ui_paths([presentation])
+
+    def test_public_admission_preserves_seal_and_rejects_changed_calculation(self):
+        from shared.analysis.chart_factors import SOURCE_PATHS, SCORE_MODEL_VERSION, scoring_identity
+        from scripts.run_aws_release_handoff import _calculation_identity_at
+        from domains.strategy_parameters.deployment_profile import _fingerprint, seal_deployment_score_profile
+
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            repo = base/'repo'
+            repo.mkdir()
+            git = lambda *args: snapshot.run(['git', '-C', str(repo), *args])
+            git('init', '-b', 'main')
+            git('config', 'user.name', 'test')
+            git('config', 'user.email', 'test@localhost')
+            git('config', 'core.autocrlf', 'false')
+            for path in SOURCE_PATHS:
+                target = repo/path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((handoff.ROOT/path).read_bytes())
+            git('add', '.')
+            git('commit', '-m', 'approved calculation')
+            baseline = git('rev-parse', 'HEAD')
+            (repo/'public-web/page.txt').write_text('presentation only\n')
+            git('add', '.')
+            git('commit', '-m', 'presentation')
+            same_calculation = git('rev-parse', 'HEAD')
+            classic = repo/'public-web/src/features/chartPatterns/classicPatterns.ts'
+            classic.write_bytes(classic.read_bytes()+b'\n// explanation copy changed\n')
+            git('add', '.')
+            git('commit', '-m', 'changed calculation source bytes')
+            changed_calculation = git('rev-parse', 'HEAD')
+            store = base/'prepared.git'
+            snapshot.run(['git', 'clone', '--bare', str(repo), str(store)])
+            self.assertEqual(snapshot.run(['git', '-C', str(store), 'rev-parse', '--is-bare-repository']), 'true')
+            # Exercise the existing helper on a bare prepared repository, not the caller's HEAD.
+            calculation_id = _calculation_identity_at(store, baseline)
+            self.assertEqual(calculation_id, scoring_identity())
+            self.assertNotEqual(baseline, same_calculation)
+            context = {
+                'schema_version': 1, 'reference_trading_date': '2026-11-04',
+                'source_snapshot_fingerprint': 'a'*64, 'market_strength': {},
+                'industry_breadth': {}, 'candidate_distribution': {},
+                'data_status': {'completed_session': True, 'score_model_version': SCORE_MODEL_VERSION,
+                                'calculation_id': calculation_id, 'chart_observed': 1},
+            }
+            # Synthetic seal exists only in this temporary fixture; no installed profile is resealed.
+            sealed = seal_deployment_score_profile(
+                {'schema_version': 1, 'score_model_version': SCORE_MODEL_VERSION,
+                 'weights': {'lead_lag': 45, 'chart_type': 10, 'trend_structure': 30, 'quality': 15},
+                 'rationale': ['Fixture'], 'uses_account_state': False, 'orders_authorized': False},
+                source_commit=baseline, reference_trading_date=context['reference_trading_date'],
+                decision_data=json.dumps(context, sort_keys=True, separators=(',', ':')).encode(),
+            )
+            sealed['decision_context'] = context
+            sealed['profile_fingerprint'] = _fingerprint({k: v for k, v in sealed.items() if k != 'profile_fingerprint'})
+            profile = repo/'cache/candidate_score_deployment_profile.json'
+            profile.parent.mkdir()
+            original = json.dumps(sealed).encode()
+            profile.write_bytes(original)
+            prepared = {'git_dir': str(store), 'effective_commit': same_calculation}
+            handoff.validate_public_calculation(repo, prepared)
+            self.assertEqual(profile.read_bytes(), original)
+            with self.assertRaisesRegex(ValueError, 'source commit mismatch'):
+                handoff.validate_public_calculation(repo, {**prepared, 'effective_commit': changed_calculation})
+            self.assertEqual(profile.read_bytes(), original)
+            tampered = copy.deepcopy(sealed)
+            tampered['weights'].update(lead_lag=40, quality=20)
+            profile.write_text(json.dumps(tampered))
+            with self.assertRaisesRegex(ValueError, 'profile fingerprint mismatch'):
+                handoff.validate_public_calculation(repo, prepared)
+            profile.unlink()
+            with self.assertRaises(FileNotFoundError):
+                handoff.validate_public_calculation(repo, prepared)
+
     def test_public_promotion_retains_private_process_even_when_health_recovers(self):
         services = {name: {'id': name, 'health': 'unhealthy', 'running': True,
                           'restart_count': 0, 'oom_killed': False, 'host_config_sha256': 'same'}
@@ -99,12 +187,20 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             private = repo/'domains/engine.py'
             public.write_text('old public\n')
             private.write_text('old private\n')
+            shared_detail = ('ui-shared/styles/stockDetailV2.css',
+                             'ui-shared/utils/publicScoreExplanation.ts')
+            for path in shared_detail:
+                (repo/path).parent.mkdir(parents=True, exist_ok=True)
+                (repo/path).write_text('old public detail\n')
             git('add', '.')
             git('commit', '-m', 'baseline')
             baseline = git('rev-parse', 'HEAD')
             public.write_text('new public\n')
             private.write_text('new private\n')
-            chart_parts = ('ChartIndicatorPane.tsx', 'chartIndicators.ts', 'chartIndicators.css', 'rsiSearchHistory.ts')
+            for path in shared_detail:
+                (repo/path).write_text('new public detail\n')
+            chart_parts = ('ChartIndicatorPane.tsx', 'chartIndicators.ts', 'chartIndicators.css',
+                           'rsiSearchHistory.ts', 'StockPriceChart.css')
             (repo/'ui-shared/components').mkdir(parents=True)
             for name in chart_parts:
                 (repo/'ui-shared/components'/name).write_text('public RSI delivery\n')
@@ -126,6 +222,8 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             self.assertEqual((source/'public-web/page.txt').read_text(), 'new public\n')
             for name in chart_parts:
                 self.assertEqual((source/'ui-shared/components'/name).read_text(), 'public RSI delivery\n')
+            for path in shared_detail:
+                self.assertEqual((source/path).read_text(), 'new public detail\n')
             owned = snapshot.prepare_identity(Path(prepared['git_dir']), source, effective, baseline,
                                                work, str(repo), prepared['changed_paths'])
             embedded = owned/'source-commit'

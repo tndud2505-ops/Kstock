@@ -179,8 +179,8 @@ def release(root: Path, cache: Path | None, check_only: bool = False) -> dict:
         # directory that a preview/browser/editor may still hold open on Windows.
         powershell(root, "build_public_pages_bundle.ps1", "-PublicApiBase", "http://127.0.0.1:8100",
                    "-DeploymentMode", "production", "-BuildProfile", "release",
-                   "-ValidationProfile", "full", "-StaticOnly", "-AllowStaleScanSnapshot",
-                   "-DataRoot", str(staged))
+                   "-ValidationProfile", "ui-fast", "-StaticOnly", "-AllowStaleScanSnapshot",
+                   "-DataRoot", str(staged), "-ComparisonReceipt", str(run / "previous-production.json"))
         receipt = json.loads((root / "public-web/dist/.kstock-release-receipt.json").read_text(encoding="utf-8"))
         if receipt["data_sha256"] != before["data_sha256"]:
             raise RuntimeError("UI-only build modified production data; refusing upload")
@@ -191,7 +191,7 @@ def release(root: Path, cache: Path | None, check_only: bool = False) -> dict:
         powershell(root, "deploy_public_pages_bundle.ps1", "-PublicApiBase", "http://127.0.0.1:8100",
                    "-ProjectName", "kiwom-public-web", "-PagesOrigin", ORIGIN,
                    "-Branch", "main", "-ProductionBranch", "main", "-DeploymentMode", "production",
-                   "-ValidationProfile", "full", "-CommitHash", head, "-StaticOnly", "-SkipApiChecks")
+                   "-ValidationProfile", "ui-fast", "-CommitHash", head, "-StaticOnly", "-SkipApiChecks")
         for alias in ALIASES:
             for attempt in range(6):
                 if identity(marker(alias)) == identity(receipt):

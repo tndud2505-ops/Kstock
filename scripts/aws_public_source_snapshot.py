@@ -10,7 +10,9 @@ import tarfile
 
 PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/', 'wiki/')
 PUBLIC_FILES = frozenset({
-    'AI_CONTEXT.md', 'ui-shared/components/StockPriceChart.tsx',
+    'AI_CONTEXT.md', 'AGENTS.md', 'CLAUDE.md', 'ui-shared/components/StockPriceChart.tsx',
+    # Imported chart presentation styles must travel with the public UI.
+    'ui-shared/components/StockPriceChart.css', 'ui-shared/styles/stockDetailV2.css',
     'ui-shared/components/ChartIndicatorPane.tsx',
     'ui-shared/components/ChartIndicatorControls.tsx',
     'ui-shared/components/chartIndicators.css',
@@ -32,6 +34,9 @@ PUBLIC_FILES = frozenset({
     'scripts/public_static_release_receipt.py', 'scripts/verify_public_data_quality.py',
     'scripts/sync_kstock_public_bundle.py', 'shared/testing/suite_catalog.py',
     'scripts/run_kstock_site_harness.ps1',
+    'scripts/build_public_pages_bundle.ps1', 'scripts/deploy_public_pages_bundle.ps1',
+    'scripts/run_sealed_dist_browser_smoke.py', 'scripts/invoke_sealed_dist_browser_smoke.ps1',
+    'scripts/resolve_public_release_validation_profile.py',
     'scripts/verify_sealed_public_preview.py',
     'scripts/run_bounded_public_upload.mjs',
     'ui-shared/styles/chartSeries.css',
@@ -47,6 +52,8 @@ PUBLIC_FILES = frozenset({
     # Browser-only comparison controls/types; no execution consumer imports these.
     'ui-shared/components/PublicParameterSettings.tsx', 'ui-shared/components/ScannerPublicOverview.tsx',
     'ui-shared/utils/publicParameterSettings.ts',
+    # Browser explanation strings/formatting, not an execution scoring authority.
+    'ui-shared/utils/publicScoreExplanation.ts',
     'ui-shared/types/chartComparison.ts', 'ui-shared/utils/publicChartScoreHelp.ts',
     'ui-shared/components/chartViewport.test.mjs', 'ui-shared/components/chartViewport.ts',
     # Selected-price display arithmetic; no scoring or execution consumer.

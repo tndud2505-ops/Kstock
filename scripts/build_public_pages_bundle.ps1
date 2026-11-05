@@ -1,6 +1,7 @@
 param(
     [string]$ProjectRoot = "",
     [string]$DataRoot = "",
+    [string]$ComparisonReceipt = "",
     [string]$PublicApiBase = "",
     [string]$RuntimeApiBase = "",
     [ValidateSet("preview", "production")]
@@ -107,10 +108,10 @@ if ($RefreshStaticSnapshots.IsPresent) {
     }
 }
 
-$profileOutput = & $pythonPath $profileResolverScript `
-    --project-root $ProjectRoot `
-    --requested-profile $ValidationProfile `
-    --json
+$profileArgs = @($profileResolverScript, "--project-root", $ProjectRoot,
+    "--requested-profile", $ValidationProfile, "--data-root", $DataRoot, "--json")
+if ($ComparisonReceipt) { $profileArgs += @("--receipt", $ComparisonReceipt) }
+$profileOutput = & $pythonPath @profileArgs
 $profileExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
 if ($profileExitCode -ne 0) {
     throw "Public release validation profile resolution failed. exit_code=$profileExitCode"

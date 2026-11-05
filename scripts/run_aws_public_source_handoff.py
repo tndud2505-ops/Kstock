@@ -36,6 +36,19 @@ PUBLIC_KEY_PATH = '/run/kstock-github/key'
 PUBLIC_HOSTS_PATH = '/run/kstock-github/known_hosts'
 
 
+def validate_public_calculation(project_root: Path, prepared: dict) -> None:
+    """Admit the effective source against the installed seal without rebinding it."""
+    from scripts.run_aws_release_handoff import _calculation_identity_at
+    from domains.strategy_parameters.deployment_profile import _validate_deployment_score_profile
+
+    calculation_id = _calculation_identity_at(Path(prepared['git_dir']), prepared['effective_commit'])
+    installed = json.loads((project_root/'cache/candidate_score_deployment_profile.json').read_text(encoding='utf-8-sig'))
+    _validate_deployment_score_profile(
+        installed, expected_source_commit=prepared['effective_commit'],
+        require_decision_context=True, expected_calculation_id=calculation_id,
+    )
+
+
 def acquire_existing_lock(handle, name: str, *, deadline: float | None = None) -> None:
     """Wait only for ordinary owners to release the same existing lock."""
     import fcntl
@@ -292,6 +305,7 @@ def execute(args: argparse.Namespace) -> int:
             report['source']=prepared
             origin=verify_canonical_target(args.target_commit,key=key,known_hosts=hosts)
             effective=prepared['effective_commit']
+            validate_public_calculation(root,prepared)
             identity=prepare_identity(Path(prepared['git_dir']),Path(prepared['source']),effective,
                                       args.expected_runtime_commit,directory,origin,prepared['changed_paths'])
             proof_path=identity/'public-source.json'

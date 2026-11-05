@@ -91,7 +91,8 @@ def _sha256_tree(root: Path) -> str:
     return digest.hexdigest()
 
 
-def resolve_profile(root: Path, requested: str, receipt_path: Path | None = None) -> dict[str, object]:
+def resolve_profile(root: Path, requested: str, receipt_path: Path | None = None,
+                    data_root: Path | None = None) -> dict[str, object]:
     root = root.resolve()
     head = _git(root, "rev-parse", "HEAD")
     branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
@@ -114,9 +115,9 @@ def resolve_profile(root: Path, requested: str, receipt_path: Path | None = None
     if receipt_commit:
         comparison_base = receipt_commit
 
-    data_root = root / "public-web" / "public" / "data"
+    data_root = (data_root or root / "public-web" / "public" / "data").resolve()
     current_data_sha256 = _sha256_tree(data_root) if data_root.is_dir() else ""
-    receipt_data_sha256 = str(receipt.get("source_data_sha256") or "")
+    receipt_data_sha256 = str(receipt.get("source_data_sha256") or receipt.get("data_sha256") or "")
     data_identical = bool(current_data_sha256 and receipt_data_sha256 and current_data_sha256 == receipt_data_sha256)
     previous_partial_release = (
         str(receipt.get("partial_release_status") or "").lower() == "partial"
@@ -160,10 +161,11 @@ def main() -> int:
     parser.add_argument("--project-root", type=Path, required=True)
     parser.add_argument("--requested-profile", choices=("auto", "ui-fast", "full"), default="auto")
     parser.add_argument("--receipt", type=Path, default=None)
+    parser.add_argument("--data-root", type=Path, default=None)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        result = resolve_profile(args.project_root, args.requested_profile, args.receipt)
+        result = resolve_profile(args.project_root, args.requested_profile, args.receipt, args.data_root)
     except Exception as exc:  # noqa: BLE001 - profile uncertainty must fail closed.
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
