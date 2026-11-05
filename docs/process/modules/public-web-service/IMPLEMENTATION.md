@@ -1231,10 +1231,32 @@ the two tabs to avoid duplicate lines and legends. Detail navigation carries the
 selected quick condition and ownership tokens. Saved snapshotAsOf is the bundle
 epoch; scannedAt remains the stock's completed-bar date. A legacy saved selection
 without that epoch retains its original evidence rather than borrowing new facts.
-Compact list rows retain current status and expand evidence inline; opening a
-row shows its available overlay. Checkboxes allow multiple overlays.
+Compact list rows retain current evidence and expand full explanations inline.
+Opening details does not select an overlay; checkboxes own overlay selection.
 
-The analysis rail uses the condition dialog's categories: 추천 조합 and 차트 모양.
+### Unified detail presentation (2026-11-05)
+
+The three tabs share `DetailPanelPrimitives`: compact label/value pairs, structured
+current/criterion tables and one `자세히` disclosure style. Stock information keeps
+its two-pair rows and section bands. Search and analysis use the same evidence
+renderer without repeating the search panel inside analysis. Parent explanation,
+OR branch assumptions, inherited setup thresholds and child evidence survive.
+Recommendation identity is preserved per item rather than one fixed combo ID;
+only the same verified recommendation is shared between search and analysis.
+
+The selection dialog groups existing choices by trend, pullback, recovery and
+price position. Related choices and full descriptions expand separately. Volume
+and caution conditions remain independently selectable without predicate changes.
+The analysis panel separates volume and caution observations. Price references
+and crossings lead the chart; regression and same-session comparison clutter is
+reduced for combinations. ATR never uses one day's TR as its price annotation.
+The price date/freshness remains visible. Measurement help lives beside its tool.
+Exclusive focus is available only when another condition picture can be hidden,
+or when returning from focus. Legend hiding retains membership; panel unchecking
+removes the item. This changes presentation only, not scores or trading rules.
+
+The analysis rail groups recommendation combinations, volume evidence, caution states,
+chart patterns and indicators separately, using the same reading structure in each group.
 Recommendation analysis evaluates all five curated presets, four published quick
 conditions and four overlapping saved setups. Only fulfilled entries appear;
 the same names and extracted scanner predicates are shared through
