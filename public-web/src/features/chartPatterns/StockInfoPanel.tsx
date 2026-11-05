@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import type { PublicStockDetail, PublicStockCandle, PublicStockIndustryPerformance, PublicStockDisclosurePayload } from "@shared/types/publicStocks";
 import { PublicScoreExplanation } from "@shared/components/PublicScoreExplanation";
-import { StockIndustryReturnChart, industryReturnValues } from "@shared/components/StockIndustryPerformance";
+import { StockIndustryReturnChart, industryReturnLabels, industryReturnValues } from "@shared/components/StockIndustryPerformance";
 import { totalExplanation, leadLagExplanation, qualityExplanation, penaltyExplanation, LEAD_LAG_FORMULA } from "@shared/utils/publicScoreExplanation";
 import { effectivePublicScore, type PublicParameterSettings } from "@shared/utils/publicParameterSettings";
 import { formatNumber, formatInteger } from "@shared/utils/formatters";
@@ -75,18 +75,17 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
       </DetailDisclosure>
     </section>
     <section id="c2-section-industry" hidden={display.hidden.includes("industry")} className="stock-info-group stock-full-chart-section-industry">
-      <div className="stock-info-heading"><h2>{industry ? `산업군(${formatPublicIndustryLabel(industry.industry_label || industry.group_key)})` : "산업군"}</h2><span className="stock-info-industry-state">{industryState || "—"}</span><DetailHelp title="산업군·기업 정보"><p>등락률은 기간 수익률(%), 산업 대비는 산업 평균과의 차이(%p)입니다. 전체 후보 평균은 사이트 후보 종목의 평균 수익률입니다.</p><p>PER·PBR·ROE: 공개 자료의 제공값. 재무 기준기간·연결/별도 구분: 미제공.</p></DetailHelp></div>
+      <div className="stock-info-heading"><h2>{industry ? `산업군(${formatPublicIndustryLabel(industry.industry_label || industry.group_key)})` : "산업군"}</h2><span className="stock-info-industry-state">{industryState || "—"}</span><DetailHelp title="산업군·기업 정보"><p>등락률은 기간 수익률(%)입니다. 산업 대비의 종목 − 산업은 종목이 산업 평균보다 앞선 차이, 산업 − 전체 후보는 산업이 전체 후보 평균보다 앞선 차이(%p)로 산업 상태와 같은 방향입니다. 전체 후보 평균은 사이트 후보 종목의 평균 수익률입니다.</p><p>PER·PBR·ROE: 공개 자료의 제공값. 재무 기준기간·연결/별도 구분: 미제공.</p></DetailHelp></div>
       {industryPeriods.length ? <>
         <div className="stock-info-return-mode" role="group" aria-label="산업군 표 표시 방식">
           <button type="button" aria-pressed={industryMode === "absolute"} onClick={() => setIndustryMode("absolute")}>등락률 (%)</button>
           <button type="button" aria-pressed={industryMode === "relative"} onClick={() => setIndustryMode("relative")}>산업 대비 (%p)</button>
         </div>
         <StockIndustryReturnChart periods={industryPeriods} mode={industryMode} />
-        <div className="stock-info-period-scroll"><table className="stock-info-period-table" aria-label="기간별 산업군 수익률 비교"><thead><tr><th scope="col">기간</th><th scope="col">종목</th><th scope="col">산업 평균</th><th scope="col">전체 후보 평균</th></tr></thead><tbody>{industryPeriods.map(period => {
+        <div className="stock-info-period-scroll"><table className="stock-info-period-table" aria-label="기간별 산업군 수익률 비교"><thead><tr><th scope="col">기간</th>{industryReturnLabels(industryMode).map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{industryPeriods.map(period => {
           const relative = industryMode === "relative";
           const unit = relative ? "%p" : "%";
-          const [stock, sector, market] = industryReturnValues(period, industryMode);
-          return <tr key={period.key}><th scope="row">{period.label}</th>{[stock, sector, market].map((value, index) => <td key={index} className={direction(value)}>{signed(value, unit)}</td>)}</tr>;
+          return <tr key={period.key}><th scope="row">{period.label}</th>{industryReturnValues(period, industryMode).map((value, index) => <td key={index} className={direction(value)}>{signed(value, unit)}</td>)}</tr>;
         })}</tbody></table></div>
       </> : <p className="stock-info-meta" role="status">산업군 비교 자료가 없습니다.</p>}
       <p className="stock-info-company-label">기업 정보</p><Pairs items={[{ label: "시가총액", value: finite(availableCompany?.market_cap_krw) ? formatCompanyMarketCap(availableCompany.market_cap_krw) : "—" }, { label: "PER", value: companyValue(availableCompany?.per, "배") }, { label: "PBR", value: companyValue(availableCompany?.pbr, "배") }, { label: "ROE", value: companyValue(availableCompany?.roe, "%") }]} />

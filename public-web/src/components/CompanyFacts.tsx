@@ -56,7 +56,7 @@ export function CompanyFacts({ code, fundamentals, loading = false, showMeta = t
     {loading ? <p className="company-facts-status" role="status">기업 정보를 불러오는 중입니다.</p>
       : !company.available ? <p className="company-facts-status" role="status">이 기업의 공개 기업 정보를 이용할 수 없습니다.</p> : null}
     <dl className={`company-facts-grid ${className}`.trim()}>
-      {company.facts.map(fact => <div className="company-fact" key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
+      {company.facts.map(fact => <div className="company-fact" key={fact.label}><dt>{fact.label}</dt><dd className={fact.value === "미관측" ? "is-unavailable" : undefined}>{fact.value}</dd></div>)}
       {children}
     </dl>
     {showMeta ? <p className="company-facts-meta">키움증권 · 기업 {formatCompanyObservationTime(company.collectedAt)}{company.stale ? " · 자료 지연" : ""}</p> : null}

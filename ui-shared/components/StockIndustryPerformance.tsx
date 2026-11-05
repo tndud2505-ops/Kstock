@@ -77,19 +77,29 @@ function pathFor(
   return segments.join(" ");
 }
 
+/** Column labels for each mode. Relative columns name their own reference. */
+export function industryReturnLabels(mode: "absolute" | "relative") {
+  return mode === "relative" ? ["종목 − 산업", "산업 − 전체 후보"] : ["종목", "산업 평균", "전체 후보 평균"];
+}
+
+/**
+ * Absolute: stock, industry and candidate-average returns (%).
+ * Relative: stock minus industry, and industry minus all candidates (%p). The second keeps the
+ * direction used by the industry state labels instead of mirroring it as candidates minus industry.
+ */
 export function industryReturnValues(period: PublicStockIndustryPerformancePeriod, mode: "absolute" | "relative") {
-  const baseline = numberValue(period.industry_return_pct);
+  const industry = numberValue(period.industry_return_pct);
   const market = numberValue(period.market_return_pct);
   return mode === "relative"
-    ? [numberValue(period.excess_return_pct), baseline === null ? null : 0, market === null || baseline === null ? null : market - baseline]
-    : [numberValue(period.stock_return_pct), baseline, market];
+    ? [numberValue(period.excess_return_pct), industry === null || market === null ? null : industry - market]
+    : [numberValue(period.stock_return_pct), industry, market];
 }
 
 /** The chart and adjacent table share the same period values and units. */
 export function StockIndustryReturnChart({ periods, mode }: { periods: PublicStockIndustryPerformancePeriod[]; mode: "absolute" | "relative" }) {
   const rows = periods.map(period => {
     const [stock, industry, market] = industryReturnValues(period, mode);
-    return { ...period, stock_return_pct: stock, industry_return_pct: industry, market_return_pct: market };
+    return { ...period, stock_return_pct: stock, industry_return_pct: industry, market_return_pct: market ?? null };
   });
   const values = rows.flatMap(row => [row.stock_return_pct, row.industry_return_pct, row.market_return_pct]).filter((n): n is number => n !== null);
   if (!values.length) return <p className="stock-info-meta">그래프 자료가 없습니다.</p>;
@@ -98,7 +108,9 @@ export function StockIndustryReturnChart({ periods, mode }: { periods: PublicSto
   const xAt = (index: number) => rows.length <= 1 ? 176 : 40 + index * (266 / (rows.length - 1));
   const yAt = (value: number) => 108 - (value - low) / span * 86;
   const unit = mode === "relative" ? "%p" : "%";
-  const series = [{ field: "stock_return_pct", label: "종목", tone: "stock" }, { field: "industry_return_pct", label: "산업 평균", tone: "industry" }, { field: "market_return_pct", label: "전체 후보 평균", tone: "market" }] as const;
+  const fields = ["stock_return_pct", "industry_return_pct", "market_return_pct"] as const;
+  const tones = ["stock", "industry", "market"] as const;
+  const series = industryReturnLabels(mode).map((label, index) => ({ field: fields[index], label, tone: tones[index] }));
   return <figure className="stock-info-return-chart">
     <figcaption>{series.map(item => <span key={item.field}><i className={`is-${item.tone}`} />{item.label}</span>)}</figcaption>
     <svg viewBox="0 0 320 136" role="img" aria-label={`기간별 ${mode === "relative" ? "산업 대비" : "등락률"} 그래프 (${unit})`}>

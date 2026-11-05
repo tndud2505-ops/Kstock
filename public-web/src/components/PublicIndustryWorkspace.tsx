@@ -189,8 +189,7 @@ function ReturnComparison({ row, stock, mode, choices, onMode, onChoices }: { ro
         <input type="checkbox" aria-label={line.key === "stock" ? "선택 기업" : line.label} checked={choices[line.key]} onChange={event => onChoices({ ...choices, [line.key]: event.target.checked })} />
         <i aria-hidden="true" /><span className="public-industry-series-label">{line.key === "stock" ? "선택 기업" : line.label}</span>
         <span className="public-industry-series-label-short" aria-hidden="true">{line.key === "stock" ? "종목" : line.key === "industry" ? "산업" : "전체 후보"}</span>
-        {!choices[line.key] ? null : mode === "relative" && line.key === reference ? <strong className="is-reference" aria-label={`${line.label} 0 기준선`}>기준</strong>
-          : <strong aria-label={`${line.label} ${HORIZONS[activePeriod].label} ${signed(line.values[activePeriod], unit)}`}>{signed(line.values[activePeriod], unit)}</strong>}
+        {choices[line.key] ? <strong aria-label={`${line.label} ${HORIZONS[activePeriod].label} ${signed(line.values[activePeriod], unit)}`}>{signed(line.values[activePeriod], unit)}</strong> : null}
       </label>)}
     </div>
     <svg ref={plotRef} className="public-industry-return-plot" viewBox={`0 0 ${width} ${height}`} role="group" aria-label={`기간별 ${mode === "relative" ? `${relativeLabel} 수익률` : "실제 수익률"} 그래프`}>
@@ -402,7 +401,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
           <h2>{row.industry}</h2>
           <span className={`public-industry-current-state is-${row.trendTone}`}>{row.trendLabel}</span>
         </header>
-        <div className={`public-industry-upper${upperCollapsed ? " is-collapsed" : ""}`}>
+        <div className={`public-industry-upper${upperCollapsed ? " is-collapsed" : ""}${upperTab !== "returns" ? " is-company-info" : ""}`}>
           <div className="public-industry-upper-head">
             {head}
             <button type="button" className="public-industry-collapse" aria-expanded={!upperCollapsed} aria-controls={`${upperId}-content`} onClick={() => setUpperCollapsed(value => !value)}>{upperCollapsed ? "상단 펼치기" : "상단 접기"}<span aria-hidden="true">{upperCollapsed ? "⌄" : "⌃"}</span></button>
@@ -411,9 +410,9 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
             <div className="public-industry-tabs" role="tablist" aria-label="선택 기업 정보">
               {UPPER_TABS.map((tab, index) => <button key={tab.key} id={`${upperId}-${tab.key}`} type="button" role="tab" aria-selected={upperTab === tab.key} aria-controls={`${upperId}-panel`} tabIndex={upperTab === tab.key ? 0 : -1} onClick={() => setUpperTab(tab.key)} onKeyDown={event => onTabKeyDown(event, index)}>{tab.label}</button>)}
             </div>
-            <div className="public-industry-tab-panel" id={`${upperId}-panel`} role="tabpanel" aria-labelledby={`${upperId}-${upperTab}`} tabIndex={0}>
+            <div className={`public-industry-tab-panel${upperTab !== "returns" ? " company-info-panel" : ""}`} id={`${upperId}-panel`} role="tabpanel" aria-labelledby={`${upperId}-${upperTab}`} tabIndex={0}>
               {upperTab === "returns" ? <ReturnComparison row={row} stock={selectedStock} mode={returnMode} choices={seriesChoices[choiceContext]} onMode={changeReturnMode} onChoices={choices => setSeriesChoices(previous => ({ ...previous, [choiceContext]: choices }))} />
-                : selectedStock ? <IndustryCompanyDetails stock={selectedStock} fundamentals={fundamentals} fundamentalsLoading={fundamentalsLoading} observedAt={normalizedBoard.snapshot_scanned_at || normalizedBoard.updated_at} />
+                : selectedStock ? <IndustryCompanyDetails stock={selectedStock} fundamentals={fundamentals} fundamentalsLoading={fundamentalsLoading} />
                   : <p className="public-industry-unavailable" role="status">{candidates.length ? "선택된 종목이 없습니다." : "현재 조건에 맞는 종목이 없습니다."}</p>}
             </div>
           </div>
