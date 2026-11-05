@@ -1313,7 +1313,7 @@ the legend. The shared two-pair/disclosure layout remains, with unfilled heading
 lighter rules rather than boxed controls. The industry table is visible without
 opening details. Its absolute (%) / industry-relative (%p) switch preserves missing
 observations; the full industry workspace shares its chart mode with table values
-and sorting. Complete calculation explanations remain in the existing disclosures.
+and sorting. Current values and criteria remain in the disclosures; definitions and full calculations use the adjacent bookmark help panel.
 On desktop, the industry search shares the left list's column width; the right
 chart/table frame spans the full height of that search-plus-list column. Mobile
 retains its single-column navigation and table scrolling.
@@ -1602,3 +1602,12 @@ published as empty industry shells or sitemap links. Verified auto/insurance/shi
 aliases retain their official-member definition, including automotive parts sales.
 
 Public browser-computed totals use the concise label `사용자 점수` across scanner, filters, detail and settings, including default weights. Stored server totals and individual component scores retain distinct names. The stock-information industry heading includes its category (`산업군(교육)`); disclosed evidence keeps the same label/value edges as the section headings, using weight and thin rules for hierarchy; disclosure arrows sit at the right without nested indentation or cards.
+
+
+### November 5 — compact evidence and bookmark help
+
+Search results, chart analysis and stock information separate evidence expansion from help. The heading chevron reveals current values, criteria and essential observations. An adjacent outline bookmark opens one pinned, non-modal explanation panel containing definitions, calculation details and concept diagrams. There is no global help-mode switch and no extra help row. Clicking another bookmark replaces the panel; close, the same bookmark or Escape dismisses it. Outside clicks and scrolling retain the explanation. Desktop uses a floating panel; narrow screens use a bounded bottom panel.
+
+Recommendation tables deduplicate exact repeated parent/child evidence while retaining distinct OR branches, dates, unknown values and unique criteria. Score summaries and disclosures use lead/lag, trade quality, short/lending penalty, chart, trend/price position and user-total order. A null contribution is explicitly uncalculated. Industry comparison restores its graph above the table with shared absolute/relative values. These are presentation changes, not changes to recommendation predicates, weights or trading behavior.
+
+Use `관측값` for dated evidence tables. Shared recommendation summaries and metric definitions feed both selection and detail help; a bookmark must not repeat the expanded evidence table. Retain inclusive ages, signed distances, AND/OR alternatives and missing-value states while removing generic guarantee disclaimers. Source reviews covered 13 recommendation choices and 16 pattern kinds with Claude 2 Opus 5.5 and Astra; rendered checks are recorded separately in the daily history.
