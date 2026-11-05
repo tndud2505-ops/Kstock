@@ -5,11 +5,11 @@
 .stock-info-display-row button { flex: 1; height: 28px; min-height: 28px; padding: 0 3px; border: 0; border-bottom: 1px solid #aebcc8; border-radius: 0; background: transparent; color: #52616d; font: inherit; font-size: 12px; font-weight: 500; line-height: 1.2; white-space: nowrap; cursor: pointer; }
 .stock-info-display-row button[aria-pressed=false] { background: transparent; border-color: transparent; color: var(--info-muted); font-weight: 400; }
 .stock-info-display-row button:focus-visible, .stock-info-details > summary:focus-visible { outline: 2px solid #1d4f99; outline-offset: 2px; }
-.stock-info-panel .stock-info-group { margin: 0; padding: 0 12px 2px; border: 0; border-bottom: 1px solid var(--info-section-line); border-radius: 0; box-shadow: none; background: #fff; }
+.stock-info-panel .stock-info-group { position:relative; margin: 0; padding: 0 12px 8px; border: 0; border-bottom: 1px solid var(--info-section-line); border-radius: 0; box-shadow: none; background: #fff; }
 .stock-info-panel h2 { margin: 0; font-size: 13px; font-weight: 600; line-height: 20px; }
-.stock-info-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; margin: 0 -12px; padding: 4px 12px; background: var(--info-heading-bg); }
+.stock-info-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; margin: 0 0 4px; padding: 6px 30px 5px 0; border-bottom:1px solid var(--info-section-line); background: var(--info-heading-bg); }
 .stock-info-panel .stock-full-chart-section-score .stock-info-heading { min-height: 36px; padding-top: 4px; background: transparent; }
-.stock-info-panel .stock-full-chart-section-score h2 { color: var(--info-muted); font-weight: 600; }
+.stock-info-panel .stock-full-chart-section-score h2 { color: var(--info-text); font-weight: 650; }
 .stock-info-heading .stock-full-chart-score-value { font-size: 22px !important; font-weight: 600 !important; letter-spacing: normal !important; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .stock-info-industry-state { font-size: 11px; color: var(--info-muted); white-space: nowrap; }
 /* Compact label·value pairs: two per line, thin rules, right-aligned tabular numbers. */
@@ -25,10 +25,10 @@
 .stock-info-meta { margin: 0; padding-top: 6px; color: var(--info-muted); font-size: 11px; font-weight: 400; line-height: 16px; }
 .stock-info-panel a { font-size: 12px; font-weight: 500; color: var(--info-accent); text-decoration: none; }
 .stock-info-panel a:hover { text-decoration: underline; }
-.stock-info-industry-foot { position: relative; }
-.stock-info-industry-foot > a { position: absolute; top: 8px; right: 0; font-size: 11px; white-space: nowrap; }
+.stock-info-industry-foot > a { display:block; padding:6px 0 0; text-align:right; font-size: 11px; white-space: nowrap; }
 .stock-info-details > summary { display: flex; align-items: center; gap: 6px; width: max-content; max-width: 100%; min-height: 28px; padding: 4px 0; font-size: 12px; font-weight: 500; color: var(--info-muted); cursor: pointer; }
 .stock-info-details[open] > summary { color: var(--info-accent); }
+.stock-info-group .detail-panel-disclosure > summary { position:absolute; top:5px; right:10px; justify-content:center; width:28px; height:28px; padding:0; }
 .stock-info-detail-content { border-top: 1px solid var(--info-line); padding: 0 0 6px; }
 .stock-info-detail-content > p { margin: 6px 0; color: var(--info-muted); font-size: 11px; line-height: 1.55; }
 .stock-info-period-scroll { overflow-x: auto; }
@@ -88,11 +88,18 @@
 /* One visual language for search evidence, observed analysis and stock facts. */
 .stock-full-chart-rail-body { --info-text:#172d36; --info-muted:#697b82; --info-line:#e8eeef; --info-section-line:#dbe4e6; --info-accent:#1d4f99; --info-heading-bg:transparent; --info-up:#c73e4b; --info-down:#376cbb; }
 .stock-full-chart-rail-body .search-results-group { padding:0 12px 2px; border-bottom:1px solid var(--info-section-line); }
-.stock-full-chart-rail-body .search-results-group > h2 { margin:0 -12px; padding:4px 12px; min-height:30px; box-sizing:border-box; border:0; background:var(--info-heading-bg); color:var(--info-text); font-size:13px; font-weight:600; line-height:20px; }
+.stock-full-chart-rail-body .search-results-group > h2 { margin:0; padding:8px 0 5px; min-height:34px; box-sizing:border-box; border:0; border-bottom:1px solid var(--info-section-line); background:var(--info-heading-bg); color:var(--info-text); font-size:13px; font-weight:650; line-height:20px; }
 .stock-full-chart-rail-body .detail-evidence-row { display:block; padding:0 0 2px; border-bottom:1px solid var(--info-line); }
 .stock-full-chart-rail-body .detail-evidence-row:last-child { border-bottom:0; }
 .detail-evidence-heading { display:flex; align-items:center; gap:7px; min-height:34px; padding:5px 0; }
 .detail-evidence-heading h3 { flex:1; min-width:0; margin:0; font-size:13px; font-weight:600; line-height:1.5; word-break:keep-all; overflow-wrap:anywhere; color:var(--info-text); }
+.detail-evidence-toggle { display:flex; align-items:center; width:100%; min-height:30px; gap:3px; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.detail-evidence-toggle > span:first-child { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.detail-evidence-toggle .detail-evidence-state { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:400; color:var(--info-muted); }
+.detail-evidence-toggle > span:last-child { flex:none; margin-left:auto; padding-left:5px; color:var(--info-muted); }
+.detail-evidence-toggle:focus-visible { outline:2px solid var(--info-accent); outline-offset:2px; }
+.detail-evidence-content { padding:0 0 8px; }
+.detail-evidence-content[hidden] { display:none; }
 .detail-evidence-heading .search-result-toggle { flex:none; margin:0; }
 .detail-evidence-heading .search-condition-swatch { flex-basis:14px; width:14px; }
 .detail-panel-summary { margin:0 0 7px; color:var(--info-muted); font-size:12px; line-height:1.55; white-space:pre-line; overflow-wrap:anywhere; }
@@ -117,6 +124,7 @@
 .stock-full-chart-rail-body .public-score-explanation dl { font-size:12px; }
 @media(max-width:900px) {
   .detail-evidence-heading { min-height:40px; }
+  .detail-evidence-toggle { min-height:36px; }
   .stock-full-chart-rail-body .stock-info-details > summary { min-height:36px; }
   .detail-evidence-row .search-result-display-actions button { min-height:40px; }
 }

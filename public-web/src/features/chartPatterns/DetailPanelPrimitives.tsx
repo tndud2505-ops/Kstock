@@ -10,7 +10,7 @@ export function DetailValues({ items }: { items: DetailValue[] }) {
 }
 
 export function DetailDisclosure({ title, children }: { title: string; children: ReactNode }) {
-  return <details className="stock-info-details detail-panel-disclosure"><summary aria-label={`${title} 자세히`}>자세히</summary>
+  return <details className="stock-info-details detail-panel-disclosure"><summary aria-label={`${title} 자세히`} title={`${title} 자세히`} />
     <div className="stock-info-detail-content">{children}</div>
   </details>;
 }

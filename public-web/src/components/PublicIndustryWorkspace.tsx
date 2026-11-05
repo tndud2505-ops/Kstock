@@ -162,14 +162,15 @@ function ReturnComparison({ row, stock, mode, choices, onMode, onChoices }: { ro
         <button type="button" aria-pressed={mode === "relative"} onClick={() => onMode("relative")}>산업 대비 (%p)</button>
       </div>
       <PublicInfoHint label="수익률 그래프" detail="등락률은 각 기간의 실제 수익률(%)이고, 산업 대비는 같은 산업 평균을 뺀 차이(%p)입니다. 전체 후보 평균은 공개 후보의 단순 평균으로 시장지수가 아닙니다. 각 가로축은 겹치는 관측 기간이며 시간순 주가 경로가 아닙니다. 5일은 5거래일이고 미관측 값은 선을 연결하지 않습니다.">ⓘ</PublicInfoHint>
-    </div>
-    <div className="public-industry-series-controls" role="group" aria-label="비교 계열 선택">
-      {allSeries.map(line => <label className={`public-industry-series is-${line.key}`} key={line.key}><input type="checkbox" checked={choices[line.key]} onChange={event => onChoices({ ...choices, [line.key]: event.target.checked })} /><i aria-hidden="true" />{line.key === "stock" ? "선택 기업" : line.label}</label>)}
-    </div>
-    <div className="public-industry-chart-legend" aria-label={`${HORIZONS[activePeriod].label} 수익률 읽기`} aria-live="polite">
       <span className="public-industry-period-reading">{HORIZONS[activePeriod].label}</span>
-      {series.map(line => <span className={`public-industry-series is-${line.key}`} key={line.key}><i aria-hidden="true" /><span>{line.label}</span><strong>{signed(line.values[activePeriod], unit)}</strong></span>)}
-      {!series.length ? <span>비교할 계열을 선택하세요.</span> : !observed.length ? <span>선택한 계열의 관측값이 없습니다.</span> : null}
+    </div>
+    <div className="public-industry-series-controls public-industry-chart-legend" role="group" aria-label="비교 계열 선택">
+      {allSeries.map(line => <label className={`public-industry-series is-${line.key}`} key={line.key}>
+        <input type="checkbox" aria-label={line.key === "stock" ? "선택 기업" : line.label} checked={choices[line.key]} onChange={event => onChoices({ ...choices, [line.key]: event.target.checked })} />
+        <i aria-hidden="true" /><span className="public-industry-series-label">{line.key === "stock" ? "선택 기업" : line.label}</span>
+        <span className="public-industry-series-label-short" aria-hidden="true">{line.key === "stock" ? "종목" : line.key === "industry" ? "산업" : "전체 후보"}</span>
+        {choices[line.key] ? <strong aria-label={`${line.label} ${HORIZONS[activePeriod].label} ${signed(line.values[activePeriod], unit)}`}>{signed(line.values[activePeriod], unit)}</strong> : null}
+      </label>)}
     </div>
     <svg ref={plotRef} className="public-industry-return-plot" viewBox={`0 0 ${width} ${height}`} role="group" aria-label={`기간별 ${mode === "relative" ? "산업 대비 수익률" : "실제 수익률"} 그래프`}>
       <title>{`${row.industry} 기간별 ${mode === "relative" ? "산업 대비 수익률" : "실제 수익률"}(${unit}). 각 가로축은 서로 다른 관측 기간입니다.`}</title>

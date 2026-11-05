@@ -77,9 +77,10 @@
 a.public-industry-stock-link:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .public-industry-clear { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 19px; line-height: 1; }
 .public-industry-clear:hover { background: var(--surface-soft); color: var(--text); }
-.public-industry-chart-legend { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 14px; padding: 6px 0 0; font-size: 13px; font-weight: 400; line-height: 1.6; color: var(--muted); font-variant-numeric: tabular-nums; }
-.public-industry-period-reading { font-size: 11px; }
+.public-industry-chart-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; margin-top: 0; padding: 0; font-size: 13px; font-weight: 400; line-height: 1.6; color: var(--muted); font-variant-numeric: tabular-nums; }
+.public-industry-period-reading { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .public-industry-series { display: inline-flex; align-items: center; gap: 5px; }
+.public-industry-series-label-short { display:none; }
 .public-industry-chart-legend .public-industry-series { max-width: 100%; }
 .public-industry-chart-legend .public-industry-series > span { min-width: 0; overflow-wrap: anywhere; }
 .public-industry-chart-legend .public-industry-series > :is(i, strong) { flex: none; }
@@ -163,8 +164,10 @@ a.public-industry-stock-link:hover strong { text-decoration: underline; text-und
   .public-industry-more-facts { grid-template-columns: minmax(0, 1fr); }
   .public-industry-series-controls { gap: 3px 12px; }
   .public-industry-series-controls label, .public-industry-return-mode button { min-height: 36px; }
-  .public-industry-chart-legend { justify-content: flex-start; gap: 4px 10px; }
-  .public-industry-period-reading { width: 100%; }
+  .public-industry-chart-legend { justify-content: flex-start; gap: 2px 12px; font-size: 12px; }
+  .public-industry-series-controls .public-industry-series { gap:3px; }
+  .public-industry-series-controls .public-industry-series-label, .public-industry-series-controls .public-industry-series i { display:none; }
+  .public-industry-series-controls .public-industry-series-label-short { display:inline; white-space:nowrap; }
   .public-industry-series i { width: 12px; }
   .public-industry-series i::after { left: 3px; }
   .public-industry-return-plot { height: 170px; }

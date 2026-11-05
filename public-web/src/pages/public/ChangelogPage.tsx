@@ -1,4 +1,6 @@
 import { PageMeta } from "../../app/PageMeta";
+const detailDisclosuresImage = new URL("../../assets/changelog/2026-11-05-detail-disclosures.jpg", import.meta.url).href;
+const industryControlsImage = new URL("../../assets/changelog/2026-11-05-industry-controls.jpg", import.meta.url).href;
 const compactInfoImage = new URL("../../assets/changelog/2026-11-04-compact-info.png", import.meta.url).href;
 const tidyPanelsImage = new URL("../../assets/changelog/2026-11-04-tidy-panels.png", import.meta.url).href;
 const readabilityImage = new URL("../../assets/changelog/2026-11-03-readability.png", import.meta.url).href;
@@ -20,6 +22,13 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-11-05",
+    changes: [
+      { title: "상세 정보는 제목 옆에서 펼치고, 차트 표시는 가볍게", image: detailDisclosuresImage, alt: "제목 옆 화살표와 두 칸 핵심 수치, 기본 표시 산업군 비교표가 있는 종목정보 패널", description: "차트 모양과 현재 상태를 한 줄에 모으고 제목 옆 화살표로 근거를 펼칩니다. 종목정보의 두 칸 배치와 전체 계산 설명은 유지하고, 표시 항목 라벨과 별도 자세히 줄을 없앴습니다. 지표는 기존 상단 메뉴에서 관리하며 차트 범례는 얇은 선과 글자로 표시합니다. 거래 품질이 미산출이면 펼친 설명도 미산출 사유와 원자료를 보여줍니다." },
+      { title: "산업군 표와 차트를 같은 기준으로 비교", image: industryControlsImage, alt: "검색창과 왼쪽 산업 목록의 폭을 맞추고 두 줄 조작부 아래 수익률 차트와 표를 나란히 정렬한 산업군 화면", description: "산업군 비교표를 기본 화면에 표시하고 등락률(%)·산업 대비(%p) 전환에 따라 차트와 표를 함께 바꿉니다. 검색창은 왼쪽 목록과 폭을 맞췄고 오른쪽은 왼쪽 전체 높이를 씁니다. 비교 대상과 수치를 한 줄에 모아 차트 조작부를 줄이고 선택 안내 문구를 뺐습니다." },
+    ],
+  },
   {
     date: "2026-11-04",
     changes: [

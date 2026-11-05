@@ -183,7 +183,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       explanation = `14일 ATR ${price(atrPrice)}원 ÷ 기준 종가 ${price(close)}원 = ${pct(actual)} · 기준일 TR ${price(tr)}원`;
       return { actual, explanation,
         paths: [], marks: [], measurements: [],
-        readouts: [{ label: NUMERIC_FIELD_CONFIG.atr.label, value: evidenceValue("atr", actual), context: "TR은 당일 고가·저가와 전일 종가를 포함한 폭입니다. ATR은 이를 완화한 값이며 예상 가격 범위가 아닙니다.",
+        readouts: [{ label: NUMERIC_FIELD_CONFIG.atr.label, value: evidenceValue("atr", actual),
           barUnit: "원", bars: [{ label: "14일 ATR", value: atrPrice }, { label: "기준일 TR", value: tr }] }] };
     } else if (parameters.family === "regression") {
       const period = Number(field.slice(5)), bars = candles.slice(-period);

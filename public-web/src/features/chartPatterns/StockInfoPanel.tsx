@@ -49,17 +49,18 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   const company = fundamentals.data?.stocks[code];
   const availableCompany = company?.code === code && company.status !== "unavailable" ? company : null;
   const companyValue = (value: number | null | undefined, unit = "") => finite(value) ? formatCompanyMeasurement(value, unit) : "—";
+  const qualityAvailability = { available: detail?.total_score != null, reason: '공개 점수 미산출' };
   const score = scores?.totalScore ?? null;
   const tone = score === null ? "is-muted" : score >= 70 ? "is-positive" : score < 50 ? "is-warning" : "is-neutral";
   const filingRows = [...(disclosures?.disclosures || [])].filter(item => item.title?.trim()).sort((a, b) => disclosureDateKey(b.received_at).localeCompare(disclosureDateKey(a.received_at))).slice(0, 8);
   return <div className="stock-info-panel">
-    <div className="stock-info-display-row"><span id="display-items-label">표시 항목</span><div role="group" aria-labelledby="display-items-label">{options.map(option => <button key={option.id} type="button" aria-pressed={!display.hidden.includes(option.id)} aria-controls={`c2-section-${sections[option.id]}`} onClick={() => display.toggle(option.id)}>{option.label}</button>)}</div></div>
+    <div className="stock-info-display-row"><div role="group" aria-label="정보 항목 표시">{options.map(option => <button key={option.id} type="button" aria-pressed={!display.hidden.includes(option.id)} aria-controls={`c2-section-${sections[option.id]}`} onClick={() => display.toggle(option.id)}>{option.label}</button>)}</div></div>
     {mobile && <div className="stock-mobile-info-source"><strong>{name}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div>}
     <section id="c2-section-score" hidden={display.hidden.includes("score")} className="stock-info-group stock-full-chart-section-score">
       <div className="stock-info-heading"><h2>{parameterSettings.customActive.score || parameterSettings.customActive.anomaly ? "사용자 비교점수" : "현재 비교 점수"}</h2><strong className={`stock-full-chart-score-value ${tone}`}>{measurement(score, 1)}</strong></div>
-      <Pairs items={[{ label: "선행·후행", value: measurement(scores?.leadLagScore, 1) }, { label: "차트 점수", value: measurement(scores?.chartTypeScore, 1) }, { label: "추세·가격 위치", value: measurement(scores?.trendStructureScore, 1) }, { label: "거래 품질", value: detail?.total_score == null ? "—" : measurement(scores?.qualityScore, 1) }]} />
+      <Pairs items={[{ label: "선행·후행", value: measurement(scores?.leadLagScore, 1) }, { label: "차트 점수", value: measurement(scores?.chartTypeScore, 1) }, { label: "추세·가격 위치", value: measurement(scores?.trendStructureScore, 1) }, { label: "거래 품질", value: qualityAvailability.available ? measurement(scores?.qualityScore, 1) : "—" }]} />
       <DetailDisclosure title="점수 근거">
-        {scores && detail && <><PublicScoreExplanation title="종합점수 계산" rows={totalExplanation(scores, parameterSettings)} /><PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(detail)} detail={LEAD_LAG_FORMULA} /><PublicScoreExplanation title="거래 품질 점수 근거" rows={qualityExplanation(detail, parameterSettings.qualityWeights)} detail="ATR은 0%보다 크고 3%보다 작을 때 (1 − ATR ÷ 3) × 100점입니다. 거래량은 평소의 1.2배에서 100점이며 0.5~3배 밖은 0점입니다. 미관측 항목은 제외하고 관측된 항목에 비중을 재배분합니다." /><PublicScoreExplanation title="공매도·대차 감점 근거" rows={penaltyExplanation(detail, parameterSettings)} /></>}
+        {scores && detail && <><PublicScoreExplanation title="종합점수 계산" rows={totalExplanation(scores, parameterSettings, qualityAvailability)} /><PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(detail)} detail={LEAD_LAG_FORMULA} /><PublicScoreExplanation title="거래 품질 점수 근거" rows={qualityExplanation(detail, parameterSettings.qualityWeights, qualityAvailability)} detail="ATR은 0%보다 크고 3%보다 작을 때 (1 − ATR ÷ 3) × 100점입니다. 거래량은 평소의 1.2배에서 100점이며 0.5~3배 밖은 0점입니다. 미관측 항목은 제외하고 관측된 항목에 비중을 재배분합니다." /><PublicScoreExplanation title="공매도·대차 감점 근거" rows={penaltyExplanation(detail, parameterSettings)} /></>}
         {parameterSettings.scoreBasis === "comparison" && <ComparisonEvidenceDetails comparison={comparison} />}
       </DetailDisclosure>
     </section>
