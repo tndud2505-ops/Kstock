@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.resolve_public_release_validation_profile import _is_sensitive
+from scripts.resolve_public_release_validation_profile import _is_sensitive, resolve_source_baseline, PUBLISHER_ONLY_FILES
 from scripts.seal_public_pages_dist import _sha256_tree
 from scripts.sync_kstock_public_bundle import sync_bundle
 
@@ -36,6 +36,7 @@ HARNESS_FILES = {
     "scripts/invoke_sealed_dist_browser_smoke.ps1",
     "scripts/deploy_public_pages_bundle.ps1",
     "scripts/resolve_public_release_validation_profile.py",
+    "scripts/seal_public_pages_dist.py",
     "tests/test_public_deploy_fast_gate_contract.py",
     "tests/test_public_browser_sidecar.py",
     "scripts/verify_kstock_public_site_browser.py",
@@ -72,7 +73,7 @@ def assert_ui_paths(paths: list[str]) -> None:
         p.startswith(("public-web/src/", "ui-shared/components/", "docs/", "project-communication/"))
         # Agent skill notes are documentation; nothing under .agents is built into the site.
         or (p.startswith(".agents/skills/") and p.endswith(".md"))
-        or p in HARNESS_FILES | PRESENTATION_FILES | {"AGENTS.md", "CLAUDE.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css", "ui-shared/styles/stockDetailV2.css"}
+        or p in HARNESS_FILES | PRESENTATION_FILES | PUBLISHER_ONLY_FILES | {"AGENTS.md", "CLAUDE.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css", "ui-shared/styles/stockDetailV2.css"}
     )]
     if rejected:
         raise RuntimeError(f"Not a UI-only release; use the owning release workflow: {rejected}")
@@ -150,8 +151,8 @@ def release(root: Path, cache: Path | None, check_only: bool = False) -> dict:
             raise RuntimeError("Push/merge the reviewed change to main first; HEAD must equal origin/main")
         before = marker()
         # No force-push or obsolete-source publication through this UI lane.
-        git(root, "merge-base", "--is-ancestor", before["git_commit"], head)
-        paths = git(root, "diff", "--name-only", before["git_commit"], head).splitlines()
+        baseline = resolve_source_baseline(root, before, head)
+        paths = git(root, "diff", "--name-only", baseline, head).splitlines()
         assert_ui_paths(paths)
         if check_only:
             return {"status": "preflight_ok", "commit": head, "changed_paths": paths}

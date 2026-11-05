@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +42,14 @@ SENSITIVE_PREFIXES = (
     "scripts/export_trading_parameter_defaults.py",
 )
 
+# These files are not shipped or executed by a static UI release. Their presence
+# in main does not attest that an AWS publisher has installed them.
+PUBLISHER_ONLY_FILES = frozenset({
+    "scripts/run_linux_morning_pipeline.py", "scripts/public_static_release_receipt.py",
+    "scripts/aws_public_source_snapshot.py",
+    "tests/test_linux_morning_pipeline.py", "tests/test_public_static_release_receipt.py",
+})
+
 
 def _git(root: Path, *args: str, check: bool = True) -> str:
     completed = subprocess.run(
@@ -76,6 +86,112 @@ def _is_sensitive(path: str) -> bool:
     )
 
 
+def _commit(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise RuntimeError("Source authority requires exact Git commit identities")
+    return value
+
+
+def _retained_paths(value: object) -> list[str]:
+    from scripts.aws_public_source_snapshot import is_public_path
+
+    if not isinstance(value, list) or any(not isinstance(p, str) for p in value):
+        raise RuntimeError("Invalid retained source paths")
+    if len(value) != len(set(value)) or any(
+        not p or "\\" in p or any(part in ("", ".", "..") for part in p.split("/"))
+        or ":" in p or is_public_path(p) or p.startswith("ui-shared/") or p in SOURCE_PATHS
+        or (p.startswith(("shared/", "scripts/")) and _is_sensitive(p))
+        for p in value
+    ):
+        raise RuntimeError("Projection retains public UI or calculation source, or unsafe paths")
+    return value
+
+
+def _projection_commit(tree: str, approved: str, baseline: str, stamp: str, iso: str) -> str:
+    # Same immutable commit recipe as aws_public_source_snapshot.prepare_source.
+    offset = iso[-6:].replace(":", "")
+    if not stamp.isdigit() or not re.fullmatch(r"[+-][0-9]{4}", offset):
+        raise RuntimeError("Invalid public projection timestamp")
+    person = f"Kstock public publisher <publisher@localhost> {stamp} {offset}"
+    content = (f"tree {tree}\nparent {baseline}\nauthor {person}\ncommitter {person}\n\n"
+               f"Public projection of {approved}; private runtime retained at {baseline}\n").encode()
+    return hashlib.sha1(b"commit " + str(len(content)).encode() + b"\0" + content).hexdigest()
+
+
+def resolve_source_baseline(root: Path, receipt: dict, head: str) -> str:
+    """Resolve source authority without changing the actual production identity."""
+    published = _commit(receipt.get("git_commit"))
+    if "approved_main_commit" in receipt:
+        # The caller obtains this from the production HTTPS marker or its sealed
+        # receipt, just like git_commit/data_sha256. Only the image-proof-checked
+        # sealer emits it; it is never a user-selected baseline override.
+        approved = _commit(receipt["approved_main_commit"])
+        _git(root, "merge-base", "--is-ancestor", approved, head)
+        return approved
+    if _git(root, "rev-parse", "--verify", f"{published}^{{commit}}", check=False) == published:
+        try:
+            _git(root, "merge-base", "--is-ancestor", published, head)
+            return published
+        except RuntimeError:
+            pass  # A locally available projection still needs canonical authority.
+
+    candidates = []
+    # Existing retained handoff receipts only; no recursive search, override or SSH.
+    for path in sorted((root / "tmp/source-handoff-prep").glob("apply-receipt-*.json")):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(report, dict) or not isinstance(report.get("source"), dict):
+            continue
+        source = report.get("source", {})
+        if source.get("effective_commit") != published:
+            continue
+        approved = _commit(source.get("approved_main_commit"))
+        if (report.get("status") != "source_promoted" or report.get("apply") is not True
+            or report.get("target_commit") != approved
+            or report.get("image_verification", {}).get("public_identity") != [published, "main"]
+            or source.get("retained_runtime_paths") != []):
+            raise RuntimeError("Legacy projection lacks a successful equivalent-tree handoff")
+        baseline = _commit(report.get("before", {}).get("commit"))
+        _git(root, "merge-base", "--is-ancestor", baseline, approved)
+        _git(root, "merge-base", "--is-ancestor", approved, head)
+        tree, stamp, iso = _git(root, "show", "-s", "--format=%T%n%ct%n%cI", approved).splitlines()
+        if _projection_commit(tree, approved, baseline, stamp, iso) != published:
+            raise RuntimeError("Legacy public projection does not match approved main tree")
+        candidates.append(approved)
+    if not candidates or len(set(candidates)) != 1:
+        raise RuntimeError("Production source has no unambiguous canonical-main authority")
+    return candidates[0]
+
+
+def image_source_authority(root: Path, commit: str) -> dict:
+    """Admit approved-main identity only from the existing immutable image proof."""
+    if not os.environ.get("KSTOCK_PUBLIC_SOURCE_GIT_DIR"):
+        return {}
+    from scripts import public_release_source as source
+    from scripts.aws_public_source_snapshot import validate_public_paths
+
+    environment = source.public_git_environment(root, os.environ)
+    proof = json.loads((source.PUBLIC_GIT_PATH.parent / "public-source.json").read_text(encoding="utf-8"))
+    approved = _commit(proof.get("approved_main_commit"))
+    baseline = _commit(proof.get("calculation_source_commit"))
+    retained = _retained_paths(proof.get("retained_runtime_paths"))
+    if (proof.get("version") != 1 or proof.get("private_source_unchanged") is not True
+        or proof.get("public_source_commit") != commit
+        or source.IMAGE_COMMIT_PATH.read_text(encoding="utf-8").strip() != commit):
+        raise RuntimeError("Release source does not match image-owned authority")
+    validate_public_paths(proof["changed_paths"])
+    if approved == commit and not retained:
+        return {}  # An ordinary canonical commit needs no projection mapping.
+    result = subprocess.run(["git", "show", "-s", "--format=%T%n%ct%n%cI", _commit(commit)],
+                            cwd=root, env=environment, capture_output=True, text=True, check=True)
+    tree, stamp, iso = result.stdout.strip().splitlines()
+    if _projection_commit(tree, approved, baseline, stamp, iso) != commit:
+        raise RuntimeError("Image commit does not bind its approved main proof")
+    return {"approved_main_commit": approved}
+
+
 def _sha256_tree(root: Path) -> str:
     digest = hashlib.sha256()
     files = [path for path in root.rglob("*") if path.is_file()]
@@ -108,12 +224,11 @@ def resolve_profile(root: Path, requested: str, receipt_path: Path | None = None
                 receipt = loaded
         except (OSError, json.JSONDecodeError):
             receipt = {}
-    receipt_commit = str(receipt.get("git_commit") or "")
-    if receipt_commit and _git(root, "cat-file", "-e", f"{receipt_commit}^{{commit}}", check=False) == "":
-        # cat-file -e succeeds without stdout; resolve through rev-parse instead.
-        receipt_commit = _git(root, "rev-parse", "--verify", f"{receipt_commit}^{{commit}}", check=False)
-    if receipt_commit:
-        comparison_base = receipt_commit
+    if receipt.get("git_commit"):
+        try:
+            comparison_base = resolve_source_baseline(root, receipt, head)
+        except (RuntimeError, ValueError, TypeError):
+            pass  # Uncertain comparison cannot qualify for ui-fast.
 
     data_root = (data_root or root / "public-web" / "public" / "data").resolve()
     current_data_sha256 = _sha256_tree(data_root) if data_root.is_dir() else ""

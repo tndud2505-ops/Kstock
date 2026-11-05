@@ -115,6 +115,7 @@ if ($UseSealedDist.IsPresent) {
         $bundleSource = "verified_deployed_bundle"
     } else {
         $bundleSyncWarning = [string]($bundleSyncOutput | Select-Object -Last 1)
+        Write-Warning "Public bundle sync failed. exit_code=$bundleSyncExitCode detail=$bundleSyncWarning; checking the existing local bundle."
         $bundleSource = "prior_local_bundle_pending_single_build_validation"
     }
 }

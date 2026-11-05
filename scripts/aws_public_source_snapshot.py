@@ -37,6 +37,7 @@ PUBLIC_FILES = frozenset({
     'scripts/build_public_pages_bundle.ps1', 'scripts/deploy_public_pages_bundle.ps1',
     'scripts/run_sealed_dist_browser_smoke.py', 'scripts/invoke_sealed_dist_browser_smoke.ps1',
     'scripts/resolve_public_release_validation_profile.py',
+    'scripts/seal_public_pages_dist.py',
     'scripts/verify_sealed_public_preview.py',
     'scripts/run_bounded_public_upload.mjs',
     'ui-shared/styles/chartSeries.css',

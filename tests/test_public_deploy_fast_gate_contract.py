@@ -196,6 +196,16 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             )
             self.assertEqual(verified.returncode, 0, verified.stderr)
 
+            # Authority is part of the sealed marker, never a receipt-only
+            # baseline override added after the release has been sealed.
+            from scripts.seal_public_pages_dist import verify_receipt
+            created_receipt["approved_main_commit"] = "d" * 40
+            receipt.write_text(json.dumps(created_receipt), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "marker approved_main_commit mismatch"):
+                verify_receipt(argparse.Namespace(receipt=receipt, dist_root=dist, data_root=data, git_commit="abc123"))
+            created_receipt.pop("approved_main_commit")
+            receipt.write_text(json.dumps(created_receipt), encoding="utf-8")
+
             (data / "manifest.json").write_text('{"changed": true}\n', encoding="utf-8")
             rejected_data = subprocess.run(
                 [
