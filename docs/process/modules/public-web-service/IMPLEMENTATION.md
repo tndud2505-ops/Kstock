@@ -1,5 +1,29 @@
 # Public Web Service Implementation Notes
 
+## November 5 — one publication harness across models
+
+`run_public_ui_release.py` copies the hash-verified production bundle into its
+existing run directory and passes `-DataRoot` to `build_public_pages_bundle.ps1`.
+The build uses that same input for quality checks, Vite copying and the source
+seal. It never swaps `public-web/public/data`; a Windows reader holding the
+checkout directory no longer creates a rename/restore failure. Vite's build-only
+`KSTOCK_PUBLIC_DATA_ROOT` is set and restored by the existing build script, not
+a separately maintained operator configuration. Data refresh cannot be combined
+with this read-only input. Deploy reads the sealed dist, not checkout data.
+
+Publication uses the existing `ui-fast` browser profile; `full` retains feature
+acceptance interactions. Data validation remains independent and full for UI
+publication. Both browser profiles preserve exact sealed identity, core rendered
+routes, required assets and private/API-write boundaries. Failed checks invalidate
+the prior smoke receipt. The full feature suite is not claimed as run by the fast
+profile. No new service, schedule or model-specific harness is introduced.
+
+Native Codex and Claude follow `AGENTS.md` (`CLAUDE.md` imports it). Their actual
+completion proof is the existing deploy receipt and production marker, not model
+wording, a preflight, unit tests or a successful push. Claude's native login and
+the Codex-connected Claude 2 reviewer are distinct environments. See the November
+5 daily history for observed validation and actual deployment status.
+
 ## November 4 — selected-company industry information (implementation)
 
 The industry workspace keeps the existing left industry accordion and lower
@@ -1500,14 +1524,16 @@ installation and layer commits; a warm continuation completed. The budget is
 still bounded and introduces no new setting. The identity-image build budget,
 target/seal checks, private preservation and rollback are unchanged.
 
-The pipeline full-browser stage defaults to30minutes through the existing
+The pipeline browser stage retains a30-minute outer process deadline through the existing
 `KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS` (accepted range60–1800seconds). The
-October16 server run completed mandatory browser checks and the final seal in
+October16 server run completed the then-full browser checks and the final seal in
 about23minutes, after its manual20-minute client had timed out. This successful
 late receipt is not a passing20-minute invocation. The canonical pipeline stage
 owns the deadline and terminates its process group on timeout; do not substitute
 a host-side `timeout docker exec` that can leave the in-container child running.
-No new timer, service, configuration key or relaxed mandatory assertion is added.
+The November5 publication profile removes feature interactions from the daily
+critical path and uses a bounded core-page loading budget inside that deadline;
+explicit full feature review remains available. No new timer or service is added.
 
 ### Public anomaly reuse must be serveable (2026-09-28)
 

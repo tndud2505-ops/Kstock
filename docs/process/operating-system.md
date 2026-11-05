@@ -106,8 +106,8 @@ powershell -NoProfile -File scripts/run_kstock_site_harness.ps1 -PublishComplete
 
 The wrapper reuses the existing build, seal, browser smoke and Pages deployer.
 It admits only public presentation/documentation paths, preserves the current
-production data by SHA-256, restores the checkout's source data even if the build
-fails, and verifies www/apex release identities. A verified local data copy may
+production data by SHA-256, passes the verified snapshot directly to the build
+without moving the checkout's data directory, and verifies www/apex release identities. A verified local data copy may
 be passed with `--data-cache`; otherwise it downloads the current public bundle.
 `--check-only` performs admission without a build or upload. Concurrent local
 worktrees share one process-owned publication lock. An already deployed commit
@@ -120,8 +120,21 @@ the pre-upload marker check and post-upload alias checks detect conflicts, but
 are not a distributed atomic lock. A failed upload or alias verification is not
 success. Keep the prior Pages deployment and the run's `previous-production.json`
 under `tmp/ui-release-*` for recovery; inspect the live marker before retrying or
-rolling back to that exact prior deployment. An interrupted source-data swap
-leaves `source-data` in that run directory for recovery; do not delete it.
+rolling back to that exact prior deployment. Older interrupted source-data swaps
+may leave `source-data` in their run directory; preserve that recovery evidence.
+
+Codex and Claude use this same entrypoint and evidence. `CLAUDE.md` imports
+`AGENTS.md`; it holds no parallel policy. Native CLI execution does not depend
+on the Chat On Steroids companion. Instructions route the agent; the actual
+seal, target, authentication and receipt checks are enforced by the scripts.
+
+Data-validation depth and browser-test depth are independent. Publication uses
+the existing `ui-fast` browser profile for core routes, rendered content, assets
+and public/private boundaries; full data validation remains in force. The
+existing `full` browser profile retains feature interactions for feature review
+before promotion. An unrun feature suite must not be reported as passed. Both
+profiles bind their successful receipt to the same sealed commit/data/assets;
+a changed artifact or failed browser result cannot authorize upload.
 
 When the scheduled public publisher uses an immutable public-source image, it
 builds the installed UI again on its next data run; pushing main and publishing

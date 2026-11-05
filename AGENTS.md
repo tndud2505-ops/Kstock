@@ -2,7 +2,7 @@
 
 ## Runtime-specific startup gates
 
-Keep Chat On Steroids bridge checks separate from native Codex work.
+Keep Chat On Steroids bridge checks separate from native coding CLI work.
 
 ### When using Chat On Steroids
 
@@ -17,10 +17,13 @@ Keep Chat On Steroids bridge checks separate from native Codex work.
    uses the Chat On Steroids Chrome companion. `connection.ok` proves the
    tunnel and companion pairing for that browser path.
 
-### When using native Codex
+### When using native Codex or Claude Code
 
-- Use Codex's published command and browser tools directly. Do not run the Chat
+- Use the current runtime's published command and browser tools directly. Do not run the Chat
   On Steroids managed-roots harness and do not require its Chrome companion.
+- The model/provider does not select a different release workflow. Use the
+  existing site harness and its build/seal/smoke/deploy receipts; do not replace
+  it with ad hoc npm/Wrangler commands or create model-specific wrappers.
 
 ### Production deployment in either runtime
 
