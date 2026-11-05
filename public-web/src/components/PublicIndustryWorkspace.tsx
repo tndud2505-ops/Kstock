@@ -13,15 +13,17 @@ import type { CompanyFundamentalsSnapshot } from "../api/companyFundamentals";
 import "./PublicIndustryWorkspace.css";
 
 const HORIZONS = [
-  { label: "1년", stock: "return_12m_pct", industry: "industryReturn12m", baseline: "baselineReturn12m", relative: "industry_excess_return_12m_pct" },
-  { label: "6개월", stock: "return_6m_pct", industry: "industryReturn6m", baseline: "baselineReturn6m", relative: "industry_excess_return_6m_pct" },
-  { label: "3개월", stock: "return_3m_pct", industry: "industryReturn3m", baseline: "baselineReturn3m", relative: "industry_excess_return_3m_pct" },
-  { label: "1개월", stock: "return_1m_pct", industry: "industryReturn1m", baseline: "baselineReturn1m", relative: "industry_excess_return_1m_pct" },
-  { label: "5일", stock: "return_5d_pct", industry: "industryReturn5d", baseline: "baselineReturn5d", relative: "industry_excess_return_5d_pct" },
+  { label: "1년", stock: "return_12m_pct", industry: "industryReturn12m", baseline: "baselineReturn12m", excess: "excessReturn12m", relative: "industry_excess_return_12m_pct" },
+  { label: "6개월", stock: "return_6m_pct", industry: "industryReturn6m", baseline: "baselineReturn6m", excess: "excessReturn6m", relative: "industry_excess_return_6m_pct" },
+  { label: "3개월", stock: "return_3m_pct", industry: "industryReturn3m", baseline: "baselineReturn3m", excess: "excessReturn3m", relative: "industry_excess_return_3m_pct" },
+  { label: "1개월", stock: "return_1m_pct", industry: "industryReturn1m", baseline: "baselineReturn1m", excess: "excessReturn1m", relative: "industry_excess_return_1m_pct" },
+  { label: "5일", stock: "return_5d_pct", industry: "industryReturn5d", baseline: "baselineReturn5d", excess: "excessReturn5d", relative: "industry_excess_return_5d_pct" },
 ] as const;
 
 type ComparisonSeries = { key: "stock" | "industry" | "baseline"; label: string; values: Array<number | null> };
 type ReturnMode = "absolute" | "relative";
+/** The series drawn at 0 in relative mode. */
+type RelativeReference = "industry" | "baseline";
 type SeriesChoices = Record<ComparisonSeries["key"], boolean>;
 type StockReturnKey = typeof HORIZONS[number]["stock" | "relative"];
 type StockSortKey = "name" | StockReturnKey;
@@ -52,19 +54,34 @@ function signed(value: number | null | undefined, unit = "") {
   return `${number > 0 ? "+" : number < 0 ? "−" : ""}${text}${unit}`;
 }
 
-/** Same published observations in percent, or their difference from the industry in percentage points. */
-export function buildPublicIndustryComparisonSeries(row: IndustryHelperRow, stock?: PublicLongTermCandidate | null, mode: ReturnMode = "absolute"): ComparisonSeries[] {
+/**
+ * Same published observations in percent, or their difference from one reference in percentage points.
+ * The industry reference compares a stock with its industry; the candidate-average reference shows the
+ * industry-minus-candidate excess that the industry state labels are computed from.
+ */
+export function buildPublicIndustryComparisonSeries(row: IndustryHelperRow, stock?: PublicLongTermCandidate | null, mode: ReturnMode = "absolute",
+  reference: RelativeReference = "industry"): ComparisonSeries[] {
   const series: ComparisonSeries[] = [
     { key: "industry", label: "산업 평균", values: HORIZONS.map(period => finite(row[period.industry])) },
     { key: "baseline", label: "전체 후보 평균", values: HORIZONS.map(period => finite(row[period.baseline])) },
   ];
   if (stock) series.unshift({ key: "stock", label: stock.name || stock.code, values: HORIZONS.map(period => finite(stock[period.stock])) });
-  return mode === "absolute" ? series : series.map(line => ({ ...line, values: line.values.map((value, index) => {
-    const industry = finite(row[HORIZONS[index].industry]);
-    if (value === null || industry === null) return null;
-    // The table already carries the stock-minus-industry observation.
-    return line.key === "stock" && stock ? finite(stock[HORIZONS[index].relative]) : finite(value - industry);
+  if (mode === "absolute") return series;
+  return series.map(line => ({ ...line, values: line.values.map((value, index) => {
+    const period = HORIZONS[index];
+    const base = finite(row[period[reference]]);
+    if (value === null || base === null) return null;
+    if (line.key === reference) return 0;
+    // Prefer the published differences: the table's stock-minus-industry and the state's industry-minus-candidate.
+    if (reference === "industry" && line.key === "stock" && stock) return finite(stock[period.relative]);
+    if (reference === "baseline" && line.key === "industry") return finite(row[period.excess]) ?? finite(value - base);
+    return finite(value - base);
   }) }));
+}
+
+/** The selected stock is compared with its industry; otherwise the industry is compared with all candidates. */
+export function publicIndustryRelativeReference(hasStock: boolean, choices: SeriesChoices): RelativeReference {
+  return hasStock && choices.stock ? "industry" : "baseline";
 }
 
 export function defaultPublicIndustrySeries(hasCompany: boolean): SeriesChoices {
@@ -130,7 +147,10 @@ function ReturnComparison({ row, stock, mode, choices, onMode, onChoices }: { ro
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const allSeries = buildPublicIndustryComparisonSeries(row, stock, mode);
+  const reference = publicIndustryRelativeReference(Boolean(stock), choices);
+  const referenceLabel = reference === "industry" ? "산업 평균" : "전체 후보 평균";
+  const relativeLabel = reference === "industry" ? "산업 대비" : "전체 후보 대비";
+  const allSeries = buildPublicIndustryComparisonSeries(row, stock, mode, reference);
   const series = allSeries.filter(line => choices[line.key]);
   const unit = mode === "relative" ? "%p" : "%";
   const observed = series.flatMap(line => line.values.filter((value): value is number => value !== null));
@@ -159,9 +179,9 @@ function ReturnComparison({ row, stock, mode, choices, onMode, onChoices }: { ro
     <div className="public-industry-return-controls">
       <div className="public-industry-return-mode" role="group" aria-label="수익률 표시 방식">
         <button type="button" aria-pressed={mode === "absolute"} onClick={() => onMode("absolute")}>등락률 (%)</button>
-        <button type="button" aria-pressed={mode === "relative"} onClick={() => onMode("relative")}>산업 대비 (%p)</button>
+        <button type="button" aria-pressed={mode === "relative"} onClick={() => onMode("relative")}>{relativeLabel} (%p)</button>
       </div>
-      <PublicInfoHint label="수익률 그래프" detail="등락률은 각 기간의 실제 수익률(%)이고, 산업 대비는 같은 산업 평균을 뺀 차이(%p)입니다. 전체 후보 평균은 공개 후보의 단순 평균으로 시장지수가 아닙니다. 각 가로축은 겹치는 관측 기간이며 시간순 주가 경로가 아닙니다. 5일은 5거래일이고 미관측 값은 선을 연결하지 않습니다.">ⓘ</PublicInfoHint>
+      <PublicInfoHint label="수익률 그래프" detail="등락률은 각 기간의 실제 수익률(%)입니다. 대비 보기는 기준선을 0으로 둔 차이(%p)입니다. 선택 기업을 켜면 산업 평균이 기준이고, 끄면 전체 후보 평균이 기준이라 산업 평균 선이 산업 상태 판단에 쓰는 초과수익과 같습니다. 전체 후보 평균은 공개 후보의 단순 평균으로 시장지수가 아닙니다. 각 가로축은 겹치는 관측 기간이며 시간순 주가 경로가 아닙니다. 5일은 5거래일이고 미관측 값은 선을 연결하지 않습니다.">ⓘ</PublicInfoHint>
       <span className="public-industry-period-reading">{HORIZONS[activePeriod].label}</span>
     </div>
     <div className="public-industry-series-controls public-industry-chart-legend" role="group" aria-label="비교 계열 선택">
@@ -169,11 +189,12 @@ function ReturnComparison({ row, stock, mode, choices, onMode, onChoices }: { ro
         <input type="checkbox" aria-label={line.key === "stock" ? "선택 기업" : line.label} checked={choices[line.key]} onChange={event => onChoices({ ...choices, [line.key]: event.target.checked })} />
         <i aria-hidden="true" /><span className="public-industry-series-label">{line.key === "stock" ? "선택 기업" : line.label}</span>
         <span className="public-industry-series-label-short" aria-hidden="true">{line.key === "stock" ? "종목" : line.key === "industry" ? "산업" : "전체 후보"}</span>
-        {choices[line.key] ? <strong aria-label={`${line.label} ${HORIZONS[activePeriod].label} ${signed(line.values[activePeriod], unit)}`}>{signed(line.values[activePeriod], unit)}</strong> : null}
+        {!choices[line.key] ? null : mode === "relative" && line.key === reference ? <strong className="is-reference" aria-label={`${line.label} 0 기준선`}>기준</strong>
+          : <strong aria-label={`${line.label} ${HORIZONS[activePeriod].label} ${signed(line.values[activePeriod], unit)}`}>{signed(line.values[activePeriod], unit)}</strong>}
       </label>)}
     </div>
-    <svg ref={plotRef} className="public-industry-return-plot" viewBox={`0 0 ${width} ${height}`} role="group" aria-label={`기간별 ${mode === "relative" ? "산업 대비 수익률" : "실제 수익률"} 그래프`}>
-      <title>{`${row.industry} 기간별 ${mode === "relative" ? "산업 대비 수익률" : "실제 수익률"}(${unit}). 각 가로축은 서로 다른 관측 기간입니다.`}</title>
+    <svg ref={plotRef} className="public-industry-return-plot" viewBox={`0 0 ${width} ${height}`} role="group" aria-label={`기간별 ${mode === "relative" ? `${relativeLabel} 수익률` : "실제 수익률"} 그래프`}>
+      <title>{`${row.industry} 기간별 ${mode === "relative" ? `${relativeLabel} 수익률, 0은 ${referenceLabel}` : "실제 수익률"}(${unit}). 각 가로축은 서로 다른 관측 기간입니다.`}</title>
       {ticks.map(tick => <g key={tick} className={Math.abs(tick) < step / 100 ? "is-zero" : ""}><line className="public-industry-grid-line" x1={left} x2={width - right} y1={y(tick)} y2={y(tick)} /><text className="public-industry-axis" x={left - 10} y={y(tick) + 4} textAnchor="end">{formatNumber(tick, Math.abs(tick) < 1 && tick !== 0 ? 1 : 0)}{unit}</text></g>)}
       <line className="public-industry-active-period" x1={x(activePeriod)} x2={x(activePeriod)} y1={top} y2={bottom} />
       {series.map(line => <g className={`public-industry-plot-series is-${line.key}`} key={line.key} aria-label={`${line.label} 수익률 계열`}>
