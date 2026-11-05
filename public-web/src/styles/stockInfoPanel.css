@@ -6,7 +6,7 @@
 .stock-info-display-row button[aria-pressed=false] { background: transparent; border-color: transparent; color: var(--info-muted); font-weight: 400; }
 .stock-info-display-row button:focus-visible, .stock-info-details > summary:focus-visible { outline: 2px solid #1d4f99; outline-offset: 2px; }
 .stock-info-panel .stock-info-group { position:relative; margin: 0; padding: 0 12px 8px; border: 0; border-bottom: 1px solid var(--info-section-line); border-radius: 0; box-shadow: none; background: #fff; }
-.stock-info-panel h2 { margin: 0; font-size: 13px; font-weight: 600; line-height: 20px; }
+.stock-info-panel h2 { margin: 0; font-size: 14px; font-weight: 650; line-height: 20px; }
 .stock-info-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; margin: 0 0 4px; padding: 6px 30px 5px 0; border-bottom:1px solid var(--info-section-line); background: var(--info-heading-bg); }
 .stock-info-panel .stock-full-chart-section-score .stock-info-heading { min-height: 36px; padding-top: 4px; background: transparent; }
 .stock-info-panel .stock-full-chart-section-score h2 { color: var(--info-text); font-weight: 650; }
@@ -122,6 +122,13 @@
 .stock-full-chart-rail-body .public-score-explanation { border:0; border-bottom:1px solid var(--info-line); border-radius:0; padding:0; box-shadow:none; background:none; }
 .stock-full-chart-rail-body .public-score-explanation > summary { padding:8px 0; color:var(--info-text); font-size:12px; font-weight:600; }
 .stock-full-chart-rail-body .public-score-explanation dl { font-size:12px; }
+/* Section titles stay at the rail edge; disclosed evidence reads one level inward. */
+.stock-info-panel .stock-info-detail-content { margin:4px 0 4px 4px; padding:2px 0 4px 12px; border-top:0; border-left:1px solid var(--info-section-line); }
+.stock-info-panel .public-score-explanation > summary { padding:7px 0; font-weight:500; color:var(--info-muted); }
+.stock-info-panel .public-score-explanation[open] > summary { color:var(--info-text); }
+.stock-info-panel .public-score-explanation > dl { margin:0 0 6px 12px; }
+.stock-info-panel .public-score-explanation > details { margin-left:12px; font-size:11px; color:var(--info-muted); }
+.stock-info-panel .public-score-explanation > details > summary { font-weight:400; }
 @media(max-width:900px) {
   .detail-evidence-heading { min-height:40px; }
   .detail-evidence-toggle { min-height:36px; }

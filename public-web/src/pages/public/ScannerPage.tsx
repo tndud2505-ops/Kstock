@@ -308,7 +308,7 @@ const PUBLIC_INDUSTRY_OVERRIDES_BY_CODE: Record<string, string> = {
 };
 
 const SORT_LABELS: Record<string, string> = {
-  total_score: "종합 비교점수",
+  total_score: "사용자 점수",
   bullish_score: "상승 흐름 점수",
   bearish_score: "하락 부담 점수",
   breakdown_score: "하단 이탈 점수",
@@ -596,7 +596,7 @@ function finalScoreDetail(base: number, deduction: number, final: number | null 
   if (final == null) return "미산출";
   const displayed = Number(base.toFixed(1)) - Number(deduction.toFixed(1));
   const relation = displayed.toFixed(1) === final.toFixed(1) ? "=" : "≈";
-  return `기본 ${formatNumber(base, 1)} - 감점 ${formatNumber(deduction, 1)} ${relation} 최종 ${formatNumber(final, 1)}`;
+  return `감점 전 ${formatNumber(base, 1)} - 감점 ${formatNumber(deduction, 1)} ${relation} 최종 ${formatNumber(final, 1)}`;
 }
 
 function ScannerHoverHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
@@ -845,7 +845,7 @@ export function ScannerPage() {
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.chartTypeScore])), [effectiveScores]);
   const trendScoreByCode = useMemo(() => new Map([...effectiveScores].map(([code, score]) => [code, score.trendStructureScore])), [effectiveScores]);
   const derivedScoreByCode = displayTotalScoreByCode;
-  const currentPrimaryScoreLabel = userScore.customActive ? "사용자 점수" : "비교점수";
+  const currentPrimaryScoreLabel = "사용자 점수";
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
   const includeUserScore = userScore.customActive;
@@ -1334,7 +1334,7 @@ export function ScannerPage() {
   const mobileSortKeyOptions = sortKeyOptions.filter((key) => (
     userScore.customActive ? key !== "total_score" : key !== "user_score"
   ));
-  const primaryScoreHelp = "차트 점수, 추세·가격 위치, 선행·후행, 거래 품질을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.";
+  const primaryScoreHelp = "차트 점수, 추세·가격 위치, 선행·후행, 거래 품질을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 감점 전 72.0점 - 감점 1.5점 = 70.5점.";
   const mobileSortControls = (
     <div className="mobile-list-toolbar"><div className="scanner-mobile-sort-controls" aria-label="검색 결과 정렬">
       <label>

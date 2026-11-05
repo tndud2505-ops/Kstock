@@ -120,7 +120,7 @@ export function StockDetailPage() {
     <>
       <PageMeta
         title={`${detail?.name || code} (${code}) 상세차트 | K Stock`}
-        description={`${detail?.name || code}(${code})의 장 마감 일봉과 KSTOCK 비교점수, 객관 지표를 한 화면에서 확인합니다.`}
+        description={`${detail?.name || code}(${code})의 장 마감 일봉과 사용자 점수, 객관 지표를 한 화면에서 확인합니다.`}
         canonicalPath={`/stocks/${code}`}
         robots={detailQuery.isError ? "noindex,nofollow" : "noindex,follow"}
       />

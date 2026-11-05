@@ -613,7 +613,7 @@ def _verify_central_anomaly_route_propagation(
         raise RuntimeError(
             f"central short-sale settings must expose only max penalty: {editable_slider_count}"
         )
-    if ("이 브라우저의 비교점수에만 적용됩니다" not in panel.inner_text()
+    if ("이 브라우저의 사용자 점수에만 적용됩니다" not in panel.inner_text()
         or "서버 추천·실매매는 바뀌지 않습니다" not in panel.inner_text()):
         raise RuntimeError(
             "central short-sale settings do not explain the research-only boundary"
@@ -1005,7 +1005,7 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
     page.get_by_role("tab", name="종목정보", exact=True).click()
     rail = page.locator(".stock-full-chart-section-score")
     rail.wait_for(state="visible")
-    rail.filter(has_text="사용자 비교점수").wait_for(state="visible")
+    rail.filter(has_text="사용자 점수").wait_for(state="visible")
     rail.locator(".stock-full-chart-score-value").filter(has_text=NUMBER_PATTERN).wait_for(state="visible")
     detail_total = _number_from_text(rail.locator(".stock-full-chart-score-value").inner_text())
     if abs(detail_total - custom_total) > 0.11:
@@ -2203,7 +2203,7 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             for name in ('차트 상태 자세히', '공매도 자세히'):
                 panel.get_by_label(name, exact=True).click()
             capture('detail-open')
-            for name in ('점수', '산업', '차트 상태', '공시'):
+            for name in ('사용자 점수', '산업군', '차트 상태', '공시'):
                 toggles.get_by_role('button', name=name, exact=True).click()
             # Collapsing one section does not reset its own disclosure state.
             toggles.get_by_role('button', name='차트 상태', exact=True).click()

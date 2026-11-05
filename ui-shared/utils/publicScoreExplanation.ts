@@ -68,6 +68,6 @@ export function totalExplanation(scores: { leadLagScore: number; chartTypeScore:
     { label: "추세·가격 위치", value: weightedScoreExplanation(scores.trendStructureScore, w.trend_structure) },
     { label: "거래 품질", value: qualityValue },
     { label: "공매도·대차 감점", value: scores.anomalyPenalty === null ? "미산출 · 현재 합산에서 차감하지 않음" : `−${number(scores.anomalyPenalty)}` },
-    { label: "최종 비교점수", value: number(scores.totalScore) },
+    { label: "사용자 점수", value: number(scores.totalScore) },
   ];
 }

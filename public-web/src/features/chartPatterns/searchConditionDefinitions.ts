@@ -55,7 +55,7 @@ export type ComparisonOperator = ">" | "<" | "cross_up" | "cross_down" | "cross_
 export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "total_score",
-    label: "종합 비교점수",
+    label: "사용자 점수",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 50,

@@ -43,7 +43,7 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
     return period ? [{ ...period, label }] : [];
   });
   // Keep the existing preference identities so earlier choices survive the redesign.
-  const options = [{ id: "score", label: "점수" }, { id: "industry", label: "산업" }, { id: "chart", label: "차트 상태" }, { id: "risk", label: "공매도" }, { id: "disclosures", label: "공시" }];
+  const options = [{ id: "score", label: "사용자 점수" }, { id: "industry", label: "산업군" }, { id: "chart", label: "차트 상태" }, { id: "risk", label: "공매도" }, { id: "disclosures", label: "공시" }];
   const sections: Record<string, string> = { score: "score", industry: "industry", chart: "chart", risk: "short", disclosures: "filing" };
   const fundamentals = useQuery({ queryKey: ["public", "company-fundamentals"], queryFn: ({ signal }) => fetchCompanyFundamentals({ signal }), staleTime: 5 * 60 * 1000, retry: false });
   const company = fundamentals.data?.stocks[code];
@@ -57,15 +57,15 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
     <div className="stock-info-display-row"><div role="group" aria-label="정보 항목 표시">{options.map(option => <button key={option.id} type="button" aria-pressed={!display.hidden.includes(option.id)} aria-controls={`c2-section-${sections[option.id]}`} onClick={() => display.toggle(option.id)}>{option.label}</button>)}</div></div>
     {mobile && <div className="stock-mobile-info-source"><strong>{name}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div>}
     <section id="c2-section-score" hidden={display.hidden.includes("score")} className="stock-info-group stock-full-chart-section-score">
-      <div className="stock-info-heading"><h2>{parameterSettings.customActive.score || parameterSettings.customActive.anomaly ? "사용자 비교점수" : "현재 비교 점수"}</h2><strong className={`stock-full-chart-score-value ${tone}`}>{measurement(score, 1)}</strong></div>
+      <div className="stock-info-heading"><h2>사용자 점수</h2><strong className={`stock-full-chart-score-value ${tone}`}>{measurement(score, 1)}</strong></div>
       <Pairs items={[{ label: "선행·후행", value: measurement(scores?.leadLagScore, 1) }, { label: "차트 점수", value: measurement(scores?.chartTypeScore, 1) }, { label: "추세·가격 위치", value: measurement(scores?.trendStructureScore, 1) }, { label: "거래 품질", value: qualityAvailability.available ? measurement(scores?.qualityScore, 1) : "—" }]} />
       <DetailDisclosure title="점수 근거">
-        {scores && detail && <><PublicScoreExplanation title="종합점수 계산" rows={totalExplanation(scores, parameterSettings, qualityAvailability)} /><PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(detail)} detail={LEAD_LAG_FORMULA} /><PublicScoreExplanation title="거래 품질 점수 근거" rows={qualityExplanation(detail, parameterSettings.qualityWeights, qualityAvailability)} detail="ATR은 0%보다 크고 3%보다 작을 때 (1 − ATR ÷ 3) × 100점입니다. 거래량은 평소의 1.2배에서 100점이며 0.5~3배 밖은 0점입니다. 미관측 항목은 제외하고 관측된 항목에 비중을 재배분합니다." /><PublicScoreExplanation title="공매도·대차 감점 근거" rows={penaltyExplanation(detail, parameterSettings)} /></>}
+        {scores && detail && <><PublicScoreExplanation title="합산 내역" rows={totalExplanation(scores, parameterSettings, qualityAvailability)} /><PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(detail)} detail={LEAD_LAG_FORMULA} /><PublicScoreExplanation title="거래 품질 점수 근거" rows={qualityExplanation(detail, parameterSettings.qualityWeights, qualityAvailability)} detail="ATR은 0%보다 크고 3%보다 작을 때 (1 − ATR ÷ 3) × 100점입니다. 거래량은 평소의 1.2배에서 100점이며 0.5~3배 밖은 0점입니다. 미관측 항목은 제외하고 관측된 항목에 비중을 재배분합니다." /><PublicScoreExplanation title="공매도·대차 감점 근거" rows={penaltyExplanation(detail, parameterSettings)} /></>}
         {parameterSettings.scoreBasis === "comparison" && <ComparisonEvidenceDetails comparison={comparison} />}
       </DetailDisclosure>
     </section>
     <section id="c2-section-industry" hidden={display.hidden.includes("industry")} className="stock-info-group stock-full-chart-section-industry">
-      <div className="stock-info-heading"><h2>{industry ? formatPublicIndustryLabel(industry.industry_label || industry.group_key) : "산업"}</h2><span className="stock-info-industry-state">{industryState || "—"}</span></div>
+      <div className="stock-info-heading"><h2>{industry ? `산업군(${formatPublicIndustryLabel(industry.industry_label || industry.group_key)})` : "산업군"}</h2><span className="stock-info-industry-state">{industryState || "—"}</span></div>
       {industryPeriods.length ? <>
         <div className="stock-info-return-mode" role="group" aria-label="산업군 표 표시 방식">
           <button type="button" aria-pressed={industryMode === "absolute"} onClick={() => setIndustryMode("absolute")}>등락률 (%)</button>
@@ -84,7 +84,7 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
       <p className="stock-info-company-label">기업 정보</p><Pairs items={[{ label: "시가총액", value: finite(availableCompany?.market_cap_krw) ? formatCompanyMarketCap(availableCompany.market_cap_krw) : "—" }, { label: "PER", value: companyValue(availableCompany?.per, "배") }, { label: "PBR", value: companyValue(availableCompany?.pbr, "배") }, { label: "ROE", value: companyValue(availableCompany?.roe, "%") }]} />
       <p className="stock-info-meta">출처 키움증권 · 수집 {company?.collected_at ? formatCompanyObservationTime(company.collected_at) : "—"}{company?.status === "stale" ? " · 자료 지연" : ""}</p>
       <div className="stock-info-industry-foot">{industry && <a href={`/longterm/${encodeURIComponent(industry.group_key)}?stock=${encodeURIComponent(code)}`}>산업군 전체 보기 →</a>}
-      <DetailDisclosure title="산업">
+      <DetailDisclosure title="산업군">
         <p>{industry?.candidate_count ?? "—"}종목{industry?.sub_industry_label ? ` · 세부 업종 ${industry.sub_industry_label}` : ""}</p>
         <p>PER·PBR·ROE는 공개 자료 기준이며, 재무 기준기간과 연결·별도 기준은 제공되지 않습니다. 등락률은 각 기간의 실제 수익률(%)이며, 산업 대비는 각 수익률에서 같은 산업군 평균을 뺀 차이(%p)입니다. 전체 후보 평균은 시장 지수가 아닙니다.</p>
       </DetailDisclosure></div>

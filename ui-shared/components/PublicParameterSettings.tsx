@@ -110,7 +110,7 @@ function MainFactorFormula({
         detail={<div className="public-parameter-info-body">
           <p>같은 업종 안에서 먼저 움직인 종목과 1~5거래일 뒤따른 종목의 관계를 비교합니다.</p>
           <p>선행점수와 확인된 후행점수 중 높은 값을 사용합니다. 관계 미확정·표본 부족은 중립 50점입니다.</p>
-          <p>이 내부 산식은 과적합을 막기 위해 고정하고, 사용자는 최종 종합점수 비중만 조절합니다.</p>
+          <p>이 내부 산식은 과적합을 막기 위해 고정하고, 사용자는 사용자 점수 비중만 조절합니다.</p>
         </div>}
       />
     );
@@ -258,12 +258,12 @@ export function PublicParameterSettings({ defaults, profileFingerprint }: Public
       }}>기준 설정</button>
     {isOpen && <section id="public-parameter-settings-panel" className="public-parameter-settings-panel" aria-label="공통 기준 설정">
       <div className="public-parameter-settings-heading">
-        <div><strong>비교점수 설정</strong><p>이 브라우저의 비교점수에만 적용됩니다. 서버 추천·실매매는 바뀌지 않습니다.</p></div>
+        <div><strong>사용자 점수 설정</strong><p>이 브라우저의 사용자 점수에만 적용됩니다. 서버 추천·실매매는 바뀌지 않습니다.</p></div>
         <button type="button" className="public-parameter-settings-close" onClick={discardDraft}>닫기</button>
       </div>
       <div className="public-parameter-groups">
         <section className="public-parameter-main-weights">
-          <h3>종합점수 비중 <small>조절 가능 · 합계 100%</small></h3>
+          <h3>사용자 점수 비중 <small>조절 가능 · 합계 100%</small></h3>
           {MAIN_WEIGHT_CONTROLS.map(([key, label, detail]) => <ParameterSlider key={key} label={label} detail={detail}
             value={settings.mainWeights[key]} digits={1} onChange={value => setSettings(current => ({ ...current, mainWeights: rebalanceWeightMap(current.mainWeights, key, value) }))} />)}
           <p className="public-parameter-note">하나를 바꾸면 나머지 비중이 함께 조정됩니다.</p>
@@ -274,7 +274,7 @@ export function PublicParameterSettings({ defaults, profileFingerprint }: Public
             value={settings.qualityWeights[key]} digits={1} onChange={value => setSettings(current => ({ ...current, qualityWeights: rebalanceWeightMap(current.qualityWeights, key, value) }))} />)}
         </ParameterGroup>
         <ParameterGroup title="공매도·대차 최대 감점" description={`조절 가능 · 최대 ${settings.anomaly.maxPenalty}점`}>
-          <ParameterSlider label="최대 감점" detail="위험점수 ÷ 100 × 최대 감점을 종합점수에서 뺍니다. 0점이면 감점하지 않습니다."
+          <ParameterSlider label="최대 감점" detail="위험점수 ÷ 100 × 최대 감점을 사용자 점수에서 뺍니다. 0점이면 감점하지 않습니다."
             value={settings.anomaly.maxPenalty} max={10} suffix="점" onChange={value => setSettings(current => ({ ...current, anomaly: { ...current.anomaly, maxPenalty: value } }))} />
         </ParameterGroup>
         <ParameterGroup title="점수를 계산하는 기준" description="고정 기준 · 확인만 가능">
