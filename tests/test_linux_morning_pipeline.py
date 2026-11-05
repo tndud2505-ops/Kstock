@@ -1015,6 +1015,14 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertFalse(payload["cache_only_contract"]["public_api_export"])
             self.assertEqual(payload["cache_only_contract"]["universe_count"], 3)
 
+    def test_cache_only_cannot_be_combined_with_exporting_resume_mode(self) -> None:
+        args = argparse.Namespace(project_root=Path.cwd(), reuse_current_cache=True,
+                                  resume_after_collection=True)
+        with mock.patch.object(pipeline, "_run_stage") as run_stage:
+            with self.assertRaisesRegex(RuntimeError, "mutually exclusive"):
+                pipeline.run_pipeline(args)
+        run_stage.assert_not_called()
+
     def test_cache_release_requires_successful_verification_and_current_anomaly(self) -> None:
         anomaly = {"universe_count": 3, "universe_fingerprint": "members",
                    "snapshot_id": "current", "as_of_date": "2026-11-03"}

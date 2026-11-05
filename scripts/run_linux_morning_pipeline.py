@@ -1053,6 +1053,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
     reuse_completed_collection = bool(getattr(args, "reuse_completed_collection", False))
     resume_after_collection = bool(getattr(args, "resume_after_collection", False)) or reuse_completed_collection
     collection_receipt = getattr(args, "collection_receipt", None)
+    if args.reuse_current_cache and bool(getattr(args, "resume_after_collection", False)):
+        raise RuntimeError("Cache-only publication and collection resume are mutually exclusive")
     if reuse_completed_collection and (not collection_receipt or args.reuse_current_cache or getattr(args, "resume_after_collection", False)):
         raise RuntimeError('Completed collection reuse requires its explicit receipt and cannot be combined with another reuse mode')
     if reuse_completed_collection and Path(collection_receipt).resolve() == args.status_path.resolve():
@@ -1569,8 +1571,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 log_path=log_path,
             )
         if name == "public_release_receipt_source_verify" and args.reuse_current_cache:
-            # The stage already verified content, privacy, geometry and hashes.
-            # Reuse its compact result instead of recomputing the entire tree.
+            # Reuse verified bytes, privacy and core identity here. Full chart
+            # semantics are checked by the following source-quality stage.
             sealed_release = _verified_cache_release(status["stages"][name], anomaly_reuse)
             status["cache_only_contract"] = {
                 "external_market_data_calls": 0,
