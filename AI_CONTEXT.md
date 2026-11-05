@@ -1,5 +1,15 @@
 # KIWOM AI Context
 
+## November 6 — industry graph preferences verified locally; publication pending
+
+The later user request keeps graph series and absolute/relative mode across
+company/industry changes and reloads. One optional browser-local preference
+replaces separate company/averages banks; explicit sort URLs still take priority.
+The focused 15 tests, typecheck, canonical preview and desktop/mobile behavior
+passed. This fix is not yet deployed: the existing morning publication started
+07:54 KST is being supervised without restart. See the same-day history for the
+subsequent source/Pages receipts before claiming operational completion.
+
 ## November 6 — resumed industry and detail UI publication completed
 
 The November 5 public UI work is now deployed together: approved main
