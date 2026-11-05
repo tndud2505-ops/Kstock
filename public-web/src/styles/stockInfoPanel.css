@@ -122,13 +122,22 @@
 .stock-full-chart-rail-body .public-score-explanation { border:0; border-bottom:1px solid var(--info-line); border-radius:0; padding:0; box-shadow:none; background:none; }
 .stock-full-chart-rail-body .public-score-explanation > summary { padding:8px 0; color:var(--info-text); font-size:12px; font-weight:600; }
 .stock-full-chart-rail-body .public-score-explanation dl { font-size:12px; }
-/* Section titles stay at the rail edge; disclosed evidence reads one level inward. */
-.stock-info-panel .stock-info-detail-content { margin:4px 0 4px 4px; padding:2px 0 4px 12px; border-top:0; border-left:1px solid var(--info-section-line); }
+/* Keep every disclosure on the same label/value edges in the narrow rail. */
+.stock-info-panel .stock-info-detail-content { margin:4px 0; padding:2px 0 4px; border:0; }
+.stock-info-panel .public-score-explanation { margin:0; }
 .stock-info-panel .public-score-explanation > summary { padding:7px 0; font-weight:500; color:var(--info-muted); }
 .stock-info-panel .public-score-explanation[open] > summary { color:var(--info-text); }
-.stock-info-panel .public-score-explanation > dl { margin:0 0 6px 12px; }
-.stock-info-panel .public-score-explanation > details { margin-left:12px; font-size:11px; color:var(--info-muted); }
+.stock-info-panel .public-score-explanation > dl { margin:0 0 6px; }
+.stock-info-panel .public-score-explanation dl > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.65fr); gap:8px; padding:5px 0; border-color:var(--info-line); }
+.stock-info-panel .public-score-explanation dt, .stock-info-panel .public-score-explanation dd { min-width:0; }
+.stock-info-panel .public-score-explanation dd { font-variant-numeric:tabular-nums; }
+.stock-info-panel .public-score-explanation > details { margin:0 0 6px; font-size:11px; color:var(--info-muted); }
 .stock-info-panel .public-score-explanation > details > summary { font-weight:400; }
+.stock-info-panel .stock-info-detail-content details > summary { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:30px; list-style:none; cursor:pointer; }
+.stock-info-panel .stock-info-detail-content summary::-webkit-details-marker { display:none; }
+.stock-info-panel .stock-info-detail-content details > summary::after { content:''; flex:none; width:5px; height:5px; margin-right:3px; border-right:1px solid currentColor; border-bottom:1px solid currentColor; transform:rotate(45deg); }
+.stock-info-panel .stock-info-detail-content details[open] > summary::after { transform:rotate(-135deg); }
+.stock-info-panel .stock-info-detail-content summary:focus-visible { outline:2px solid var(--info-accent); outline-offset:2px; }
 @media(max-width:900px) {
   .detail-evidence-heading { min-height:40px; }
   .detail-evidence-toggle { min-height:36px; }
