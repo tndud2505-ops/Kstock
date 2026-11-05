@@ -13,7 +13,7 @@ function load(relativePath, dependencies = {}) {
   new Function("exports", "require", "window", outputText)(exported, name => dependencies[name] || {}, dependencies.window);
   return exported;
 }
-const { buildPublicIndustryComparisonSeries, publicIndustryComparisonPath, defaultPublicIndustrySeries, readPublicIndustryControls, comparePublicIndustryCandidates, publicIndustryTabIndex } = load("./PublicIndustryWorkspace.tsx");
+const { buildPublicIndustryComparisonSeries, publicIndustryComparisonPath, defaultPublicIndustrySeries, publicIndustryRelativeReference, readPublicIndustryControls, comparePublicIndustryCandidates, publicIndustryTabIndex } = load("./PublicIndustryWorkspace.tsx");
 const { parseCompanyFundamentalsSnapshot, fetchCompanyFundamentals } = load("../api/companyFundamentals.ts");
 const { formatCompanyMeasurement, formatCompanyMarketCap, getCompanyFacts } = load("./CompanyFacts.tsx");
 
@@ -52,6 +52,19 @@ test("relative mode uses the published stock difference and needs an observed in
   ]);
   assert.deepEqual(defaultPublicIndustrySeries(false), { stock: false, industry: true, baseline: true });
   assert.deepEqual(defaultPublicIndustrySeries(true), { stock: true, industry: true, baseline: false });
+});
+
+test("without a visible stock, relative mode keeps the candidate average at zero so the industry line keeps the state's sign", () => {
+  // A turnaround industry: behind all candidates over 1 year, ahead over 3 months.
+  const row = { industry: "소프트웨어", industryReturn12m: 4, industryReturn6m: 6, industryReturn3m: 5, industryReturn1m: 1, industryReturn5d: null,
+    baselineReturn12m: 15, baselineReturn6m: 6, baselineReturn3m: 2, baselineReturn1m: 1.5, baselineReturn5d: 0.4,
+    excessReturn12m: -11, excessReturn3m: 3 };
+  assert.deepEqual(buildPublicIndustryComparisonSeries(row, null, "relative", "baseline").map(line => line.values), [
+    [-11, 0, 3, -0.5, null], [0, 0, 0, 0, 0],
+  ]);
+  assert.equal(publicIndustryRelativeReference(false, defaultPublicIndustrySeries(false)), "baseline");
+  assert.equal(publicIndustryRelativeReference(true, { stock: false, industry: true, baseline: true }), "baseline");
+  assert.equal(publicIndustryRelativeReference(true, defaultPublicIndustrySeries(true)), "industry");
 });
 
 test("legacy sort URLs resolve to an observed column and missing values stay last in either direction", () => {
