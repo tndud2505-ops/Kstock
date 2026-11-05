@@ -128,9 +128,14 @@ Codex and Claude use this same entrypoint and evidence. `CLAUDE.md` imports
 on the Chat On Steroids companion. Instructions route the agent; the actual
 seal, target, authentication and receipt checks are enforced by the scripts.
 
-Data-validation depth and browser-test depth are independent. Publication uses
+Data-validation depth and browser-test depth are independent. The UI wrapper
+passes its existing live-baseline receipt and verified data input to the profile
+resolver. Byte-identical data with no calculation/contract change uses `ui-fast`
+data checks; changed or unverifiable data/calculation inputs promote to `full`.
+Both retain the private-field boundary, coherent core indexes and final seal.
+Scheduled data publication still uses full validation. Publication uses
 the existing `ui-fast` browser profile for core routes, rendered content, assets
-and public/private boundaries; full data validation remains in force. The
+and public/private boundaries. The
 existing `full` browser profile retains feature interactions for feature review
 before promotion. An unrun feature suite must not be reported as passed. Both
 profiles bind their successful receipt to the same sealed commit/data/assets;

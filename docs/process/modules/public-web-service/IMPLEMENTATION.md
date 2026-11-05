@@ -12,8 +12,11 @@ a separately maintained operator configuration. Data refresh cannot be combined
 with this read-only input. Deploy reads the sealed dist, not checkout data.
 
 Publication uses the existing `ui-fast` browser profile; `full` retains feature
-acceptance interactions. Data validation remains independent and full for UI
-publication. Both browser profiles preserve exact sealed identity, core rendered
+acceptance interactions. Data validation remains independent: UI-only reuse of
+the existing production-marker data hash selects fast validation only when the
+resolver proves the actual staged input matches and no canonical calculation or
+contract path changed. Unverifiable/changed inputs promote to full; scheduled
+data publication remains full. Both browser profiles preserve exact sealed identity, core rendered
 routes, required assets and private/API-write boundaries. Failed checks invalidate
 the prior smoke receipt. The full feature suite is not claimed as run by the fast
 profile. No new service, schedule or model-specific harness is introduced.
