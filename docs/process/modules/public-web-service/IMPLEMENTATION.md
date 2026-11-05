@@ -1601,4 +1601,4 @@ Raw legacy research-taxonomy keys without a current reader resolution are not
 published as empty industry shells or sitemap links. Verified auto/insurance/ship
 aliases retain their official-member definition, including automotive parts sales.
 
-Public browser-computed totals use the concise label `사용자 점수` across scanner, filters, detail and settings, including default weights. Stored server totals and individual component scores retain distinct names. The stock-information industry heading includes its category (`산업군(교육)`); disclosed evidence is indented below stronger section headings without adding cards.
+Public browser-computed totals use the concise label `사용자 점수` across scanner, filters, detail and settings, including default weights. Stored server totals and individual component scores retain distinct names. The stock-information industry heading includes its category (`산업군(교육)`); disclosed evidence keeps the same label/value edges as the section headings, using weight and thin rules for hierarchy; disclosure arrows sit at the right without nested indentation or cards.
