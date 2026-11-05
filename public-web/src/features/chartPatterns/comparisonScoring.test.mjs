@@ -328,7 +328,7 @@ test("saved scoring geometry drives the same search stage, date and volume as de
 
 test("explanations distinguish no evidence, neutral formation, ended and unavailable", () => {
   const e = api.evaluateCandidate(fixtures.range, candidate(fixtures.range, "range"));
-  assert.match(presentation.evidenceReason(e), /방향이 정해지지 않아 50점/);
+  assert.match(presentation.evidenceReason(e), /돌파 방향 미정 · 현재 기여 0점/);
   assert.match(presentation.evidenceReason({ ...e, phase: "failed" }), /구조 실패/);
   assert.match(presentation.evidenceReason({ ...e, contribution: null }), /미산출/);
   assert.match(presentation.comparisonSummary({ chartScore: 50, evidence: [] }, "pattern"), /근거가 없어/);

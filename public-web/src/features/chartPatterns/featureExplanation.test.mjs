@@ -78,6 +78,9 @@ test("neutral families do not invent prebreak failure; descending confirmed tria
   assert.match(rows.find(r => r.label === "구조 실패 조건").value, /9,890원 미만/);
 });
 test("ended and zero-contribution evidence do not claim a stronger substitute", () => {
+  const unavailable = evidenceLifecycle({ ...w, contribution: null }, "20261019").find(row => row.label === "현재 점수 반영");
+  assert.match(unavailable.value, /미산출/);
+  assert.doesNotMatch(unavailable.value, /없음 · 현재 유효한/);
   for (const [phase, contribution] of [["failed", 0], ["forming", 0]]) {
     assert.doesNotMatch(evidenceLifecycle({ ...w, phase, contribution }, "20261019").slice(-1)[0].value, /더 강한/);
   }

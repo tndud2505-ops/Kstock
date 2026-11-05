@@ -14,18 +14,18 @@ export function leadLagExplanation(row: Partial<Pick<PublicSignalRow, "lead_lag_
   const neutral = ["relationship_unconfirmed", "insufficient_sample"].includes(row.lead_lag_status ?? "");
   return [
     { label: "현재 관계", value: LEAD_LAG_STATUS[row.lead_lag_status ?? ""] ?? "자료 없음" },
-    { label: "기준 종목·시차", value: `${row.leader_name || row.leader_code || "자료 없음"}${row.lead_lag_days ? ` · ${row.lead_lag_days}거래일` : ""}` },
+    { label: "기준 종목·시차", value: `${row.leader_name || row.leader_code || "자료 없음"}${typeof row.lead_lag_days === "number" && Number.isFinite(row.lead_lag_days) ? ` · ${row.lead_lag_days}거래일` : ""}` },
     { label: "선행 / 후행 개별 점수", value: "자료 없음 · 현재 공개 자료에는 최종 관계점수만 제공됩니다." },
     { label: "현재 반영", value: neutral ? "관계 미확인·표본 부족 → 중립 50.0점" : row.lead_lag_score == null && row.rs_score == null ? "자료 없음 · 현재 합산에는 0.0점 반영" : number(row.lead_lag_score ?? row.rs_score) },
   ];
 }
 
 export function qualityExplanation(row: Partial<Pick<PublicSignalRow, "lead_lag_status" | "leader_name" | "leader_code" | "lead_lag_days" | "lead_lag_score" | "rs_score" | "atr" | "vol_ratio" | "short_trade_ratio" | "short_trade_ratio_5d" | "short_trade_ratio_20d" | "short_trade_value_ratio" | "short_trade_value_40d_multiple" | "loan_change_5d_pct" | "anomaly_risk_scoring_version">>, weights: PublicQualityDetailWeights, availability?: QualityExplanationAvailability): ScoreExplanationRow[] {
+  const observation = (value: number | null | undefined, unit: "%" | "배") => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return "미관측";
+    return `관측 ${unit === "%" && value > 0 && value < 0.005 ? "0.01% 미만" : `${value.toFixed(2)}${unit}`}`;
+  };
   if (availability?.available === false) {
-    const observation = (value: number | null | undefined, unit: "%" | "배") => {
-      if (typeof value !== "number" || !Number.isFinite(value)) return "미관측";
-      return `관측 ${unit === "%" && value > 0 && value < 0.005 ? "0.01% 미만" : `${value.toFixed(2)}${unit}`}`;
-    };
     const reason = availability.reason?.trim();
     return [
       { label: "거래 품질", value: reason ? `미산출 · ${reason}` : "미산출" },
@@ -36,7 +36,7 @@ export function qualityExplanation(row: Partial<Pick<PublicSignalRow, "lead_lag_
   return qualityScoreBreakdown(row, weights).items.map(item => ({
     label: item.key === "atr" ? "14일 변동폭(ATR)" : "거래량 비율",
     value: item.rawValue === null ? "미관측 · 관측된 항목에 비중 재배분" :
-      `관측 ${item.rawValue.toFixed(2)}${item.key === "atr" ? "%" : "배"} → ${number(item.componentScore)}\n비중 ${item.weight.toFixed(1)}% → ${number(item.contribution)} 반영`,
+      `${observation(item.rawValue, item.key === "atr" ? "%" : "배")} → ${number(item.componentScore)}\n비중 ${item.weight.toFixed(1)}% → ${number(item.contribution)} 반영`,
   }));
 }
 
@@ -64,10 +64,10 @@ export function totalExplanation(scores: { leadLagScore: number; chartTypeScore:
     : qualityContribution;
   return [
     { label: "선행·후행", value: weightedScoreExplanation(scores.leadLagScore, w.lead_lag) },
-    { label: "차트 점수", value: weightedScoreExplanation(scores.chartTypeScore, w.chart_type) },
-    { label: "추세·가격 위치", value: weightedScoreExplanation(scores.trendStructureScore, w.trend_structure) },
     { label: "거래 품질", value: qualityValue },
     { label: "공매도·대차 감점", value: scores.anomalyPenalty === null ? "미산출 · 현재 합산에서 차감하지 않음" : `−${number(scores.anomalyPenalty)}` },
+    { label: "차트 점수", value: weightedScoreExplanation(scores.chartTypeScore, w.chart_type) },
+    { label: "추세·가격 위치", value: weightedScoreExplanation(scores.trendStructureScore, w.trend_structure) },
     { label: "사용자 점수", value: number(scores.totalScore) },
   ];
 }

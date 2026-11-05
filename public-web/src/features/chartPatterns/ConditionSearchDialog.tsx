@@ -2,7 +2,7 @@ import { PeriodPatternControls } from "./PeriodPatternControls";
 import { periodFilterLabel, type PeriodPatternFilter } from "./timeframeSearch";
 import { useEffect, useRef, useState } from "react";
 import { scannerIndustryLabel } from "../publicComparisonIndustry";
-import { formatChartSearchCondition as formatPublicChartCondition } from "./recommendationDefinitions";
+import { RECOMMENDATION_SUMMARIES, formatChartSearchCondition as formatPublicChartCondition } from "./recommendationDefinitions";
 import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, PresetCrossRuleBuilder, selectEventItem, RuleHelp } from "./SearchConditionBuilders";
 import { CONDITION_ITEMS } from "./SearchConditionPicker";
 import { METRIC_FAMILIES, NUMERIC_FIELD_CONFIG, OPERATOR_LABELS, metricParameters, metricChipLabel, comparisonChipLabel, type NumericField } from "./searchConditionDefinitions";
@@ -44,21 +44,6 @@ const RECOMMENDATION_GROUPS = [
 ];
 const VOLUME_CHOICE = "condition:VOLUME_EXPANSION";
 const RISK_CHOICES = ["condition:EXTENDED", "condition:VOLATILITY_EXPANSION"];
-const RECOMMENDATION_SUMMARIES: Record<string, string> = {
-  "setup:UP_CHANNEL": "20·60일 종가 추세 상승 · 20일선 거리·변동폭 확인",
-  "preset:bullish_alignment": "종가 상승 추세 · 현재가와 5·20·60·120일선 정배열",
-  "preset:trend_pullback": "20일선 근처 · 최근 고점 대비 조정 · 종가 추세 상승",
-  "setup:TIGHT_BASE": "20일선 근처 · 최근 고점 대비 조정 · 작은 변동폭",
-  "setup:EARLY_TURN": "이평선 혼조 · 종가 흐름 회복 · 최근 저점 대비 반등",
-  "preset:early_turn": "단기 흐름 회복 · 최근 5·20일선 상향 교차",
-  "preset:support_check": "최근 종가의 20일선 상향 돌파 · 현재 20일선 근처",
-  "setup:BREAKOUT_READY": "20일 최고 종가 근처 · 종가 추세·거래량 확인",
-  "preset:breakout_watch": "20일 최고 종가 근처 · 40일 추정 상단 동시 근접",
-  "condition:BOX_TOP_NEAR": "40일 추정 상단 근처 또는 좁은 가격대·20일 최고 종가 근처",
-  "condition:VOLUME_EXPANSION": "평균 거래량 증가 · 상승 방향과 별개",
-  "condition:EXTENDED": "현재가가 20일선보다 10% 초과 또는 60일선보다 18% 초과 높음",
-  "condition:VOLATILITY_EXPANSION": "최근 일별 가격 흔들림이 큰 상태",
-};
 type RecommendationOption = {
   id: string; label: string; detail: string; inheritedSetup?: string;
   selected: boolean; onSelect: () => void;

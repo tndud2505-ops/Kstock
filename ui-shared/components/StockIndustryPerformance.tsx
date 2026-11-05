@@ -77,6 +77,42 @@ function pathFor(
   return segments.join(" ");
 }
 
+export function industryReturnValues(period: PublicStockIndustryPerformancePeriod, mode: "absolute" | "relative") {
+  const baseline = numberValue(period.industry_return_pct);
+  const market = numberValue(period.market_return_pct);
+  return mode === "relative"
+    ? [numberValue(period.excess_return_pct), baseline === null ? null : 0, market === null || baseline === null ? null : market - baseline]
+    : [numberValue(period.stock_return_pct), baseline, market];
+}
+
+/** The chart and adjacent table share the same period values and units. */
+export function StockIndustryReturnChart({ periods, mode }: { periods: PublicStockIndustryPerformancePeriod[]; mode: "absolute" | "relative" }) {
+  const rows = periods.map(period => {
+    const [stock, industry, market] = industryReturnValues(period, mode);
+    return { ...period, stock_return_pct: stock, industry_return_pct: industry, market_return_pct: market };
+  });
+  const values = rows.flatMap(row => [row.stock_return_pct, row.industry_return_pct, row.market_return_pct]).filter((n): n is number => n !== null);
+  if (!values.length) return <p className="stock-info-meta">그래프 자료가 없습니다.</p>;
+  const low = Math.min(0, ...values), high = Math.max(0, ...values);
+  const span = Math.max(1, high - low);
+  const xAt = (index: number) => rows.length <= 1 ? 176 : 40 + index * (266 / (rows.length - 1));
+  const yAt = (value: number) => 108 - (value - low) / span * 86;
+  const unit = mode === "relative" ? "%p" : "%";
+  const series = [{ field: "stock_return_pct", label: "종목", tone: "stock" }, { field: "industry_return_pct", label: "산업 평균", tone: "industry" }, { field: "market_return_pct", label: "전체 후보 평균", tone: "market" }] as const;
+  return <figure className="stock-info-return-chart">
+    <figcaption>{series.map(item => <span key={item.field}><i className={`is-${item.tone}`} />{item.label}</span>)}</figcaption>
+    <svg viewBox="0 0 320 136" role="img" aria-label={`기간별 ${mode === "relative" ? "산업 대비" : "등락률"} 그래프 (${unit})`}>
+      {[low, high].filter((value, index, all) => all.indexOf(value) === index).map(value => <text key={value} x="35" y={yAt(value) + 3} textAnchor="end">{value.toFixed(0)}{unit}</text>)}
+      <line className="return-zero" x1="40" x2="310" y1={yAt(0)} y2={yAt(0)} />
+      {series.map(item => <g key={item.field} className={`is-${item.tone}`}>
+        <path d={pathFor(rows, item.field, xAt, yAt)} />
+        {rows.map((period, index) => period[item.field] === null ? null : <circle key={period.key} cx={xAt(index)} cy={yAt(period[item.field]!)} r="2.5"><title>{period.label} · {item.label} {signedPercent(period[item.field], unit)}</title></circle>)}
+      </g>)}
+      {rows.map((period, index) => <text key={period.key} x={xAt(index)} y="129" textAnchor="middle">{period.label}</text>)}
+    </svg>
+  </figure>;
+}
+
 export function StockIndustryPerformance({
   performance,
 }: {

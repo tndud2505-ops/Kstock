@@ -6,7 +6,7 @@ import {
   patternStageLabel, SETUP_LABELS, hasChartSelection, patternColor, type PatternKind, type PatternObservation, type PatternOptions,
 } from "./patternPresentation";
 import type { PatternScanProgress } from "./usePatternScan";
-import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
+import { PATTERN_EXPLANATIONS, PATTERN_GROUP_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
 import { CHART_STAGE_HELP, CHART_DATA_HELP } from "@shared/utils/publicChartScoreHelp";
 import { EVIDENCE_REGISTRY } from "./evidenceRegistry";
 import "./patterns.css";
@@ -96,9 +96,9 @@ export function PatternSchematic({ kind, compact = false, roleReversal = false }
 export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) {
   const structure = isStructureKind(kind);
   return <details className="pattern-help">
-    <summary>그림으로 이해하기 · 판정 기준과 자료</summary>
+    <summary>설명</summary>
     <div className="pattern-help-body">
-      <figure><PatternSchematic kind={kind} /><figcaption>개념도 · 회색: 가격 흐름 / 색상 실선: 근거 구간 / 색상 점선: 연장 구간<br />실제 종목 데이터가 아닙니다.</figcaption></figure>
+      <figure><PatternSchematic kind={kind} /><figcaption>개념도</figcaption></figure>
       <div><strong>{PATTERN_LABELS[kind]}</strong><p>{PATTERN_EXPLANATIONS[kind]}</p>
         <p>공개 일봉의 실제 고가·저가·종가로 미리 계산한 결과입니다. 일반 극점은 오른쪽 3봉, 깃발·페넌트는 2봉을 기다린 뒤 인식하므로 늦게 표시될 수 있습니다.</p>
         {structure ? <p>추세는 확정 고점·저점의 흐름, 지지·저항은 접촉 이후 다른 봉의 반응을 평가합니다. 가까운 것만으로 가점하지 않습니다.</p> : <><p>완료된 일봉 종가가 경계를 넘어야 돌파·이탈 확인입니다. 돌파선 회귀와 모양별 구조 실패는 구분합니다. 거래량 선택 조건은 돌파일 ÷ 직전 20봉 평균 ≥ 1.5배이며, 점수 보강은 1~2배 구간에서 0~10점입니다.</p><p>{CHART_STAGE_HELP}</p></>}
@@ -160,7 +160,7 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
       </section>}
       {tab === "patterns" && <section id="chart-analysis-patterns" role="tabpanel" aria-labelledby="chart-analysis-tab-patterns">
       <div className="pattern-family-grid" aria-label="차트 패턴 종류">
-        {groups.map((entry) => <PublicInfoHint key={entry.label} label={entry.label} detail={PATTERN_EXPLANATIONS[entry.kinds[0]]} focusable={false}><button type="button" aria-label={entry.label} aria-description={PATTERN_EXPLANATIONS[entry.kinds[0]]} className={options.kind && entry.kinds.includes(options.kind) ? "is-selected" : ""} aria-pressed={Boolean(options.kind && entry.kinds.includes(options.kind))}
+        {groups.map((entry) => <PublicInfoHint key={entry.label} label={entry.label} detail={PATTERN_GROUP_EXPLANATIONS[entry.label]} focusable={false}><button type="button" aria-label={entry.label} aria-description={PATTERN_GROUP_EXPLANATIONS[entry.label]} className={options.kind && entry.kinds.includes(options.kind) ? "is-selected" : ""} aria-pressed={Boolean(options.kind && entry.kinds.includes(options.kind))}
           onClick={() => onChange({ ...options, kind: entry.kinds[0], volume: false })}>
           <PatternSchematic kind={entry.kinds[0]} compact /><strong>{entry.label}</strong>
         </button></PublicInfoHint>)}

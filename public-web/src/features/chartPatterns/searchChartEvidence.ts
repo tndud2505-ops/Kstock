@@ -7,7 +7,7 @@ import type { ChartFacts } from "./publishedAnalysis";
 import { NUMERIC_FIELD_CONFIG, metricParameters, metricChipLabel, numericRuleValueLabel, comparisonChipLabel, COMPARISON_OPERATOR_HELP, HISTORICAL_PRICE_HELP, type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator } from "./searchConditionDefinitions";
 import { evaluateHistory, tokenTiming, numericRuleToken, satisfies, type SearchHistory, type NumericSearchRule, type LineSearchRule, type RuleMatch } from "./searchRuleHistory";
 import { buildEventEvidence, priceRangeBand } from "./searchEventEvidence";
-import { PATTERN_EXPLANATIONS, SETUP_DETAILS } from "./patternExplanations";
+import { PATTERN_EXPLANATIONS } from "./patternExplanations";
 
 export type SearchChartEvidence = { id: string; patternKind?: PatternOptions["kind"]; group?: "general" | "events" | "scores"; label: string; caution?: boolean; explanation: string; compactSummary?: string; details?: string; help?: string; presentation?: string; matchedDates?: RuleMatch[]; selectedDate?: string;
   observations?: { label: string; value: string }[]; comparisons?: { label: string; value: string; criterion: string }[]; representedLabels?: string[]; components?: SearchChartEvidence[]; overlay: StockChartOverlay | null };
@@ -287,9 +287,10 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const available = facts?.status === "ok" && facts.setups.includes(setup) && components.length && components.every(Boolean);
     const label = SETUP_LABELS[setup], id = `setup:${setup}`;
     const comparisons = (setupProof[setup] || []).flatMap(rule => numericComparisons(rule, source[rule.field]));
-    const proof = comparisons.map(({ label, value, criterion }) => `${label} ${value} · 기준 ${criterion}`).join("\n");
+    if (setup === "EARLY_TURN") comparisons.unshift({ label: "이동평균 배열", value: source.ma_status === "MIXED" ? "혼조" : source.ma_status === "BULLISH" ? "정배열" : "미관측", criterion: "혼조 · 5 > 20 > 60 > 120 정배열 제외" });
+    const help = [...new Set((setupProof[setup] || []).map(rule => NUMERIC_FIELD_CONFIG[rule.field].detail))].join("\n");
     items.push({ id, label, explanation: available ? components.flatMap((item) => item!.measurements?.map((measurement) => measurement.label) || []).join("\n") : "검색 기준과 일봉이 일치하는 자료가 필요합니다.",
-      help: SETUP_DETAILS[setup], comparisons, details: `${setup === "EARLY_TURN" ? "이평선 혼조\n" : ""}${proof}`,
+      help: `${setup === "EARLY_TURN" ? "이평선 혼조: 유효한 5·20·60·120일선이 정배열을 이루지 않는 상태로, 동률·역배열을 포함합니다.\n" : ""}${help}`, comparisons,
       overlay: available ? { id, label, paths: components.flatMap((item) => item!.paths), marks: components.flatMap((item) => item!.marks), measurements: components.flatMap((item) => item!.measurements || []) } : null });
   }
   for (const raw of [...new Set(params.getAll("rule"))]) {

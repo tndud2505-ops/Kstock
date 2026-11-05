@@ -7,7 +7,7 @@ const number = (n: number) => Number(n.toFixed(1)).toString();
 export function oppositeBreakoutFailure(e: { kind: string; phase: string; direction: number }): string {
   const definition = EVIDENCE_REGISTRY[e.kind as keyof typeof EVIDENCE_REGISTRY];
   if (e.phase !== "failed" || definition?.score !== "pattern" || !definition.expected || !e.direction || e.direction === definition.expected) return "";
-  return `${definition.expected > 0 ? "상승" : "하락"} 가설과 반대로 최초 종가가 ${e.direction > 0 ? "상방 돌파" : "하방 이탈"}해 사건을 종료했습니다.`;
+  return `${definition.expected > 0 ? "상승" : "하락"}형에서 종가가 먼저 ${e.direction > 0 ? "상방 돌파" : "하방 이탈"}해 종료했습니다.`;
 }
 export function evidenceTiming(e: ComparisonEvidence, includeRate = true): string {
   if (e.bucket === "reaction" || e.contribution === null || ["failed", "reached", "expired"].includes(e.phase)) return "";
@@ -36,7 +36,7 @@ export function trendContributionSteps(e: ComparisonEvidence): { label: string; 
   const signed = (n: number) => `${n < 0 ? "−" : "+"}${Math.abs(n).toFixed(1)}점`;
   if (e.bucket === "reaction") return [
     { label: "확인된 반응 배점", value: signed(e.direction * e.stagePoints) },
-    { label: "현재 거리 반영", value: `${(e.quality * 100).toFixed(1)}%` },
+    { label: "거리 반영률", value: `${(e.quality * 100).toFixed(1)}%` },
     { label: "현재 기여", value: signed(e.contribution) },
   ];
   const base = e.direction * e.quality * e.stagePoints;
@@ -65,14 +65,14 @@ export function evidenceState(e: ComparisonEvidence): string {
     unavailable: "판정 불가", maintained: e.direction > 0 ? "상승 구조 유지" : "하락 구조 유지", near: "접촉 뒤 반응 미확인", reacted: e.direction > 0 ? "지지 반등 확인" : "저항 반락 확인" })[e.phase];
 }
 export function evidenceReason(e: ComparisonEvidence): string {
-  if (e.contribution === null) return "필수 관측값이 없어 미산출입니다. 중립 50점으로 대체하지 않습니다.";
+  if (e.contribution === null) return "미산출 · 필수 관측값 없음";
   const opposite = oppositeBreakoutFailure(e);
-  if (opposite) return `${opposite} 실패 가격 이탈로 종료된 것이 아닙니다. 기여를 종료해 50점입니다.`;
-  if (["failed", "reached", "expired"].includes(e.phase)) return `${evidenceState(e)} 상태이므로 기여를 종료해 50점입니다.`;
-  if (e.phase === "forming" && e.direction === 0) return `${e.label}이지만 종가 돌파 방향이 정해지지 않아 50점입니다.`;
+  if (opposite) return `${opposite} · 현재 기여 0점`;
+  if (["failed", "reached", "expired"].includes(e.phase)) return `${evidenceState(e)} · 현재 기여 0점`;
+  if (e.phase === "forming" && e.direction === 0) return "돌파 방향 미정 · 현재 기여 0점";
   const levelHistory = e.bucket === "reaction" ? levelRoleHistory(e) : "";
-  if (e.phase === "near") return `${levelHistory}가격대에 가깝거나 접촉한 것만으로 가감하지 않습니다. 이후 다른 봉의 반등·반락 확인이 필요해 50점입니다.`;
-  if (e.contribution === 0) return `${levelHistory}현재 강도·최근성 조건에서 반영할 기여가 없어 50점입니다.`;
+  if (e.phase === "near") return `${levelHistory}접촉 후 다른 봉의 반등·반락 확인 대기 · 현재 기여 0점`;
+  if (e.contribution === 0) return `${levelHistory}현재 강도·최근성 조건의 기여 0점`;
   const verb = e.contribution > 0 ? "더해" : "빼서";
   if (e.bucket === "pattern") return `${evidenceContributionPath(e)}. 중립 50점 기준 이 모양은 ${number(e.score!)}점입니다.`;
   return `${levelHistory}중립 50점에서 확인된 ${e.bucket === "direction" ? "추세" : "가격대 반응"} 기여 ${number(Math.abs(e.contribution))}점을 ${verb} ${number(e.score!)}점입니다.`;
@@ -114,7 +114,7 @@ export function comparisonAnalysis(c?: ChartComparison): PatternAnalysis {
       direction: e.direction > 0 ? "up" : e.direction < 0 ? "down" : "neutral", asOf: c.asOf!,
       startDate: shape.trace[0]?.date ?? e.knownAt, knownAt: e.knownAt, eventDate: end > e.knownAt ? end : e.knownAt,
       barsAgo: Number(e.raw.eventAge ?? e.raw.signalAge ?? 0), breakoutDate: e.breakoutDate, volumeRatio: e.volumeRatio,
-      explanation: `${evidenceReason(e)} ${e.breakoutDate ? `돌파 종가 관측일 ${e.breakoutDate}. ` : ""}비교 점수와 같은 120봉 관측입니다.` } as PatternMatch];
+      explanation: evidenceReason(e) } as PatternMatch];
   });
   return { status: "ok", reason: "", bars: 120, asOf: c.asOf, matches };
 }

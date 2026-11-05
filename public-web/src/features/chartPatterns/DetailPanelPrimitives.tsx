@@ -18,8 +18,8 @@ export function DetailDisclosure({ title, children }: { title: string; children:
 export type DetailComparison = { label: string; value: string; criterion: string };
 export function DetailComparisons({ rows, title }: { rows: DetailComparison[]; title: string }) {
   if (!rows.length) return null;
-  return <table className="detail-panel-comparisons" aria-label={`${title} 현재값과 기준`}>
-    <thead><tr><th scope="col">항목</th><th scope="col">현재</th><th scope="col">기준</th></tr></thead>
+  return <table className="detail-panel-comparisons" aria-label={`${title} 관측값과 기준`}>
+    <thead><tr><th scope="col">항목</th><th scope="col">관측값</th><th scope="col">기준</th></tr></thead>
     <tbody>{rows.map((row, index) => <tr key={`${row.label}:${index}`}><th scope="row">{row.label}</th><td>{row.value}</td><td>{row.criterion}</td></tr>)}</tbody>
   </table>;
 }

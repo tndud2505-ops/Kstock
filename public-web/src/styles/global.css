@@ -17188,3 +17188,100 @@ a.anomaly-hub-stock-link:hover strong {
 .public-score-explanation dd { margin: 0; text-align: right; white-space: pre-line; overflow-wrap: anywhere; }
 
 .chart-stock-legend .chart-data-delay { color: var(--warning); font-size: 11px; font-weight: 600; }
+
+/* Opt-in click help: an anchored non-modal panel, or a compact mobile sheet. */
+.public-info-tooltip.public-info-click-panel {
+  box-sizing: border-box;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+  max-height: min(24rem, calc(100dvh - 1.5rem));
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #dbe4e6;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(23, 45, 54, 0.12);
+  color: #172d36;
+  scrollbar-gutter: auto;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  pointer-events: auto;
+}
+
+.public-info-click-panel .public-info-click-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #dbe4e6;
+}
+
+.public-info-click-panel-header > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #172d36;
+  font-size: 0.88rem;
+}
+
+.public-info-click-panel .public-info-click-panel-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #697b82;
+  font: inherit;
+  cursor: pointer;
+}
+
+.public-info-click-panel .public-info-click-panel-close:hover {
+  background: #f4f7f8;
+  color: #172d36;
+}
+
+.public-info-click-panel .public-info-click-panel-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.public-info-tooltip.public-info-click-panel:focus-visible,
+.public-info-click-panel :is(.public-info-click-panel-close, .public-info-click-panel-body):focus-visible {
+  outline: 2px solid #697b82;
+  outline-offset: -3px;
+}
+
+.public-info-click-panel p,
+.public-info-click-panel p strong {
+  color: #172d36;
+}
+
+.public-info-click-panel p + p {
+  border-top-color: #dbe4e6;
+}
+
+.public-info-click-panel small {
+  color: #697b82;
+}
+
+@media (max-width: 720px) {
+  .public-info-tooltip.public-info-click-panel {
+    top: auto;
+    right: 0.75rem;
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    left: 0.75rem;
+    width: auto;
+    max-height: 55dvh;
+    font-size: 0.88rem;
+    line-height: 1.6;
+  }
+}

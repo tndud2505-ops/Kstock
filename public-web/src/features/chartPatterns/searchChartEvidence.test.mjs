@@ -371,7 +371,7 @@ test("setup comparisons include all inherited thresholds without candles and nev
   const setups = ["TIGHT_BASE", "BREAKOUT_READY", "EARLY_TURN", "UP_CHANNEL"];
   const items = build(null, { ...facts, source, setups }, analysis, { ...options, setups }, new URLSearchParams()).items;
   for (const item of items) {
-    assert.ok(item.comparisons.length >= 4 && item.help && item.details);
+    assert.ok(item.comparisons.length >= 4 && item.help);
     assert.equal(item.overlay, null);
     assert.ok(item.comparisons.some(row => row.value === "0.00000012%/일"));
     assert.ok(!item.comparisons.some(row => row.value.includes("NaN") || row.value.includes("undefined")));
@@ -379,7 +379,8 @@ test("setup comparisons include all inherited thresholds without candles and nev
   assert.ok(items[2].comparisons.some(row => row.value === "미관측" && row.criterion === "-3% 이상"));
   assert.ok(items[2].comparisons.some(row => row.value === "미관측" && row.criterion === "3% 미만"));
   assert.ok(items[2].comparisons.some(row => row.value === "0.030001%/일" && row.criterion === "0.03%/일 초과"), "Near-boundary values must not round into apparent equality");
-  assert.match(items[2].details, /이평선 혼조/);
+  assert.match(items[2].help, /이평선 혼조/);
+  assert.ok(items[2].comparisons.some(row => row.label === "이동평균 배열" && row.value === "미관측"));
   assert.ok(items[1].comparisons.some(row => row.criterion === "0.9배 이상"));
   assert.ok(items[3].comparisons.some(row => row.criterion === "-1.5%~8% (양끝 포함)"));
 });
