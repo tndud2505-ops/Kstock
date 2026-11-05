@@ -1313,6 +1313,9 @@ lighter rules rather than boxed controls. The industry table is visible without
 opening details. Its absolute (%) / industry-relative (%p) switch preserves missing
 observations; the full industry workspace shares its chart mode with table values
 and sorting. Complete calculation explanations remain in the existing disclosures.
+On desktop, the industry search shares the left list's column width; the right
+chart/table frame spans the full height of that search-plus-list column. Mobile
+retains its single-column navigation and table scrolling.
 Recommendation analysis evaluates all five curated presets, four published quick
 conditions and four overlapping saved setups. Only fulfilled entries appear;
 the same names and extracted scanner predicates are shared through
