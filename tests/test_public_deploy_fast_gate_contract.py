@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import subprocess
@@ -8,8 +9,11 @@ import socket
 import tempfile
 import threading
 import unittest
+import argparse
 from pathlib import Path
 from urllib.request import urlopen
+
+import pytest
 
 from scripts.resolve_public_release_validation_profile import _is_sensitive, _sha256_tree, resolve_profile
 from scripts.quarantine_public_pages_dist import quarantine_dist
@@ -54,9 +58,14 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
                 path = public / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding="utf-8")
+            external_data = root / "verified-release-data"
+            (external_data / "stocks").mkdir(parents=True)
+            external_stock = '{"code":"000001","source":"external-verified-bundle"}'
+            (external_data / "stocks/000001.json").write_text(external_stock, encoding="utf-8")
             result = subprocess.run(
                 [node, str(vite), "build", str(root), "--config", str(ROOT / "public-web/vite.config.ts")],
                 cwd=ROOT / "public-web", capture_output=True, text=True, encoding="utf-8", timeout=60,
+                env={**os.environ, "KSTOCK_PUBLIC_DATA_ROOT": str(external_data)},
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for name, content in assets.items():
@@ -65,7 +74,8 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
                 if name.startswith((".data-staging-", ".data-backup-", ".data-failed-")):
                     self.assertFalse(published.exists())
                 else:
-                    self.assertEqual(published.read_text(encoding="utf-8"), content)
+                    self.assertEqual(published.read_text(encoding="utf-8"), external_stock if name.startswith("data/") else content)
+            self.assertEqual((external_data / "stocks/000001.json").read_text(encoding="utf-8"), external_stock)
             self.assertTrue((root / "dist/index.html").is_file())
 
     def test_build_runs_one_profile_and_seals_the_dist(self) -> None:
@@ -94,6 +104,9 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertIn("kstock_sealed_dist_smoke_receipt.json", deploy)
         self.assertIn("used_sealed_dist", deploy)
         self.assertIn("release_dist_sha256", deploy)
+        self.assertIn('"public-web\\dist\\data\\scan-snapshot.json"', deploy)
+        self.assertNotIn('"public-web\\public\\data\\scan-snapshot.json"', deploy)
+        self.assertNotIn("resolve_public_release_validation_profile.py", deploy)
 
     def test_harness_profiles_browser_work_and_renames_window_switch(self) -> None:
         harness = self._read("scripts/run_kstock_site_harness.ps1")
@@ -236,7 +249,8 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertIn("git -C $ProjectRoot fetch --quiet origin main", deploy)
         self.assertIn("commit must equal the checked-out HEAD", deploy)
         self.assertIn('if ($DeploymentMode -eq "production") { "main" } else { $currentBranch }', deploy)
-        self.assertIn("validation profile was promoted from ui-fast to full", deploy)
+        self.assertIn('if ($ValidationProfile -eq "full" -and $sealedValidationProfile -ne "full")', deploy)
+        self.assertNotIn("$requiredBrowserProfile", deploy)
         self.assertIn("rebuild with full validation before deploy", deploy)
         self.assertNotIn("& powershell -NoProfile -ExecutionPolicy Bypass -File $publicWebValidatorScript", deploy)
 
@@ -246,7 +260,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertEqual(build.count("& $pythonPath @qualityArgs"), 1)
         self.assertEqual(build.count("npm run build:$BuildProfile"), 1)
 
-    def test_fast_profile_promotes_for_data_formula_and_simulation_paths(self) -> None:
+    def test_build_profile_promotes_for_current_data_formula_and_contract_paths(self) -> None:
         sensitive = (
             "public-web/public/data/manifest.json",
             "domains/rs/service.py",
@@ -260,14 +274,13 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             "scripts/verify_public_data_quality.py",
             "ui-shared/lib/rsLeaderboard.mjs",
             "ui-shared/adapters/publicReadModels.ts",
-            "ui-shared/utils/rsScoreSettings.mjs",
-            "ui-shared/api/publicSimulationApi.ts",
-            "ui-shared/utils/rsScoreSettings.ts",
+            "ui-shared/types/publicSignals.ts",
+            "ui-shared/types/publicParameters.ts",
             "ui-shared/utils/anomalySimulationSettings.ts",
             "ui-shared/utils/publicParameterSettings.ts",
             "ui-shared/utils/userScore.ts",
             "ui-shared/utils/userScore.mjs",
-            "public-web/src/simulation/shorttermSimulationEngine.ts",
+            "scripts/precompute_public_chart_analysis.mjs",
         )
         for path in sensitive:
             with self.subTest(path=path):
@@ -275,12 +288,11 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
         self.assertFalse(_is_sensitive("public-web/src/pages/public/AboutPage.tsx"))
         self.assertFalse(_is_sensitive("public-web/src/styles/global.css"))
         self.assertFalse(_is_sensitive("public-web/src/api/publicAnomalyApi.ts"))
-        self.assertFalse(_is_sensitive("ui-shared/types/publicSignals.ts"))
 
         build = self._read("scripts/build_public_pages_bundle.ps1")
         deploy = self._read("scripts/deploy_public_pages_bundle.ps1")
         self.assertIn("resolve_public_release_validation_profile.py", build)
-        self.assertIn("resolve_public_release_validation_profile.py", deploy)
+        self.assertNotIn("resolve_public_release_validation_profile.py", deploy)
         resolver = self._read("scripts/resolve_public_release_validation_profile.py")
         self.assertIn("public_pages_last_deployed_release.json", resolver)
         self.assertIn("data_identical", resolver)
@@ -500,11 +512,12 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
 
     def test_site_harness_verifies_served_marker_before_writing_smoke_receipt(self) -> None:
         harness = self._read("scripts/run_kstock_site_harness.ps1")
-        verify_at = harness.index("verify_sealed_public_preview.py")
-        receipt_at = harness.index("kstock_sealed_dist_smoke_receipt.json")
+        verify_at = harness.index("& $pythonPath $previewMarkerVerifyScript")
+        receipt_at = harness.index("[System.IO.File]::WriteAllText($smokeReceiptPath")
         self.assertLess(verify_at, receipt_at)
+        self.assertLess(harness.index("$verifiedReceipt ="), receipt_at)
 
-    def test_browser_smoke_waits_for_simulation_surface_not_optional_meta(self) -> None:
+    def test_browser_smoke_keeps_removed_route_boundary_in_both_profiles(self) -> None:
         browser_smoke = self._read("scripts/verify_kstock_public_site_browser.py")
 
         self.assertIn('name="시뮬레이션", exact=True', browser_smoke)
@@ -512,12 +525,9 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             "title_meta.wait_for",
             browser_smoke,
         )
-        self.assertIn(
-            'detail="initial simulation Worker response",\n                timeout_seconds=120,',
-            browser_smoke,
-        )
-        self.assertIn('detail="selected-symbol Worker request"', browser_smoke)
-        self.assertNotIn('detail="changed TOP N Worker response"', browser_smoke)
+        self.assertIn('response.status != 404', browser_smoke)
+        self.assertIn('"/api/simulation/"', browser_smoke)
+        self.assertIn('"/data/simulation/"', browser_smoke)
 
     def test_cross_platform_browser_smoke_uses_isolated_port_cleans_up_and_strips_secrets(self) -> None:
         from scripts.run_sealed_dist_browser_smoke import run_smoke
@@ -610,6 +620,89 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             with socket.socket() as probe:
                 probe.settimeout(1)
                 self.assertNotEqual(probe.connect_ex(("127.0.0.1", port)), 0)
+
+
+@pytest.fixture
+def sealed_publication(tmp_path):
+    from scripts.seal_public_pages_dist import create_receipt
+    from scripts.run_sealed_dist_browser_smoke import run_smoke
+    dist = tmp_path / "dist"
+    data = dist / "data"
+    data.mkdir(parents=True)
+    (dist / "index.html").write_text("<div id='root'>public</div>", encoding="utf-8")
+    (data / "manifest.json").write_text('{}', encoding="utf-8")
+    (data / "scan-snapshot.json").write_text('{"rows":[{"code":"000001"}]}', encoding="utf-8")
+    receipt_path = dist / ".kstock-release-receipt.json"
+    args = argparse.Namespace(dist_root=dist, data_root=data, source_data_root=data, quality_report=None,
+                              receipt=receipt_path, git_commit="a" * 40, git_branch="main",
+                              deployment_mode="production", validation_profile="full", static_only=True)
+    receipt = create_receipt(args)
+    smoke = tmp_path / "smoke.json"
+    def run(runner, profile="ui-fast"):
+        return run_smoke(dist_root=dist, release_receipt_path=receipt_path, smoke_receipt_path=smoke,
+                         browser_profile=profile, browser_runner=runner, base_environment={})
+    return args, receipt, smoke, run
+
+
+@pytest.mark.parametrize("profile", ["ui-fast", "full"])
+def test_browser_depth_is_independent_of_full_data_seal(sealed_publication, profile):
+    args, receipt, smoke, run = sealed_publication
+    result = run(lambda **kw: {"ok": True, "profile": kw["profile"]}, profile)
+    assert receipt["validation_profile"] == "full"
+    assert result["browser_profile"] == profile
+    assert result["release_git_commit"] == receipt["git_commit"]
+    assert result["release_dist_sha256"] == receipt["dist_sha256"]
+    assert result["release_data_sha256"] == receipt["data_sha256"]
+    assert json.loads(smoke.read_text()) == result
+
+
+@pytest.mark.parametrize("failure", ["browser", "profile", "asset", "data", "reseal"])
+def test_failed_or_tampered_fast_check_cannot_write_success(sealed_publication, failure):
+    from scripts.seal_public_pages_dist import create_receipt
+    args, receipt, smoke, run = sealed_publication
+    smoke.write_text('{"old_success":true}')
+    def runner(**kw):
+        if failure == "asset":
+            (args.dist_root / "index.html").write_text("tampered")
+        elif failure == "data":
+            (args.data_root / "scan-snapshot.json").write_text('{"rows":[]}')
+        elif failure == "reseal":
+            args.git_commit = "b" * 40
+            create_receipt(args)
+        return {"ok": failure != "browser", "profile": "full" if failure == "profile" else kw["profile"]}
+    with pytest.raises((ValueError, RuntimeError), match="mismatch|changed during|did not succeed"):
+        run(runner)
+    assert not smoke.exists()
+
+
+def test_windows_smoke_gate_binds_identity_success_and_browser_depth():
+    import base64
+    executable = shutil.which("pwsh") or shutil.which("powershell")
+    if not executable:
+        pytest.skip("PowerShell is required")
+    source = (ROOT / "scripts/deploy_public_pages_bundle.ps1").read_text(encoding="utf-8")
+    gate = source[source.index("# Data-validation depth"):source.index("$deployArgs = @(")]
+    release = {"git_commit": "a" * 40, "dist_sha256": "b" * 64, "data_sha256": "c" * 64}
+    good = {"used_sealed_dist": True, **{"release_" + k: v for k, v in release.items()},
+            "browser_profile": "ui-fast", "browser_verification": {"ok": True, "profile": "ui-fast"}}
+    cases = [(good, "ui-fast", True), (good, "full", False),
+             ({**good, "browser_profile": "full", "browser_verification": {"ok": True, "profile": "full"}}, "ui-fast", True)]
+    for field in ("release_git_commit", "release_dist_sha256", "release_data_sha256"):
+        cases.append(({**good, field: "wrong"}, "ui-fast", False))
+    for result in ({"ok": False, "profile": "ui-fast"}, {"ok": True, "profile": "full"}, None):
+        cases.append(({**good, "browser_verification": result}, "ui-fast", False))
+    encoded = base64.b64encode(json.dumps({"release": release, "cases": cases}).encode()).decode()
+    script = f"""$ErrorActionPreference='Stop'
+$inputData = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}')) | ConvertFrom-Json
+$releaseReceipt=$inputData.release
+foreach ($case in $inputData.cases) {{
+  $smokeReceipt=$case[0]; $BrowserProfile=$case[1]; $expected=$case[2]; $accepted=$true
+  try {{ {gate} }} catch {{ $accepted=$false }}
+  if ($accepted -ne $expected) {{ throw 'smoke gate accepted/rejected the wrong receipt' }}
+}}
+"""
+    completed = subprocess.run([executable, "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=30)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
 if __name__ == "__main__":

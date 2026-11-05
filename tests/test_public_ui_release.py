@@ -1,8 +1,12 @@
 from pathlib import Path
+from contextlib import nullcontext
+import json
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from scripts.run_public_ui_release import assert_ui_paths, deployed_data, identity
+from scripts import run_public_ui_release as release_module
+from scripts.run_public_ui_release import assert_ui_paths, identity
 from scripts.verify_kstock_public_site_browser import _public_industry_keys
 
 
@@ -47,29 +51,40 @@ class PublicUiReleaseTests(unittest.TestCase):
             changed = {**base, key: "changed"}
             self.assertNotEqual(identity(base), identity(changed))
 
-    def test_original_data_restored_after_build_failure(self):
+    def test_build_uses_verified_input_without_moving_checkout_data(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             target = root / "public-web/public/data"
             target.mkdir(parents=True)
-            (target / "original").touch()
-            staged = root / "staged"
-            staged.mkdir()
-            (staged / "production").touch()
-            with self.assertRaisesRegex(RuntimeError, "build failed"):
-                with deployed_data(root, staged, root / "backup"):
-                    self.assertTrue((target / "production").exists())
-                    raise RuntimeError("build failed")
-            self.assertTrue((target / "original").exists())
-            self.assertTrue((staged / "production").exists())
+            (target / "original").write_text("checkout")
+            cache = root / "cache"
+            cache.mkdir()
+            (cache / "production").write_text("verified production")
+            before = dict(git_commit="old", asset_sha256="assets",
+                          data_sha256=release_module._sha256_tree(cache, excluded=set())[0])
+            def git(_root, *args):
+                if args[0] == "rev-parse": return "new"
+                if args[0] == "diff": return "public-web/src/App.tsx"
+                return ""
+            def build(_root, script, *args):
+                self.assertEqual(script, "build_public_pages_bundle.ps1")
+                staged = Path(args[args.index("-DataRoot") + 1])
+                self.assertEqual((staged / "production").read_text(), "verified production")
+                self.assertEqual((target / "original").read_text(), "checkout")
+                raise RuntimeError("build failed")
+            with patch.object(release_module, "release_lock", return_value=nullcontext()), \
+                 patch.object(release_module, "git", side_effect=git), \
+                 patch.object(release_module, "marker", return_value=before), \
+                 patch.object(release_module, "powershell", side_effect=build), \
+                 patch.object(release_module.os, "replace", side_effect=PermissionError("directory in use")), \
+                 self.assertRaisesRegex(RuntimeError, "build failed"):
+                release_module.release(root, cache)
+            self.assertEqual((target / "original").read_text(), "checkout")
+            self.assertEqual((cache / "production").read_text(), "verified production")
+            recovery = next((root / "tmp").glob("ui-release-*"))
+            self.assertEqual(json.loads((recovery / "previous-production.json").read_text()), before)
+            self.assertFalse((recovery / "source-data").exists())
 
-    def test_outside_workspace_swap_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "root"
-            root.mkdir()
-            with self.assertRaises(RuntimeError):
-                with deployed_data(root, Path(directory) / "outside", root / "backup"):
-                    self.fail("unsafe swap admitted")
 
 
 if __name__ == "__main__":

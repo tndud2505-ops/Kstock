@@ -9,6 +9,8 @@ param(
     [string]$DeploymentMode = "production",
     [ValidateSet("auto", "ui-fast", "full")]
     [string]$ValidationProfile = "auto",
+    [ValidateSet("ui-fast", "full")]
+    [string]$BrowserProfile = "ui-fast",
     [string]$CompatibilityDate = "",
     [string]$CommitHash = "",
     [string]$CommitMessage = "",
@@ -42,7 +44,7 @@ if (-not $PublicApiBase) {
     throw "PublicApiBase is required. Example: -PublicApiBase https://api.example.com"
 }
 
-$scanSnapshotPath = Join-Path $ProjectRoot "public-web\public\data\scan-snapshot.json"
+$scanSnapshotPath = Join-Path $ProjectRoot "public-web\dist\data\scan-snapshot.json"
 $scanSnapshot = Get-Content -LiteralPath $scanSnapshotPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $expectedStockCount = @($scanSnapshot.rows).Count
 if ($expectedStockCount -le 0) {
@@ -57,7 +59,6 @@ $preflightScript = Join-Path $ProjectRoot "scripts\check_public_pages_preflight.
 $ensureProjectScript = Join-Path $ProjectRoot "scripts\ensure_public_pages_project.ps1"
 $corsCheckScript = Join-Path $ProjectRoot "scripts\test_public_api_cors.ps1"
 $sealDistScript = Join-Path $ProjectRoot "scripts\seal_public_pages_dist.py"
-$profileResolverScript = Join-Path $ProjectRoot "scripts\resolve_public_release_validation_profile.py"
 $distPath = Join-Path $publicWebRoot "dist"
 $receiptPath = Join-Path $distPath ".kstock-release-receipt.json"
 
@@ -72,9 +73,6 @@ if (-not (Test-Path -LiteralPath $corsCheckScript)) {
 }
 if (-not (Test-Path -LiteralPath $sealDistScript -PathType Leaf)) {
     throw "seal_public_pages_dist.py was not found: $sealDistScript"
-}
-if (-not (Test-Path -LiteralPath $profileResolverScript -PathType Leaf)) {
-    throw "resolve_public_release_validation_profile.py was not found: $profileResolverScript"
 }
 if ($RefreshStaticSnapshots.IsPresent) {
     throw "RefreshStaticSnapshots belongs to build_public_pages_bundle.ps1. Build and seal before deploy."
@@ -186,27 +184,13 @@ if ([bool]$releaseReceipt.static_only -ne [bool]$StaticOnly.IsPresent) {
     throw "Sealed release runtime mode mismatch. Rebuild with the requested StaticOnly mode."
 }
 
-$profileOutput = & $pythonPath $profileResolverScript `
-    --project-root $ProjectRoot `
-    --requested-profile $ValidationProfile `
-    --json
-$profileExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
-if ($profileExitCode -ne 0) {
-    throw "Public release validation profile resolution failed. exit_code=$profileExitCode"
-}
-$profileDecision = $profileOutput | Select-Object -Last 1 | ConvertFrom-Json
-$effectiveValidationProfile = [string]$profileDecision.effective_profile
-if ($ValidationProfile -eq "ui-fast" -and $effectiveValidationProfile -eq "full") {
-    Write-Warning (
-        "Sensitive public data/calculation paths changed; validation profile was promoted from ui-fast to full. paths={0}" -f `
-            (@($profileDecision.sensitive_paths) -join ",")
-    )
-}
+# The build already resolved data-validation depth for this exact commit/dist.
+# Re-resolving here would hash unrelated checkout data instead of the upload.
 $sealedValidationProfile = [string]$releaseReceipt.validation_profile
 if ($sealedValidationProfile -notin @("ui-fast", "full")) {
     throw "Sealed release validation profile is missing or unsupported."
 }
-if ($effectiveValidationProfile -eq "full" -and $sealedValidationProfile -ne "full") {
+if ($ValidationProfile -eq "full" -and $sealedValidationProfile -ne "full") {
     throw "Public data changed after the comparison base; rebuild with full validation before deploy."
 }
 $smokeReceiptPath = Join-Path $ProjectRoot "tmp\kstock_sealed_dist_smoke_receipt.json"
@@ -214,14 +198,17 @@ if (-not (Test-Path -LiteralPath $smokeReceiptPath -PathType Leaf)) {
     throw "Public Pages deploy requires a sealed-dist browser smoke receipt: $smokeReceiptPath"
 }
 $smokeReceipt = Get-Content -LiteralPath $smokeReceiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
-$requiredBrowserProfile = if ($sealedValidationProfile -eq "full") { "full" } else { "ui-fast" }
+# Data-validation depth and browser depth are independent. Full feature QA may
+# satisfy a publication check, but an explicitly requested full check needs full.
 if (
     $smokeReceipt.used_sealed_dist -ne $true -or
     [string]$smokeReceipt.release_git_commit -cne [string]$releaseReceipt.git_commit -or
     [string]$smokeReceipt.release_dist_sha256 -cne [string]$releaseReceipt.dist_sha256 -or
     [string]$smokeReceipt.release_data_sha256 -cne [string]$releaseReceipt.data_sha256 -or
-    [string]$smokeReceipt.browser_profile -cne $requiredBrowserProfile -or
-    $null -eq $smokeReceipt.browser_verification
+    [string]$smokeReceipt.browser_profile -cnotin @("ui-fast", "full") -or
+    ($BrowserProfile -eq "full" -and [string]$smokeReceipt.browser_profile -cne "full") -or
+    $smokeReceipt.browser_verification.ok -ne $true -or
+    [string]$smokeReceipt.browser_verification.profile -cne [string]$smokeReceipt.browser_profile
 ) {
     throw "Sealed-dist browser smoke receipt does not match the release commit/dist/data/profile."
 }

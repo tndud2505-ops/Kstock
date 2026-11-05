@@ -1,4 +1,4 @@
-"""Verify search, four-factor settings, sortable tables and simulation removal."""
+"""Verify bounded publication availability, or explicit full feature acceptance."""
 
 from __future__ import annotations
 
@@ -2649,6 +2649,51 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
     return {"status": "verified", "viewports": records}
 
 
+def _verify_publication_surfaces(
+    page: Any, base_url: str, code: str, *, timeout_ms: int,
+) -> list[dict[str, Any]]:
+    """One shared loading budget; no data-dependent interaction/feature matrix."""
+    deadline = time.monotonic() + min(180_000, max(60_000, 3 * timeout_ms)) / 1000
+
+    def remaining() -> int:
+        budget = int((deadline - time.monotonic()) * 1000)
+        if budget <= 0:
+            raise RuntimeError("publication page checks exceeded their shared loading budget")
+        return min(timeout_ms, budget)
+
+    surfaces = [
+        ("/", "#scanner-search-input"),
+        ("/rs", ".rs-workspace"),
+        ("/longterm", ".public-industry-workspace"),
+        ("/anomaly", ".anomaly-hub-table-shell"),
+        (f"/stocks/{code}", ".chart-svg"),
+    ]
+    results = []
+    # Mobile needs the same critical content, not a second feature test matrix.
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
+        for route, selector in surfaces:
+            if width <= 900 and route == "/anomaly":
+                selector = ".anomaly-hub"
+            response = page.goto(urljoin(base_url.rstrip("/") + "/", route.lstrip("/")),
+                                 wait_until="domcontentloaded", timeout=remaining())
+            if response is None or response.status != 200:
+                raise RuntimeError(f"critical public route unavailable: {route} status={None if response is None else response.status}")
+            page.locator(selector).first.wait_for(state="visible", timeout=remaining())
+            # Wait for actual loaded content, not just a route shell/loading label.
+            ready = {
+                "/": "!!document.querySelector('.scanner-data-table tbody tr, .mobile-research-row')",
+                "/rs": "!!document.querySelector('[data-screen=lead-lag-desktop], [data-screen=lead-lag-mobile]') || [...document.querySelectorAll('.rs-workspace [role=status]')].some(el => el.innerText.trim() && !/불러오는|불러오지 못/.test(el.innerText))",
+                "/anomaly": "!!document.querySelector('.anomaly-hub-table tbody tr')",
+            }.get(route, "true")
+            page.wait_for_function(
+                f"() => ({ready}) && !!document.querySelector('#root')?.innerText.trim()",
+                timeout=remaining(),
+            )
+            results.append({"route": route, "width": width, "status": response.status, "rendered": True})
+    return results
+
+
 def verify_site(
     *,
     base_url: str,
@@ -2664,6 +2709,8 @@ def verify_site(
             r"Playwright is required: .\.venv\Scripts\python.exe -m pip install playwright"
         ) from exc
 
+    if profile not in {"ui-fast", "full"}:
+        raise ValueError("browser profile must be ui-fast or full")
     # Assertion waits have their own default; share the configured bounded
     # loading budget with page operations, including cold sealed-data reads.
     expect.set_options(timeout=timeout_ms)
@@ -2685,33 +2732,68 @@ def verify_site(
     ):
         raise RuntimeError("public manifest still exposes removed simulation artifacts")
 
-    search_row = _choose_search_row(rows)
-    rs_row = _choose_rs_row(rows)
+    accepted_codes = {str(item.get("code")) for item in manifest.get("stock_exports", []) if isinstance(item, dict)}
+    accepted_rows = [row for row in rows if str(row.get("code")) in accepted_codes]
+    search_row = _choose_search_row(accepted_rows)
     requests: list[str] = []
     failed_requests: list[str] = []
     console_errors: list[str] = []
     optional_disclosure_warnings: list[dict[str, str]] = []
     runtime_writes: list[str] = []
+    private_requests: list[str] = []
+    asset_errors: list[str] = []
+    page_errors: list[str] = []
     checks: dict[str, Any] = {"warnings": warnings}
 
     with sync_playwright() as playwright:
         browser = _launch_browser(playwright)
         checks["browser_location"] = LAST_BROWSER_LOCATION
-        context = browser.new_context(viewport={"width": 1440, "height": 1000})
-        context.route("**/kas/static/ba.min.js", lambda route: route.fulfill(
-            status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */"))
+        context = browser.new_context(viewport={"width": 1440, "height": 1000}, has_touch=False)
+
+        def public_request_only(route: Any) -> None:
+            request = route.request
+            path = urlsplit(request.url).path
+            if re.search(r"/api/(?:autotrade|account|orders|execution|broker)(?:/|$)", path):
+                private_requests.append(request.url)
+                route.abort()
+            elif "/api/" in path and request.method not in {"GET", "HEAD", "OPTIONS"}:
+                runtime_writes.append(request.url)
+                route.abort()
+            elif path.endswith("/kas/static/ba.min.js"):
+                route.fulfill(status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */")
+            else:
+                route.fallback()
+
+        context.route("**/*", public_request_only)
+        context.on("request", lambda request: requests.append(request.url))
+        base_origin = (urlsplit(base_url).scheme, urlsplit(base_url).netloc)
+
+        def own_origin(url: str) -> bool:
+            parsed = urlsplit(url)
+            return (parsed.scheme, parsed.netloc) == base_origin
+
+        def observe_asset_failure(url: str, detail: str) -> None:
+            if own_origin(url):
+                asset_errors.append(f"{detail} {url}")
+            else:
+                warnings.append(f"optional external asset unavailable: {detail} {url}")
+
+        context.on("response", lambda response: observe_asset_failure(response.url, str(response.status))
+                   if response.request.resource_type in {"script", "stylesheet"} and response.status >= 400 else None)
+        context.on("requestfailed", lambda request: observe_asset_failure(request.url, str(request.failure))
+                   if request.resource_type in {"script", "stylesheet"} and request.failure != "net::ERR_ABORTED" else None)
         page = context.new_page()
         page.set_default_timeout(timeout_ms)
-        page.on("request", lambda request: requests.append(request.url))
-        page.on("request", lambda request: runtime_writes.append(request.url)
-                if "/api/" in request.url and request.method not in {"GET", "HEAD", "OPTIONS"}
-                else None)
+        page.on("pageerror", lambda error: page_errors.append(str(error)))
         page.on("requestfailed", lambda request: failed_requests.append(request.url))
         removed_route_404_verified = False
         def observe_console(message: Any) -> None:
             if message.type != "error":
                 return
             url = str(message.location.get("url", ""))
+            if urlsplit(url).scheme in {"http", "https"} and not own_origin(url) and message.text.startswith("Failed to load resource:"):
+                warnings.append(f"optional external resource unavailable: {url}")
+                return
             if "404" in message.text and url.rstrip("/") == base_url.rstrip("/") + "/simulation":
                 return
             # Chromium reports an empty-body404 navigation from its internal error
@@ -2735,95 +2817,100 @@ def verify_site(
             console_errors.append(message.text)
         page.on("console", observe_console)
         try:
-            print("Browser smoke: optional ad device matrix", file=sys.stderr, flush=True)
-            try:
-                checks["adfit_device_separation"] = _verify_adfit_devices(browser, base_url, str(search_row["code"]), timeout_ms=timeout_ms)
-            except PlaywrightTimeoutError as exc:
-                # This optional device/resize matrix must not block daily data.
-                # Primary navigation, mobile drawer/overlap and API boundaries
-                # below still run and still fail closed on unusable content.
-                checks["adfit_device_separation"] = {"completed": False, "error": str(exc),
-                                                      "traceback": traceback.format_exc()}
-                warnings.append("optional ad device matrix timed out; core page checks still required")
-            else:
-                ad_warning_count = sum(len(record["warnings"])
-                                       for records in checks["adfit_device_separation"].values() for record in records)
-                if ad_warning_count:
-                    warnings.append(f"optional ad layout observations: {ad_warning_count}; see adfit_device_separation")
-            print("Browser smoke: core page/search/filter checks", file=sys.stderr, flush=True)
-            page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
-            search = page.locator("#scanner-search-input")
-            search.wait_for(state="visible")
-            page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
+            checks["publication_pages"] = _verify_publication_surfaces(
+                page, base_url, str(search_row["code"]), timeout_ms=timeout_ms)
+            if profile == "full":
+                page.set_viewport_size({"width": 1440, "height": 1000})
+                rs_row = _choose_rs_row(rows)
+                print("Browser smoke: optional ad device matrix", file=sys.stderr, flush=True)
+                try:
+                    checks["adfit_device_separation"] = _verify_adfit_devices(browser, base_url, str(search_row["code"]), timeout_ms=timeout_ms)
+                except PlaywrightTimeoutError as exc:
+                    # This optional device/resize matrix must not block daily data.
+                    # Primary navigation, mobile drawer/overlap and API boundaries
+                    # below still run and still fail closed on unusable content.
+                    checks["adfit_device_separation"] = {"completed": False, "error": str(exc),
+                                                          "traceback": traceback.format_exc()}
+                    warnings.append("optional ad device matrix timed out; core page checks still required")
+                else:
+                    ad_warning_count = sum(len(record["warnings"])
+                                           for records in checks["adfit_device_separation"].values() for record in records)
+                    if ad_warning_count:
+                        warnings.append(f"optional ad layout observations: {ad_warning_count}; see adfit_device_separation")
+                print("Browser smoke: core page/search/filter checks", file=sys.stderr, flush=True)
+                page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
+                search = page.locator("#scanner-search-input")
+                search.wait_for(state="visible")
+                page.locator(".scanner-data-table tbody tr").first.wait_for(state="visible")
 
-            checks["compact_scanner_filters"] = _verify_compact_scanner_filters(page, base_url, rows)
+                checks["compact_scanner_filters"] = _verify_compact_scanner_filters(page, base_url, rows)
 
-            search.fill(str(search_row["code"]))
-            code_row = page.locator(".scanner-data-table tbody tr", has_text=str(search_row["code"])).first
-            code_row.wait_for(state="visible")
-            checks["stock_code_search"] = {
-                "code": search_row["code"],
-                "name": search_row["name"],
-                "row_text": code_row.inner_text(),
-            }
-            if str(search_row["name"]) not in checks["stock_code_search"]["row_text"]:
-                raise RuntimeError("stock-code search returned a row without the expected name")
+                search.fill(str(search_row["code"]))
+                code_row = page.locator(".scanner-data-table tbody tr", has_text=str(search_row["code"])).first
+                code_row.wait_for(state="visible")
+                checks["stock_code_search"] = {
+                    "code": search_row["code"],
+                    "name": search_row["name"],
+                    "row_text": code_row.inner_text(),
+                }
+                if str(search_row["name"]) not in checks["stock_code_search"]["row_text"]:
+                    raise RuntimeError("stock-code search returned a row without the expected name")
 
-            search.fill(str(search_row["name"]))
-            name_row = page.locator(".scanner-data-table tbody tr", has_text=str(search_row["code"])).first
-            name_row.wait_for(state="visible")
-            checks["stock_name_search"] = {"query": search_row["name"], "matched_code": search_row["code"]}
+                search.fill(str(search_row["name"]))
+                name_row = page.locator(".scanner-data-table tbody tr", has_text=str(search_row["code"])).first
+                name_row.wait_for(state="visible")
+                checks["stock_name_search"] = {"query": search_row["name"], "matched_code": search_row["code"]}
 
-            search.fill(str(rs_row["code"]))
-            # Bind to the component, not a column number that moves with new factors.
-            rs_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator(
-                'td[data-label="선행·후행"] strong'
-            ).first
-            rs_display.wait_for(state="visible")
-            initial_rs = _number_from_text(rs_display.inner_text())
-            total_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator("td:nth-child(3)")
-            initial_total_text = total_display.inner_text()
+                search.fill(str(rs_row["code"]))
+                # Bind to the component, not a column number that moves with new factors.
+                rs_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator(
+                    'td[data-label="선행·후행"] strong'
+                ).first
+                rs_display.wait_for(state="visible")
+                initial_rs = _number_from_text(rs_display.inner_text())
+                total_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator("td:nth-child(3)")
+                initial_total_text = total_display.inner_text()
 
-            page.get_by_role("button", name="기준 설정").click()
-            control = page.locator('input[aria-label="선행·후행"]')
-            control.wait_for(state="visible")
-            _set_range(control, 100)
-            _wait_for(lambda: float(control.input_value()) >= 99.9, detail="daily lead-lag outer weight")
-            panel = page.locator("#public-parameter-settings-panel")
-            panel.get_by_role("button", name="취소", exact=True).click()
-            if total_display.inner_text() != initial_total_text:
-                raise RuntimeError("cancelled draft changed the scanner score")
-            page.get_by_role("button", name="기준 설정", exact=True).click()
-            _set_range(page.locator('input[aria-label="선행·후행"]'), 100)
-            panel.get_by_role("button", name="적용", exact=True).click()
-            _wait_for(lambda: "사용자 점수" in page.locator(".scanner-data-table thead").inner_text(), detail="daily lead-lag outer weight consumer application")
-            if abs(_number_from_text(rs_display.inner_text()) - initial_rs) > 0.1:
-                raise RuntimeError("outer weight must not mutate the daily lead-lag component")
-            checks["rs_parameter_recompute"] = {
-                "code": rs_row["code"], "daily_score": initial_rs,
-                "outer_weight_applied": True, "legacy_inner_controls": False,
-                "total_before": initial_total_text, "total_after": total_display.inner_text(),
-            }
-            page.get_by_role("button", name="기준 설정", exact=True).click()
-            page.get_by_role("button", name="기본값 복원", exact=True).click()
-            panel.get_by_role("button", name="적용", exact=True).click()
-            print("Browser smoke: four-factor parity and mobile surfaces", file=sys.stderr, flush=True)
-            _verify_four_factor_parity(page, base_url, rows, checks, data_root)
+                page.get_by_role("button", name="기준 설정").click()
+                control = page.locator('input[aria-label="선행·후행"]')
+                control.wait_for(state="visible")
+                _set_range(control, 100)
+                _wait_for(lambda: float(control.input_value()) >= 99.9, detail="daily lead-lag outer weight")
+                panel = page.locator("#public-parameter-settings-panel")
+                panel.get_by_role("button", name="취소", exact=True).click()
+                if total_display.inner_text() != initial_total_text:
+                    raise RuntimeError("cancelled draft changed the scanner score")
+                page.get_by_role("button", name="기준 설정", exact=True).click()
+                _set_range(page.locator('input[aria-label="선행·후행"]'), 100)
+                panel.get_by_role("button", name="적용", exact=True).click()
+                _wait_for(lambda: "사용자 점수" in page.locator(".scanner-data-table thead").inner_text(), detail="daily lead-lag outer weight consumer application")
+                if abs(_number_from_text(rs_display.inner_text()) - initial_rs) > 0.1:
+                    raise RuntimeError("outer weight must not mutate the daily lead-lag component")
+                checks["rs_parameter_recompute"] = {
+                    "code": rs_row["code"], "daily_score": initial_rs,
+                    "outer_weight_applied": True, "legacy_inner_controls": False,
+                    "total_before": initial_total_text, "total_after": total_display.inner_text(),
+                }
+                page.get_by_role("button", name="기준 설정", exact=True).click()
+                page.get_by_role("button", name="기본값 복원", exact=True).click()
+                panel.get_by_role("button", name="적용", exact=True).click()
+                print("Browser smoke: four-factor parity and mobile surfaces", file=sys.stderr, flush=True)
+                _verify_four_factor_parity(page, base_url, rows, checks, data_root)
 
-            _verify_ui_fast_surfaces(
-                page=page,
-                base_url=base_url,
-                data_root=data_root,
-                rows=rows,
-                checks=checks,
-            )
-            checks["feature_explanations"] = verify_feature_explanations(page, base_url, data_root)
-            checks["industry_workspace"] = verify_industry_workspace(page, base_url, data_root)
-            _verify_central_anomaly_route_propagation(
-                page=page,
-                base_url=base_url,
-                checks=checks,
-            )
+                _verify_ui_fast_surfaces(
+                    page=page,
+                    base_url=base_url,
+                    data_root=data_root,
+                    rows=rows,
+                    checks=checks,
+                )
+                checks["feature_explanations"] = verify_feature_explanations(page, base_url, data_root)
+                checks["industry_workspace"] = verify_industry_workspace(page, base_url, data_root)
+                _verify_central_anomaly_route_propagation(
+                    page=page,
+                    base_url=base_url,
+                    checks=checks,
+                )
             print("Browser smoke: removed-route and private-boundary checks", file=sys.stderr, flush=True)
             removed_url = urljoin(base_url.rstrip("/") + "/", "simulation")
             response = context.request.get(removed_url)
@@ -2863,11 +2950,12 @@ def verify_site(
                 and "react devtools" not in message.lower()
                 and not message.startswith("Failed to load resource: net::ERR_CONNECTION_REFUSED")
             ]
+            if private_requests or runtime_writes:
+                raise RuntimeError("public browser attempted a private runtime or API write path")
+            if asset_errors or page_errors:
+                raise RuntimeError(f"critical public assets/runtime failed: {asset_errors + page_errors}")
             if severe_console_errors:
                 raise RuntimeError(f"browser console errors: {severe_console_errors}")
-            if runtime_writes or any(re.search(r"/api/(?:autotrade|account|orders|execution|broker)(?:/|$)", url)
-                                     for url in requests):
-                raise RuntimeError("public browser touched a private runtime or API write path")
             checks["browser_runtime_writes"] = runtime_writes
             checks["optional_disclosure_warnings"] = optional_disclosure_warnings
             checks["expected_static_fallback_failures"] = [

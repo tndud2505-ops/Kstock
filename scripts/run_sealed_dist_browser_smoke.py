@@ -151,13 +151,13 @@ def run_smoke(
     smoke_receipt_path = Path(smoke_receipt_path).resolve()
     if browser_profile not in {"ui-fast", "full"}:
         raise RuntimeError("sealed-dist browser profile must be ui-fast or full")
+    # A failed new attempt must never leave an earlier successful receipt usable.
+    smoke_receipt_path.unlink(missing_ok=True)
     receipt = dict(seal_verifier(dist_root, release_receipt_path))
     if not isinstance(receipt, dict):
         raise RuntimeError("sealed release receipt must be an object")
-    if str(receipt.get("validation_profile") or "") != browser_profile:
-        raise RuntimeError("sealed release receipt/browser profile mismatch")
-
-    smoke_receipt_path.unlink(missing_ok=True)
+    if receipt.get("validation_profile") not in {"ui-fast", "full"}:
+        raise RuntimeError("sealed release validation profile is missing or unsupported")
     handler = partial(_QuietStaticHandler, directory=str(dist_root))
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.daemon_threads = True
@@ -176,9 +176,12 @@ def run_smoke(
                 ),
             )
         )
-        if not browser_verification:
-            raise RuntimeError("sealed-dist browser verification receipt is empty")
-        seal_verifier(dist_root, release_receipt_path)
+        if browser_verification.get("ok") is not True or browser_verification.get("profile") != browser_profile:
+            raise RuntimeError("sealed-dist browser verification did not succeed for the requested profile")
+        verified_after = dict(seal_verifier(dist_root, release_receipt_path))
+        for field in ("git_commit", "dist_sha256", "data_sha256", "asset_sha256", "validation_profile"):
+            if verified_after.get(field) != receipt.get(field):
+                raise RuntimeError(f"sealed release changed during browser verification: {field}")
         result = {
             "harness": "KSTOCK_SEALED_DIST_BROWSER_SMOKE",
             "used_sealed_dist": True,

@@ -7,6 +7,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from shared.analysis.chart_factors import SOURCE_PATHS
+
 
 SENSITIVE_PREFIXES = (
     "public-web/public/data/",
@@ -30,7 +35,6 @@ SENSITIVE_PREFIXES = (
     "scripts/verify_chart_analysis.py",
     "scripts/quarantine_public_pages_dist.py",
     "shared/analysis/chart_setups.py",
-    "public-web/src/features/chartPatterns/classicPatterns.ts",
     "public-web/scripts/verify-chart-delivery.mjs",
     "scripts/public_partial_release_policy.py",
     "scripts/export_trading_parameter_defaults.py",
@@ -66,7 +70,7 @@ def _status_paths(raw: str) -> list[str]:
 
 def _is_sensitive(path: str) -> bool:
     normalized = path.replace("\\", "/").lstrip("./")
-    return any(
+    return normalized in SOURCE_PATHS or any(
         normalized == prefix.rstrip("/") or normalized.startswith(prefix)
         for prefix in SENSITIVE_PREFIXES
     )

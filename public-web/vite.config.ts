@@ -14,15 +14,19 @@ function publicFilesWithoutExportRecovery(): Plugin {
     generateBundle(output, _bundle, isWrite) {
       if (!isWrite || !config.publicDir || !existsSync(config.publicDir)) return;
       const outDir = resolve(config.root, output.dir || config.build.outDir);
+      const dataRoot = process.env.KSTOCK_PUBLIC_DATA_ROOT;
+      if (dataRoot && !existsSync(dataRoot)) throw new Error(`Public build data not found: ${dataRoot}`);
       // Vite has emptied outDir; copy public assets before emitted bundles.
       // Retained exporter checkpoints/backups stay available at their source.
       for (const entry of readdirSync(config.publicDir, { withFileTypes: true })) {
+        if (dataRoot && entry.name === "data") continue;
         if (entry.isDirectory() && /^\.data-(staging|backup|failed)-/.test(entry.name)) continue;
         cpSync(resolve(config.publicDir, entry.name), resolve(outDir, entry.name), {
           recursive: true,
           dereference: true,
         });
       }
+      if (dataRoot) cpSync(dataRoot, resolve(outDir, "data"), { recursive: true, dereference: true });
     },
   };
 }

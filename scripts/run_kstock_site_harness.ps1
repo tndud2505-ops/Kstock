@@ -69,9 +69,6 @@ if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
     $pythonPath = [string]$pythonCommand.Source
 }
 
-if ($RefreshStaticSnapshots.IsPresent -and $BrowserProfile -eq "ui-fast") {
-    $BrowserProfile = "full"
-}
 if ($PublishCompletedUi.IsPresent) {
     if ($UseSealedDist.IsPresent -or $RefreshStaticSnapshots.IsPresent) {
         throw "Completed UI publication cannot refresh data or reuse an unverified prior build."
@@ -86,6 +83,9 @@ if ($UseSealedDist.IsPresent -and $RefreshStaticSnapshots.IsPresent) {
 
 $distRoot = Join-Path $ProjectRoot "public-web\dist"
 $releaseReceiptPath = Join-Path $distRoot ".kstock-release-receipt.json"
+$smokeReceiptPath = Join-Path $ProjectRoot "tmp\kstock_sealed_dist_smoke_receipt.json"
+# Invalidate only the previous browser result; retain the sealed release itself.
+Remove-Item -LiteralPath $smokeReceiptPath -Force -ErrorAction SilentlyContinue
 $publicDataRoot = if ($UseSealedDist.IsPresent) { Join-Path $distRoot "data" } else { Join-Path $ProjectRoot "public-web\public\data" }
 $releaseReceipt = $null
 $bundleSource = if ($UseSealedDist.IsPresent) { "sealed_release_dist" } else { "existing_local_bundle" }
@@ -158,7 +158,7 @@ if (-not $UseSealedDist.IsPresent) {
         StockDetailLimit = $activeStockCount
         MinScanRows = [Math]::Max(1, [Math]::Ceiling($activeStockCount * $MinimumCoverageRatio))
         MinimumCoverageRatio = $MinimumCoverageRatio
-        ValidationProfile = if ($BrowserProfile -eq "full" -or $bundleSyncWarning) { "full" } else { "ui-fast" }
+        ValidationProfile = if ($RefreshStaticSnapshots.IsPresent -or $bundleSyncWarning) { "full" } else { "auto" }
     }
     & $buildScript @buildArgs
     $buildExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
@@ -168,9 +168,13 @@ if (-not $UseSealedDist.IsPresent) {
     $releaseReceipt = Get-Content -LiteralPath $releaseReceiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
+# Browser fixtures always describe the bytes served from this sealed build.
+$publicDataRoot = Join-Path $distRoot "data"
+$scanSnapshot = Get-Content -LiteralPath (Join-Path $publicDataRoot "scan-snapshot.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$activeStockCount = @($scanSnapshot.rows).Count
 $staticPolicy = $null
 $runtimePolicy = $null
-if ($BrowserProfile -eq "full") {
+if ([string]$releaseReceipt.validation_profile -eq "full") {
     $manifest = Get-Content -LiteralPath (Join-Path $publicDataRoot "manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     $parameterDefaults = Get-Content -LiteralPath (Join-Path $publicDataRoot "parameter-defaults.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     $acceptedStockCount = @($manifest.stock_exports).Count
@@ -236,7 +240,7 @@ if ($UseSealedDist.IsPresent) {
 $verifiedRoutes = if ($BrowserProfile -eq "full") {
     @($Route, "/rs", "/longterm", "/anomaly", "/stocks/$fixtureCode")
 } elseif ($BrowserProfile -eq "ui-fast") {
-    @($Route, "/rs", "/anomaly", "/stocks/$fixtureCode")
+    @("/", $Route, "/rs", "/longterm", "/anomaly", "/stocks/$fixtureCode")
 } else {
     @($Route)
 }
@@ -260,6 +264,19 @@ if ($BrowserProfile -ne "none") {
         throw "KSTOCK browser behavior verification failed. exit_code=$browserVerificationExitCode detail=$browserVerificationError"
     }
     $browserVerification = $browserVerificationOutput | Select-Object -Last 1 | ConvertFrom-Json
+    if ($browserVerification.ok -ne $true -or [string]$browserVerification.profile -cne $BrowserProfile) {
+        throw "KSTOCK browser verification did not succeed for the requested profile."
+    }
+}
+
+# A browser result cannot authorize bytes changed while the browser was running.
+& $pythonPath $sealDistScript --verify --dist-root $distRoot --data-root (Join-Path $distRoot "data") --receipt $releaseReceiptPath
+if ($LASTEXITCODE -ne 0) { throw "KSTOCK sealed dist changed during browser verification." }
+$verifiedReceipt = Get-Content -LiteralPath $releaseReceiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($field in @("git_commit", "dist_sha256", "data_sha256", "asset_sha256", "validation_profile")) {
+    if ([string]$verifiedReceipt.$field -cne [string]$releaseReceipt.$field) {
+        throw "KSTOCK release binding changed during browser verification: $field"
+    }
 }
 
 $gitBranch = ""
@@ -303,8 +320,9 @@ $statePath = Join-Path $ProjectRoot "tmp\kstock_site_harness.json"
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $statePath) | Out-Null
 $stateJson = $state | ConvertTo-Json -Depth 8
 [System.IO.File]::WriteAllText($statePath, $stateJson + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
-$smokeReceiptPath = Join-Path $ProjectRoot "tmp\kstock_sealed_dist_smoke_receipt.json"
-[System.IO.File]::WriteAllText($smokeReceiptPath, $stateJson + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+if ($BrowserProfile -ne "none") {
+    [System.IO.File]::WriteAllText($smokeReceiptPath, $stateJson + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+}
 
 if (-not $NoOpenBrowser) {
     & $openScript `
