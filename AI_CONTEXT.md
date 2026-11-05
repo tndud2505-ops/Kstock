@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## November 6 — resumed industry and detail UI publication completed
+
+The November 5 public UI work is now deployed together: approved main
+`c04fcf9a9`, public publisher projection `ccadb10c2`, and Pages `144f3e41`.
+The prior post-close job completed at 00:43 KST. The public-only publisher
+handoff completed at 01:20, and the same sealed UI build was published at 02:03
+after recovering a stalled npm/Wrangler preflight. Production data was preserved.
+The primary verified Pages/www/apex identities, live desktop/mobile behavior,
+and all four healthy AWS services. Private runtime source and protected settings
+were preserved; this is a public UI/source release, not a private trading rollout.
+See [November 6 history](docs/daily_history/2026-11-06.md) for receipts, rollback,
+the original failed preflight, and the separate stock-query selection observation.
+
 ## November 5 — unified detail UI and shared publication harness
 
 The unified detail UI is live, and the public-only publisher handoff completed.
