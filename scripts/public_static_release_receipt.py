@@ -112,12 +112,7 @@ def _validate_partial_release(
             raise RuntimeError(f"static release partial release metadata mismatch: {field}")
 
 
-def build_receipt(
-    data_root: Path,
-    *,
-    allow_oversized_legacy_replay: bool = False,
-) -> dict[str, Any]:
-    root = data_root.resolve()
+def _core_identity(root: Path) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
     scan = _read_json(root / "scan-snapshot.json")
     rows = scan.get("rows") if isinstance(scan, dict) else None
     if not isinstance(rows, list):
@@ -137,6 +132,33 @@ def build_receipt(
         raise RuntimeError("static release anomaly universe count does not match scanner membership")
     if str(snapshot.get("universe_fingerprint") or "") != str(membership["fingerprint"]):
         raise RuntimeError("static release anomaly fingerprint does not match scanner membership")
+    return source_codes, membership, snapshot
+
+
+def _file_inventory(root: Path, files: list[Path]) -> tuple[list[dict[str, Any]], str]:
+    rows = []
+    digest = hashlib.sha256()
+    for path in files:
+        relative = path.relative_to(root).as_posix()
+        size = path.stat().st_size
+        if size > PUBLIC_ARTIFACT_MAX_BYTES:
+            raise RuntimeError(
+                "static release artifact exceeds the Cloudflare Pages per-file limit: "
+                f"{relative}={size}>{PUBLIC_ARTIFACT_MAX_BYTES}"
+            )
+        content_hash = _sha256(path)
+        rows.append({"path": relative, "size": size, "sha256": content_hash})
+        digest.update(f"{relative}\0{size}\0{content_hash}\n".encode("utf-8"))
+    return rows, digest.hexdigest()
+
+
+def build_receipt(
+    data_root: Path,
+    *,
+    allow_oversized_legacy_replay: bool = False,
+) -> dict[str, Any]:
+    root = data_root.resolve()
+    source_codes, membership, snapshot = _core_identity(root)
 
     manifest = _read_json(root / "manifest.json")
     if not isinstance(manifest, dict):
@@ -166,8 +188,6 @@ def build_receipt(
             if str(row.get(f"{kind}_sha256") or "") != _sha256(path):
                 raise RuntimeError(f"static release stock artifact hash mismatch: {relative}")
 
-    file_rows: list[dict[str, Any]] = []
-    tree_digest = hashlib.sha256()
     files = _static_files(root)
     actual_paths = {path.relative_to(root).as_posix() for path in files}
     expected_paths = set(ROOT_DATA_FILES)
@@ -215,22 +235,12 @@ def build_receipt(
             f"unexpected={unexpected[:10]} missing={missing[:10]}"
         )
     _validate_private_field_boundary(files)
-    for path in files:
-        relative = path.relative_to(root).as_posix()
-        size = path.stat().st_size
-        if size > PUBLIC_ARTIFACT_MAX_BYTES:
-            raise RuntimeError(
-                "static release artifact exceeds the Cloudflare Pages per-file limit: "
-                f"{relative}={size}>{PUBLIC_ARTIFACT_MAX_BYTES}"
-            )
-        digest = _sha256(path)
-        file_rows.append({"path": relative, "size": size, "sha256": digest})
-        tree_digest.update(f"{relative}\0{size}\0{digest}\n".encode("utf-8"))
+    file_rows, tree_digest = _file_inventory(root, files)
     return {
         "version": RECEIPT_VERSION,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "file_count": len(file_rows),
-        "tree_sha256": tree_digest.hexdigest(),
+        "tree_sha256": tree_digest,
         "universe_count": membership["count"],
         "universe_fingerprint": membership["fingerprint"],
         "anomaly_snapshot_id": str(snapshot.get("snapshot_id") or ""),
@@ -258,10 +268,32 @@ def verify_receipt(
     expected = _read_json(receipt_path.resolve())
     if not isinstance(expected, dict) or expected.get("version") != RECEIPT_VERSION:
         raise RuntimeError("static release receipt version is invalid")
-    observed = build_receipt(
-        data_root,
-        allow_oversized_legacy_replay=allow_oversized_legacy_replay,
-    )
+    # This receipt was produced by the fully validating writer. Verify exact
+    # bytes instead of recomputing every stock's chart geometry on each copy.
+    # Source-quality validation remains responsible for full calculation QA.
+    root = data_root.resolve()
+    files = _static_files(root)
+    actual_paths = {path.relative_to(root).as_posix() for path in files}
+    if not ROOT_DATA_FILES.issubset(actual_paths):
+        raise RuntimeError("static release is missing required core indexes")
+    file_rows, tree_digest = _file_inventory(root, files)
+    # Comparing enumerated actual paths also rejects unsafe or duplicate receipt
+    # paths without ever opening a path supplied by the receipt.
+    if file_rows != expected.get("files"):
+        raise RuntimeError("static release receipt mismatch: files")
+    _validate_private_field_boundary(files)
+    _, membership, snapshot = _core_identity(root)
+    observed = {
+        "version": RECEIPT_VERSION,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "file_count": len(file_rows),
+        "tree_sha256": tree_digest,
+        "universe_count": membership["count"],
+        "universe_fingerprint": membership["fingerprint"],
+        "anomaly_snapshot_id": str(snapshot.get("snapshot_id") or ""),
+        "anomaly_as_of_date": str(snapshot.get("as_of_date") or ""),
+        "files": file_rows,
+    }
     for field in (
         "file_count",
         "tree_sha256",
