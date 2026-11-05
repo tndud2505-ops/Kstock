@@ -959,6 +959,17 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 "universe_count": 3,
                 "universe_fingerprint": "fingerprint",
             }
+            verified = {
+                "ok": True, "action": "verify", "universe_count": 3,
+                "universe_fingerprint": "fingerprint", "anomaly_snapshot_id": "snapshot",
+                "anomaly_as_of_date": "2026-07-17", "tree_sha256": "tree", "file_count": 17,
+            }
+
+            def record_stage(name, command, **kwargs):
+                kwargs["status"]["stages"][name] = {
+                    "exit_code": 0, "stdout_tail": json.dumps(verified),
+                }
+
             with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
                 pipeline, "_validate_secret_file"
             ) as validate_secret, mock.patch.object(
@@ -972,18 +983,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ), mock.patch.object(
                 pipeline, "validate_anomaly_premarket_data", return_value=receipt
             ), mock.patch.object(
-                pipeline,
-                "verify_static_release_receipt",
-                return_value={
-                    "universe_count": 3,
-                    "universe_fingerprint": "fingerprint",
-                    "anomaly_snapshot_id": "snapshot",
-                    "anomaly_as_of_date": "2026-07-17",
-                    "tree_sha256": "tree",
-                    "file_count": 17,
-                },
-            ), mock.patch.object(
-                pipeline, "_run_stage"
+                pipeline, "_run_stage", side_effect=record_stage
             ) as run_stage:
                 self.assertEqual(pipeline.run_pipeline(args), 0)
 
@@ -1014,6 +1014,25 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertEqual(payload["cache_only_contract"]["external_market_data_calls"], 0)
             self.assertFalse(payload["cache_only_contract"]["public_api_export"])
             self.assertEqual(payload["cache_only_contract"]["universe_count"], 3)
+
+    def test_cache_release_requires_successful_verification_and_current_anomaly(self) -> None:
+        anomaly = {"universe_count": 3, "universe_fingerprint": "members",
+                   "snapshot_id": "current", "as_of_date": "2026-11-03"}
+        result = {"ok": True, "action": "verify", "universe_count": 3,
+                  "universe_fingerprint": "members", "anomaly_snapshot_id": "current",
+                  "anomaly_as_of_date": "2026-11-03", "tree_sha256": "verified-tree"}
+        stage = {"exit_code": 0, "stdout_tail": json.dumps(result)}
+        self.assertEqual(pipeline._verified_cache_release(stage, anomaly)["tree_sha256"], "verified-tree")
+        with_warning = {**stage, "stdout_tail": "Optional library warning\n" + stage["stdout_tail"]}
+        self.assertEqual(pipeline._verified_cache_release(with_warning, anomaly)["tree_sha256"], "verified-tree")
+        for changed in ({"snapshot_id": "other"}, {"as_of_date": "2026-11-04"},
+                        {"universe_fingerprint": "different"}, {"universe_count": 2}):
+            with self.subTest(changed=changed), self.assertRaisesRegex(RuntimeError, "does not match"):
+                pipeline._verified_cache_release(stage, {**anomaly, **changed})
+        for invalid in ({}, {**stage, "exit_code": 1}, {**stage, "stdout_tail": "not-json"},
+                        {**stage, "stdout_tail": json.dumps({**result, "ok": False})}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "missing or invalid"):
+                pipeline._verified_cache_release(invalid, anomaly)
 
     def test_production_source_guard_records_public_deploy_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

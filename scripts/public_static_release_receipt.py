@@ -306,6 +306,8 @@ def main() -> int:
                 "tree_sha256": payload["tree_sha256"],
                 "universe_count": payload["universe_count"],
                 "universe_fingerprint": payload["universe_fingerprint"],
+                "anomaly_snapshot_id": payload["anomaly_snapshot_id"],
+                "anomaly_as_of_date": payload["anomaly_as_of_date"],
             },
             ensure_ascii=False,
         )

@@ -60,7 +60,6 @@ from scripts.public_scan_snapshot_release import (
     seal_public_scan_snapshot_release,
     verify_public_scan_snapshot_release,
 )
-from scripts.public_static_release_receipt import verify_receipt as verify_static_release_receipt
 from scripts.public_release_source import public_git_environment, public_calculation_environment, verify_remote_main, IMAGE_COMMIT_PATH
 from scripts.verify_sealed_public_preview import MARKER_FIELDS, _asset_path, _fetch
 KST = ZoneInfo("Asia/Seoul")
@@ -1027,6 +1026,27 @@ def _terminate_stage_process_tree(
         process.wait()
 
 
+def _verified_cache_release(stage: dict, anomaly: dict) -> dict:
+    """Bind the one recorded source verification to current anomaly evidence."""
+    try:
+        # The verifier emits its compact result last; earlier library warnings
+        # are not an invalid data receipt.
+        result = json.loads(stage["stdout_tail"].splitlines()[-1])
+        if stage.get("exit_code") != 0 or result.get("ok") is not True or result.get("action") != "verify":
+            raise ValueError("source verification did not succeed")
+        identity = {
+            "universe_count": result["universe_count"],
+            "universe_fingerprint": result["universe_fingerprint"],
+            "snapshot_id": result["anomaly_snapshot_id"],
+            "as_of_date": result["anomaly_as_of_date"],
+        }
+    except (KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
+        raise RuntimeError("cache-only source verification result is missing or invalid") from exc
+    if identity != {key: anomaly[key] for key in identity}:
+        raise RuntimeError("cache-only static release does not match the current anomaly receipt")
+    return result
+
+
 def run_pipeline(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     pipeline_event = str(getattr(args, "event", "manual") or "manual")
@@ -1488,39 +1508,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 "universe_count": anomaly_reuse["universe_count"],
                 "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
             }
-    if args.reuse_current_cache:
-        if anomaly_reuse is None:
-            raise RuntimeError("cache-only release requires a valid current anomaly receipt and fingerprint")
-        sealed_release = verify_static_release_receipt(
-            public_data_root,
-            release_receipt_path,
-            allow_oversized_legacy_replay=True,
-        )
-        sealed_identity = {
-            "universe_count": sealed_release["universe_count"],
-            "universe_fingerprint": sealed_release["universe_fingerprint"],
-            "snapshot_id": sealed_release["anomaly_snapshot_id"],
-            "as_of_date": sealed_release["anomaly_as_of_date"],
-        }
-        current_identity = {
-            "universe_count": anomaly_reuse["universe_count"],
-            "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
-            "snapshot_id": anomaly_reuse["snapshot_id"],
-            "as_of_date": anomaly_reuse["as_of_date"],
-        }
-        if sealed_identity != current_identity:
-            raise RuntimeError("cache-only static release does not match the current anomaly receipt")
-        status["cache_only_contract"] = {
-            "external_market_data_calls": 0,
-            "fixed_outbound_ip_probe": False,
-            "public_api_export": False,
-            "collection_stages_skipped": collection_stage_names,
-            "universe_count": anomaly_reuse["universe_count"],
-            "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
-            "snapshot_id": anomaly_reuse["snapshot_id"],
-            "release_receipt": str(release_receipt_path),
-            "release_tree_sha256": sealed_release["tree_sha256"],
-        }
+    if args.reuse_current_cache and anomaly_reuse is None:
+        raise RuntimeError("cache-only release requires a valid current anomaly receipt and fingerprint")
     _write_status(status_path, status)
 
     for name, command in commands:
@@ -1579,6 +1568,21 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 timeout_seconds=stage_timeout_seconds,
                 log_path=log_path,
             )
+        if name == "public_release_receipt_source_verify" and args.reuse_current_cache:
+            # The stage already verified content, privacy, geometry and hashes.
+            # Reuse its compact result instead of recomputing the entire tree.
+            sealed_release = _verified_cache_release(status["stages"][name], anomaly_reuse)
+            status["cache_only_contract"] = {
+                "external_market_data_calls": 0,
+                "fixed_outbound_ip_probe": False,
+                "public_api_export": False,
+                "collection_stages_skipped": collection_stage_names,
+                "universe_count": sealed_release["universe_count"],
+                "universe_fingerprint": sealed_release["universe_fingerprint"],
+                "snapshot_id": sealed_release["anomaly_snapshot_id"],
+                "release_receipt": str(release_receipt_path),
+                "release_tree_sha256": sealed_release["tree_sha256"],
+            }
         if name == "rest_scan_core" and not args.reuse_current_cache:
             reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
             if source_scan_count > 1000:
