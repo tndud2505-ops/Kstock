@@ -3,6 +3,9 @@
 ## November 5 — unified detail UI and shared publication harness
 
 The unified detail UI is live, and the public-only publisher handoff completed.
+The November 5 morning collection was published at 12:24 KST through the existing
+cache-only lane; live charts now end November 4, while supply data retains its
+separate November 3 basis. The November 5 session was still intraday at verification.
 Codex and Claude use the same existing site/publication harness and receipt;
 `CLAUDE.md` imports `AGENTS.md` rather than maintaining another policy.
 The recurring morning publication failure was a touch-only `tap()` in a
@@ -11,6 +14,9 @@ use normal clicks and separate bounded publication smoke from full feature QA.
 Data integrity, private-field boundaries and sealed artifact identity remain
 required. UI builds consume verified data directly without renaming the source
 directory. Private trading services and their approved profile are unchanged.
+The follow-up publisher now verifies cached-source receipts once and checks
+sealed copies without recomputing chart geometry; full source-quality validation
+remains. The installed verifier passed against the existing production source.
 See [the November 5 history](docs/daily_history/2026-11-05.md) for actual UI,
 publisher and latest-data deployment receipts; do not infer data freshness from
 successful code deployment or rerun an already consumed release.
