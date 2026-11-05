@@ -133,7 +133,6 @@ export function PublicStockFullChartView({
   const detail = normalizePublicStockDetail(detailData);
   const [periodSearch] = useState(() => readPeriodPattern(new URLSearchParams(searchQuery)));
   const [interval, setInterval] = useState<ChartInterval>(() => periodSearch?.interval ?? "day");
-  const [indicatorPanelTarget, setIndicatorPanelTarget] = useState<HTMLDivElement | null>(null);
   const [splitChart, setSplitChart] = useState(false);
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const [requestedIndicator, setRequestedIndicator] = useState<SearchIndicatorRequest | undefined>(() => {
@@ -436,7 +435,6 @@ export function PublicStockFullChartView({
               <StockPriceChart
                 key={`${code}:${interval}`}
                 candleLabel={INTERVAL_LABELS[interval]}
-                indicatorPanelTarget={indicatorPanelTarget}
                 requestedIndicator={intervalRequest ? { ...intervalRequest, fields: intervalRequest.fields.filter(field => searchEvidence.items.some(item => searchIndicatorField(item.id) === field && isOverlaySelected(item.id) && (overlayVisibility[overlayKey(item.id)] ?? true))) } : undefined}
                 chart={interval === "day" && !asOf ? { ...intervalChart, box_upper: numberValue(detail?.box_upper), box_lower: numberValue(detail?.box_lower) } : intervalChart}
                 disclosureDates={disclosureRows.filter((item) => !asOf || disclosureDateKey(item.received_at) <= asOf).map((item) => interval === "day" ? item.received_at : dateInPeriod(periodCandles, item.received_at) || "").filter(Boolean)}
@@ -550,7 +548,7 @@ export function PublicStockFullChartView({
                 </div>
                 <div id="stock-full-chart-analysis-panel" role="tabpanel" aria-labelledby="stock-full-chart-analysis-tab" hidden={infoTab !== "analysis"}>
                   {interval !== "day" ? <p className="search-results-status" data-timeframe-analysis={interval}>{INTERVAL_LABELS[interval]} 분석 · {displayPatternDate(intervalPatterns?.analysis.asOf)}까지 마감된 봉 · 점수 미반영{intervalLast && !intervalLast.complete ? " · 진행 중인 봉 제외" : ""}</p> : null}
-                  <ChartAnalysisPanel focusedId={focusedOverlayKey} allowFocus={allowConditionFocus} onShowOnly={id => focusCondition(id, interval)} indicatorTargetRef={setIndicatorPanelTarget} recommendationStatus={interval !== "day" || asOf || evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !asOf && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={intervalPatterns?.analysis ?? dayAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={interval === "day" ? !asOf && evidenceLoading : historyStatus === "loading"} onRetry={interval === "day" ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : historyStatus === "failed" ? onHistoryRetry : undefined} />
+                  <ChartAnalysisPanel focusedId={focusedOverlayKey} allowFocus={allowConditionFocus} onShowOnly={id => focusCondition(id, interval)} recommendationStatus={interval !== "day" || asOf || evidenceLoading ? undefined : recommendationStatus} onRecommendationRetry={recommendationStatus && !asOf && !recommendationSnapshot.isPending ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : undefined} analysis={intervalPatterns?.analysis ?? dayAnalysis} items={analysisItems} hidden={hiddenItems(analysisItems)} onChange={hidden => showConditions(analysisItems, hidden)} loading={interval === "day" ? !asOf && evidenceLoading : historyStatus === "loading"} onRetry={interval === "day" ? () => { publishedPattern.retry(); void recommendationSnapshot.refetch(); } : historyStatus === "failed" ? onHistoryRetry : undefined} />
                 </div>
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
                   <StockInfoPanel code={code} name={detail?.name || code} detail={detail} scores={scores}

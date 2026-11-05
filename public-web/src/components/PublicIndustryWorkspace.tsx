@@ -23,13 +23,22 @@ const HORIZONS = [
 type ComparisonSeries = { key: "stock" | "industry" | "baseline"; label: string; values: Array<number | null> };
 type ReturnMode = "absolute" | "relative";
 type SeriesChoices = Record<ComparisonSeries["key"], boolean>;
-type StockSortKey = "name" | typeof HORIZONS[number]["relative"];
+type StockReturnKey = typeof HORIZONS[number]["stock" | "relative"];
+type StockSortKey = "name" | StockReturnKey;
 type StockControls = { search: string; sort: StockSortKey; direction: "asc" | "desc" };
 type UpperTab = "returns" | "company";
 const UPPER_TABS: Array<{ key: UpperTab; label: string }> = [
   { key: "returns", label: "수익률" }, { key: "company", label: "종목 정보" },
 ];
-const DEFAULT_SORT: StockSortKey = "industry_excess_return_1m_pct";
+const DEFAULT_SORT: StockSortKey = "return_1m_pct";
+
+function sortReturnMode(sort: StockSortKey, fallback: ReturnMode = "absolute"): ReturnMode {
+  return sort === "name" ? fallback : sort.startsWith("industry_excess_") ? "relative" : "absolute";
+}
+
+function candidateReturn(candidate: PublicLongTermCandidate, key: StockReturnKey, unclassified: boolean) {
+  return unclassified && sortReturnMode(key) === "relative" ? null : finite(candidate[key]);
+}
 
 function finite(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -67,14 +76,16 @@ export function readPublicIndustryControls(search: string): StockControls {
   const requested = params.get("stock_sort");
   // Former judgment/weighted-relative URLs remain readable using a transparent
   // observed column, without exposing the former subjective ranking.
-  const sort = requested === "name" ? "name" : HORIZONS.find(period => period.relative === requested)?.relative || DEFAULT_SORT;
+  const period = HORIZONS.find(period => period.relative === requested || period.stock === requested);
+  const sort: StockSortKey = requested === "name" ? "name" : period ? (requested === period.stock ? period.stock : period.relative)
+    : requested === "judgment" || requested === "relative" ? "industry_excess_return_1m_pct" : DEFAULT_SORT;
   return { search: params.get("stock_q") || "", sort, direction: params.get("stock_dir") === "asc" ? "asc" : params.get("stock_dir") === "desc" ? "desc" : sort === "name" ? "asc" : "desc" };
 }
 
-export function comparePublicIndustryCandidates(left: PublicLongTermCandidate, right: PublicLongTermCandidate, sort: StockSortKey, direction: StockControls["direction"]): number {
+export function comparePublicIndustryCandidates(left: PublicLongTermCandidate, right: PublicLongTermCandidate, sort: StockSortKey, direction: StockControls["direction"], unclassified = false): number {
   const identity = () => (left.name || left.code).localeCompare(right.name || right.code, "ko-KR") || left.code.localeCompare(right.code);
   if (sort === "name") return identity() * (direction === "asc" ? 1 : -1);
-  const a = finite(left[sort]), b = finite(right[sort]);
+  const a = candidateReturn(left, sort, unclassified), b = candidateReturn(right, sort, unclassified);
   if (a === null || b === null) return a === b ? identity() : a === null ? 1 : -1;
   return (a - b) * (direction === "asc" ? 1 : -1) || identity();
 }
@@ -218,7 +229,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   const [comparisonSelection, setComparisonSelection] = useState<{ industry: string; code: string | null } | null>(null);
   const [upperTab, setUpperTab] = useState<UpperTab>("returns");
   const [upperCollapsed, setUpperCollapsed] = useState(false);
-  const [returnMode, setReturnMode] = useState<ReturnMode>("absolute");
+  const [returnMode, setReturnMode] = useState<ReturnMode>(() => sortReturnMode(readControls().sort));
   const [seriesChoices, setSeriesChoices] = useState({ company: defaultPublicIndustrySeries(true), averages: defaultPublicIndustrySeries(false) });
   const upperId = useId();
   const listRef = useRef<HTMLDivElement>(null);
@@ -244,8 +255,8 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   const industryCandidates = row?.samples || [];
   const candidates = useMemo(() => industryCandidates
     .filter(candidate => candidateMatchesSearch(candidate, query))
-    .sort((left, right) => comparePublicIndustryCandidates(left, right, controls.sort, controls.direction)),
-  [industryCandidates, controls.sort, controls.direction, query]);
+    .sort((left, right) => comparePublicIndustryCandidates(left, right, controls.sort, controls.direction, isUnclassified)),
+  [industryCandidates, controls.sort, controls.direction, query, isUnclassified]);
   const explicit = comparisonSelection?.industry === selectedKey ? comparisonSelection : null;
   const selectedStock = explicit?.code === null ? null : candidates.find(candidate => candidate.code === explicit?.code) || candidates[0] || null;
   const choiceContext = selectedStock ? "company" : "averages";
@@ -265,7 +276,9 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   useEffect(() => {
     if (previousIndustry.current !== selectedIndustry) {
       previousIndustry.current = selectedIndustry;
-      setControls(readControls());
+      const restored = readControls();
+      setControls(restored);
+      setReturnMode(mode => sortReturnMode(restored.sort, mode));
       setComparisonSelection(null);
       if (tableRef.current) tableRef.current.scrollTop = 0;
       return;
@@ -276,7 +289,11 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   }, [selectedIndustry, controls, explicit?.code, selectedKey, selectedStock?.code]);
 
   useEffect(() => {
-    const restore = () => setControls(readControls());
+    const restore = () => {
+      const restored = readControls();
+      setControls(restored);
+      setReturnMode(mode => sortReturnMode(restored.sort, mode));
+    };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
@@ -296,6 +313,12 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
 
   function toggleSort(sort: StockSortKey) {
     updateControls(sort === controls.sort ? { direction: controls.direction === "desc" ? "asc" : "desc" } : { sort, direction: sort === "name" ? "asc" : "desc" });
+  }
+
+  function changeReturnMode(mode: ReturnMode) {
+    setReturnMode(mode);
+    const period = HORIZONS.find(period => period.stock === controls.sort || period.relative === controls.sort);
+    if (period) updateControls({ sort: mode === "absolute" ? period.stock : period.relative });
   }
 
   function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -365,22 +388,28 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
               {UPPER_TABS.map((tab, index) => <button key={tab.key} id={`${upperId}-${tab.key}`} type="button" role="tab" aria-selected={upperTab === tab.key} aria-controls={`${upperId}-panel`} tabIndex={upperTab === tab.key ? 0 : -1} onClick={() => setUpperTab(tab.key)} onKeyDown={event => onTabKeyDown(event, index)}>{tab.label}</button>)}
             </div>
             <div className="public-industry-tab-panel" id={`${upperId}-panel`} role="tabpanel" aria-labelledby={`${upperId}-${upperTab}`} tabIndex={0}>
-              {upperTab === "returns" ? <ReturnComparison row={row} stock={selectedStock} mode={returnMode} choices={seriesChoices[choiceContext]} onMode={setReturnMode} onChoices={choices => setSeriesChoices(previous => ({ ...previous, [choiceContext]: choices }))} />
+              {upperTab === "returns" ? <ReturnComparison row={row} stock={selectedStock} mode={returnMode} choices={seriesChoices[choiceContext]} onMode={changeReturnMode} onChoices={choices => setSeriesChoices(previous => ({ ...previous, [choiceContext]: choices }))} />
                 : selectedStock ? <IndustryCompanyDetails stock={selectedStock} fundamentals={fundamentals} fundamentalsLoading={fundamentalsLoading} observedAt={normalizedBoard.snapshot_scanned_at || normalizedBoard.updated_at} />
                   : <p className="public-industry-unavailable" role="status">{candidates.length ? "선택된 종목이 없습니다." : "현재 조건에 맞는 종목이 없습니다."}</p>}
             </div>
           </div>
         </div>
+        {upperCollapsed || upperTab !== "returns" ? <div className="public-industry-table-controls">
+          <div className="public-industry-return-mode" role="group" aria-label="종목 비교표 수익률 표시 방식">
+            <button type="button" aria-pressed={returnMode === "absolute"} onClick={() => changeReturnMode("absolute")}>등락률 (%)</button>
+            <button type="button" aria-pressed={returnMode === "relative"} onClick={() => changeReturnMode("relative")}>산업 대비 (%p)</button>
+          </div>
+        </div> : null}
         <div className="public-industry-stock-table-scroll" ref={tableRef} tabIndex={0} role="region" aria-label="종목 비교표">
           <table className="public-industry-stock-table">
-            <thead><tr><th rowSpan={2} scope="col" aria-sort={ariaSort("name")}><button type="button" className="public-industry-sort" onClick={() => toggleSort("name")}>종목{sortMark("name")}</button></th><th colSpan={5} scope="colgroup">산업 대비 수익률 (%p) <PublicInfoHint label="산업 대비 수익률" detail="종목 수익률에서 같은 산업 평균을 뺀 차이입니다. +4.0%p면 산업 평균보다 4.0%p 높았다는 뜻입니다. 기간 열을 누르면 그 수치로 정렬하며, 미관측은 항상 뒤에 둡니다.">ⓘ</PublicInfoHint></th></tr><tr>{HORIZONS.map(period => <th scope="col" key={period.label} aria-sort={ariaSort(period.relative)}><button type="button" className="public-industry-sort" onClick={() => toggleSort(period.relative)}>{period.label}{sortMark(period.relative)}</button></th>)}</tr></thead>
+            <thead><tr><th rowSpan={2} scope="col" aria-sort={ariaSort("name")}><button type="button" className="public-industry-sort" onClick={() => toggleSort("name")}>종목{sortMark("name")}</button></th><th colSpan={5} scope="colgroup">{returnMode === "absolute" ? "등락률 (%)" : "산업 대비 수익률 (%p)"} <PublicInfoHint label="종목 비교표 수익률" detail={`${returnMode === "absolute" ? "등락률은 각 기간의 실제 수익률(%)입니다." : "산업 대비 수익률은 종목 수익률에서 같은 산업 평균을 뺀 차이(%p)입니다. +4.0%p면 산업 평균보다 4.0%p 높았다는 뜻입니다."} 기간 열을 누르면 표시된 수치로 정렬하며, 미관측은 항상 뒤에 둡니다.`}>ⓘ</PublicInfoHint></th></tr><tr>{HORIZONS.map(period => { const key = returnMode === "absolute" ? period.stock : period.relative; return <th scope="col" key={period.label} aria-sort={ariaSort(key)}><button type="button" className="public-industry-sort" onClick={() => toggleSort(key)}>{period.label}{sortMark(key)}</button></th>; })}</tr></thead>
             <tbody>{candidates.map(candidate => {
               const selected = selectedStock?.code === candidate.code;
               const name = candidate.name || candidate.code;
               const selectStock = () => setComparisonSelection({ industry: row.groupKey, code: candidate.code });
               return <tr key={candidate.code} className={`public-industry-stock-row${selected ? " is-selected" : ""}`} onClick={event => { if (!(event.target as HTMLElement).closest("a, button, input, select")) selectStock(); }}>
                 <th scope="row"><button type="button" className="public-industry-stock-name" aria-label={`${name} 기업 선택`} aria-pressed={selected} onClick={selectStock}>{name}</button></th>
-                {HORIZONS.map(period => { const value = isUnclassified ? null : finite(candidate[period.relative]); return <td className={`public-industry-return-value is-${value === null ? "empty" : value > 0 ? "positive" : value < 0 ? "negative" : "flat"}`} key={period.label}>{value === null ? "–" : signed(value)}</td>; })}
+                {HORIZONS.map(period => { const value = candidateReturn(candidate, returnMode === "absolute" ? period.stock : period.relative, isUnclassified); return <td className={`public-industry-return-value is-${value === null ? "empty" : value > 0 ? "positive" : value < 0 ? "negative" : "flat"}`} key={period.label}>{value === null ? "–" : signed(value)}</td>; })}
               </tr>;
             })}</tbody>
           </table>

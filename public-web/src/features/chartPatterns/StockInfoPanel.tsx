@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ComponentProps, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import type { PublicStockDetail, PublicStockCandle, PublicStockIndustryPerformance, PublicStockDisclosurePayload } from "@shared/types/publicStocks";
 import { PublicScoreExplanation } from "@shared/components/PublicScoreExplanation";
 import { totalExplanation, leadLagExplanation, qualityExplanation, penaltyExplanation, LEAD_LAG_FORMULA } from "@shared/utils/publicScoreExplanation";
@@ -27,6 +27,7 @@ const money = (value: unknown) => finite(value) ? `${formatInteger(value)}원` :
 const penaltyText = (value: number | null) => value === null ? "—" : `${value > 0 ? "−" : ""}${formatNumber(value, 1)}점`;
 // Direction color for signed changes only; plain magnitudes (ATR, ROE, ratios) stay ink-colored.
 const direction = (value: unknown) => finite(value) && value !== 0 ? (value > 0 ? "is-up" : "is-down") : undefined;
+const INDUSTRY_PERIOD_LABELS = { "12m": "1년", "6m": "6개월", "3m": "3개월", "1m": "1개월", "5d": "5일" };
 
 export function StockInfoPanel({ code, name, detail, scores, parameterSettings, comparison, characteristics, latest, latestRsi, rsiDate, industry, industryState, foreignAverage, risk, disclosures, mobile }: {
   code: string; name: string; detail: PublicStockDetail | null; scores: ReturnType<typeof effectivePublicScore> | null;
@@ -36,6 +37,11 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   risk: Risk; disclosures?: PublicStockDisclosurePayload | null; mobile: boolean;
 }) {
   const display = usePanelDisplayOptions("info");
+  const [industryMode, setIndustryMode] = useState<"absolute" | "relative">("absolute");
+  const industryPeriods = Object.entries(INDUSTRY_PERIOD_LABELS).flatMap(([key, label]) => {
+    const period = industry?.periods.find(item => item.key === key);
+    return period ? [{ ...period, label }] : [];
+  });
   // Keep the existing preference identities so earlier choices survive the redesign.
   const options = [{ id: "score", label: "점수" }, { id: "industry", label: "산업" }, { id: "chart", label: "차트 상태" }, { id: "risk", label: "공매도" }, { id: "disclosures", label: "공시" }];
   const sections: Record<string, string> = { score: "score", industry: "industry", chart: "chart", risk: "short", disclosures: "filing" };
@@ -46,7 +52,6 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   const score = scores?.totalScore ?? null;
   const tone = score === null ? "is-muted" : score >= 70 ? "is-positive" : score < 50 ? "is-warning" : "is-neutral";
   const filingRows = [...(disclosures?.disclosures || [])].filter(item => item.title?.trim()).sort((a, b) => disclosureDateKey(b.received_at).localeCompare(disclosureDateKey(a.received_at))).slice(0, 8);
-  const excessMonth = industry?.periods.find(period => period.key === "1m")?.excess_return_pct;
   return <div className="stock-info-panel">
     <div className="stock-info-display-row"><span id="display-items-label">표시 항목</span><div role="group" aria-labelledby="display-items-label">{options.map(option => <button key={option.id} type="button" aria-pressed={!display.hidden.includes(option.id)} aria-controls={`c2-section-${sections[option.id]}`} onClick={() => display.toggle(option.id)}>{option.label}</button>)}</div></div>
     {mobile && <div className="stock-mobile-info-source"><strong>{name}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div>}
@@ -60,14 +65,27 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
     </section>
     <section id="c2-section-industry" hidden={display.hidden.includes("industry")} className="stock-info-group stock-full-chart-section-industry">
       <div className="stock-info-heading"><h2>{industry ? formatPublicIndustryLabel(industry.industry_label || industry.group_key) : "산업"}</h2><span className="stock-info-industry-state">{industryState || "—"}</span></div>
-      <Pairs items={[{ label: "1개월 산업 대비", value: signed(excessMonth, "%p"), wide: true, tone: direction(excessMonth) }]} />
+      {industryPeriods.length ? <>
+        <div className="stock-info-return-mode" role="group" aria-label="산업군 표 표시 방식">
+          <button type="button" aria-pressed={industryMode === "absolute"} onClick={() => setIndustryMode("absolute")}>등락률 (%)</button>
+          <button type="button" aria-pressed={industryMode === "relative"} onClick={() => setIndustryMode("relative")}>산업 대비 (%p)</button>
+        </div>
+        <div className="stock-info-period-scroll"><table className="stock-info-period-table" aria-label="기간별 산업군 수익률 비교"><thead><tr><th scope="col">기간</th><th scope="col">종목</th><th scope="col">산업 평균</th><th scope="col">전체 후보 평균</th></tr></thead><tbody>{industryPeriods.map(period => {
+          const relative = industryMode === "relative";
+          const unit = relative ? "%p" : "%";
+          const baseline = period.industry_return_pct;
+          const stock = relative ? period.excess_return_pct : period.stock_return_pct;
+          const sector = relative ? (finite(baseline) ? 0 : null) : baseline;
+          const market = relative ? (finite(period.market_return_pct) && finite(baseline) ? period.market_return_pct - baseline : null) : period.market_return_pct;
+          return <tr key={period.key}><th scope="row">{period.label}</th>{[stock, sector, market].map((value, index) => <td key={index} className={direction(value)}>{signed(value, unit)}</td>)}</tr>;
+        })}</tbody></table></div>
+      </> : <p className="stock-info-meta" role="status">산업군 비교 자료가 없습니다.</p>}
       <p className="stock-info-company-label">기업 정보</p><Pairs items={[{ label: "시가총액", value: finite(availableCompany?.market_cap_krw) ? formatCompanyMarketCap(availableCompany.market_cap_krw) : "—" }, { label: "PER", value: companyValue(availableCompany?.per, "배") }, { label: "PBR", value: companyValue(availableCompany?.pbr, "배") }, { label: "ROE", value: companyValue(availableCompany?.roe, "%") }]} />
       <p className="stock-info-meta">출처 키움증권 · 수집 {company?.collected_at ? formatCompanyObservationTime(company.collected_at) : "—"}{company?.status === "stale" ? " · 자료 지연" : ""}</p>
       <div className="stock-info-industry-foot">{industry && <a href={`/longterm/${encodeURIComponent(industry.group_key)}?stock=${encodeURIComponent(code)}`}>산업군 전체 보기 →</a>}
       <DetailDisclosure title="산업">
         <p>{industry?.candidate_count ?? "—"}종목{industry?.sub_industry_label ? ` · 세부 업종 ${industry.sub_industry_label}` : ""}</p>
-        <p>PER·PBR·ROE는 공개 자료 기준이며, 재무 기준기간과 연결·별도 기준은 제공되지 않습니다. 산업 대비는 종목 수익률에서 산업군 평균을 뺀 %p입니다. 전체 후보 평균은 시장 지수가 아닙니다.</p>
-        <div className="stock-info-period-scroll"><table className="stock-info-period-table" aria-label="기간별 산업군 수익률 비교"><thead><tr><th>기간</th><th>종목</th><th>산업</th><th>전체 후보</th><th>대비</th></tr></thead><tbody>{industry?.periods.map(period => <tr key={period.key}><th scope="row">{period.label}</th><td className={direction(period.stock_return_pct)}>{signed(period.stock_return_pct)}</td><td className={direction(period.industry_return_pct)}>{signed(period.industry_return_pct)}</td><td className={direction(period.market_return_pct)}>{signed(period.market_return_pct)}</td><td className={direction(period.excess_return_pct)}>{signed(period.excess_return_pct, "%p")}</td></tr>)}</tbody></table></div>
+        <p>PER·PBR·ROE는 공개 자료 기준이며, 재무 기준기간과 연결·별도 기준은 제공되지 않습니다. 등락률은 각 기간의 실제 수익률(%)이며, 산업 대비는 각 수익률에서 같은 산업군 평균을 뺀 차이(%p)입니다. 전체 후보 평균은 시장 지수가 아닙니다.</p>
       </DetailDisclosure></div>
     </section>
     <section id="c2-section-chart" hidden={display.hidden.includes("chart")} className="stock-info-group stock-full-chart-section-chart">

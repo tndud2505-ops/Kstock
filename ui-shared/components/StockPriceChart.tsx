@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom";
 import { measureChartRange, type ChartMeasurement } from "../utils/chartMeasurement";
 import { PublicInfoHint } from "./PublicInfoHint";
 import type { PeriodCandle } from "./chartTimeframe";
@@ -363,9 +362,7 @@ export function StockPriceChart({
   requestedIndicator,
   persistPreferences = true,
   onViewUntil,
-  indicatorPanelTarget,
 }: {
-  indicatorPanelTarget?: HTMLElement | null;
   candleLabel?: string;
   chart: PublicStockChart | null | undefined;
   disclosureDates?: string[];
@@ -1144,10 +1141,6 @@ export function StockPriceChart({
 
   return (
     <section className={`chart-shell${workspaceMode ? " stock-price-chart-workspace" : ""}${mobileMode ? " is-mobile-chart" : ""}`}>
-      {indicatorPanelTarget && createPortal(<div className="chart-panel-indicators">
-        {[...availableLegendItems.filter(item => item.key.startsWith("ma")), ...availableLegendItems.filter(item => !item.key.startsWith("ma"))].map(item => <label key={item.key}><input type="checkbox" aria-label={`${item.label} 지표 선택`} checked={selectedIndicators[item.key]} onChange={event => selectLegacyIndicator(item.key, event.target.checked)} /><span>{item.label}</span></label>)}
-        {INDICATOR_KINDS.map(kind => <label key={kind}><input type="checkbox" aria-label={`${INDICATOR_NAMES[kind]} 지표 선택`} checked={manualTechnicalSettings.current[kind].added} onChange={event => selectTechnicalIndicator(kind, event.target.checked)} /><span>{INDICATOR_NAMES[kind]}</span></label>)}
-      </div>, indicatorPanelTarget)}
       <div className="chart-toolbar">
         {!workspaceMode || !plotLegend ? <div className="chart-summary stock-price-chart-summary">
           <strong>{chart?.name || chart?.code || "가격 흐름"}</strong>

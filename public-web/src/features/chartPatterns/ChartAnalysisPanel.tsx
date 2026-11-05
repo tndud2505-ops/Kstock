@@ -2,9 +2,8 @@ import { displayPatternDate, type PatternAnalysis } from "./patternPresentation"
 import { type SearchChartEvidence } from "./searchChartEvidence";
 import { SearchEvidenceRow } from "./SearchEvidenceRow";
 
-export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading, onRetry, recommendationStatus, onRecommendationRetry, indicatorTargetRef, onShowOnly, focusedId, allowFocus = false }: {
+export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading, onRetry, recommendationStatus, onRecommendationRetry, onShowOnly, focusedId, allowFocus = false }: {
   onShowOnly?: (id: string) => void; focusedId?: string | null; allowFocus?: boolean;
-  indicatorTargetRef?: (element: HTMLDivElement | null) => void;
   analysis: PatternAnalysis; items: SearchChartEvidence[]; hidden: Set<string>;
   onChange: (hidden: Set<string>) => void; loading: boolean; onRetry?: () => void; recommendationStatus?: string; onRecommendationRetry?: () => void;
 }) {
@@ -26,6 +25,5 @@ export function ChartAnalysisPanel({ analysis, items, hidden, onChange, loading,
         onToggle={visible => { const next = new Set(hidden); if (visible) next.delete(item.id); else next.add(item.id); onChange(next); }}
         />)}
     </section>)}
-    <section className="search-results-group" aria-label="지표"><h2>지표</h2><div ref={indicatorTargetRef} /></section>
   </div>;
 }

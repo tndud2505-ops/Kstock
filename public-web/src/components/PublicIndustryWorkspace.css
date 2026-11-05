@@ -103,6 +103,7 @@ a.public-industry-stock-link:hover strong { text-decoration: underline; text-und
 .public-industry-unavailable { margin: 0; padding: 18px 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 
 /* Table: same header, type and row rhythm as the shared public tables. */
+.public-industry-table-controls { display: flex; flex: none; align-items: center; gap: 8px; padding: 3px 14px; border-top: 1px solid var(--line); }
 .public-industry-stock-table-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
 .public-industry-stock-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; min-width: 520px; font-size: 13px; line-height: var(--public-table-line-height, 1.28); color: var(--text); font-variant-numeric: tabular-nums; }
 .public-industry-stock-table th, .public-industry-stock-table td { border-bottom: 1px solid var(--line); padding: 10px 8px; vertical-align: middle; }
@@ -114,7 +115,7 @@ a.public-industry-stock-link:hover strong { text-decoration: underline; text-und
 .public-industry-sort { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; font-weight: inherit; }
 .public-industry-sort:hover, .public-industry-stock-table th[aria-sort] .public-industry-sort { color: var(--text); }
 .public-industry-stock-row { cursor: pointer; }
-.public-industry-stock-row > :is(th, td) { background: var(--surface); height: 58px; }
+.public-industry-stock-row > :is(th, td) { background: var(--surface); height: 40px; padding-block: 6px; }
 .public-industry-stock-row:hover > :is(th, td) { background: rgba(247, 248, 250, 0.72); }
 .public-industry-stock-row.is-selected > :is(th, td) { background: color-mix(in srgb, var(--info) 8%, var(--surface)); }
 .public-industry-stock-table tbody th[scope="row"] { position: sticky; left: 0; z-index: 1; text-align: left; padding-left: 14px; }
@@ -163,7 +164,9 @@ a.public-industry-stock-link:hover strong { text-decoration: underline; text-und
   .public-industry-series i::after { left: 3px; }
   .public-industry-return-plot { height: 170px; }
   .public-industry-stock-table-scroll { flex: none; max-height: 60dvh; }
+  .public-industry-table-controls { padding-inline: 10px; }
   .public-industry-stock-table { min-width: 500px; }
+  .public-industry-stock-row > :is(th, td) { height: 44px; }
   .public-industry-stock-table thead tr:first-child th:first-child { width: 112px; }
   .public-industry-stock-table tbody th[scope="row"], .public-industry-stock-table thead tr:first-child th:first-child { box-shadow: 1px 0 0 var(--line); }
   .public-industry-stock-row.is-selected > th[scope="row"] { box-shadow: inset 3px 0 var(--info), 1px 0 0 var(--line); }

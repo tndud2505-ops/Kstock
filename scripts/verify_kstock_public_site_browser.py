@@ -2046,7 +2046,7 @@ def verify_search_overlay_focus(page: Any, base_url: str, data_root: Path, evide
 
 
 def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Checked items own legend membership; chips only control display."""
+    """Selected items own legend membership; legend labels only control display."""
     from playwright.sync_api import expect
     results = []
     if evidence_dir:
@@ -2080,21 +2080,28 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             expect(chip).to_have_count(0)
             condition.locator('input').check()
             expect(chip).to_have_attribute('aria-pressed', 'true')
-            # Manual indicators remain in Analysis; search rows are not duplicated there.
+            # Indicators are managed in the existing toolbar menu, not Analysis.
             if width <= 900:
                 page.get_by_role('button', name='차트분석', exact=True).click()
             else:
                 page.get_by_role('tab', name='차트분석', exact=True).click()
             analysis = page.locator('#stock-full-chart-analysis-panel')
             expect(analysis.locator('[data-condition-id^="metric:box20_width:"]')).to_have_count(0)
-            ma60 = analysis.get_by_role('checkbox', name='MA60 지표 선택', exact=True)
-            ma60.check()
+            expect(analysis.get_by_role('heading', name='지표', exact=True)).to_have_count(0)
+            indicator_menu = page.locator('.chart-indicators-menu')
+            indicator_menu.locator(':scope > summary').click()
+            ma60 = indicator_menu.get_by_role('button', name='MA60', exact=True)
+            if ma60.get_attribute('aria-pressed') != 'true':
+                ma60.click()
+            indicator_menu.locator(':scope > summary').click()
             ma_chip = legend.get_by_role('button', name='MA60 차트 표시', exact=True)
             ma_chip.click()
-            expect(ma60).to_be_checked()
             expect(ma_chip).to_have_attribute('aria-pressed', 'false')
-            ma60.uncheck()
+            indicator_menu.locator(':scope > summary').click()
+            expect(ma60).to_have_attribute('aria-pressed', 'true')
+            ma60.click()
             expect(ma_chip).to_have_count(0)
+            indicator_menu.locator(':scope > summary').click()
             # Recommendations are independent evidence rows with their own labels.
             combo = analysis.locator('[data-condition-id^="analysis:recommendation:"]').first
             if combo.count():
@@ -2137,6 +2144,15 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             expect(panel.locator('section[hidden]')).to_have_count(0)
             expect(panel.locator('.stock-info-details[open]')).to_have_count(0)
             expect(panel.locator('.stock-info-pairs dt').filter(has_text='시가총액')).to_have_count(1)
+            industry_table = panel.get_by_role('table', name='기간별 산업군 수익률 비교')
+            expect(industry_table).to_be_visible()
+            expect(industry_table.get_by_role('columnheader', name='산업 평균', exact=True)).to_be_visible()
+            industry_mode = panel.get_by_role('group', name='산업군 표 표시 방식')
+            industry_mode.get_by_role('button', name='산업 대비 (%p)', exact=True).click()
+            expect(industry_mode.get_by_role('button', name='산업 대비 (%p)', exact=True)).to_have_attribute('aria-pressed', 'true')
+            assert '%p' in industry_table.inner_text()
+            industry_mode.get_by_role('button', name='등락률 (%)', exact=True).click()
+            assert '%p' not in industry_table.inner_text()
             def capture(state):
                 if evidence_dir:
                     if width > 900:
@@ -2528,12 +2544,13 @@ def verify_industry_workspace(page: Any, base_url: str, data_root: Path, evidenc
                 text = chart.locator(f".public-industry-chart-legend .is-{series} strong").inner_text()
                 assert_reading(text, value, f"{width}/{first_code}/{period}/{series}")
             relative = None if expected["stock"] is None or expected["industry"] is None else expected["stock"] - expected["industry"]
-            assert_reading(stock_rows.first.locator(".public-industry-return-value").nth(index).inner_text(), relative, f"{period}/percentage-point difference")
+            assert_reading(stock_rows.first.locator(".public-industry-return-value").nth(index).inner_text(), expected["stock"], f"{period}/absolute return")
             readings.append({"period": period, **expected, "relative": relative})
         finite_count = sum(_finite(first.get(f"return_{period}_pct")) is not None for period in periods)
         expect(chart.locator(".public-industry-plot-series.is-stock circle")).to_have_count(finite_count)
         chart.get_by_role("button", name="산업 대비 (%p)", exact=True).click()
         for index, reading in enumerate(readings):
+            assert_reading(table.locator(".public-industry-stock-row.is-selected .public-industry-return-value").nth(index).inner_text(), reading["relative"], f"{reading['period']}/percentage-point difference")
             chart.locator(".public-industry-period-target").nth(index).click()
             industry_value, baseline_value = reading["industry"], reading["baseline"]
             expected = {"stock": reading["relative"], "industry": None if industry_value is None else 0,

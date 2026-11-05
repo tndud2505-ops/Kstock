@@ -10,7 +10,7 @@ function load(relativePath, dependencies = {}) {
   const source = readFileSync(new URL(relativePath, import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } });
   const exported = {};
-  new Function("exports", "require", outputText)(exported, name => dependencies[name] || {});
+  new Function("exports", "require", "window", outputText)(exported, name => dependencies[name] || {}, dependencies.window);
   return exported;
 }
 const { buildPublicIndustryComparisonSeries, publicIndustryComparisonPath, defaultPublicIndustrySeries, readPublicIndustryControls, comparePublicIndustryCandidates, publicIndustryTabIndex } = load("./PublicIndustryWorkspace.tsx");
@@ -55,9 +55,12 @@ test("relative mode uses the published stock difference and needs an observed in
 });
 
 test("legacy sort URLs resolve to an observed column and missing values stay last in either direction", () => {
-  for (const legacy of ["", "?stock_sort=judgment", "?stock_sort=relative", "?stock_sort=unknown"]) {
+  for (const legacy of ["?stock_sort=judgment", "?stock_sort=relative"]) {
     assert.equal(readPublicIndustryControls(legacy).sort, "industry_excess_return_1m_pct");
   }
+  assert.equal(readPublicIndustryControls("").sort, "return_1m_pct");
+  assert.equal(readPublicIndustryControls("?stock_sort=unknown").sort, "return_1m_pct");
+  assert.equal(readPublicIndustryControls("?stock_sort=return_6m_pct&stock_dir=asc").sort, "return_6m_pct");
   const controls = readPublicIndustryControls("?stock_sort=industry_excess_return_6m_pct&stock_dir=asc&stock_q=005930");
   assert.equal(controls.sort, "industry_excess_return_6m_pct");
   assert.equal(controls.direction, "asc");
@@ -135,36 +138,39 @@ test("company units do not invent zero or financial periods", () => {
 
 // Exercise the component's actual handlers with a small hook/JSX adapter.
 // This covers state wiring; rendered layout and focus are verified by the site harness.
-function workspaceHarness() {
+function workspaceHarness({ stocks = [
+  { code: "000001", name: "가 기업", return_1m_pct: 3, industry_excess_return_1m_pct: 1 },
+  { code: "000002", name: "나 기업", return_1m_pct: 8, industry_excess_return_1m_pct: 2 },
+], unclassified = false, search = "" } = {}) {
   const state = [];
   let cursor = 0;
   const jsx = (type, props, key) => ({ type, props, key });
-  const stocks = [
-    { code: "000001", name: "가 기업", industry_excess_return_1m_pct: 1 },
-    { code: "000002", name: "나 기업", industry_excess_return_1m_pct: 2 },
-  ];
   const row = { groupKey: "example", industry: "산업", trendLabel: "상승 추세", trendTone: "positive", samples: stocks };
+  const browser = { location: new URL(`https://example.test/industry${search}`), history: { state: null,
+    replaceState(_state, _title, href) { browser.location = new URL(href, browser.location); },
+  } };
   const dependencies = {
+    window: browser,
     react: {
       useState(initial) { const index = cursor++; if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial; return [state[index], value => { state[index] = typeof value === "function" ? value(state[index]) : value; }]; },
       useMemo: fn => fn(), useRef: () => ({ current: null }), useId: () => "test-industry", useEffect() {}, useLayoutEffect() {},
     },
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "@shared/adapters/publicReadModels": { normalizePublicLongTermBoard: value => structuredClone(value), normalizePublicLongTermTaxonomy: value => value },
+    "@shared/adapters/publicReadModels": load("../../../ui-shared/adapters/publicReadModels.ts"),
     "@shared/utils/longTermIndustryStates": { LONG_TERM_INDUSTRY_STATE_ORDER: ["상승 추세"] },
     "@shared/utils/formatters": { formatNumber: value => String(value) },
-    "@shared/components/LongTermIndustryExplorer": { buildIndustryRows: () => [row], normalizeIndustryGroupKey: value => value },
-    "@shared/components/LongTermStockWorkspace": { candidateMatchesSearch: () => true, isUnclassifiedIndustrySelection: () => false, normalizeCandidateSearch: value => value },
+    "@shared/components/LongTermIndustryExplorer": { buildIndustryRows: board => [{ ...row, samples: board.candidates }], normalizeIndustryGroupKey: value => value },
+    "@shared/components/LongTermStockWorkspace": { candidateMatchesSearch: () => true, isUnclassifiedIndustrySelection: () => unclassified, normalizeCandidateSearch: value => value },
     "./IndustryCompanyDetails": load("./IndustryCompanyDetails.tsx", { "react/jsx-runtime": { jsx, jsxs: jsx } }),
   };
   const { PublicIndustryWorkspace } = load("./PublicIndustryWorkspace.tsx", dependencies);
   return () => {
     cursor = 0;
-    const tree = PublicIndustryWorkspace({ board: { candidates: stocks }, taxonomy: {}, selectedIndustry: "example", onSelectIndustry() {}, candidateHrefBuilder: stock => `/stocks/${stock.code}` });
+    const tree = PublicIndustryWorkspace({ board: { candidates: stocks, sectors: [{ group_key: "example", return_1m_pct: 5 }] }, taxonomy: {}, selectedIndustry: "example", onSelectIndustry() {}, candidateHrefBuilder: stock => `/stocks/${stock.code}` });
     const nodes = [];
     function visit(node) { if (Array.isArray(node)) return node.forEach(visit); if (!node || typeof node !== "object") return; nodes.push(node); visit(node.props?.children); }
     visit(tree);
-    return { nodes, one: predicate => { const found = nodes.find(predicate); assert.ok(found, "expected component element"); return found; } };
+    return { nodes, url: browser.location, one: predicate => { const found = nodes.find(predicate); assert.ok(found, "expected component element"); return found; } };
   };
 }
 
@@ -215,4 +221,65 @@ test("one selected row and the lower table persist through upper tabs, collapse 
   view = render();
   assert.equal(view.one(node => node.type?.name === "IndustryCompanyDetails").props.stock.code, "000001");
   assert.equal(view.nodes.filter(node => node.type === "tr" && node.props.className?.includes("is-selected")).length, 1);
+});
+
+test("table and chart share absolute/relative mode, displayed sorting and selection even when collapsed", () => {
+  const render = workspaceHarness({ stocks: [
+    { code: "000001", name: "가 기업", group_key: "example", return_1m_pct: 20, industry_excess_return_1m_pct: -7 },
+    { code: "000002", name: "나 기업", group_key: "example", return_1m_pct: 10, industry_excess_return_1m_pct: 99 },
+    { code: "000003", name: "다 기업", group_key: "without-reference", return_1m_pct: 0, industry_excess_return_1m_pct: null },
+  ] });
+  const rows = view => view.nodes.filter(node => node.type === "tr" && node.props.className?.includes("public-industry-stock-row"));
+  const names = view => rows(view).map(row => row.props.children[0].props.children.props.children);
+  const values = view => rows(view).map(row => row.props.children[1][3].props.children);
+  const isChart = node => node.type?.name === "ReturnComparison";
+  const tableMode = view => view.one(node => node.props?.className === "public-industry-table-controls").props.children;
+  let view = render();
+  assert.equal(view.one(isChart).props.mode, "absolute");
+  assert.deepEqual(names(view), ["가 기업", "나 기업", "다 기업"]);
+  assert.deepEqual(values(view), ["+20", "+10", "0"]);
+  view.one(node => node.props?.className === "public-industry-stock-name" && node.props.children === "나 기업").props.onClick();
+  view = render();
+  view.one(isChart).props.onMode("relative");
+  view = render();
+  assert.deepEqual(names(view), ["나 기업", "가 기업", "다 기업"]);
+  assert.deepEqual(values(view), ["+99", "−7", "–"]);
+  assert.equal(view.url.searchParams.get("stock_sort"), "industry_excess_return_1m_pct");
+  assert.equal(view.nodes.filter(node => node.props?.className === "public-industry-table-controls").length, 0);
+  assert.ok(view.one(node => node.type === "th" && node.props.scope === "colgroup" && node.props.children[0] === "산업 대비 수익률 (%p)"));
+  view.one(node => node.props?.className === "public-industry-sort" && node.props.children[0] === "1개월").props.onClick();
+  view = render();
+  assert.deepEqual(names(view), ["가 기업", "나 기업", "다 기업"]);
+  assert.equal(view.url.searchParams.get("stock_dir"), "asc");
+  view.one(node => node.props?.className === "public-industry-collapse").props.onClick();
+  view = render();
+  assert.equal(view.one(node => node.props?.id === "test-industry-content").props.hidden, true);
+  assert.equal(tableMode(view).props.children[1].props["aria-pressed"], true);
+  tableMode(view).props.children[0].props.onClick();
+  view = render();
+  assert.equal(view.one(isChart).props.mode, "absolute");
+  assert.equal(view.one(isChart).props.stock.code, "000002");
+  assert.deepEqual(names(view), ["다 기업", "나 기업", "가 기업"]);
+  assert.deepEqual(values(view), ["0", "+10", "+20"]);
+  assert.ok(view.one(node => node.type === "th" && node.props.scope === "colgroup" && node.props.children[0] === "등락률 (%)"));
+  assert.equal(view.url.searchParams.get("stock_sort"), null);
+  view.one(node => node.props?.className === "public-industry-collapse").props.onClick();
+  view = render();
+  assert.equal(view.nodes.filter(node => node.props?.className === "public-industry-table-controls").length, 0);
+  view.one(node => node.props?.role === "tab" && node.props.id.endsWith("-company")).props.onClick();
+  view = render();
+  assert.equal(tableMode(view).props.children[0].props["aria-pressed"], true);
+});
+
+test("legacy relative sort URLs restore relative mode; unclassified returns are only absolute", () => {
+  const legacy = workspaceHarness({ search: "?stock_sort=industry_excess_return_1m_pct&stock_dir=asc" })();
+  assert.equal(legacy.one(node => node.type?.name === "ReturnComparison").props.mode, "relative");
+  const render = workspaceHarness({ unclassified: true });
+  let view = render();
+  assert.ok(view.nodes.some(node => node.type === "td" && node.props.children === "+8"));
+  view.one(node => node.type?.name === "ReturnComparison").props.onMode("relative");
+  view = render();
+  assert.ok(view.nodes.filter(node => node.type === "td").every(node => node.props.children === "–"));
+  const rows = [{ code: "000001", name: "가", industry_excess_return_1m_pct: 20 }, { code: "000002", name: "나", industry_excess_return_1m_pct: 30 }];
+  assert.ok(comparePublicIndustryCandidates(rows[0], rows[1], "industry_excess_return_1m_pct", "desc", true) < 0);
 });
