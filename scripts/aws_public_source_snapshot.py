@@ -55,6 +55,7 @@ PUBLIC_FILES = frozenset({
     'ui-shared/utils/publicParameterSettings.ts',
     # Browser explanation strings/formatting, not an execution scoring authority.
     'ui-shared/utils/publicScoreExplanation.ts',
+    'ui-shared/utils/publicMetricHelp.ts',
     'ui-shared/types/chartComparison.ts', 'ui-shared/utils/publicChartScoreHelp.ts',
     'ui-shared/components/chartViewport.test.mjs', 'ui-shared/components/chartViewport.ts',
     # Selected-price display arithmetic; no scoring or execution consumer.

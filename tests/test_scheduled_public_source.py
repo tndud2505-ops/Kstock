@@ -188,7 +188,8 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             public.write_text('old public\n')
             private.write_text('old private\n')
             shared_detail = ('ui-shared/styles/stockDetailV2.css',
-                             'ui-shared/utils/publicScoreExplanation.ts')
+                             'ui-shared/utils/publicScoreExplanation.ts',
+                             'ui-shared/utils/publicMetricHelp.ts')
             for path in shared_detail:
                 (repo/path).parent.mkdir(parents=True, exist_ok=True)
                 (repo/path).write_text('old public detail\n')
