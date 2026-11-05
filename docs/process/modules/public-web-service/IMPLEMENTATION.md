@@ -21,6 +21,20 @@ routes, required assets and private/API-write boundaries. Failed checks invalida
 the prior smoke receipt. The full feature suite is not claimed as run by the fast
 profile. No new service, schedule or model-specific harness is introduced.
 
+The UI wrapper and validation profile resolver share source-authority resolution.
+A server public projection is not a canonical-main ancestor: a legacy equivalent-tree
+projection is admitted only through a matching successful handoff receipt and exact
+reconstructed Git identity. New server seals export `approved_main_commit` only from
+the validated image-owned proof, with no retained public UI/calculation drift; marker
+and receipt must agree. Canonical ancestry, unchanged data and UI-path admission still
+apply. Actual production commit/data/asset identity remains the concurrency and recovery
+key. Repository-only publisher maintenance files do not run in a static upload and
+are installed separately through the existing public source handoff. No baseline flag,
+SSH dependency or persistent override is added to the UI release lane. The source
+snapshot includes the sealer so future publisher builds retain this authority.
+The preview harness also prints the original bundle-sync failure before validating
+a fallback local bundle, so a later freshness failure cannot erase its cause.
+
 Native Codex and Claude follow `AGENTS.md` (`CLAUDE.md` imports it). Their actual
 completion proof is the existing deploy receipt and production marker, not model
 wording, a preflight, unit tests or a successful push. Claude's native login and
@@ -1290,8 +1304,15 @@ Exclusive focus is available only when another condition picture can be hidden,
 or when returning from focus. Legend hiding retains membership; panel unchecking
 removes the item. This changes presentation only, not scores or trading rules.
 
-The analysis rail groups recommendation combinations, volume evidence, caution states,
-chart patterns and indicators separately, using the same reading structure in each group.
+The analysis rail groups recommendation combinations, volume evidence, caution states
+and chart patterns using the same reading structure. Indicator membership and settings
+remain in the existing chart-top menu. Selected legend entries use thin color lines
+and quiet text; hiding a legend retains membership and removing it in the menu removes
+the legend. The shared two-pair/disclosure layout remains, with unfilled headings and
+lighter rules rather than boxed controls. The industry table is visible without
+opening details. Its absolute (%) / industry-relative (%p) switch preserves missing
+observations; the full industry workspace shares its chart mode with table values
+and sorting. Complete calculation explanations remain in the existing disclosures.
 Recommendation analysis evaluates all five curated presets, four published quick
 conditions and four overlapping saved setups. Only fulfilled entries appear;
 the same names and extracted scanner predicates are shared through
