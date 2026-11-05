@@ -1314,6 +1314,12 @@ lighter rules rather than boxed controls. The industry table is visible without
 opening details. Its absolute (%) / industry-relative (%p) switch preserves missing
 observations; the full industry workspace shares its chart mode with table values
 and sorting. Current values and criteria remain in the disclosures; definitions and full calculations use the adjacent bookmark help panel.
+In relative mode the industry chart uses the industry average as zero while the
+selected stock line is shown, and the all-candidate average as zero otherwise, so
+the industry line keeps the industry-state direction (industry minus candidates).
+The stock detail chart and table show stock − industry and industry − all
+candidates. The industry company-info tab shows values on thin row lines without
+definition paragraphs or source/time lines.
 On desktop, the industry search shares the left list's column width; the right
 chart/table frame spans the full height of that search-plus-list column. Mobile
 retains its single-column navigation and table scrolling.
