@@ -988,7 +988,11 @@ Shorter runtime documents link here instead of restating it.
   in the existing recorded `public_release_receipt_source_verify` stage. Its
   successful compact result supplies the anomaly identity comparison before
   quality/build; an inline second full semantic pass is not required. Dist
-  verification and the quality stage's distinct checks remain. The whole `dist` bundle tree
+  verification and the quality stage's distinct checks remain. The receipt writer
+  performs full semantic validation. Verification of an exact copy checks actual
+  inventory, sizes, hashes, core-index identity and private-field boundaries
+  without recomputing chart geometry. It uses the existing publisher-created
+  receipt, not an arbitrary caller's claim of valid calculations. The whole `dist` bundle tree
   is also hashed after validation and rechecked immediately before the pinned
   Wrangler upload. Reusing data never bypasses freshness, membership, receipt,
   or quality gates and never falls back to a collection path.
