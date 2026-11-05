@@ -984,7 +984,11 @@ Shorter runtime documents link here instead of restating it.
   `cache/public_static_release_receipt.json`, including SHA-256, byte length,
   scanner membership, anomaly snapshot, and manifest parity. Cache-only release
   verifies that receipt against both source data and built `dist/data`; one
-  added, removed, or changed file blocks upload. The whole `dist` bundle tree
+  added, removed, or changed file blocks upload. Source verification runs once
+  in the existing recorded `public_release_receipt_source_verify` stage. Its
+  successful compact result supplies the anomaly identity comparison before
+  quality/build; an inline second full semantic pass is not required. Dist
+  verification and the quality stage's distinct checks remain. The whole `dist` bundle tree
   is also hashed after validation and rechecked immediately before the pinned
   Wrangler upload. Reusing data never bypasses freshness, membership, receipt,
   or quality gates and never falls back to a collection path.

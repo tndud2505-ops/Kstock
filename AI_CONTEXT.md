@@ -1,5 +1,20 @@
 # KIWOM AI Context
 
+## November 5 — unified detail UI and shared publication harness
+
+The unified detail UI is live, and the public-only publisher handoff completed.
+Codex and Claude use the same existing site/publication harness and receipt;
+`CLAUDE.md` imports `AGENTS.md` rather than maintaining another policy.
+The recurring morning publication failure was a touch-only `tap()` in a
+touchless feature test, confirmed in the retained server stack. Installed checks
+use normal clicks and separate bounded publication smoke from full feature QA.
+Data integrity, private-field boundaries and sealed artifact identity remain
+required. UI builds consume verified data directly without renaming the source
+directory. Private trading services and their approved profile are unchanged.
+See [the November 5 history](docs/daily_history/2026-11-05.md) for actual UI,
+publisher and latest-data deployment receipts; do not infer data freshness from
+successful code deployment or rerun an already consumed release.
+
 ## October 31 — repaired source released and independently verified
 
 After the failed bf8939bfbf attempt, sealed recovery reconciled the date-only
