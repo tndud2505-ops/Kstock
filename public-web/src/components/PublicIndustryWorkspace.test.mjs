@@ -151,40 +151,72 @@ test("company units do not invent zero or financial periods", () => {
 
 // Exercise the component's actual handlers with a small hook/JSX adapter.
 // This covers state wiring; rendered layout and focus are verified by the site harness.
+const graphPreferencesKey = "kstock-public-industry-graph-preferences";
+function memoryStorage(initialValue = null) {
+  const values = new Map(initialValue === null ? [] : [[graphPreferencesKey, initialValue]]);
+  return { values, getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+}
+
 function workspaceHarness({ stocks = [
   { code: "000001", name: "가 기업", return_1m_pct: 3, industry_excess_return_1m_pct: 1 },
   { code: "000002", name: "나 기업", return_1m_pct: 8, industry_excess_return_1m_pct: 2 },
-], unclassified = false, search = "" } = {}) {
+], unclassified = false, search = "", storage = memoryStorage() } = {}) {
   const state = [];
-  let cursor = 0;
+  let cursor = 0, dirty = false, pendingEffects = [], selectedIndustry = "example";
+  const listeners = new Map();
   const jsx = (type, props, key) => ({ type, props, key });
   const row = { groupKey: "example", industry: "산업", trendLabel: "상승 추세", trendTone: "positive", samples: stocks };
-  const browser = { location: new URL(`https://example.test/industry${search}`), history: { state: null,
+  const browser = { localStorage: storage, location: new URL(`https://example.test/industry${search}`), history: { state: null,
     replaceState(_state, _title, href) { browser.location = new URL(href, browser.location); },
-  } };
+  }, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) };
+  function useEffect(effect, deps) {
+    const index = cursor++, previous = state[index];
+    if (!previous || !deps || deps.some((value, i) => !Object.is(value, previous.deps[i]))) {
+      pendingEffects.push(() => { previous?.cleanup?.(); state[index] = { deps, cleanup: effect() }; });
+    }
+  }
   const dependencies = {
     window: browser,
     react: {
-      useState(initial) { const index = cursor++; if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial; return [state[index], value => { state[index] = typeof value === "function" ? value(state[index]) : value; }]; },
-      useMemo: fn => fn(), useRef: () => ({ current: null }), useId: () => "test-industry", useEffect() {}, useLayoutEffect() {},
+      useState(initial) { const index = cursor++; if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial; return [state[index], value => { const next = typeof value === "function" ? value(state[index]) : value; if (!Object.is(state[index], next)) { state[index] = next; dirty = true; } }]; },
+      useMemo: fn => fn(), useRef(initial) { const index = cursor++; return state[index] ||= { current: initial }; },
+      useId: () => "test-industry", useEffect, useLayoutEffect: useEffect,
     },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "@shared/adapters/publicReadModels": load("../../../ui-shared/adapters/publicReadModels.ts"),
     "@shared/utils/longTermIndustryStates": { LONG_TERM_INDUSTRY_STATE_ORDER: ["상승 추세"] },
     "@shared/utils/formatters": { formatNumber: value => String(value) },
-    "@shared/components/LongTermIndustryExplorer": { buildIndustryRows: board => [{ ...row, samples: board.candidates }], normalizeIndustryGroupKey: value => value },
+    "@shared/components/LongTermIndustryExplorer": { buildIndustryRows: board => [row, { ...row, groupKey: "other", industry: "다른 산업" }].map(industry => ({ ...industry, samples: board.candidates })), normalizeIndustryGroupKey: value => value },
     "@shared/components/LongTermStockWorkspace": { candidateMatchesSearch: () => true, isUnclassifiedIndustrySelection: () => unclassified, normalizeCandidateSearch: value => value },
     "./IndustryCompanyDetails": load("./IndustryCompanyDetails.tsx", { "react/jsx-runtime": { jsx, jsxs: jsx } }),
   };
   const { PublicIndustryWorkspace } = load("./PublicIndustryWorkspace.tsx", dependencies);
-  return () => {
-    cursor = 0;
-    const tree = PublicIndustryWorkspace({ board: { candidates: stocks, sectors: [{ group_key: "example", return_1m_pct: 5 }] }, taxonomy: {}, selectedIndustry: "example", onSelectIndustry() {}, candidateHrefBuilder: stock => `/stocks/${stock.code}` });
+  function render(options = {}) {
+    if (options.industry !== undefined) selectedIndustry = options.industry;
+    if (options.search !== undefined) browser.location = new URL(`https://example.test/industry${options.search}`);
+    let tree, passes = 0;
+    do {
+      assert.ok(passes++ < 10, "workspace effects should settle");
+      cursor = 0; dirty = false; pendingEffects = [];
+      tree = PublicIndustryWorkspace({ board: { candidates: stocks, sectors: [{ group_key: "example", return_1m_pct: 5 }] }, taxonomy: {}, selectedIndustry, onSelectIndustry() {}, candidateHrefBuilder: stock => `/stocks/${stock.code}` });
+      pendingEffects.forEach(effect => effect());
+    } while (dirty);
     const nodes = [];
     function visit(node) { if (Array.isArray(node)) return node.forEach(visit); if (!node || typeof node !== "object") return; nodes.push(node); visit(node.props?.children); }
     visit(tree);
     return { nodes, url: browser.location, one: predicate => { const found = nodes.find(predicate); assert.ok(found, "expected component element"); return found; } };
+  }
+  render.remount = options => {
+    state.forEach(value => value?.cleanup?.());
+    state.length = 0;
+    return render(options);
   };
+  render.popstate = search => {
+    browser.location = new URL(`https://example.test/industry${search}`);
+    listeners.get("popstate")?.();
+    return render();
+  };
+  return render;
 }
 
 test("one selected row and the lower table persist through upper tabs, collapse and series changes", () => {
@@ -199,6 +231,12 @@ test("one selected row and the lower table persist through upper tabs, collapse 
   assert.deepEqual(view.one(isChart).props.choices, defaultPublicIndustrySeries(true));
   view.one(isChart).props.onChoices({ stock: true, industry: false, baseline: true });
   view.one(isChart).props.onMode("relative");
+  view = render();
+  view.one(node => node.props?.className === "public-industry-stock-name" && node.props.children === "나 기업").props.onClick();
+  view = render();
+  assert.deepEqual(view.one(isChart).props.choices, { stock: true, industry: false, baseline: true });
+  view.one(node => node.props?.className === "public-industry-stock-name" && node.props.children === "가 기업").props.onClick();
+  view = render();
   for (const tab of ["company", "returns"]) {
     view.one(node => node.props?.role === "tab" && node.props.id.endsWith(`-${tab}`)).props.onClick();
     view = render();
@@ -224,7 +262,7 @@ test("one selected row and the lower table persist through upper tabs, collapse 
   view.one(node => node.type?.name === "SelectionHead").props.onClear();
   view = render();
   assert.equal(view.one(isChart).props.stock, null);
-  assert.deepEqual(view.one(isChart).props.choices, defaultPublicIndustrySeries(false));
+  assert.deepEqual(view.one(isChart).props.choices, { stock: true, industry: false, baseline: true });
   view.one(node => node.props?.role === "tab" && node.props.id.endsWith("-company")).props.onClick();
   view = render();
   assert.equal(view.nodes.filter(node => node.type?.name === "IndustryCompanyDetails").length, 0);
@@ -234,6 +272,69 @@ test("one selected row and the lower table persist through upper tabs, collapse 
   view = render();
   assert.equal(view.one(node => node.type?.name === "IndustryCompanyDetails").props.stock.code, "000001");
   assert.equal(view.nodes.filter(node => node.type === "tr" && node.props.className?.includes("is-selected")).length, 1);
+});
+
+test("baseline-only and empty selections survive company context, industry navigation and remounts", () => {
+  const storage = memoryStorage();
+  const render = workspaceHarness({ storage });
+  const isChart = node => node.type?.name === "ReturnComparison";
+  let view = render();
+  view.one(node => node.type?.name === "SelectionHead").props.onClear();
+  view = render();
+  assert.deepEqual(view.one(isChart).props.choices, defaultPublicIndustrySeries(false));
+  assert.equal(storage.values.size, 0, "adaptive defaults are not saved as a user choice");
+  const baselineOnly = { stock: false, industry: false, baseline: true };
+  view.one(isChart).props.onChoices(baselineOnly);
+  view.one(isChart).props.onMode("relative");
+  view = render();
+  view.one(node => node.props?.className === "public-industry-stock-name" && node.props.children === "가 기업").props.onClick();
+  view = render();
+  assert.deepEqual(view.one(isChart).props.choices, baselineOnly);
+  view.one(node => node.type?.name === "SelectionHead").props.onClear();
+  view = render();
+  assert.deepEqual(view.one(isChart).props.choices, baselineOnly);
+  view.one(node => node.props?.className === "public-industry-stock-name" && node.props.children === "나 기업").props.onClick();
+  view = render({ industry: "other", search: "" });
+  assert.equal(view.one(isChart).props.row.groupKey, "other");
+  assert.deepEqual(view.one(isChart).props.choices, baselineOnly);
+  assert.equal(view.one(isChart).props.mode, "relative");
+  assert.ok(view.one(node => node.props?.className === "public-industry-sort" && node.props.children[0] === "1개월").props.children[1], "restored mode also restores the displayed sort column");
+  view = render.remount({ search: "" });
+  assert.deepEqual(view.one(isChart).props.choices, baselineOnly);
+  assert.equal(view.one(isChart).props.mode, "relative");
+  // A new workspace/module represents returning to the page or refreshing it.
+  view = workspaceHarness({ storage, unclassified: true, stocks: [] })();
+  assert.equal(view.one(isChart).props.stock, null);
+  assert.deepEqual(view.one(isChart).props.choices, baselineOnly, "unavailable series do not replace the saved choice");
+  assert.equal(storage.values.size, 1);
+  assert.deepEqual(JSON.parse(storage.getItem(graphPreferencesKey)), { choices: baselineOnly, mode: "relative" });
+  const empty = { stock: false, industry: false, baseline: false };
+  view = render();
+  view.one(isChart).props.onChoices(empty);
+  render();
+  view = render.remount({ search: "" });
+  assert.deepEqual(view.one(isChart).props.choices, empty);
+});
+
+test("invalid or unavailable browser storage keeps adaptive defaults and usable in-memory preferences", () => {
+  const denied = () => { throw new Error("storage denied"); };
+  for (const storage of [memoryStorage("{bad json"), memoryStorage('{"choices":{"stock":true},"mode":"unknown"}'),
+    { getItem: denied, setItem: denied }, { getItem: () => null, setItem: denied }]) {
+    const render = workspaceHarness({ storage });
+    const isChart = node => node.type?.name === "ReturnComparison";
+    let view = render();
+    assert.deepEqual(view.one(isChart).props.choices, defaultPublicIndustrySeries(true));
+    assert.equal(view.one(isChart).props.mode, "absolute");
+    view.one(node => node.type?.name === "SelectionHead").props.onClear();
+    view = render();
+    assert.deepEqual(view.one(isChart).props.choices, defaultPublicIndustrySeries(false));
+    const choices = { stock: true, industry: false, baseline: true };
+    view.one(isChart).props.onChoices(choices);
+    view.one(isChart).props.onMode("relative");
+    view = render({ industry: "other", search: "" });
+    assert.deepEqual(view.one(isChart).props.choices, choices);
+    assert.equal(view.one(isChart).props.mode, "relative");
+  }
 });
 
 test("table and chart share absolute/relative mode, displayed sorting and selection even when collapsed", () => {
@@ -295,4 +396,25 @@ test("legacy relative sort URLs restore relative mode; unclassified returns are 
   assert.ok(view.nodes.filter(node => node.type === "td").every(node => node.props.children === "–"));
   const rows = [{ code: "000001", name: "가", industry_excess_return_1m_pct: 20 }, { code: "000002", name: "나", industry_excess_return_1m_pct: 30 }];
   assert.ok(comparePublicIndustryCandidates(rows[0], rows[1], "industry_excess_return_1m_pct", "desc", true) < 0);
+});
+
+test("valid URL sorts override remembered mode while route defaults and history restore it", () => {
+  const storage = memoryStorage(JSON.stringify({ choices: { stock: false, industry: false, baseline: true }, mode: "relative" }));
+  const isChart = node => node.type?.name === "ReturnComparison";
+  const render = workspaceHarness({ storage, search: "?stock_sort=return_6m_pct&stock_dir=asc" });
+  let view = render();
+  assert.equal(view.one(isChart).props.mode, "absolute");
+  assert.ok(view.one(node => node.type === "th" && node.props.scope === "colgroup" && node.props.children[0] === "등락률 (%)"));
+  view = render({ industry: "other", search: "?stock_sort=return_1m_pct" });
+  assert.equal(view.one(isChart).props.mode, "absolute", "an explicit default column still overrides the saved relative mode");
+  view = render.popstate("");
+  assert.equal(view.one(isChart).props.mode, "relative");
+  assert.ok(view.one(node => node.type === "th" && node.props.scope === "colgroup" && node.props.children[0] === "산업 대비 수익률 (%p)"));
+  for (const sort of ["relative", "judgment", "industry_excess_return_6m_pct"]) {
+    const storedAbsolute = memoryStorage(JSON.stringify({ mode: "absolute" }));
+    view = workspaceHarness({ storage: storedAbsolute, search: `?stock_sort=${sort}` })();
+    assert.equal(view.one(isChart).props.mode, "relative");
+  }
+  view = render.popstate("?stock_sort=unknown");
+  assert.equal(view.one(isChart).props.mode, "relative", "invalid URL sorts do not override a saved mode");
 });

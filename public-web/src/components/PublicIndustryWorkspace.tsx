@@ -25,6 +25,7 @@ type ReturnMode = "absolute" | "relative";
 /** The series drawn at 0 in relative mode. */
 type RelativeReference = "industry" | "baseline";
 type SeriesChoices = Record<ComparisonSeries["key"], boolean>;
+type GraphPreferences = { choices: SeriesChoices | null; mode: ReturnMode | null };
 type StockReturnKey = typeof HORIZONS[number]["stock" | "relative"];
 type StockSortKey = "name" | StockReturnKey;
 type StockControls = { search: string; sort: StockSortKey; direction: "asc" | "desc" };
@@ -88,14 +89,14 @@ export function defaultPublicIndustrySeries(hasCompany: boolean): SeriesChoices 
   return { stock: hasCompany, industry: true, baseline: !hasCompany };
 }
 
-export function readPublicIndustryControls(search: string): StockControls {
+export function readPublicIndustryControls(search: string, fallbackMode: ReturnMode = "absolute"): StockControls {
   const params = new URLSearchParams(search);
   const requested = params.get("stock_sort");
   // Former judgment/weighted-relative URLs remain readable using a transparent
   // observed column, without exposing the former subjective ranking.
   const period = HORIZONS.find(period => period.relative === requested || period.stock === requested);
   const sort: StockSortKey = requested === "name" ? "name" : period ? (requested === period.stock ? period.stock : period.relative)
-    : requested === "judgment" || requested === "relative" ? "industry_excess_return_1m_pct" : DEFAULT_SORT;
+    : requested === "judgment" || requested === "relative" || fallbackMode === "relative" ? "industry_excess_return_1m_pct" : DEFAULT_SORT;
   return { search: params.get("stock_q") || "", sort, direction: params.get("stock_dir") === "asc" ? "asc" : params.get("stock_dir") === "desc" ? "desc" : sort === "name" ? "asc" : "desc" };
 }
 
@@ -223,8 +224,21 @@ function StateSchematic({ label }: { label: string }) {
   return points ? <svg viewBox="0 0 50 32" className={`public-industry-state-schematic ${LONG_TERM_INDUSTRY_STATE_PROFILES[label as LongTermIndustryStateLabel].className}`} aria-hidden="true"><polyline points={points} fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinejoin="round" strokeLinecap="round" /></svg> : null;
 }
 
-function readControls(): StockControls {
-  return readPublicIndustryControls(typeof window === "undefined" ? "" : window.location.search);
+function readControls(fallbackMode: ReturnMode = "absolute"): StockControls {
+  return readPublicIndustryControls(typeof window === "undefined" ? "" : window.location.search, fallbackMode);
+}
+
+const GRAPH_PREFERENCES_KEY = "kstock-public-industry-graph-preferences";
+function readGraphPreferences(): GraphPreferences {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(GRAPH_PREFERENCES_KEY) || "null");
+    const choices = saved?.choices;
+    return {
+      choices: choices && [choices.stock, choices.industry, choices.baseline].every(value => typeof value === "boolean")
+        ? { stock: choices.stock, industry: choices.industry, baseline: choices.baseline } : null,
+      mode: saved?.mode === "absolute" || saved?.mode === "relative" ? saved.mode : null,
+    };
+  } catch { return { choices: null, mode: null }; }
 }
 
 const LIST_SCROLL_KEY = "kstock-public-industry-list-scroll";
@@ -245,13 +259,13 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   fundamentals?: CompanyFundamentalsSnapshot | null;
   fundamentalsLoading?: boolean;
 }) {
-  const [controls, setControls] = useState(readControls);
+  const [graphPreferences, setGraphPreferences] = useState(readGraphPreferences);
+  const [controls, setControls] = useState(() => readControls(graphPreferences.mode || "absolute"));
   const [openGroup, setOpenGroup] = useState("");
   const [comparisonSelection, setComparisonSelection] = useState<{ industry: string; code: string | null } | null>(null);
   const [upperTab, setUpperTab] = useState<UpperTab>("returns");
   const [upperCollapsed, setUpperCollapsed] = useState(false);
-  const [returnMode, setReturnMode] = useState<ReturnMode>(() => sortReturnMode(readControls().sort));
-  const [seriesChoices, setSeriesChoices] = useState({ company: defaultPublicIndustrySeries(true), averages: defaultPublicIndustrySeries(false) });
+  const [returnMode, setReturnMode] = useState<ReturnMode>(() => sortReturnMode(controls.sort, graphPreferences.mode || "absolute"));
   const upperId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -280,11 +294,17 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   [industryCandidates, controls.sort, controls.direction, query, isUnclassified]);
   const explicit = comparisonSelection?.industry === selectedKey ? comparisonSelection : null;
   const selectedStock = explicit?.code === null ? null : candidates.find(candidate => candidate.code === explicit?.code) || candidates[0] || null;
-  const choiceContext = selectedStock ? "company" : "averages";
+  const seriesChoices = graphPreferences.choices || defaultPublicIndustrySeries(Boolean(selectedStock));
   const visibleRows = query
     ? rows.filter(industry => normalizeCandidateSearch(industry.industry).includes(query) || industry.samples.some(candidate => candidateMatchesSearch(candidate, query)))
     : rows;
   const stateLabels: string[] = [...LONG_TERM_INDUSTRY_STATE_ORDER, ...new Set(rows.map(industry => industry.trendLabel).filter(label => !LONG_TERM_INDUSTRY_STATE_ORDER.includes(label as LongTermIndustryStateLabel)))];
+
+  useEffect(() => {
+    if (!graphPreferences.choices && !graphPreferences.mode) return;
+    try { window.localStorage.setItem(GRAPH_PREFERENCES_KEY, JSON.stringify(graphPreferences)); }
+    catch { /* Keep the current choices usable when browser storage is unavailable. */ }
+  }, [graphPreferences]);
 
   useEffect(() => {
     setOpenGroup(row?.trendLabel || rows[0]?.trendLabel || "");
@@ -297,9 +317,9 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   useEffect(() => {
     if (previousIndustry.current !== selectedIndustry) {
       previousIndustry.current = selectedIndustry;
-      const restored = readControls();
+      const restored = readControls(graphPreferences.mode || "absolute");
       setControls(restored);
-      setReturnMode(mode => sortReturnMode(restored.sort, mode));
+      setReturnMode(sortReturnMode(restored.sort, graphPreferences.mode || "absolute"));
       setComparisonSelection(null);
       if (tableRef.current) tableRef.current.scrollTop = 0;
       return;
@@ -307,17 +327,17 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
     // Seal the initial row and a filtered-out replacement so later sorting or
     // switching the information tab cannot change the selected company.
     if (selectedKey && selectedStock && explicit?.code !== selectedStock.code) setComparisonSelection({ industry: selectedKey, code: selectedStock.code });
-  }, [selectedIndustry, controls, explicit?.code, selectedKey, selectedStock?.code]);
+  }, [selectedIndustry, controls, explicit?.code, selectedKey, selectedStock?.code, graphPreferences.mode]);
 
   useEffect(() => {
     const restore = () => {
-      const restored = readControls();
+      const restored = readControls(graphPreferences.mode || "absolute");
       setControls(restored);
-      setReturnMode(mode => sortReturnMode(restored.sort, mode));
+      setReturnMode(sortReturnMode(restored.sort, graphPreferences.mode || "absolute"));
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, []);
+  }, [graphPreferences.mode]);
 
   function updateControls(patch: Partial<StockControls>) {
     const next = { ...controls, ...patch };
@@ -338,6 +358,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
 
   function changeReturnMode(mode: ReturnMode) {
     setReturnMode(mode);
+    setGraphPreferences(previous => ({ ...previous, mode }));
     const period = HORIZONS.find(period => period.stock === controls.sort || period.relative === controls.sort);
     if (period) updateControls({ sort: mode === "absolute" ? period.stock : period.relative });
   }
@@ -411,7 +432,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
               {UPPER_TABS.map((tab, index) => <button key={tab.key} id={`${upperId}-${tab.key}`} type="button" role="tab" aria-selected={upperTab === tab.key} aria-controls={`${upperId}-panel`} tabIndex={upperTab === tab.key ? 0 : -1} onClick={() => setUpperTab(tab.key)} onKeyDown={event => onTabKeyDown(event, index)}>{tab.label}</button>)}
             </div>
             <div className={`public-industry-tab-panel${upperTab !== "returns" ? " company-info-panel" : ""}`} id={`${upperId}-panel`} role="tabpanel" aria-labelledby={`${upperId}-${upperTab}`} tabIndex={0}>
-              {upperTab === "returns" ? <ReturnComparison row={row} stock={selectedStock} mode={returnMode} choices={seriesChoices[choiceContext]} onMode={changeReturnMode} onChoices={choices => setSeriesChoices(previous => ({ ...previous, [choiceContext]: choices }))} />
+              {upperTab === "returns" ? <ReturnComparison row={row} stock={selectedStock} mode={returnMode} choices={seriesChoices} onMode={changeReturnMode} onChoices={choices => setGraphPreferences(previous => ({ ...previous, choices }))} />
                 : selectedStock ? <IndustryCompanyDetails stock={selectedStock} fundamentals={fundamentals} fundamentalsLoading={fundamentalsLoading} />
                   : <p className="public-industry-unavailable" role="status">{candidates.length ? "선택된 종목이 없습니다." : "현재 조건에 맞는 종목이 없습니다."}</p>}
             </div>

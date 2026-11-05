@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+const industryGraphPreferencesImage = new URL("../../assets/changelog/2026-11-06-industry-graph-preferences.png", import.meta.url).href;
 const bookmarkHelpImage = new URL("../../assets/changelog/2026-11-05-bookmark-help.png", import.meta.url).href;
 const detailDisclosuresImage = new URL("../../assets/changelog/2026-11-05-detail-disclosures.jpg", import.meta.url).href;
 const industryControlsImage = new URL("../../assets/changelog/2026-11-05-industry-controls.jpg", import.meta.url).href;
@@ -23,6 +24,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-11-06",
+    changes: [
+      { title: "산업군 그래프 보기를 그대로 유지", image: industryGraphPreferencesImage, alt: "전체 후보 평균만 켠 산업군 수익률 그래프와 종목표", description: "다른 기업·산업군을 고르거나 새로고침해도 비교선과 등락률·대비 보기를 같은 브라우저에 유지합니다." },
+    ],
+  },
   {
     date: "2026-11-05",
     changes: [
