@@ -1286,8 +1286,9 @@ Opening details does not select an overlay; checkboxes own overlay selection.
 ### Unified detail presentation (2026-11-05)
 
 The three tabs share `DetailPanelPrimitives`: compact label/value pairs, structured
-current/criterion tables and one `자세히` disclosure style. Stock information keeps
-its two-pair rows and section bands. Search and analysis use the same evidence
+current/criterion tables and inline heading disclosure controls. Stock information keeps
+its two-pair rows and visible industry table, with additional details opened by the
+heading's chevron rather than a separate footer row. Search and analysis use the same evidence
 renderer without repeating the search panel inside analysis. Parent explanation,
 OR branch assumptions, inherited setup thresholds and child evidence survive.
 Recommendation identity is preserved per item rather than one fixed combo ID;
@@ -1316,6 +1317,13 @@ and sorting. Complete calculation explanations remain in the existing disclosure
 On desktop, the industry search shares the left list's column width; the right
 chart/table frame spans the full height of that search-plus-list column. Mobile
 retains its single-column navigation and table scrolling.
+Search/analysis rows combine the existing label and current state in one header;
+the header expands all evidence below without toggling chart selection. Full dates,
+conditions and calculation inputs remain available. Industry chart controls combine
+series selection with the selected period's values, removing the duplicate legend
+row and empty selection instruction. Missing quality summaries and explanations
+share the existing `total_score` availability guard; unavailable explanations show
+raw observations and the published unavailable state. When a selected score basis still has a numeric total, its total explanation explicitly identifies the quality contribution actually used; it does not present that as a valid published quality score.
 Recommendation analysis evaluates all five curated presets, four published quick
 conditions and four overlapping saved setups. Only fulfilled entries appear;
 the same names and extracted scanner predicates are shared through
