@@ -216,7 +216,10 @@ def _validate_private_field_boundary(data_root: Path) -> int:
         try:
             raw = path.read_text(encoding="utf-8-sig")
         except UnicodeError as exc:
-            raise QualityError(f"public JSON is not valid UTF-8: {path}") from exc
+            if path.parent != data_root / "disclosures":
+                raise QualityError(f"public JSON is not valid UTF-8: {path}") from exc
+            # Still scan private field names before optional-file quarantine.
+            raw = path.read_text(encoding="utf-8-sig", errors="replace")
         checked_json_count += 1
         match = FORBIDDEN_PUBLIC_TRADING_FIELD_PATTERN.search(raw)
         if match:
@@ -1241,6 +1244,9 @@ def validate_public_data(
             if row.get("vol_ratio") is None or _finite_number(row.get("vol_ratio"), f"scan[{code}].vol_ratio") <= 0:
                 quality_issues.append({"code": code, "reason": "actionable_volume_ratio_invalid"})
         chart_count += 1
+    from scripts.export_public_stock_disclosures import inspect_disclosure_artifacts
+    disclosures = inspect_disclosure_artifacts(data_root, manifest, accepted_codes)
+    quality_warnings.extend(disclosures["quarantined"])
     try:
         partial_release = assess_partial_release(
             codes,
@@ -1364,6 +1370,7 @@ def validate_public_data(
             "data/longterm-theme-map.json",
             "data/longterm-evidence.json",
         }
+        expected_hashed_artifacts.update(path for path in artifact_hashes if path.startswith("data/disclosures/"))
         if manifest.get("chart_analysis") is not None:
             expected_hashed_artifacts.add("data/chart-analysis.json")
             if manifest["chart_analysis"].get("search_history"):
@@ -1557,6 +1564,10 @@ def validate_public_data(
         raise QualityError("manifest.json is missing")
     mojibake_file_count = 0
     for path in data_root.rglob("*.json"):
+        if path.parent == data_root / "disclosures":
+            # Invalid optional text/schema is reported and removed from dist;
+            # it must not turn one filing artifact into a whole-release failure.
+            continue
         raw = path.read_text(encoding="utf-8-sig")
         if any(marker in raw for marker in MOJIBAKE_MARKERS) or "???" in raw:
             mojibake_file_count += 1
@@ -1591,6 +1602,7 @@ def validate_public_data(
         "partial_release": partial_release.to_manifest(include_codes=True),
         "quarantined_stock_count": len(quarantined_stocks),
         "quarantined_stocks": quarantined_stocks,
+        "disclosures": disclosures,
         "anomaly_checked": True,
         "longterm_checked": True,
         "simulation_delivery": simulation_delivery,

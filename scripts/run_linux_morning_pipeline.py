@@ -355,7 +355,7 @@ def _stage_environment(name: str, environment: dict[str, str]) -> dict[str, str]
     if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core", "rest_company_fundamentals"}:
         return {key: value for key, value in environment.items() if key != "OPENDART_API_KEY"}
     result = _without_secrets(environment)
-    if name == "opendart_company_financials" and "OPENDART_API_KEY" in environment:
+    if name in {"opendart_company_financials", "opendart_stock_disclosures"} and "OPENDART_API_KEY" in environment:
         result["OPENDART_API_KEY"] = environment["OPENDART_API_KEY"]
     return result
 
@@ -1709,6 +1709,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
                         [python, script("refresh_public_company_financials.py"),
                          "--universe-path", str(active_universe_path),
                          "--output", str(project_root / "cache" / "public_company_financials.json")],
+                    ),
+                    (
+                        "opendart_stock_disclosures",
+                        [python, script("refresh_public_stock_disclosures.py"),
+                         "--universe-path", str(active_universe_path),
+                         "--cache-dir", str(project_root / "cache" / "public_stock_disclosures")],
                     ),
                     (
                         "public_static_export",

@@ -17,7 +17,7 @@ import shutil
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -105,6 +105,62 @@ def _export_company_financials(project_root: Path, staging: Path, previous_root:
     path = staging / "company-financials.json"
     path.write_text(json.dumps(projected, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
     return _artifact_descriptor(path, public_path="data/company-financials.json")
+
+def _export_stock_disclosures(project_root: Path, staging: Path, previous_root: Path,
+                              accepted_codes: list[str]) -> dict[str, Any]:
+    """Project the optional private raw window into the existing per-stock API."""
+    from scripts.export_public_stock_disclosures import (
+        build_public_disclosure_payload, merge_disclosure_rows, validate_public_disclosure_payload,
+    )
+
+    warnings: list[dict[str, str]] = []
+    cache_path = project_root / "cache/public_stock_disclosures/raw-window.json"
+    cached = None
+    if cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8-sig"))
+            if (not isinstance(cached, dict) or cached.get("schema_version") != 1
+                    or cached.get("source") != "OpenDART" or not isinstance(cached.get("rows"), list)
+                    or not isinstance(cached.get("names"), dict)):
+                raise ValueError()
+        except (OSError, ValueError):
+            cached = None
+            warnings.append({"artifact": "disclosures", "reason": "disclosure_cache_unreadable"})
+    today = datetime.now(_KST).date()
+    rows_by_code: dict[str, list[dict[str, str]]] = {}
+    if cached is not None:
+        for row in merge_disclosure_rows(cached["rows"], [], codes=set(accepted_codes), today=today):
+            rows_by_code.setdefault(row["stock_code"], []).append(row)
+    descriptors = {}
+    for code in accepted_codes:
+        public_path = f"data/disclosures/{code}.json"
+        destination = staging / "disclosures" / f"{code}.json"
+        try:
+            if cached is not None:
+                payload = build_public_disclosure_payload(code=code, name=str(cached["names"].get(code) or ""),
+                    rows=rows_by_code.get(code, []), updated_at=cached.get("updated_at"))
+            else:
+                previous_path = previous_root / "disclosures" / f"{code}.json"
+                if not previous_path.is_file():
+                    continue
+                payload = json.loads(previous_path.read_text(encoding="utf-8-sig"))
+                validate_public_disclosure_payload(payload, code)
+                cutoff = (today - timedelta(days=90)).isoformat()
+                payload["disclosures"] = [row for row in payload["disclosures"] if cutoff <= row["received_at"] <= today.isoformat()]
+            validate_public_disclosure_payload(payload, code)
+            # Absence retains the UI's existing 404/no-data behavior.
+            if not payload["disclosures"]:
+                continue
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+            descriptors[public_path] = _artifact_descriptor(destination, public_path=public_path)
+        except (OSError, ValueError, TypeError):
+            destination.unlink(missing_ok=True)
+            warnings.append({"artifact": public_path, "reason": "invalid_optional_disclosure_artifact"})
+    for warning in warnings:
+        print(json.dumps({"warning": warning}), flush=True)
+    return {"descriptors": descriptors, "warnings": warnings}
+
 
 _ANOMALY_SCAN_PROJECTION_FIELDS = (
     "anomaly_risk_score",
@@ -872,6 +928,10 @@ def export_bundle(
         artifact_hashes["data/company-financials.json"] = _export_company_financials(
             project_root, staging, data_root, [str(export["code"]) for export in stock_exports],
         )
+        disclosures = _export_stock_disclosures(
+            project_root, staging, data_root, [str(export["code"]) for export in stock_exports],
+        )
+        artifact_hashes.update(disclosures["descriptors"])
         if chart_analysis.get("search_history"):
             artifact_hashes[chart_analysis["search_history"]["path"]] = chart_analysis["search_history"]
         manifest = {
@@ -886,7 +946,7 @@ def export_bundle(
             "total_stock_count": len(stock_exports),
             "successful_detail_count": len(stock_exports),
             "chart_count": len(stock_exports),
-            "warning_count": partial_release.rejected_count,
+            "warning_count": partial_release.rejected_count + len(disclosures["warnings"]),
             "api_base": "local-public-api",
             "mode": "public-api-export",
             "deployment_mode": deployment_mode,
@@ -909,7 +969,7 @@ def export_bundle(
             "exports": exported,
             "longterm_summary_metrics": longterm_metrics,
             "stock_exports": stock_exports,
-            "warnings": partial_release.rejected,
+            "warnings": [*partial_release.rejected, *disclosures["warnings"]],
             "partial_release": release_report,
             "preserved_files": [],
             "deployment_contract": {
@@ -934,7 +994,7 @@ def export_bundle(
                 "chart_count": len(stock_exports),
                 "generated_at": generated_at,
                 "data_as_of": data_as_of,
-                "warning_count": partial_release.rejected_count,
+                "warning_count": partial_release.rejected_count + len(disclosures["warnings"]),
                 "parameter_profile": {
                     "schema_version": parameter_defaults["schema_version"],
                     "profile_id": parameter_defaults["profile_id"],

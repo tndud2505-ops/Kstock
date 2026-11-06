@@ -32,6 +32,8 @@ PUBLIC_FILES = frozenset({
     'scripts/refresh_public_company_fundamentals.py',
     'domains/market_data/public_company_financials.py',
     'scripts/refresh_public_company_financials.py',
+    'scripts/export_public_stock_disclosures.py',
+    'scripts/refresh_public_stock_disclosures.py',
     'scripts/refresh_public_chart_history.py', 'scripts/run_linux_autotrade_scheduler.py',
     'scripts/public_static_release_receipt.py', 'scripts/verify_public_data_quality.py',
     'scripts/sync_kstock_public_bundle.py', 'shared/testing/suite_catalog.py',

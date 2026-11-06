@@ -155,6 +155,96 @@ def test_quality_validates_optional_financials_when_present_and_quarantine_resea
     assert manifest["artifact_hashes"]["data/company-financials.json"] == _file_descriptor(path, "data/company-financials.json")
 
 
+@pytest.mark.parametrize("bad_file", ["identity", "json", "utf8", "extra_field"])
+def test_optional_disclosure_quality_seal_and_dist_quarantine_preserve_good_stocks(tmp_path: Path, bad_file: str) -> None:
+    from scripts.export_public_stock_disclosures import build_public_disclosure_payload
+    from scripts.verify_public_data_quality import validate_public_data
+    from scripts.public_static_release_receipt import write_receipt, verify_receipt
+    from scripts.quarantine_public_pages_dist import quarantine_dist
+
+    dist, report = tmp_path / "dist", tmp_path / "quality.json"
+    root = dist / "data"
+    _write_static_fixture(root, candle_count=120)
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for code in ("000001", "000002"):
+        path = root / "disclosures" / f"{code}.json"
+        payload = build_public_disclosure_payload(code=code, name="company", rows=[], updated_at=_iso_now())
+        if code == "000002" and bad_file == "identity":
+            payload["code"] = "000001"
+        if code == "000002" and bad_file == "extra_field":
+            payload["evaluation"] = "unexpected"
+        _write_json(path, payload)
+        if code == "000002" and bad_file in ("json", "utf8"):
+            path.write_bytes(b"{broken" if bad_file == "json" else b"\xff")
+        manifest["artifact_hashes"][f"data/disclosures/{code}.json"] = _file_descriptor(path, f"data/disclosures/{code}.json")
+    _write_json(manifest_path, manifest)
+    quality = validate_public_data(root, expected_count=2)
+    assert quality["ok"] and quality["detail_count"] == 2
+    assert quality["disclosures"]["accepted"] == ["data/disclosures/000001.json"]
+    assert quality["disclosures"]["quarantined"] == [{"artifact": "data/disclosures/000002.json", "reason": "invalid_optional_disclosure_artifact"}]
+    receipt = tmp_path / "source-receipt.json"
+    sealed = write_receipt(root, receipt)
+    verify_receipt(root, receipt)
+    assert "disclosures/000002.json" in {item["path"] for item in sealed["files"]}
+    _write_json(report, quality)
+    result = quarantine_dist(dist, report)
+    assert result["quarantined_count"] == 0 and result["accepted_count"] == 2
+    assert result["removed_files"] == ["data/disclosures/000002.json"]
+    assert (root / "disclosures/000001.json").is_file() and not (root / "disclosures/000002.json").exists()
+    assert validate_public_data(root, expected_count=2)["ok"]
+    final = write_receipt(root, tmp_path / "final-receipt.json")
+    assert "disclosures/000002.json" not in {item["path"] for item in final["files"]}
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert "data/disclosures/000002.json" not in manifest["artifact_hashes"]
+    assert any(row.get("artifact") == "data/disclosures/000002.json" for row in manifest["warnings"])
+
+
+def test_disclosure_dist_quarantine_removes_artifacts_for_rejected_stock(tmp_path: Path) -> None:
+    from scripts.export_public_stock_disclosures import build_public_disclosure_payload
+    from scripts.quarantine_public_pages_dist import quarantine_dist
+    from scripts.verify_public_data_quality import validate_public_data
+    dist, report = tmp_path / "dist", tmp_path / "quality.json"
+    root = dist / "data"
+    _write_static_fixture(root, candle_count=120)
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    path = root / "disclosures/000002.json"
+    _write_json(path, build_public_disclosure_payload(code="000002", name="two", rows=[], updated_at=_iso_now()))
+    manifest["artifact_hashes"]["data/disclosures/000002.json"] = _file_descriptor(path, "data/disclosures/000002.json")
+    _write_json(manifest_path, manifest)
+    detail = root / "stocks/000002.json"
+    payload = json.loads(detail.read_text(encoding="utf-8"))
+    payload["code"] = "000001"
+    _write_json(detail, payload)
+    quality = validate_public_data(root, expected_count=2)
+    _write_json(report, quality)
+    result = quarantine_dist(dist, report)
+    assert result["quarantined_codes"] == ["000002"] and "data/disclosures/000002.json" in result["removed_files"]
+    assert "data/disclosures/000002.json" not in json.loads(manifest_path.read_text(encoding="utf-8"))["artifact_hashes"]
+
+
+@pytest.mark.parametrize("mutation", ["hash", "private"])
+def test_disclosure_quality_keeps_integrity_and_private_field_failures_strict(tmp_path: Path, mutation: str) -> None:
+    from scripts.export_public_stock_disclosures import build_public_disclosure_payload
+    from scripts.verify_public_data_quality import QualityError, validate_public_data
+    root = tmp_path / "data"
+    _write_static_fixture(root, candle_count=120)
+    path = root / "disclosures/000001.json"
+    payload = build_public_disclosure_payload(code="000001", name="one", rows=[], updated_at=_iso_now())
+    _write_json(path, payload)
+    manifest_path = root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["artifact_hashes"]["data/disclosures/000001.json"] = _file_descriptor(path, "data/disclosures/000001.json")
+    _write_json(manifest_path, manifest)
+    payload["account_no" if mutation == "private" else "name"] = "changed"
+    _write_json(path, payload)
+    if mutation == "private":
+        _refresh_manifest_hashes(root)
+    with pytest.raises(QualityError):
+        validate_public_data(root, expected_count=2)
+
+
 def _checked_in_score_weights() -> dict[str, float]:
     outer = build_public_parameter_defaults()["shortterm"]["score"]["outer"]
     return {

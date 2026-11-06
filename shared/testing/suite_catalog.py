@@ -188,6 +188,7 @@ _PRIMARY_SUITE_STEMS = {
         "test_public_stock_disclosures",
         "test_public_company_fundamentals",
         "test_public_company_financials",
+        "test_public_stock_disclosures_pipeline",
         "test_recommendation_query_cache",
         "test_research_shared_contract",
         "test_rest_read_path_contract",

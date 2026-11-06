@@ -58,7 +58,9 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
     if not accepted_codes.issubset(export_codes):
         raise ValueError("quality report accepted codes are missing from dist manifest")
     rejected_codes = export_codes - accepted_codes
-    if not rejected_codes:
+    from scripts.export_public_stock_disclosures import inspect_disclosure_artifacts
+    disclosures = inspect_disclosure_artifacts(data_root, manifest, sorted(accepted_codes))
+    if not rejected_codes and not disclosures["quarantined"]:
         return {
             "ok": True,
             "accepted_count": len(exports),
@@ -75,6 +77,12 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         raise ValueError("quarantine would leave zero stock exports")
 
     removed_files: list[str] = []
+    for item in disclosures["quarantined"]:
+        public_path = item["artifact"]
+        # inspect_disclosure_artifacts verified the exact safe path and hashes.
+        (dist_root / public_path).unlink(missing_ok=True)
+        (manifest.get("artifact_hashes") or {}).pop(public_path, None)
+        removed_files.append(public_path)
     company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-fundamentals.json")
     if company_descriptor is not None:
         from scripts.verify_public_data_quality import _validate_artifact_descriptor
@@ -138,7 +146,7 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
     manifest["total_stock_count"] = accepted_count
     manifest["successful_detail_count"] = accepted_count
     manifest["chart_count"] = accepted_count
-    manifest["warning_count"] = int(manifest.get("warning_count") or 0) + len(rejected_codes)
+    manifest["warning_count"] = int(manifest.get("warning_count") or 0) + len(rejected_codes) + len(disclosures["quarantined"])
     contract = manifest.get("deployment_contract")
     if isinstance(contract, dict):
         contract.update({
@@ -156,8 +164,9 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         {"code": code, "reason": "quarantined_before_dist_seal"}
         for code in sorted(rejected_codes)
     )
+    manifest_warnings.extend(disclosures["quarantined"])
     manifest["warnings"] = manifest_warnings
-    if manifest.get("chart_analysis") is not None:
+    if rejected_codes and manifest.get("chart_analysis") is not None:
         # A detail rejected by the existing quality pass must not remain a
         # searchable saved observation whose input chart was just quarantined.
         # Re-project only its missing-input facts; never run geometry here.
@@ -220,6 +229,7 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         "quarantined_count": len(rejected_codes),
         "quarantined_codes": sorted(rejected_codes),
         "removed_files": removed_files,
+        "quarantined_disclosures": disclosures["quarantined"],
     }
 
 

@@ -70,7 +70,7 @@ def _validate_private_field_boundary(files: list[Path]) -> None:
                 with gzip.open(path, "rt", encoding="utf-8-sig") as handle:
                     raw = handle.read()
             elif path.suffix == ".json":
-                raw = path.read_text(encoding="utf-8-sig")
+                raw = path.read_text(encoding="utf-8-sig", errors="replace" if path.parent.name == "disclosures" else "strict")
             else:
                 continue
         except (OSError, UnicodeError) as exc:
@@ -191,6 +191,12 @@ def build_receipt(
     files = _static_files(root)
     actual_paths = {path.relative_to(root).as_posix() for path in files}
     expected_paths = set(ROOT_DATA_FILES)
+    from scripts.export_public_stock_disclosures import inspect_disclosure_artifacts
+    disclosures = inspect_disclosure_artifacts(root, manifest, manifest_codes)
+    # Seal optional quarantined bytes too so the verified dist can safely remove
+    # them after the quality pass, without weakening declared hash integrity.
+    expected_paths.update(path.removeprefix("data/") for path in disclosures["accepted"])
+    expected_paths.update(row["artifact"].removeprefix("data/") for row in disclosures["quarantined"])
     company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-fundamentals.json")
     if company_descriptor is not None:
         from scripts.verify_public_data_quality import _validate_artifact_descriptor

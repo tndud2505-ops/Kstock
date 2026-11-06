@@ -7,7 +7,7 @@ import json
 import os
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -79,7 +79,6 @@ def _fetch_open_dart_rows(*, api_key: str, start_date: str, end_date: str, timeo
     for corp_cls in ("Y", "K", "N"):
         for page_no in range(1, max(1, int(max_pages)) + 1):
             params = {
-                "crtfc_key": api_key,
                 "bgn_de": start_date,
                 "end_de": end_date,
                 "corp_cls": corp_cls,
@@ -88,22 +87,14 @@ def _fetch_open_dart_rows(*, api_key: str, start_date: str, end_date: str, timeo
                 "sort": "date",
                 "sort_mth": "desc",
             }
-            request = Request(
-                f"https://opendart.fss.or.kr/api/list.json?{urlencode(params)}",
-                headers={"User-Agent": "Mozilla/5.0"},
-            )
-            try:
-                with urlopen(request, timeout=max(1, int(timeout_sec))) as response:
-                    payload = json.loads(response.read().decode("utf-8"))
-            except Exception as exc:
-                raise RuntimeError(f"OpenDART disclosure request failed for corp class {corp_cls} page {page_no}") from exc
+            payload = _fetch_open_dart_page(api_key=api_key, params=params, timeout_sec=max(1, int(timeout_sec)))
             if not isinstance(payload, dict):
                 raise RuntimeError("OpenDART disclosure response was not an object")
             status = str(payload.get("status") or "").strip()
             if status == "013":
                 break
             if status != "000":
-                raise RuntimeError(f"OpenDART disclosure response status was {status or 'missing'}")
+                raise RuntimeError("OpenDART disclosure response status was unsuccessful")
             page_rows = payload.get("list")
             if not isinstance(page_rows, list):
                 raise RuntimeError("OpenDART disclosure rows were missing")
@@ -117,6 +108,104 @@ def _fetch_open_dart_rows(*, api_key: str, start_date: str, end_date: str, timeo
             if page_no >= total_pages:
                 break
     return rows
+
+
+def _fetch_open_dart_page(*, api_key: str, params: dict[str, Any], timeout_sec: float) -> Any:
+    """Shared bounded transport; never expose credential-bearing URL/errors."""
+    try:
+        request = Request(
+            f"https://opendart.fss.or.kr/api/list.json?{urlencode({**params, 'crtfc_key': api_key})}",
+            headers={"User-Agent": "KSTOCK public disclosures"},
+        )
+        with urlopen(request, timeout=timeout_sec) as response:
+            raw = response.read(5_000_001)
+        if len(raw) > 5_000_000:
+            raise ValueError()
+        return json.loads(raw)
+    except Exception:
+        raise RuntimeError("disclosure_request_failed") from None
+
+
+def merge_disclosure_rows(previous: list[Any], incoming: list[Any], *, codes: set[str],
+                          today: date, max_items: int = 20) -> list[dict[str, str]]:
+    """Keep a small raw window, deduplicating receipts with newer metadata winning."""
+    cutoff = (today - timedelta(days=90)).isoformat()
+    merged: dict[str, dict[str, str]] = {}
+    for row in [*previous, *incoming]:
+        if not isinstance(row, dict):
+            continue
+        code = _normalize_code(row.get("stock_code"))
+        receipt = str(row.get("rcept_no") or "")
+        received = _receipt_date(row.get("rcept_dt"))
+        title = str(row.get("report_nm") or "").strip()
+        if code not in codes or not re.fullmatch(r"[0-9]{14}", receipt) or not title or not cutoff <= received <= today.isoformat():
+            continue
+        merged[receipt] = {"stock_code": code, "rcept_no": receipt, "rcept_dt": received.replace("-", ""), "report_nm": title}
+    counts: dict[str, int] = {}
+    result = []
+    for row in sorted(merged.values(), key=lambda item: (item["rcept_dt"], item["rcept_no"]), reverse=True):
+        code = row["stock_code"]
+        if counts.get(code, 0) < max(1, min(20, max_items)):
+            result.append(row)
+            counts[code] = counts.get(code, 0) + 1
+    return result
+
+
+def validate_public_disclosure_payload(payload: Any, code: str) -> None:
+    if (not isinstance(payload, dict) or set(payload) != {"code", "name", "updated_at", "disclosures"}
+            or not re.fullmatch(r"[0-9]{6}", code) or payload["code"] != code
+            or not isinstance(payload["name"], str) or not isinstance(payload["updated_at"], str)
+            or not isinstance(payload["disclosures"], list) or len(payload["disclosures"]) > 20):
+        raise ValueError("invalid_disclosure_contract_or_identity")
+    try:
+        if datetime.fromisoformat(payload["updated_at"].replace("Z", "+00:00")).tzinfo is None:
+            raise ValueError()
+    except ValueError:
+        raise ValueError("invalid_disclosure_timestamp") from None
+    seen = set()
+    for row in payload["disclosures"]:
+        if (not isinstance(row, dict) or set(row) != {"receipt_no", "received_at", "category", "title", "source", "source_url"}
+                or any(not isinstance(value, str) for value in row.values())):
+            raise ValueError("invalid_disclosure_fields")
+        receipt = row["receipt_no"]
+        if (not re.fullmatch(r"[0-9]{14}", receipt) or receipt in seen
+                or _receipt_date(row["received_at"]) != row["received_at"] or not row["title"].strip()
+                or row["category"] != _disclosure_category(row["title"]) or row["source"] != "OpenDART"
+                or row["source_url"] != f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={receipt}"):
+            raise ValueError("invalid_official_disclosure")
+        seen.add(receipt)
+
+
+def inspect_disclosure_artifacts(data_root: Path, manifest: dict[str, Any], allowed_codes: list[str]) -> dict[str, Any]:
+    """Schema failures are isolated; declared hashes and private fields stay strict."""
+    from scripts.verify_public_data_quality import _validate_artifact_descriptor
+
+    if (data_root / "disclosures").is_symlink():
+        raise ValueError("disclosure_directory_is_symlink")
+    descriptors = {key: value for key, value in (manifest.get("artifact_hashes") or {}).items()
+                   if key.startswith("data/disclosures/")}
+    actual = {f"data/disclosures/{path.name}" for path in (data_root / "disclosures").glob("*.json")}
+    accepted, quarantined = [], []
+    for public_path in sorted(set(descriptors) | actual):
+        match = re.fullmatch(r"data/disclosures/([^/\\]+)\.json", public_path)
+        if not match:
+            raise ValueError("unsafe_disclosure_artifact_path")
+        path = data_root / public_path.removeprefix("data/")
+        if path.is_symlink():
+            raise ValueError("disclosure_artifact_is_symlink")
+        if public_path in descriptors:
+            _validate_artifact_descriptor(data_root, descriptors[public_path], expected_public_path=public_path)
+        try:
+            if public_path not in descriptors:
+                raise ValueError("undeclared_disclosure_artifact")
+            if not re.fullmatch(r"[0-9]{6}", match[1]) or match[1] not in allowed_codes:
+                raise ValueError("disclosure_outside_accepted_membership")
+            validate_public_disclosure_payload(json.loads(path.read_text(encoding="utf-8-sig")), match[1])
+        except (OSError, ValueError, TypeError):
+            quarantined.append({"artifact": public_path, "reason": "invalid_optional_disclosure_artifact"})
+        else:
+            accepted.append(public_path)
+    return {"accepted": accepted, "quarantined": quarantined}
 
 
 def build_public_disclosure_payload(
