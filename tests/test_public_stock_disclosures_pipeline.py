@@ -187,11 +187,13 @@ def test_export_projects_accepted_codes_omits_empty_and_prunes_without_collectio
         {**raw_row(), "account_no": "private", "crtfc_key": "SECRET"}, raw_row(code="000660", serial=2), raw_row(91, serial=3)]))
     staging = tmp_path / "staging"
     result = _export_stock_disclosures(tmp_path, staging, tmp_path / "previous", ["005930", "123456"])
-    assert set(result["descriptors"]) == {"data/disclosures/005930.json"}
+    assert set(result["descriptors"]) == {exporter.DISCLOSURE_INDEX_PATH}
     payload = json.loads((staging / "disclosures/005930.json").read_text(encoding="utf-8"))
     exporter.validate_public_disclosure_payload(payload, "005930")
     assert len(payload["disclosures"]) == 1 and "SECRET" not in json.dumps(payload) and "account_no" not in json.dumps(payload)
-    assert result["descriptors"]["data/disclosures/005930.json"] == descriptor(staging / "disclosures/005930.json", "data/disclosures/005930.json")
+    index = json.loads((staging / "disclosures/index.json").read_text(encoding="utf-8"))
+    assert exporter.disclosure_index_descriptors(index) == {"data/disclosures/005930.json": descriptor(staging / "disclosures/005930.json", "data/disclosures/005930.json")}
+    assert result["descriptors"][exporter.DISCLOSURE_INDEX_PATH] == descriptor(staging / "disclosures/index.json", exporter.DISCLOSURE_INDEX_PATH)
 
 
 def test_export_retains_previous_public_files_and_isolates_single_malformed_file(tmp_path):
@@ -199,7 +201,8 @@ def test_export_retains_previous_public_files_and_isolates_single_malformed_file
     write(previous / "disclosures/005930.json", public_payload())
     write(previous / "disclosures/000660.json", {**public_payload("000660"), "code": "005930"})
     result = _export_stock_disclosures(tmp_path, staging, previous, list(UNIVERSE))
-    assert set(result["descriptors"]) == {"data/disclosures/005930.json"}
+    assert set(result["descriptors"]) == {exporter.DISCLOSURE_INDEX_PATH}
+    assert set(json.loads((staging / "disclosures/index.json").read_text(encoding="utf-8"))["files"]) == {"005930.json"}
     assert result["warnings"] == [{"artifact": "data/disclosures/000660.json", "reason": "invalid_optional_disclosure_artifact"}]
 
 
@@ -208,11 +211,39 @@ def test_source_snapshot_and_manifest_downloader_use_disclosure_inventory(tmp_pa
     from scripts.sync_kstock_public_bundle import ROOT_FILES, _manifest_descriptors
     assert {"scripts/refresh_public_stock_disclosures.py", "scripts/export_public_stock_disclosures.py"} <= PUBLIC_FILES
     hashes = {f"data/{name}": {"path": f"data/{name}", "bytes": 1, "sha256": "a" * 64} for name in ROOT_FILES if name != "manifest.json"}
-    path = "data/disclosures/005930.json"
+    path = exporter.DISCLOSURE_INDEX_PATH
     hashes[path] = {"path": path, "bytes": 1, "sha256": "b" * 64}
     manifest = {"artifact_hashes": hashes, "stock_exports": [{"detail": "data/stocks/005930.json", "detail_bytes": 1,
         "detail_sha256": "c" * 64, "chart": "data/stocks/005930-chart.json", "chart_bytes": 1, "chart_sha256": "d" * 64}]}
     assert _manifest_descriptors(manifest)[path] == hashes[path]
+
+
+@pytest.mark.parametrize("codes", [[], ["005930", "000660"]])
+def test_export_keeps_manifest_inventory_constant_and_index_files_sorted(tmp_path, codes):
+    write(tmp_path / "cache/public_stock_disclosures/raw-window.json", state([raw_row(), raw_row(code="000660", serial=2)]))
+    staging = tmp_path / "staging"
+    result = _export_stock_disclosures(tmp_path, staging, tmp_path / "previous", codes)
+    assert list(result["descriptors"]) == [exporter.DISCLOSURE_INDEX_PATH]
+    index = json.loads((staging / "disclosures/index.json").read_text(encoding="utf-8"))
+    assert set(index) == {"schema_version", "source", "generated_at", "files"}
+    assert index["schema_version"] == 1 and index["source"] == "OpenDART"
+    assert list(index["files"]) == sorted(f"{code}.json" for code in codes)
+    for row in index["files"].values():
+        assert set(row) == {"bytes", "sha256"}
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda p: p.update(source="wrong"),
+    lambda p: p.update(generated_at="invalid"),
+    lambda p: p["files"].update({"../outside.json": {"bytes": 1, "sha256": "a" * 64}}),
+    lambda p: p["files"].update({"005930.json": {"bytes": True, "sha256": "a" * 64}}),
+    lambda p: p["files"].update({"005930.json": {"bytes": 1, "sha256": "bad"}}),
+])
+def test_disclosure_index_rejects_invalid_metadata_paths_and_descriptors(mutation):
+    index = {"schema_version": 1, "source": "OpenDART", "generated_at": NOW.isoformat(), "files": {}}
+    mutation(index)
+    with pytest.raises(ValueError):
+        exporter.disclosure_index_descriptors(index)
 
 
 def test_unlisted_legacy_index_is_quarantined_but_path_traversal_is_blocked(tmp_path):

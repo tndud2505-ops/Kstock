@@ -172,8 +172,21 @@ def sync_bundle(
             _verify_bytes(raw, descriptor)
             return public_path, raw
 
+        from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, disclosure_index_descriptors
+        if DISCLOSURE_INDEX_PATH in descriptors:
+            _, raw = download_one((DISCLOSURE_INDEX_PATH, descriptors[DISCLOSURE_INDEX_PATH]))
+            disclosure_descriptors = disclosure_index_descriptors(json.loads(raw.decode("utf-8-sig")))
+            accepted_codes = {row.get("code") for row in manifest["stock_exports"]}
+            for public_path in disclosure_descriptors:
+                if public_path in descriptors or Path(public_path).stem not in accepted_codes:
+                    raise RuntimeError("disclosure index artifact is duplicated or outside accepted membership")
+            descriptors.update(disclosure_descriptors)
+            index_path = staging / "disclosures/index.json"
+            index_path.parent.mkdir(parents=True, exist_ok=True)
+            index_path.write_bytes(raw)
         with ThreadPoolExecutor(max_workers=max(1, min(max_workers, 32))) as executor:
-            futures = [executor.submit(download_one, item) for item in descriptors.items()]
+            futures = [executor.submit(download_one, item) for item in descriptors.items()
+                       if item[0] != DISCLOSURE_INDEX_PATH]
             for future in as_completed(futures):
                 public_path, raw = future.result()
                 destination = staging / _safe_relative(public_path)

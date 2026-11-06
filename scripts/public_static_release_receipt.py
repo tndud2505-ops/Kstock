@@ -191,8 +191,10 @@ def build_receipt(
     files = _static_files(root)
     actual_paths = {path.relative_to(root).as_posix() for path in files}
     expected_paths = set(ROOT_DATA_FILES)
-    from scripts.export_public_stock_disclosures import inspect_disclosure_artifacts
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, inspect_disclosure_artifacts
     disclosures = inspect_disclosure_artifacts(root, manifest, manifest_codes)
+    if DISCLOSURE_INDEX_PATH in (manifest.get("artifact_hashes") or {}):
+        expected_paths.add("disclosures/index.json")
     # Seal optional quarantined bytes too so the verified dist can safely remove
     # them after the quality pass, without weakening declared hash integrity.
     expected_paths.update(path.removeprefix("data/") for path in disclosures["accepted"])

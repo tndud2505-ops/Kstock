@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _KST = timezone(timedelta(hours=9))
 _DEFAULT_SCAN_PATH = ROOT / "public-web" / "public" / "data" / "scan-snapshot.json"
 _DEFAULT_OUTPUT_ROOT = ROOT / "public-web" / "public" / "data" / "disclosures"
+DISCLOSURE_INDEX_PATH = "data/disclosures/index.json"
 
 
 def _normalize_code(value: Any) -> str:
@@ -176,6 +178,51 @@ def validate_public_disclosure_payload(payload: Any, code: str) -> None:
         seen.add(receipt)
 
 
+def disclosure_index_descriptors(payload: Any) -> dict[str, dict[str, Any]]:
+    """Expand the compact index; filenames can only name direct stock children."""
+    if (not isinstance(payload, dict) or set(payload) != {"schema_version", "source", "generated_at", "files"}
+            or type(payload["schema_version"]) is not int or payload["schema_version"] != 1
+            or payload["source"] != "OpenDART" or not isinstance(payload["generated_at"], str)
+            or not isinstance(payload["files"], dict)):
+        raise ValueError("invalid_disclosure_index")
+    try:
+        if datetime.fromisoformat(payload["generated_at"].replace("Z", "+00:00")).tzinfo is None:
+            raise ValueError()
+    except ValueError:
+        raise ValueError("invalid_disclosure_index_timestamp") from None
+    result = {}
+    for filename, descriptor in payload["files"].items():
+        if not re.fullmatch(r"[0-9]{6}\.json", filename):
+            raise ValueError("unsafe_disclosure_artifact_path")
+        if (not isinstance(descriptor, dict) or set(descriptor) != {"bytes", "sha256"}
+                or type(descriptor["bytes"]) is not int or descriptor["bytes"] < 0
+                or not isinstance(descriptor["sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", descriptor["sha256"])):
+            raise ValueError("invalid_disclosure_index_descriptor")
+        public_path = f"data/disclosures/{filename}"
+        result[public_path] = {"path": public_path, **descriptor}
+    return result
+
+
+def write_disclosure_index(data_root: Path, public_paths: list[str], *, generated_at: str | None = None) -> dict[str, Any]:
+    """Write the sole manifest descriptor; per-stock hashes stay in this index."""
+    files = {}
+    for public_path in sorted(public_paths):
+        if not re.fullmatch(r"data/disclosures/[0-9]{6}\.json", public_path):
+            raise ValueError("unsafe_disclosure_artifact_path")
+        path = data_root / public_path.removeprefix("data/")
+        if path.is_symlink():
+            raise ValueError("disclosure_artifact_is_symlink")
+        raw = path.read_bytes()
+        files[path.name] = {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+    payload = {"schema_version": 1, "source": "OpenDART",
+               "generated_at": generated_at or datetime.now(timezone.utc).isoformat(), "files": files}
+    disclosure_index_descriptors(payload)
+    index_path = data_root / "disclosures/index.json"
+    _write_json_atomic(index_path, payload)
+    raw = index_path.read_bytes()
+    return {"path": DISCLOSURE_INDEX_PATH, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+
+
 def inspect_disclosure_artifacts(data_root: Path, manifest: dict[str, Any], allowed_codes: list[str]) -> dict[str, Any]:
     """Schema failures are isolated; declared hashes and private fields stay strict."""
     from scripts.verify_public_data_quality import _validate_artifact_descriptor
@@ -184,7 +231,16 @@ def inspect_disclosure_artifacts(data_root: Path, manifest: dict[str, Any], allo
         raise ValueError("disclosure_directory_is_symlink")
     descriptors = {key: value for key, value in (manifest.get("artifact_hashes") or {}).items()
                    if key.startswith("data/disclosures/")}
+    if DISCLOSURE_INDEX_PATH in descriptors:
+        if (data_root / "disclosures/index.json").is_symlink():
+            raise ValueError("disclosure_artifact_is_symlink")
+        _validate_artifact_descriptor(data_root, descriptors.pop(DISCLOSURE_INDEX_PATH), expected_public_path=DISCLOSURE_INDEX_PATH)
+        if descriptors:
+            raise ValueError("duplicate_disclosure_inventory_in_manifest")
+        descriptors = disclosure_index_descriptors(json.loads((data_root / "disclosures/index.json").read_text(encoding="utf-8-sig")))
     actual = {f"data/disclosures/{path.name}" for path in (data_root / "disclosures").glob("*.json")}
+    if DISCLOSURE_INDEX_PATH in (manifest.get("artifact_hashes") or {}):
+        actual.discard(DISCLOSURE_INDEX_PATH)
     accepted, quarantined = [], []
     for public_path in sorted(set(descriptors) | actual):
         match = re.fullmatch(r"data/disclosures/([^/\\]+)\.json", public_path)

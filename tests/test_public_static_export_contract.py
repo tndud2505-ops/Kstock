@@ -155,9 +155,9 @@ def test_quality_validates_optional_financials_when_present_and_quarantine_resea
     assert manifest["artifact_hashes"]["data/company-financials.json"] == _file_descriptor(path, "data/company-financials.json")
 
 
-@pytest.mark.parametrize("bad_file", ["identity", "json", "utf8", "extra_field"])
+@pytest.mark.parametrize("bad_file", ["identity", "json", "utf8", "extra_field", "empty"])
 def test_optional_disclosure_quality_seal_and_dist_quarantine_preserve_good_stocks(tmp_path: Path, bad_file: str) -> None:
-    from scripts.export_public_stock_disclosures import build_public_disclosure_payload
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, build_public_disclosure_payload, write_disclosure_index
     from scripts.verify_public_data_quality import validate_public_data
     from scripts.public_static_release_receipt import write_receipt, verify_receipt
     from scripts.quarantine_public_pages_dist import quarantine_dist
@@ -175,9 +175,9 @@ def test_optional_disclosure_quality_seal_and_dist_quarantine_preserve_good_stoc
         if code == "000002" and bad_file == "extra_field":
             payload["evaluation"] = "unexpected"
         _write_json(path, payload)
-        if code == "000002" and bad_file in ("json", "utf8"):
-            path.write_bytes(b"{broken" if bad_file == "json" else b"\xff")
-        manifest["artifact_hashes"][f"data/disclosures/{code}.json"] = _file_descriptor(path, f"data/disclosures/{code}.json")
+        if code == "000002" and bad_file in ("json", "utf8", "empty"):
+            path.write_bytes({"json": b"{broken", "utf8": b"\xff", "empty": b""}[bad_file])
+    manifest["artifact_hashes"][DISCLOSURE_INDEX_PATH] = write_disclosure_index(root, ["data/disclosures/000001.json", "data/disclosures/000002.json"])
     _write_json(manifest_path, manifest)
     quality = validate_public_data(root, expected_count=2)
     assert quality["ok"] and quality["detail_count"] == 2
@@ -187,6 +187,7 @@ def test_optional_disclosure_quality_seal_and_dist_quarantine_preserve_good_stoc
     sealed = write_receipt(root, receipt)
     verify_receipt(root, receipt)
     assert "disclosures/000002.json" in {item["path"] for item in sealed["files"]}
+    assert "disclosures/index.json" in {item["path"] for item in sealed["files"]}
     _write_json(report, quality)
     result = quarantine_dist(dist, report)
     assert result["quarantined_count"] == 0 and result["accepted_count"] == 2
@@ -197,11 +198,14 @@ def test_optional_disclosure_quality_seal_and_dist_quarantine_preserve_good_stoc
     assert "disclosures/000002.json" not in {item["path"] for item in final["files"]}
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert "data/disclosures/000002.json" not in manifest["artifact_hashes"]
+    assert manifest["artifact_hashes"][DISCLOSURE_INDEX_PATH] == _file_descriptor(root / "disclosures/index.json", DISCLOSURE_INDEX_PATH)
+    index = json.loads((root / "disclosures/index.json").read_text(encoding="utf-8"))
+    assert set(index["files"]) == {"000001.json"}
     assert any(row.get("artifact") == "data/disclosures/000002.json" for row in manifest["warnings"])
 
 
 def test_disclosure_dist_quarantine_removes_artifacts_for_rejected_stock(tmp_path: Path) -> None:
-    from scripts.export_public_stock_disclosures import build_public_disclosure_payload
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, build_public_disclosure_payload, write_disclosure_index
     from scripts.quarantine_public_pages_dist import quarantine_dist
     from scripts.verify_public_data_quality import validate_public_data
     dist, report = tmp_path / "dist", tmp_path / "quality.json"
@@ -211,7 +215,7 @@ def test_disclosure_dist_quarantine_removes_artifacts_for_rejected_stock(tmp_pat
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     path = root / "disclosures/000002.json"
     _write_json(path, build_public_disclosure_payload(code="000002", name="two", rows=[], updated_at=_iso_now()))
-    manifest["artifact_hashes"]["data/disclosures/000002.json"] = _file_descriptor(path, "data/disclosures/000002.json")
+    manifest["artifact_hashes"][DISCLOSURE_INDEX_PATH] = write_disclosure_index(root, ["data/disclosures/000002.json"])
     _write_json(manifest_path, manifest)
     detail = root / "stocks/000002.json"
     payload = json.loads(detail.read_text(encoding="utf-8"))
@@ -222,11 +226,13 @@ def test_disclosure_dist_quarantine_removes_artifacts_for_rejected_stock(tmp_pat
     result = quarantine_dist(dist, report)
     assert result["quarantined_codes"] == ["000002"] and "data/disclosures/000002.json" in result["removed_files"]
     assert "data/disclosures/000002.json" not in json.loads(manifest_path.read_text(encoding="utf-8"))["artifact_hashes"]
+    assert json.loads((root / "disclosures/index.json").read_text(encoding="utf-8"))["files"] == {}
+    assert validate_public_data(root, expected_count=2)["ok"]
 
 
-@pytest.mark.parametrize("mutation", ["hash", "private"])
+@pytest.mark.parametrize("mutation", ["hash", "private", "index_hash"])
 def test_disclosure_quality_keeps_integrity_and_private_field_failures_strict(tmp_path: Path, mutation: str) -> None:
-    from scripts.export_public_stock_disclosures import build_public_disclosure_payload
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, build_public_disclosure_payload, write_disclosure_index
     from scripts.verify_public_data_quality import QualityError, validate_public_data
     root = tmp_path / "data"
     _write_static_fixture(root, candle_count=120)
@@ -235,9 +241,14 @@ def test_disclosure_quality_keeps_integrity_and_private_field_failures_strict(tm
     _write_json(path, payload)
     manifest_path = root / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["artifact_hashes"]["data/disclosures/000001.json"] = _file_descriptor(path, "data/disclosures/000001.json")
+    manifest["artifact_hashes"][DISCLOSURE_INDEX_PATH] = write_disclosure_index(root, ["data/disclosures/000001.json"])
     _write_json(manifest_path, manifest)
-    payload["account_no" if mutation == "private" else "name"] = "changed"
+    if mutation == "index_hash":
+        path = root / "disclosures/index.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["generated_at"] = "2026-11-01T00:00:00+09:00"
+    else:
+        payload["account_no" if mutation == "private" else "name"] = "changed"
     _write_json(path, payload)
     if mutation == "private":
         _refresh_manifest_hashes(root)
@@ -2064,6 +2075,11 @@ def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp
         code: {**_file_descriptor(history_path, history_public_path),
                "start": candles[0]["date"], "end": candles[-1]["date"], "bars": len(candles)},
     }, "warnings": []}
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, build_public_disclosure_payload, write_disclosure_index
+    disclosure_public_path = f"data/disclosures/{code}.json"
+    disclosure_path = source / "disclosures" / f"{code}.json"
+    _write_json(disclosure_path, build_public_disclosure_payload(code=code, name="company", rows=[], updated_at=_iso_now()))
+    manifest["artifact_hashes"][DISCLOSURE_INDEX_PATH] = write_disclosure_index(source, [disclosure_public_path])
     _write_json(manifest_path, manifest)
     target.mkdir(parents=True)
     _write_json(target / "sentinel.json", {"state": "old"})
@@ -2089,6 +2105,8 @@ def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp
         assert result["ok"] is True
         assert result["universe_count"] == 2
         assert (target / "chart-history" / history_path.name).read_bytes() == history_raw
+        assert (target / "disclosures" / disclosure_path.name).read_bytes() == disclosure_path.read_bytes()
+        assert (target / "disclosures/index.json").read_bytes() == (source / "disclosures/index.json").read_bytes()
         assert not (target / "sentinel.json").exists()
         installed_manifest = (target / "manifest.json").read_bytes()
 
@@ -2107,6 +2125,15 @@ def test_local_bundle_sync_atomically_installs_and_retains_last_valid_bundle(tmp
         module.sync_bundle(base_url="https://bundle.test", data_root=target, timeout=10, max_workers=2)
         assert sorted(downloads) == sorted(["data/manifest.json", history_public_path])
         assert installed_history.read_bytes() == history_raw
+
+        # The compact manifest discovers children through the verified index;
+        # corrupt cached disclosure bytes are repaired without refetching it.
+        installed_disclosure = target / "disclosures" / disclosure_path.name
+        installed_disclosure.write_bytes(b"corrupt")
+        downloads.clear()
+        module.sync_bundle(base_url="https://bundle.test", data_root=target, timeout=10, max_workers=2)
+        assert sorted(downloads) == sorted(["data/manifest.json", disclosure_public_path])
+        assert installed_disclosure.read_bytes() == disclosure_path.read_bytes()
 
         # A changed sealed artifact must be downloaded, and corrupt replacement
         # bytes must leave the previous valid installation intact.

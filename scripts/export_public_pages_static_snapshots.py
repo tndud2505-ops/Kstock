@@ -110,7 +110,7 @@ def _export_stock_disclosures(project_root: Path, staging: Path, previous_root: 
                               accepted_codes: list[str]) -> dict[str, Any]:
     """Project the optional private raw window into the existing per-stock API."""
     from scripts.export_public_stock_disclosures import (
-        build_public_disclosure_payload, merge_disclosure_rows, validate_public_disclosure_payload,
+        build_public_disclosure_payload, merge_disclosure_rows, validate_public_disclosure_payload, write_disclosure_index,
     )
 
     warnings: list[dict[str, str]] = []
@@ -131,7 +131,7 @@ def _export_stock_disclosures(project_root: Path, staging: Path, previous_root: 
     if cached is not None:
         for row in merge_disclosure_rows(cached["rows"], [], codes=set(accepted_codes), today=today):
             rows_by_code.setdefault(row["stock_code"], []).append(row)
-    descriptors = {}
+    public_paths = []
     for code in accepted_codes:
         public_path = f"data/disclosures/{code}.json"
         destination = staging / "disclosures" / f"{code}.json"
@@ -153,13 +153,14 @@ def _export_stock_disclosures(project_root: Path, staging: Path, previous_root: 
                 continue
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
-            descriptors[public_path] = _artifact_descriptor(destination, public_path=public_path)
+            public_paths.append(public_path)
         except (OSError, ValueError, TypeError):
             destination.unlink(missing_ok=True)
             warnings.append({"artifact": public_path, "reason": "invalid_optional_disclosure_artifact"})
     for warning in warnings:
         print(json.dumps({"warning": warning}), flush=True)
-    return {"descriptors": descriptors, "warnings": warnings}
+    descriptor = write_disclosure_index(staging, public_paths)
+    return {"descriptors": {descriptor["path"]: descriptor}, "warnings": warnings}
 
 
 _ANOMALY_SCAN_PROJECTION_FIELDS = (

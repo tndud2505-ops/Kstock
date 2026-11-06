@@ -1244,7 +1244,7 @@ def validate_public_data(
             if row.get("vol_ratio") is None or _finite_number(row.get("vol_ratio"), f"scan[{code}].vol_ratio") <= 0:
                 quality_issues.append({"code": code, "reason": "actionable_volume_ratio_invalid"})
         chart_count += 1
-    from scripts.export_public_stock_disclosures import inspect_disclosure_artifacts
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, inspect_disclosure_artifacts
     disclosures = inspect_disclosure_artifacts(data_root, manifest, accepted_codes)
     quality_warnings.extend(disclosures["quarantined"])
     try:
@@ -1370,7 +1370,11 @@ def validate_public_data(
             "data/longterm-theme-map.json",
             "data/longterm-evidence.json",
         }
-        expected_hashed_artifacts.update(path for path in artifact_hashes if path.startswith("data/disclosures/"))
+        if DISCLOSURE_INDEX_PATH in artifact_hashes:
+            expected_hashed_artifacts.add(DISCLOSURE_INDEX_PATH)
+        else:
+            # Older cached bundles used direct descriptors before the index.
+            expected_hashed_artifacts.update(path for path in artifact_hashes if path.startswith("data/disclosures/"))
         if manifest.get("chart_analysis") is not None:
             expected_hashed_artifacts.add("data/chart-analysis.json")
             if manifest["chart_analysis"].get("search_history"):

@@ -58,7 +58,7 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
     if not accepted_codes.issubset(export_codes):
         raise ValueError("quality report accepted codes are missing from dist manifest")
     rejected_codes = export_codes - accepted_codes
-    from scripts.export_public_stock_disclosures import inspect_disclosure_artifacts
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, inspect_disclosure_artifacts, write_disclosure_index
     disclosures = inspect_disclosure_artifacts(data_root, manifest, sorted(accepted_codes))
     if not rejected_codes and not disclosures["quarantined"]:
         return {
@@ -83,6 +83,11 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         (dist_root / public_path).unlink(missing_ok=True)
         (manifest.get("artifact_hashes") or {}).pop(public_path, None)
         removed_files.append(public_path)
+    if disclosures["quarantined"] and DISCLOSURE_INDEX_PATH in (manifest.get("artifact_hashes") or {}):
+        index = _load_object(data_root / "disclosures/index.json")
+        manifest["artifact_hashes"][DISCLOSURE_INDEX_PATH] = write_disclosure_index(
+            data_root, disclosures["accepted"], generated_at=index["generated_at"],
+        )
     company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-fundamentals.json")
     if company_descriptor is not None:
         from scripts.verify_public_data_quality import _validate_artifact_descriptor
