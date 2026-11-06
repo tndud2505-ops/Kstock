@@ -199,6 +199,14 @@ def build_receipt(
         _validate_artifact_descriptor(root, company_descriptor, expected_public_path="data/company-fundamentals.json")
         validate_public_company_fundamentals(_read_json(root / "company-fundamentals.json"), manifest_codes)
         expected_paths.add("company-fundamentals.json")
+    company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-financials.json")
+    if company_descriptor is not None:
+        from scripts.verify_public_data_quality import _validate_artifact_descriptor
+        from domains.market_data.public_company_financials import validate_public_company_financials
+
+        _validate_artifact_descriptor(root, company_descriptor, expected_public_path="data/company-financials.json")
+        validate_public_company_financials(_read_json(root / "company-financials.json"), manifest_codes)
+        expected_paths.add("company-financials.json")
     from domains.market_data.public_chart_history import validate_exported_histories
     expected_paths.update(validate_exported_histories(root, manifest))
     if manifest.get("chart_analysis") is not None:

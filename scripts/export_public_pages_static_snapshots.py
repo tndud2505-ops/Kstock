@@ -85,6 +85,27 @@ def _export_company_fundamentals(project_root: Path, staging: Path, previous_roo
     path.write_text(json.dumps(projected, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
     return _artifact_descriptor(path, public_path="data/company-fundamentals.json")
 
+def _export_company_financials(project_root: Path, staging: Path, previous_root: Path, accepted_codes: list[str]) -> dict[str, Any]:
+    """Publish only whitelisted company metrics; missing optional data stays explicit."""
+    from domains.market_data.public_company_financials import project_public_company_financials
+
+    payload = None
+    for path in (project_root / "cache" / "public_company_financials.json", previous_root / "company-financials.json"):
+        if not path.is_file():
+            continue
+        try:
+            candidate = json.loads(path.read_text(encoding="utf-8-sig"))
+            if (isinstance(candidate, dict) and candidate.get("schema_version") == 1
+                    and candidate.get("source") == "opendart_fnlttMultiAcnt" and isinstance(candidate.get("stocks"), dict)):
+                payload = candidate
+                break
+        except (OSError, ValueError):
+            print(json.dumps({"warning": "company_financials_cache_unreadable", "file": path.name}), flush=True)
+    projected = project_public_company_financials(payload, accepted_codes)
+    path = staging / "company-financials.json"
+    path.write_text(json.dumps(projected, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+    return _artifact_descriptor(path, public_path="data/company-financials.json")
+
 _ANOMALY_SCAN_PROJECTION_FIELDS = (
     "anomaly_risk_score",
     "anomaly_risk_coverage_ratio",
@@ -846,6 +867,9 @@ def export_bundle(
         }
         artifact_hashes["data/chart-analysis.json"] = chart_analysis["descriptor"]
         artifact_hashes["data/company-fundamentals.json"] = _export_company_fundamentals(
+            project_root, staging, data_root, [str(export["code"]) for export in stock_exports],
+        )
+        artifact_hashes["data/company-financials.json"] = _export_company_financials(
             project_root, staging, data_root, [str(export["code"]) for export in stock_exports],
         )
         if chart_analysis.get("search_history"):

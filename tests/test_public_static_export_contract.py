@@ -104,6 +104,57 @@ def _file_descriptor(path: Path, public_path: str) -> dict[str, object]:
     }
 
 
+def test_financial_export_projects_only_accepted_codes_and_falls_back_to_previous(tmp_path: Path) -> None:
+    from domains.market_data.public_company_financials import project_public_company_financials
+    from scripts.export_public_pages_static_snapshots import _export_company_financials
+
+    payload = project_public_company_financials(None, ["000001", "000002"])
+    payload["stocks"]["000001"]["account_no"] = "private"
+    previous, staging = tmp_path / "old", tmp_path / "stage"
+    _write_json(previous / "company-financials.json", payload)
+    # A damaged or wrong-source optional cache must not mask a previous artifact.
+    _write_json(tmp_path / "cache/public_company_financials.json", {"source": "wrong", "stocks": {}})
+    staging.mkdir()
+    descriptor = _export_company_financials(tmp_path, staging, previous, ["000001", "000003"])
+    raw = (staging / "company-financials.json").read_bytes()
+    projected = json.loads(raw)
+    assert set(projected["stocks"]) == {"000001", "000003"}
+    assert b"account_no" not in raw and b"private" not in raw
+    assert descriptor == _file_descriptor(staging / "company-financials.json", "data/company-financials.json")
+
+
+def test_quality_validates_optional_financials_when_present_and_quarantine_reseals_subset(tmp_path: Path) -> None:
+    from domains.market_data.public_company_financials import project_public_company_financials
+    from scripts.verify_public_data_quality import QualityError, validate_public_data
+    from scripts.quarantine_public_pages_dist import quarantine_dist
+
+    dist = tmp_path / "dist"
+    data_root = dist / "data"
+    _write_static_fixture(data_root, candle_count=120)
+    assert validate_public_data(data_root, expected_count=2)["ok"]
+    path = data_root / "company-financials.json"
+    _write_json(path, project_public_company_financials(None, ["000001", "000002"]))
+    manifest_path = data_root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["artifact_hashes"]["data/company-financials.json"] = _file_descriptor(path, "data/company-financials.json")
+    _write_json(manifest_path, manifest)
+    assert validate_public_data(data_root, expected_count=2)["ok"]
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["stocks"]["000001"]["status"] = "stale"  # No daily staleness in report financials.
+    _write_json(path, payload)
+    _refresh_manifest_hashes(data_root)
+    with pytest.raises(QualityError, match="financials contract"):
+        validate_public_data(data_root, expected_count=2)
+    _write_json(path, project_public_company_financials(None, ["000001", "000002"]))
+    _refresh_manifest_hashes(data_root)
+    report = tmp_path / "quality.json"
+    _write_json(report, {"ok": True, "partial_release": {"accepted_count": 1, "accepted_codes": ["000001"]}})
+    assert quarantine_dist(dist, report)["quarantined_count"] == 1
+    assert set(json.loads(path.read_text(encoding="utf-8"))["stocks"]) == {"000001"}
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["artifact_hashes"]["data/company-financials.json"] == _file_descriptor(path, "data/company-financials.json")
+
+
 def _checked_in_score_weights() -> dict[str, float]:
     outer = build_public_parameter_defaults()["shortterm"]["score"]["outer"]
     return {

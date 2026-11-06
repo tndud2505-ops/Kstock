@@ -16,6 +16,64 @@ function load(relativePath, dependencies = {}) {
 const { buildPublicIndustryComparisonSeries, publicIndustryComparisonPath, defaultPublicIndustrySeries, publicIndustryRelativeReference, readPublicIndustryControls, comparePublicIndustryCandidates, publicIndustryTabIndex } = load("./PublicIndustryWorkspace.tsx");
 const { parseCompanyFundamentalsSnapshot, fetchCompanyFundamentals } = load("../api/companyFundamentals.ts");
 const { formatCompanyMeasurement, formatCompanyMarketCap, formatCompanyPer, getCompanyFacts } = load("./CompanyFacts.tsx");
+const { parseCompanyFinancialsSnapshot, fetchCompanyFinancials } = load("../api/companyFinancials.ts");
+const { formatCompanyFinancialAmount, getCompanyFinancialValues } = load("./companyFinancialValues.ts", {
+  "./CompanyFacts": { formatCompanyMarketCap, formatCompanyMeasurement },
+});
+
+const financialSnapshot = () => ({ schema_version: 1, source: "opendart_fnlttMultiAcnt", updated_at: "2026-11-06T09:00:00+09:00", stocks: {
+  "000001": { code: "000001", name: "기업", status: "observed", bsns_year: 2026, reprt_code: "11014", period_label: "2026년 3분기",
+    fs_div: "CFS", period_end: "2026-09-30", cumulative_income: true, rcept_no: "20261106000001",
+    revenue_krw: 3e12, operating_income_krw: -3e11, net_income_krw: 0, total_assets_krw: 8e12, total_liabilities_krw: 3e12, total_equity_krw: 5e12 },
+} });
+
+test("financial periods, signed money and derived ratios share denominator guards", () => {
+  const source = parseCompanyFinancialsSnapshot(financialSnapshot());
+  assert.equal(formatCompanyFinancialAmount(-3e11), "-3,000억 원");
+  assert.deepEqual(getCompanyFinancialValues("000001", source), {
+    period: "2026년 3분기 · 연결", revenue: "3조 원", operatingIncome: "-3,000억 원", netIncome: "0억 원", debtRatio: "60%", operatingMargin: "-10%",
+  });
+  const row = source.stocks["000001"];
+  row.total_equity_krw = 0;
+  row.revenue_krw = -1;
+  row.fs_div = "OFS";
+  assert.equal(getCompanyFinancialValues("000001", source).debtRatio, "미관측");
+  assert.equal(getCompanyFinancialValues("000001", source).operatingMargin, "미관측");
+  assert.equal(getCompanyFinancialValues("000001", source).period, "2026년 3분기 · 별도");
+  row.total_equity_krw = -1;
+  assert.equal(getCompanyFinancialValues("000001", source).debtRatio, "미관측");
+  row.code = "000002";
+  assert.ok(Object.values(getCompanyFinancialValues("000001", source)).every(value => value === "미관측"));
+});
+
+test("financial parser rejects identities and provenance, nulls missing values and strips private fields", () => {
+  const input = financialSnapshot();
+  input.stocks["000002"] = { ...input.stocks["000001"], code: "000003" };
+  input.stocks["000004"] = { ...input.stocks["000001"], code: "000004", fs_div: "unknown" };
+  input.stocks["000005"] = { ...input.stocks["000001"], code: "000005", status: "unavailable" };
+  input.stocks["000001"].net_income_krw = "-";
+  input.stocks["000001"].secret = "private";
+  const parsed = parseCompanyFinancialsSnapshot(input);
+  assert.deepEqual(Object.keys(parsed.stocks), ["000001", "000005"]);
+  assert.equal(parsed.stocks["000001"].net_income_krw, null);
+  assert.equal(parsed.stocks["000005"].revenue_krw, null);
+  assert.equal(parsed.stocks["000005"].period_label, null);
+  assert.equal(parsed.stocks["000001"].secret, undefined);
+  assert.equal(parseCompanyFinancialsSnapshot({ ...input, source: "other" }), null);
+});
+
+test("financial fetch is optional and uses only the public static file", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async url => { calls.push(url); return { ok: true, json: async () => financialSnapshot() }; });
+  assert.equal((await fetchCompanyFinancials()).stocks["000001"].status, "observed");
+  assert.deepEqual(calls, ["/data/company-financials.json"]);
+  globalThis.fetch = async () => ({ ok: false, status: 404 });
+  assert.equal(await fetchCompanyFinancials(), null);
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({}) });
+  assert.equal(await fetchCompanyFinancials(), null);
+  globalThis.fetch = async () => { throw new Error("offline"); };
+  assert.equal(await fetchCompanyFinancials(), null);
+});
 
 test("the comparison plots absolute returns, preserving each missing horizon and the fixed candidate baseline", () => {
   const industry = {

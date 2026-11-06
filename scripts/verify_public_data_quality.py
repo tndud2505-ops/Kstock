@@ -1387,6 +1387,14 @@ def validate_public_data(
                 validate_public_company_fundamentals(company_payload, [str(row.get("code") or "") for row in manifest.get("stock_exports", [])])
             except (ValueError, TypeError, KeyError, OSError) as exc:
                 raise QualityError(f"Public company information contract failed: {exc}") from exc
+        if "data/company-financials.json" in artifact_hashes:
+            expected_hashed_artifacts.add("data/company-financials.json")
+            from domains.market_data.public_company_financials import validate_public_company_financials
+            try:
+                company_payload = json.loads((data_root / "company-financials.json").read_text(encoding="utf-8-sig"))
+                validate_public_company_financials(company_payload, [str(row.get("code") or "") for row in manifest.get("stock_exports", [])])
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                raise QualityError(f"Public company financials contract failed: {exc}") from exc
         if hash_contract_present and missing_hashed_artifacts:
             raise QualityError(
                 f"manifest artifact_hashes is missing required artifacts: {sorted(missing_hashed_artifacts)}"

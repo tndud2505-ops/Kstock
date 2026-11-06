@@ -90,6 +90,21 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
             "path": "data/company-fundamentals.json", "bytes": len(company_raw),
             "sha256": hashlib.sha256(company_raw).hexdigest(),
         }
+    company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-financials.json")
+    if company_descriptor is not None:
+        from scripts.verify_public_data_quality import _validate_artifact_descriptor
+        _validate_artifact_descriptor(data_root, company_descriptor, expected_public_path="data/company-financials.json")
+        company_path = data_root / "company-financials.json"
+        company_payload = _load_object(company_path)
+        from domains.market_data.public_company_financials import validate_public_company_financials
+        validate_public_company_financials(company_payload, export_codes)
+        company_payload["stocks"] = {code: row for code, row in company_payload["stocks"].items() if code in accepted_codes}
+        company_raw = (json.dumps(company_payload, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+        company_path.write_bytes(company_raw)
+        manifest["artifact_hashes"]["data/company-financials.json"] = {
+            "path": "data/company-financials.json", "bytes": len(company_raw),
+            "sha256": hashlib.sha256(company_raw).hexdigest(),
+        }
     history = manifest.get("chart_history")
     if history is not None:
         for code in sorted(rejected_codes):

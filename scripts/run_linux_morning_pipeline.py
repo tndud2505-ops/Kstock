@@ -327,6 +327,7 @@ def _redact(value: object, environment: dict[str, str]) -> str:
         "KIWOM_REST_APP_SECRET",
         "KIWOM_REST_ACCESS_TOKEN",
         "CLOUDFLARE_API_TOKEN",
+        "OPENDART_API_KEY",
     ):
         secret = str(environment.get(name) or "")
         if len(secret) >= 4:
@@ -336,6 +337,7 @@ def _redact(value: object, environment: dict[str, str]) -> str:
 
 def _without_secrets(environment: dict[str, str], *, include_cloudflare: bool = False) -> dict[str, str]:
     blocked = {
+        "OPENDART_API_KEY",
         "KIWOOM_REST_APP_KEY",
         "KIWOOM_REST_APP_SECRET",
         "KIWOOM_REST_ACCESS_TOKEN",
@@ -346,6 +348,16 @@ def _without_secrets(environment: dict[str, str], *, include_cloudflare: bool = 
     if not include_cloudflare:
         blocked.add("CLOUDFLARE_API_TOKEN")
     return {key: value for key, value in environment.items() if key not in blocked}
+
+
+
+def _stage_environment(name: str, environment: dict[str, str]) -> dict[str, str]:
+    if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core", "rest_company_fundamentals"}:
+        return {key: value for key, value in environment.items() if key != "OPENDART_API_KEY"}
+    result = _without_secrets(environment)
+    if name == "opendart_company_financials" and "OPENDART_API_KEY" in environment:
+        result["OPENDART_API_KEY"] = environment["OPENDART_API_KEY"]
+    return result
 
 
 def _validate_secret_file(path: Path) -> None:
@@ -1540,7 +1552,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             )
             _write_status(status_path, status)
             continue
-        stage_environment = environment if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core", "rest_company_fundamentals"} else _without_secrets(environment)
+        stage_environment = _stage_environment(name, environment)
         status["current_stage"] = name
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
         _write_status(status_path, status)
@@ -1691,6 +1703,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
                             "--progress-every",
                             "100",
                         ],
+                    ),
+                    (
+                        "opendart_company_financials",
+                        [python, script("refresh_public_company_financials.py"),
+                         "--universe-path", str(active_universe_path),
+                         "--output", str(project_root / "cache" / "public_company_financials.json")],
                     ),
                     (
                         "public_static_export",

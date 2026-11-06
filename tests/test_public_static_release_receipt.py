@@ -103,20 +103,22 @@ def _make_partial_tree(root: Path, accepted_codes: list[str]) -> None:
             (root / "stocks" / f"{code}-chart.json").unlink()
 
 
-def test_company_information_is_optional_but_sealed_and_public_only(tmp_path: Path) -> None:
+@pytest.mark.parametrize("lane", ["fundamentals", "financials"])
+def test_company_information_is_optional_but_sealed_and_public_only(tmp_path: Path, lane: str) -> None:
     import hashlib
-    from domains.market_data.public_company_fundamentals import project_public_company_fundamentals
+    from importlib import import_module
+    project = getattr(import_module(f"domains.market_data.public_company_{lane}"), f"project_public_company_{lane}")
 
     source = tmp_path / "source"
     _static_tree(source)
-    company_path = source / "company-fundamentals.json"
-    _write_json(company_path, project_public_company_fundamentals(None, ["000001", "000002", "000003"]))
+    company_path = source / f"company-{lane}.json"
+    _write_json(company_path, project(None, ["000001", "000002", "000003"]))
     manifest_path = source / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     def update_descriptor():
         raw = company_path.read_bytes()
-        manifest.setdefault("artifact_hashes", {})["data/company-fundamentals.json"] = {
-            "path": "data/company-fundamentals.json", "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+        manifest.setdefault("artifact_hashes", {})[f"data/company-{lane}.json"] = {
+            "path": f"data/company-{lane}.json", "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
         }
         _write_json(manifest_path, manifest)
     update_descriptor()

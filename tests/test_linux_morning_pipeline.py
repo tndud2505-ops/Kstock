@@ -788,11 +788,20 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             "KIWOM_REST_ACCESS_TOKEN": "access-token",
             "CLOUDFLARE_API_TOKEN": "cloudflare-token",
             "SAFE_VALUE": "kept",
+            "OPENDART_API_KEY": "dart-secret",
         }
         sanitized = pipeline._without_secrets(environment)
         self.assertEqual(sanitized, {"SAFE_VALUE": "kept"})
         deploy_environment = pipeline._without_secrets(environment, include_cloudflare=True)
         self.assertEqual(deploy_environment, {"CLOUDFLARE_API_TOKEN": "cloudflare-token", "SAFE_VALUE": "kept"})
+        stages = ("rest_daily_core", "rest_scan_core", "rest_anomaly_core", "rest_company_fundamentals",
+                  "opendart_company_financials", "public_static_export", "public_data_quality_source", "public_web_build")
+        for stage in stages:
+            stage_env = pipeline._stage_environment(stage, environment)
+            self.assertEqual("OPENDART_API_KEY" in stage_env, stage == "opendart_company_financials")
+            if stage == "opendart_company_financials":
+                self.assertEqual(stage_env, {"SAFE_VALUE": "kept", "OPENDART_API_KEY": "dart-secret"})
+        self.assertEqual(pipeline._redact("dart-secret", environment), "[redacted]")
 
     def test_dry_run_includes_build_quality_and_optional_deploy_stages(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1366,6 +1375,11 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertIn(str(active_path), commands["longterm_research"])
             # Company facts use the same accepted membership and daily owner,
             # rather than a separate timer or browser-time broker request.
+            stage_names = [call.args[0] for call in run_stage.call_args_list]
+            financials_command = commands["opendart_company_financials"]
+            self.assertTrue(any("refresh_public_company_financials.py" in part for part in financials_command))
+            self.assertIn(str(root / "cache" / "public_company_financials.json"), financials_command)
+            self.assertEqual(stage_names.index("opendart_company_financials"), stage_names.index("rest_company_fundamentals") + 1)
             company_command = commands["rest_company_fundamentals"]
             self.assertIn(str(active_path), company_command)
             self.assertIn(str(root / "cache" / "public_company_fundamentals.json"), company_command)

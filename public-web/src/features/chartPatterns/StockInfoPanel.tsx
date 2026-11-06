@@ -10,6 +10,8 @@ import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 import { boxLevelText } from "@shared/utils/publicBoxObservation";
 import { rsiReading } from "@shared/components/chartIndicators";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
+import { fetchCompanyFinancials } from "../../api/companyFinancials";
+import { getCompanyFinancialValues } from "../../components/companyFinancialValues";
 import { fetchCompanyFundamentals } from "../../api/companyFundamentals";
 import { formatCompanyMarketCap, formatCompanyMeasurement, formatCompanyPer } from "../../components/CompanyFacts";
 import { ComparisonEvidenceDetails } from "./ComparisonEvidenceDetails";
@@ -52,6 +54,8 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   const options = [{ id: "score", label: "사용자 점수" }, { id: "industry", label: "산업군" }, { id: "chart", label: "차트 상태" }, { id: "risk", label: "공매도" }, { id: "disclosures", label: "공시" }];
   const sections: Record<string, string> = { score: "score", industry: "industry", chart: "chart", risk: "short", disclosures: "filing" };
   const fundamentals = useQuery({ queryKey: ["public", "company-fundamentals"], queryFn: ({ signal }) => fetchCompanyFundamentals({ signal }), staleTime: 5 * 60 * 1000, retry: false });
+  const financials = useQuery({ queryKey: ["public", "company-financials"], queryFn: ({ signal }) => fetchCompanyFinancials({ signal }), staleTime: 5 * 60 * 1000, retry: false });
+  const financial = getCompanyFinancialValues(code, financials.data);
   const company = fundamentals.data?.stocks[code];
   const availableCompany = company?.code === code && company.status !== "unavailable" ? company : null;
   const companyValue = (value: number | null | undefined, unit = "") => finite(value) ? formatCompanyMeasurement(value, unit) : "—";
@@ -77,7 +81,7 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
       </DetailDisclosure>
     </section>
     <section id="c2-section-industry" hidden={display.hidden.includes("industry")} className="stock-info-group stock-full-chart-section-industry">
-      <div className="stock-info-heading"><h2>{industry ? `산업군(${formatPublicIndustryLabel(industry.industry_label || industry.group_key)})` : "산업군"}</h2><span className="stock-info-industry-state">{industryState || "—"}</span><DetailHelp title="산업군·기업 정보"><p>등락률은 기간 수익률(%)입니다. 산업 대비의 종목 − 산업은 종목이 산업 평균보다 앞선 차이, 산업 − 전체 후보는 산업이 전체 후보 평균보다 앞선 차이(%p)로 산업 상태와 같은 방향입니다. 전체 후보 평균은 사이트 후보 종목의 평균 수익률입니다.</p><p>PER·PBR·ROE: 공개 자료의 제공값. 재무 기준기간·연결/별도 구분: 미제공.</p></DetailHelp></div>
+      <div className="stock-info-heading"><h2>{industry ? `산업군(${formatPublicIndustryLabel(industry.industry_label || industry.group_key)})` : "산업군"}</h2><span className="stock-info-industry-state">{industryState || "—"}</span><DetailHelp title="산업군·기업 정보"><p>등락률은 기간 수익률(%)입니다. 산업 대비의 종목 − 산업은 종목이 산업 평균보다 앞선 차이, 산업 − 전체 후보는 산업이 전체 후보 평균보다 앞선 차이(%p)로 산업 상태와 같은 방향입니다. 전체 후보 평균은 사이트 후보 종목의 평균 수익률입니다.</p><p>PER·PBR·ROE: 공개 자료의 제공값. 해당 지표의 재무 기준기간·연결/별도 구분: 미제공.</p></DetailHelp></div>
       {industryPeriods.length ? <>
         <div className="stock-info-return-mode" role="group" aria-label="산업군 표 표시 방식">
           <button type="button" aria-pressed={industryMode === "absolute"} onClick={() => setIndustryMode("absolute")}>등락률 (%)</button>
@@ -90,7 +94,8 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
           return <tr key={period.key}><th scope="row">{period.label}</th>{industryReturnValues(period, industryMode).map((value, index) => <td key={index} className={direction(value)}>{signed(value, unit)}</td>)}</tr>;
         })}</tbody></table></div>
       </> : <p className="stock-info-meta" role="status">산업군 비교 자료가 없습니다.</p>}
-      <p className="stock-info-company-label">기업 정보</p><Pairs items={[{ label: "시가총액", value: finite(availableCompany?.market_cap_krw) ? formatCompanyMarketCap(availableCompany.market_cap_krw) : "—" }, { label: "PER", value: formatCompanyPer(availableCompany?.per, availableCompany?.roe, "—") }, { label: "PBR", value: companyValue(availableCompany?.pbr, "배") }, { label: "ROE", value: companyValue(availableCompany?.roe, "%") }]} />
+      <p className="stock-info-company-label">기업 정보</p><Pairs items={[{ label: "시가총액", value: finite(availableCompany?.market_cap_krw) ? formatCompanyMarketCap(availableCompany.market_cap_krw) : "—" }, { label: "PER", value: formatCompanyPer(availableCompany?.per, availableCompany?.roe, "—") }, { label: "PBR", value: companyValue(availableCompany?.pbr, "배") }, { label: "ROE", value: companyValue(availableCompany?.roe, "%") }, ...[{ label: "매출액", value: financial.revenue }, { label: "영업이익", value: financial.operatingIncome }, { label: "순이익", value: financial.netIncome }, { label: "부채비율", value: financial.debtRatio }].map(item => ({ ...item, tone: item.value === "미관측" ? "is-unavailable" : undefined }))]} />
+      <p className={`stock-info-meta${financial.period === "미관측" ? " is-unavailable" : ""}`}>재무 기준 {financial.period}</p>
       {company?.status === "stale" && <p className="stock-info-meta" role="status">기업 정보 지연</p>}
       <div className="stock-info-industry-foot">{industry && <a href={`/longterm/${encodeURIComponent(industry.group_key)}?stock=${encodeURIComponent(code)}`}>산업군 전체 보기 →</a>}
       </div>

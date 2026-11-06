@@ -8,6 +8,7 @@ import { candidateMatchesSearch, isUnclassifiedIndustrySelection, normalizeCandi
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { EmptyState } from "@shared/components/EmptyState";
 import { PublicControlShell } from "@shared/components/PublicControlShell";
+import type { CompanyFinancialsSnapshot } from "../api/companyFinancials";
 import { IndustryCompanyDetails } from "./IndustryCompanyDetails";
 import type { CompanyFundamentalsSnapshot } from "../api/companyFundamentals";
 import "./PublicIndustryWorkspace.css";
@@ -249,7 +250,7 @@ function saveSession(key: string, value: string) {
   try { window.sessionStorage.setItem(key, value); } catch { /* Browser storage is optional for navigation. */ }
 }
 
-export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onSelectIndustry, candidateHrefBuilder, isLoading = false, fundamentals, fundamentalsLoading = false }: {
+export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onSelectIndustry, candidateHrefBuilder, isLoading = false, fundamentals, fundamentalsLoading = false, financials, financialsLoading = false }: {
   board: PublicLongTermBoard;
   taxonomy: PublicLongTermTaxonomy;
   selectedIndustry: string | null;
@@ -258,6 +259,8 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   isLoading?: boolean;
   fundamentals?: CompanyFundamentalsSnapshot | null;
   fundamentalsLoading?: boolean;
+  financials?: CompanyFinancialsSnapshot | null;
+  financialsLoading?: boolean;
 }) {
   const [graphPreferences, setGraphPreferences] = useState(readGraphPreferences);
   const [controls, setControls] = useState(() => readControls(graphPreferences.mode || "absolute"));
@@ -433,7 +436,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
             </div>
             <div className={`public-industry-tab-panel${upperTab !== "returns" ? " company-info-panel" : ""}`} id={`${upperId}-panel`} role="tabpanel" aria-labelledby={`${upperId}-${upperTab}`} tabIndex={0}>
               {upperTab === "returns" ? <ReturnComparison row={row} stock={selectedStock} mode={returnMode} choices={seriesChoices} onMode={changeReturnMode} onChoices={choices => setGraphPreferences(previous => ({ ...previous, choices }))} />
-                : selectedStock ? <IndustryCompanyDetails stock={selectedStock} fundamentals={fundamentals} fundamentalsLoading={fundamentalsLoading} />
+                : selectedStock ? <IndustryCompanyDetails stock={selectedStock} fundamentals={fundamentals} fundamentalsLoading={fundamentalsLoading} financials={financials} financialsLoading={financialsLoading} />
                   : <p className="public-industry-unavailable" role="status">{candidates.length ? "선택된 종목이 없습니다." : "현재 조건에 맞는 종목이 없습니다."}</p>}
             </div>
           </div>
