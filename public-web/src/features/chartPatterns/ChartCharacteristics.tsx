@@ -1,4 +1,4 @@
-import { PublicInfoHint } from "@shared/components/PublicInfoHint";
+import { DetailHelp } from "./DetailHelp";
 import {
   PATTERN_GROUPS, PATTERN_LABELS, SETUP_LABELS, characteristicMatches,
   displayPatternDate, isStructureKind, patternStageLabel,
@@ -31,7 +31,9 @@ export function ChartCharacteristics({ analysis, facts, options, loading = false
     const items = groups.flatMap(group => group.items);
     return <span className="scanner-mobile-characteristic">{representative?.label || (loading ? "불러오는 중" : unavailable ? "분석 자료 확인 필요" : "")}{items.length > 1 ? <small> +{items.length - 1}</small> : null}</span>;
   }
-  return <PublicInfoHint label="차트 특징" detail={<div className="chart-characteristics-help">
+  return <span className="chart-characteristics-value">
+    <strong>{representative?.label || (loading ? "불러오는 중" : unavailable ? "분석 자료 확인 필요" : "해당 없음")}</strong>
+    <DetailHelp title="차트 특징"><div className="chart-characteristics-help">
     {groups.map((group) => <section key={group.label}>
       <strong>{group.label}</strong>
       {group.items.length ? <ul>{group.items.map((item) => <li key={item.key}>
@@ -40,7 +42,8 @@ export function ChartCharacteristics({ analysis, facts, options, loading = false
       </li>)}</ul> : <p>{group.label !== "검색 조합" && unavailable ? "분석 자료 확인 필요" : "해당 없음"}</p>}
     </section>)}
     {analysis?.asOf && <small>일봉 {displayPatternDate(analysis.asOf)} 기준 · 점수 반영 근거와 최근 {options.recent}봉 검색 근거</small>}
-  </div>}>
-    <strong className="scanner-single-line">{representative?.label || (loading ? "불러오는 중" : unavailable ? "분석 자료 확인 필요" : "해당 없음")}</strong>
-  </PublicInfoHint>;
+    <p>정의: 패턴 구조·추세와 가격 위치·검색 조합의 관측 상태입니다. 출처: 키움증권 일봉과 KSTOCK 차트 분석.</p>
+    <p>계산·단위: 각 유형의 수치 조건 충족 여부와 단계·인식일·돌파일입니다. 점수 반영 표시는 실제 기여가 있는 근거에만 붙습니다.</p>
+    <p>해석 주의: 최근 검색 조건과 점수 계산 기간은 다릅니다. 후보·확인·종료를 구분하며 표시된 모양이 미래 가격을 보장하지 않습니다.</p>
+  </div></DetailHelp></span>;
 }

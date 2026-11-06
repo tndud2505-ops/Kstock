@@ -21,6 +21,8 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/StockIndustryPerformance.tsx',
     'scripts/run_test_suite.py', 'config/wiki_code_rag_scenarios.json',
     'scripts/export_public_pages_static_snapshots.py',
+    # Export-only turnover observations; never updates shared scoring caches.
+    'scripts/public_daily_trade_values.py',
     'scripts/precompute_public_chart_analysis.py', 'scripts/precompute_public_period_patterns.mjs', 'scripts/precompute_public_period_patterns.py', 'scripts/backfill_public_chart_history.py', 'scripts/precompute_public_chart_analysis.mjs',
     'scripts/public_search_history.py', 'scripts/public_search_artifact.py', 'scripts/quarantine_public_pages_dist.py',
     'scripts/run_linux_morning_pipeline.py', 'scripts/verify_chart_analysis.py',
@@ -61,6 +63,10 @@ PUBLIC_FILES = frozenset({
     # Browser explanation strings/formatting, not an execution scoring authority.
     'ui-shared/utils/publicScoreExplanation.ts',
     'ui-shared/utils/publicMetricHelp.ts',
+    # Optional public observation fields and their read-only browser projections.
+    'ui-shared/adapters/publicReadModels.ts',
+    'ui-shared/types/publicAnomaly.ts', 'ui-shared/types/publicLongterm.ts',
+    'ui-shared/types/publicSignals.ts', 'ui-shared/types/publicStocks.ts',
     'ui-shared/types/chartComparison.ts', 'ui-shared/utils/publicChartScoreHelp.ts',
     'ui-shared/components/chartViewport.test.mjs', 'ui-shared/components/chartViewport.ts',
     # Selected-price display arithmetic; no scoring or execution consumer.

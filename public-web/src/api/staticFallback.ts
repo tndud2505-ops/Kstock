@@ -162,6 +162,9 @@ function hasValidShortValueObservations(value: unknown) {
     if (raw !== null && (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0)) return false;
   }
   const ratio = row.short_trade_value_ratio;
+  const observedRatio = row.observed_short_trade_value_ratio_pct;
+  if (observedRatio !== undefined && observedRatio !== null
+    && (typeof observedRatio !== "number" || !Number.isFinite(observedRatio) || observedRatio < 0 || observedRatio > 100)) return false;
   return ratio === null
     || (typeof ratio === "number" && Number.isFinite(ratio) && ratio >= 0 && ratio <= 100);
 }
@@ -417,6 +420,7 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
       short_trade_qty_20d: row.short_trade_qty_20d,
       short_trade_value_krw: row.short_trade_value_krw,
       short_trade_value_ratio: row.short_trade_value_ratio,
+      observed_short_trade_value_ratio_pct: row.observed_short_trade_value_ratio_pct,
       short_trade_value_40d_avg_krw: row.short_trade_value_40d_avg_krw,
       short_trade_value_40d_multiple: row.short_trade_value_40d_multiple,
       short_avg_price_krw: row.short_avg_price_krw,

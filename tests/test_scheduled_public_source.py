@@ -172,6 +172,8 @@ class ScheduledPublicSourceTest(unittest.TestCase):
                 handoff.reviewed_compose_files(root, override, config(files), services)
 
     def test_projection_preserves_private_blobs_and_attests_effective_tree(self):
+        self.assertFalse(snapshot.is_public_path('domains/longterm/research_service_application.py'))
+        self.assertFalse(snapshot.is_public_path('domains/anomaly/rest_snapshot_application.py'))
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             repo = base / 'repo'
@@ -190,7 +192,13 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             shared_detail = ('ui-shared/styles/stockDetailV2.css',
                              'ui-shared/components/PublicInfoHint.tsx',
                              'ui-shared/utils/publicScoreExplanation.ts',
-                             'ui-shared/utils/publicMetricHelp.ts')
+                             'ui-shared/utils/publicMetricHelp.ts',
+                             'ui-shared/adapters/publicReadModels.ts',
+                             'ui-shared/types/publicAnomaly.ts',
+                             'ui-shared/types/publicLongterm.ts',
+                             'ui-shared/types/publicSignals.ts',
+                             'ui-shared/types/publicStocks.ts',
+                             'scripts/public_daily_trade_values.py')
             for path in shared_detail:
                 (repo/path).parent.mkdir(parents=True, exist_ok=True)
                 (repo/path).write_text('old public detail\n')

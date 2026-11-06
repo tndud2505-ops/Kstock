@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import type { PublicStockIndustryPerformance, PublicStockIndustryPerformancePeriod } from "../types/publicStocks";
 import { formatNumber } from "../utils/formatters";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
+import { PUBLIC_METRIC_HELP } from "../utils/publicMetricHelp";
 import { ResizableGridHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
@@ -15,7 +16,7 @@ const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
 const INDUSTRY_TABLE_HELP: Record<string, string> = {
   period: "수익률을 비교한 기간입니다. 예: 3M은 약 3개월 전 종가와 기준일 종가를 비교합니다.",
   stock: "종목 수익률 = (기준일 종가 - 기간 시작 종가) ÷ 기간 시작 종가 × 100. 예: 10,000원에서 11,000원이면 +10%입니다.",
-  industry: "같은 산업군에서 해당 기간 수익률이 있는 종목의 단순 평균입니다. 결측을 제외하므로 전체 종목 수와 다를 수 있습니다. 예: 두 종목이 +8%, +2%라면 평균은 +5%입니다.",
+  industry: PUBLIC_METRIC_HELP.industryBaseline,
   excess: "산업군 대비 = 종목 수익률 - 산업군 평균. 예: 종목 +10%, 산업군 +4%면 대비는 +6%p(퍼센트포인트)입니다.",
   market: "장기 연구 대상 전체 후보의 해당 기간 평균입니다. KOSPI·KOSDAQ 지수 수익률은 아닙니다.",
 };
@@ -27,7 +28,8 @@ function numberValue(value: unknown) {
 function signedPercent(value: number | null | undefined, suffix = "%") {
   const numeric = numberValue(value);
   if (numeric === null) return "미관측";
-  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 2)}${suffix}`;
+  const text = numeric !== 0 && Math.abs(numeric) < 0.1 ? `${numeric < 0 ? "−" : ""}<0.1` : formatNumber(numeric, 1);
+  return `${numeric > 0 ? "+" : ""}${text}${suffix}`;
 }
 
 function tone(value: number | null | undefined) {
@@ -103,9 +105,15 @@ export function StockIndustryReturnChart({ periods, mode }: { periods: PublicSto
   });
   const values = rows.flatMap(row => [row.stock_return_pct, row.industry_return_pct, row.market_return_pct]).filter((n): n is number => n !== null);
   if (!values.length) return <p className="stock-info-meta">그래프 자료가 없습니다.</p>;
-  const low = Math.min(0, ...values), high = Math.max(0, ...values);
-  const span = Math.max(1, high - low);
-  const xAt = (index: number) => rows.length <= 1 ? 176 : 40 + index * (266 / (rows.length - 1));
+  const lower = Math.min(0, ...values), upper = Math.max(0, ...values);
+  const roughStep = (upper - lower || 2) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const step = ([1, 2, 2.5, 5, 10].find(multiplier => multiplier * magnitude >= roughStep) || 10) * magnitude;
+  const low = Math.floor(lower / step) * step - (lower === upper ? step : 0);
+  const high = Math.ceil(upper / step) * step + (lower === upper ? step : 0);
+  const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, index) => low + index * step);
+  const span = high - low;
+  const xAt = (index: number) => rows.length <= 1 ? 188 : 64 + index * (242 / (rows.length - 1));
   const yAt = (value: number) => 108 - (value - low) / span * 86;
   const unit = mode === "relative" ? "%p" : "%";
   const fields = ["stock_return_pct", "industry_return_pct", "market_return_pct"] as const;
@@ -114,8 +122,10 @@ export function StockIndustryReturnChart({ periods, mode }: { periods: PublicSto
   return <figure className="stock-info-return-chart">
     <figcaption>{series.map(item => <span key={item.field}><i className={`is-${item.tone}`} />{item.label}</span>)}</figcaption>
     <svg viewBox="0 0 320 136" role="img" aria-label={`기간별 ${mode === "relative" ? "산업 대비" : "등락률"} 그래프 (${unit})`}>
-      {[low, high].filter((value, index, all) => all.indexOf(value) === index).map(value => <text key={value} x="35" y={yAt(value) + 3} textAnchor="end">{value.toFixed(0)}{unit}</text>)}
-      <line className="return-zero" x1="40" x2="310" y1={yAt(0)} y2={yAt(0)} />
+      {ticks.map(value => <g key={value}>
+        <line className={Math.abs(value) < step / 100 ? "return-zero" : "return-grid"} x1="64" x2="310" y1={yAt(value)} y2={yAt(value)} />
+        <text x="58" y={yAt(value) + 3} textAnchor="end">{Number(value.toFixed(Math.max(0, -Math.floor(Math.log10(step)) + 1)))}{unit}</text>
+      </g>)}
       {series.map(item => <g key={item.field} className={`is-${item.tone}`}>
         <path d={pathFor(rows, item.field, xAt, yAt)} />
         {rows.map((period, index) => period[item.field] === null ? null : <circle key={period.key} cx={xAt(index)} cy={yAt(period[item.field]!)} r="2.5"><title>{period.label} · {item.label} {signedPercent(period[item.field], unit)}</title></circle>)}

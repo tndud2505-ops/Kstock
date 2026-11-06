@@ -3,6 +3,10 @@
   --chart-down-color: #356fd4;
 }
 
+.stock-detail-help-label { display:inline-flex; align-items:center; gap:3px; }
+.public-info-click-panel .public-info-click-panel-body { white-space:pre-line; }
+.public-info-click-panel .metric-help-entries p { white-space:pre-line; text-align:left; }
+
 .chart-stage.rich-chart {
   position: relative;
 }

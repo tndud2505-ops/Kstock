@@ -10,6 +10,8 @@ Only the documented _NX/_AL exchange suffixes may be removed from a response ID.
 It does not mean all four metrics exist. Partial responses retain nulls and get
 a receipt warning; only complete same-KST-day observations are reusable. Empty
 responses are failures: keep the last observation stale, or emit unavailable.
+Public export freshness follows the latest completed KRX session, so midnight
+and market closures do not age a successful observation prematurely.
 The export functions make no transport/auth calls. The existing package initializer
 still imports the REST provider; this module does not change that behavior.
 """
@@ -139,10 +141,14 @@ def project_public_company_fundamentals(
 
     Missing/invalid records become unavailable, never invented numbers or names.
     Staleness is based on each original observation, never top-level updated_at.
-    An earlier KST day (or a future timestamp) is stale; no weekend grace is
-    silently added. A same-day failure already marked stale remains stale.
+    Observations from the latest completed KRX session or later remain current
+    until another session completes. Future timestamps and explicit collection
+    failures remain stale even within that window.
     """
+    from scripts.market_data_lifecycle import latest_completed_session_date
+
     current = _now(now)
+    latest_session = latest_completed_session_date(current)
     codes = _codes(accepted_codes)
     valid_source = (isinstance(payload, Mapping) and type(payload.get("schema_version")) is int
                     and payload.get("schema_version") == 1
@@ -163,7 +169,7 @@ def project_public_company_fundamentals(
                 or collected is None or all(value is None for value in metrics.values())):
             stocks[code] = _unavailable(code, name)
             continue
-        fresh = collected.date() == current.date() and collected <= current
+        fresh = collected.strftime("%Y%m%d") >= latest_session and collected <= current
         status = "observed" if fresh and row["status"] == "observed" else "stale"
         stocks[code] = {"code": code, "name": name, **metrics,
                         "collected_at": row["collected_at"], "status": status}
@@ -315,7 +321,11 @@ def collect_public_company_fundamentals(
     consecutive_failures = 0
     for index, code in enumerate(selected, 1):
         old = stocks[code]
-        reusable = (old["status"] == "observed" and all(old[key] is not None for key in METRIC_FIELDS))
+        collected = _timestamp(old["collected_at"])
+        # Export grace must not skip the existing daily collection/retry policy.
+        reusable = (old["status"] == "observed" and collected is not None
+                    and collected.date() == started.date()
+                    and all(old[key] is not None for key in METRIC_FIELDS))
         if not force and reusable:
             receipt["reused_count"] += 1
         else:

@@ -1,4 +1,6 @@
 import { PageMeta } from "../../app/PageMeta";
+const detachableInfoImage = new URL("../../assets/changelog/2026-11-07-detachable-info.png", import.meta.url).href;
+const metricHelpImage = new URL("../../assets/changelog/2026-11-07-metric-help.png", import.meta.url).href;
 const chartLabelOrderImage = new URL("../../assets/changelog/2026-11-06-chart-label-order.png", import.meta.url).href;
 const roundedComparisonImage = new URL("../../assets/changelog/2026-11-06-rounded-comparison.png", import.meta.url).href;
 const industryGraphPreferencesImage = new URL("../../assets/changelog/2026-11-06-industry-graph-preferences.png", import.meta.url).href;
@@ -26,6 +28,13 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-11-07",
+    changes: [
+      { title: "종목정보를 떼어 보고 다시 붙이기", image: detachableInfoImage, alt: "삼성전자 차트 위로 산업군 비교 패널을 분리하고 이동·크기 조절한 실제 화면", description: "PC에서는 묶음 제목을 두 번 누르거나 옆 버튼으로 패널을 분리합니다. 제목을 끌어 이동하고 오른쪽 아래에서 크기를 조절하며 다시 붙일 수 있습니다. 위치와 크기는 기억하고 새 방문은 원래 자리에서 시작합니다. 모바일에서는 전체 화면으로 봅니다." },
+      { title: "펼친 수치와 책갈피 설명을 정리", image: metricHelpImage, alt: "모바일 종목정보의 공매도·대차 책갈피에서 정의·계산식·단위·출처·시점·해석 주의를 확인하는 화면", description: "차트 특징도 책갈피로 설명을 고정하고, 기업·재무·산업·공매도 지표의 계산법과 기준 시점을 함께 확인합니다. 긴 금액은 억·조 원으로 줄이고 잘리던 값과 반복 점수를 정리했습니다. 저장된 일봉으로 거래대금 관측값을 보완하고 기업정보의 자정 이후 지연 표시를 바로잡습니다." },
+    ],
+  },
   {
     date: "2026-11-06",
     changes: [

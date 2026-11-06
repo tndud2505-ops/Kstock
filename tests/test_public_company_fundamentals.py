@@ -201,6 +201,45 @@ def test_projection_is_sparse_public_only_and_ages_individual_observation():
     fundamentals.validate_public_company_fundamentals(payload, ["005930", "035420", "035720", "123456"])
 
 
+@pytest.mark.parametrize("collected_at,export_at,original_status,expected", [
+    # Both inputs are normalized to KST, independently of the export host's UTC day.
+    ("2026-11-06T12:30:00Z", "2026-11-06T13:30:00+00:00", "observed", "observed"),
+    ("2026-11-03T12:30:00Z", "2026-11-03T15:10:00+00:00", "observed", "observed"),
+    ("2026-11-06T22:00:00+09:00", "2026-11-08T18:00:00+09:00", "observed", "observed"),
+    ("2026-11-05T22:00:00+09:00", "2026-11-07T00:51:00+09:00", "observed", "stale"),
+    ("2026-11-06T22:00:00+09:00", "2026-11-09T15:29:59+09:00", "observed", "observed"),
+    ("2026-11-06T22:00:00+09:00", "2026-11-09T15:30:00+09:00", "observed", "stale"),
+    ("2026-11-06T22:01:00+09:00", "2026-11-06T22:00:00+09:00", "observed", "stale"),
+    ("2026-11-06T22:00:00+09:00", "2026-11-07T00:51:00+09:00", "stale", "stale"),
+])
+def test_projection_freshness_tracks_completed_kst_sessions(collected_at, export_at, original_status, expected):
+    row = observed(collected_at=collected_at, status=original_status)
+    raw = snapshot({"005930": row})  # Top-level export metadata cannot refresh an observation.
+    raw["updated_at"] = export_at
+    projected = fundamentals.project_public_company_fundamentals(raw, ["005930"], datetime.fromisoformat(export_at))
+    assert projected["stocks"]["005930"] == {**row, "status": expected}
+
+
+def test_completed_session_export_grace_does_not_skip_next_day_collection_or_hide_failure():
+    current = datetime(2026, 11, 9, 9, tzinfo=fundamentals.KST)
+    old = observed(collected_at="2026-11-06T22:00:00+09:00")
+    previous = snapshot({"005930": old})
+    refreshed = transport_with(response())
+    payload, receipt = fundamentals.collect_public_company_fundamentals(refreshed, {"005930": "삼성전자"},
+        previous=previous, now=current)
+    assert refreshed.request.call_count == 1 and receipt["reused_count"] == 0
+    assert payload["stocks"]["005930"]["collected_at"] == current.isoformat()
+    assert payload["stocks"]["005930"]["status"] == "observed"
+
+    failed = transport_with(TimeoutError())
+    payload, receipt = fundamentals.collect_public_company_fundamentals(failed, {"005930": "삼성전자"},
+        previous=previous, now=current)
+    assert failed.request.call_count == 1 and receipt["failed_count"] == 1
+    assert payload["stocks"]["005930"] == {**old, "status": "stale"}
+    projected = fundamentals.project_public_company_fundamentals(payload, ["005930"], current)
+    assert projected["stocks"]["005930"] == {**old, "status": "stale"}
+
+
 def test_unavailable_source_and_no_name_do_not_fabricate_observations():
     raw = snapshot({"005930": observed(name="")})
     projected = fundamentals.project_public_company_fundamentals(raw, ["005930"], NOW)

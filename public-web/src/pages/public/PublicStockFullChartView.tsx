@@ -9,7 +9,7 @@ import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/
 import { factsMatchRow } from "../../features/chartPatterns/publishedAnalysis";
 import { buildRecommendationEvidence, groupRecommendationSearchEvidence, combineRecommendationEvidence } from "../../features/chartPatterns/recommendationEvidence";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import { normalizePublicStockDetail, publicShortTradeValueRatio } from "@shared/adapters/publicReadModels";
 import { StockPriceChart } from "@shared/components/StockPriceChart";
 import { searchIndicatorField, type SearchIndicatorRequest, type SearchIndicatorField } from "@shared/components/chartIndicators";
 import type { PublicAnomalySummary } from "@shared/types/publicAnomaly";
@@ -357,6 +357,7 @@ export function PublicStockFullChartView({
   const shortTradeRatio20d = shortRow?.short_trade_ratio_20d ?? riskRow?.short_trade_ratio_20d ?? detail?.short_trade_ratio_20d;
   const shortTradeValue = shortRow?.short_trade_value_krw ?? riskRow?.short_trade_value_krw ?? detail?.short_trade_value_krw;
   const shortTradeValueRatio = shortRow?.short_trade_value_ratio ?? riskRow?.short_trade_value_ratio ?? detail?.short_trade_value_ratio;
+  const displayedShortTradeValueRatio = publicShortTradeValueRatio(shortRow, riskRow, detail);
   const shortTradeValue40dMultiple = shortRow?.short_trade_value_40d_multiple ?? riskRow?.short_trade_value_40d_multiple ?? detail?.short_trade_value_40d_multiple;
   const shortAveragePrice = shortRow?.short_avg_price_krw ?? riskRow?.short_avg_price_krw ?? detail?.short_avg_price_krw;
   const loanChange = loanRow?.loan_change_5d_pct ?? riskRow?.loan_change_5d_pct ?? detail?.loan_change_5d_pct;
@@ -555,7 +556,7 @@ export function PublicStockFullChartView({
                     parameterSettings={parameterSettings} comparison={recommendationRow ? publishedPattern.comparison : undefined}
                     characteristics={<ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={originalOptions} loading={publishedPattern.loading} />}
                     latest={latest} latestRsi={latestRsi} rsiDate={rsiDate} industry={industryPerformance} industryState={industryState} foreignAverage={foreignAverage}
-                    risk={{ score: anomalyRiskScore, penalty: anomalyPenalty, ratio: shortTradeRatio, ratio5: shortTradeRatio5d, ratio20: shortTradeRatio20d, value: shortTradeValue, valueRatio: shortTradeValueRatio, value40: shortTradeValue40dMultiple, average: shortAveragePrice, loanChange, loanBalance, date: anomalyAsOfDate }}
+                    risk={{ score: anomalyRiskScore, penalty: anomalyPenalty, ratio: shortTradeRatio, ratio5: shortTradeRatio5d, ratio20: shortTradeRatio20d, value: shortTradeValue, valueRatio: displayedShortTradeValueRatio, value40: shortTradeValue40dMultiple, average: shortAveragePrice, loanChange, loanBalance, date: anomalyAsOfDate }}
                     disclosures={disclosures} mobile={isMobileChart} />
                 </div>
               </div>

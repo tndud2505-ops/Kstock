@@ -14,8 +14,11 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
+import pandas as pd
 
 from domains.risk.premarket_parameter_policy import build_public_parameter_defaults
+from shared.analysis.chart_factors import SCORE_MODEL_VERSION
+from tests.chart_factor_fixtures import factor_fields
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +74,136 @@ def test_static_export_passes_project_daily_cache_to_chart_precompute() -> None:
 def _write_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.mark.parametrize("column,unit", [("trade_value", 1_000_000), ("trading_value", 1), ("거래대금", 1)])
+def test_public_turnover_units_and_exact_saved_twenty_session_window(tmp_path: Path, column: str, unit: int) -> None:
+    from scripts.public_daily_trade_values import enrich_public_longterm_trade_values
+
+    cache = tmp_path / "daily"
+    cache.mkdir()
+    dates = pd.bdate_range("2026-09-01", periods=24).strftime("%Y-%m-%d").tolist()
+    # A missing old row cannot affect the saved window; later rows cannot enter it.
+    frame = pd.DataFrame({"date": dates, column: [None, *[i * 1_000_000 / unit for i in range(1, 24)]]})
+    frame.sample(frac=1, random_state=7).to_pickle(cache / "005930.pkl")
+    candidate = {"code": "005930", "avg_trading_value_20": None, "longterm_score": 71.25,
+                 "liquidity_risk_score": 84, "has_average_trading_value": False}
+    summary = {"candidates": [candidate]}
+    before = {key: value for key, value in candidate.items() if key != "avg_trading_value_20"}
+    receipt = enrich_public_longterm_trade_values(
+        summary, source_by_code={"005930": {"price_as_of_date": dates[21]}}, daily_cache_dir=cache,
+    )
+    assert candidate["avg_trading_value_20"] == 11_500_000
+    assert {key: value for key, value in candidate.items() if key != "avg_trading_value_20"} == before
+    assert receipt == {"observed": 1, "missing": 0}
+
+    frame.loc[20, column] = None
+    frame.to_pickle(cache / "005930.pkl")
+    enrich_public_longterm_trade_values(summary, source_by_code={"005930": {"price_as_of_date": dates[21]}}, daily_cache_dir=cache)
+    assert candidate["avg_trading_value_20"] is None  # No backfill from outside the 20-session window.
+
+    frame.loc[20, column] = 20_000_000 / unit
+    duplicate = pd.concat([frame, pd.DataFrame({"date": [dates[20]], column: [999_000_000 / unit]})], ignore_index=True)
+    for rows in (duplicate, duplicate.iloc[::-1]):
+        rows.to_pickle(cache / "005930.pkl")
+        enrich_public_longterm_trade_values(summary, source_by_code={"005930": {"price_as_of_date": dates[21]}}, daily_cache_dir=cache)
+        assert candidate["avg_trading_value_20"] is None
+
+
+def test_public_turnover_prefers_existing_won_and_retains_missing_evidence(tmp_path: Path) -> None:
+    from scripts.public_daily_trade_values import daily_trade_values_krw, enrich_public_longterm_trade_values
+
+    mixed = pd.DataFrame({"trading_value": [2_500_000, None, float("inf"), 0, True],
+                          "trade_value": [99, "3,000", None, 99, float("nan")]})
+    assert daily_trade_values_krw(mixed) == [2_500_000, 3_000_000_000, None, 0, None]
+    summary = {"candidates": [{"code": "005930", "avg_trading_value_20": 0}]}
+    for content in (None, b"broken pickle"):
+        if content is not None:
+            (tmp_path / "005930.pkl").write_bytes(content)
+        enrich_public_longterm_trade_values(summary, source_by_code={"005930": {"price_as_of_date": "2026-11-05"}}, daily_cache_dir=tmp_path)
+        assert summary["candidates"][0]["avg_trading_value_20"] is None
+
+
+@pytest.mark.parametrize("legacy_ratio", [None, 0.01])
+def test_public_short_value_ratio_uses_real_cached_units_and_sealed_observation_date(tmp_path: Path, legacy_ratio: float | None) -> None:
+    from copy import deepcopy
+    from scripts.public_daily_trade_values import enrich_public_anomaly_trade_values
+
+    # Read-only production cache sample: Samsung, 2026-11-05, ka10081 millions.
+    pd.DataFrame({"date": ["20261106", "20261104", "2026-11-05", "bad"],
+                  "trade_value": [6_706_958, 4_802_353, 5_038_715, 1]}).to_pickle(tmp_path / "005930.pkl")
+    meta = {"snapshot_id": "same-seal", "universe_fingerprint": "same-universe", "as_of_date": "2026-11-06"}
+    latest = {"date": "2026-11-05", "short_trade_value_krw": 132_482_766_000, "short_trade_value_ratio": None}
+    scoring = {"snapshot": dict(meta), "rows": [{"code": "005930", "history": [latest]}]}
+    row = {"code": "005930", **{key: value for key, value in latest.items() if key != "date"},
+           "short_trade_value_ratio": legacy_ratio, "anomaly_risk_score": 37.5,
+           "anomaly_risk_coverage_ratio": 0.8725, "anomaly_risk_confidence": "high",
+           "risk_policy_version": "short-value-loan-composite-risk-v3",
+           "short_trade_ratio": 20, "short_trade_ratio_5d": 15, "short_trade_ratio_20d": 12,
+           "short_trade_value_40d_multiple": 3, "loan_change_5d_pct": 25}
+    summary = {"snapshot": dict(meta), **{section: [deepcopy(row)] for section in ("risk_pressure", "short_pressure", "loan_pressure")}}
+    for section in ("risk_pressure", "short_pressure", "loan_pressure"):
+        summary[section][0]["history"] = [{**deepcopy(row), "date": latest["date"]}]
+    original_summary = deepcopy(summary)
+    original_scoring = deepcopy(scoring)
+    receipt = enrich_public_anomaly_trade_values(summary, scoring_snapshot=scoring, daily_cache_dir=tmp_path)
+    for section in ("risk_pressure", "short_pressure", "loan_pressure"):
+        projected = summary[section][0]
+        assert projected["observed_short_trade_value_ratio_pct"] == 2.63  # 132,482,766,000 / 5,038,715,000,000 * 100
+        assert projected["short_trade_value_ratio"] == legacy_ratio
+        assert projected["anomaly_risk_score"] == 37.5
+        assert projected["anomaly_risk_coverage_ratio"] == 0.8725
+        assert projected["anomaly_risk_confidence"] == "high"
+        assert projected["history"][0]["observed_short_trade_value_ratio_pct"] == 2.63
+
+    def without_display_observation(value):
+        if isinstance(value, dict):
+            return {key: without_display_observation(item) for key, item in value.items()
+                    if key != "observed_short_trade_value_ratio_pct"}
+        if isinstance(value, list):
+            return [without_display_observation(item) for item in value]
+        return value
+
+    # Preserve EVERY original field, including absence/null and all history
+    # scoring inputs, rather than checking only serialized risk-score outputs.
+    assert without_display_observation(summary) == original_summary
+    observations = lambda payload: [item for section in ("risk_pressure", "short_pressure", "loan_pressure")
+                                    for row in payload[section] for item in (row, *row["history"])]
+    scorer_uri = (ROOT / "ui-shared/utils/anomalySimulationSettings.ts").as_uri()
+    script = (
+        "import {readFileSync} from 'node:fs';"
+        f"import {{computePublicAnomalyPenaltyMetrics,DEFAULT_ANOMALY_SIMULATION_SETTINGS}} from {json.dumps(scorer_uri)};"
+        "const groups=JSON.parse(readFileSync(0,'utf8'));"
+        "console.log(JSON.stringify(groups.map(rows=>rows.map(row=>computePublicAnomalyPenaltyMetrics(row,DEFAULT_ANOMALY_SIMULATION_SETTINGS)))));"
+    )
+    result = subprocess.run(["node", "--experimental-strip-types", "--input-type=module", "-e", script],
+                            input=json.dumps([observations(original_summary), observations(summary)]),
+                            capture_output=True, text=True, encoding="utf-8", timeout=20, check=False, cwd=ROOT)
+    assert result.returncode == 0, result.stderr
+    before_metrics, after_metrics = json.loads(result.stdout)
+    assert before_metrics == after_metrics  # Actual browser risk, penalty, coverage and confidence.
+    assert scoring == original_scoring and summary["snapshot"] == meta
+    assert receipt["matched_scoring_snapshot"] is True
+
+    scoring["snapshot"]["snapshot_id"] = "another-seal"
+    enrich_public_anomaly_trade_values(summary, scoring_snapshot=scoring, daily_cache_dir=tmp_path)
+    assert summary["short_pressure"][0]["observed_short_trade_value_ratio_pct"] is None
+    assert without_display_observation(summary) == original_summary
+
+
+@pytest.mark.parametrize("turnover", [None, 0, float("inf"), -1])
+def test_public_short_value_ratio_keeps_null_when_denominator_unverified(tmp_path: Path, turnover: float | None) -> None:
+    from scripts.public_daily_trade_values import enrich_public_anomaly_trade_values
+
+    # Only another day's positive value exists, never carry it forward.
+    pd.DataFrame({"date": ["20261104", "20261105"], "trading_value": [1_000_000, turnover]}).to_pickle(tmp_path / "005930.pkl")
+    summary = {"snapshot": {"as_of_date": "2026-11-05"},
+               "risk_pressure": [{"code": "005930", "date": "2026-11-05", "short_trade_value_krw": 2_000_000,
+                                  "short_trade_value_ratio": None, "anomaly_risk_score": 17.25}]}
+    enrich_public_anomaly_trade_values(summary, scoring_snapshot=None, daily_cache_dir=tmp_path)
+    assert summary["risk_pressure"][0]["observed_short_trade_value_ratio_pct"] is None
+    assert summary["risk_pressure"][0]["short_trade_value_ratio"] is None
+    assert summary["risk_pressure"][0]["anomaly_risk_score"] == 17.25
 
 
 def test_company_export_projects_cache_without_leaking_nonaccepted_or_private_fields(tmp_path: Path) -> None:
@@ -319,7 +452,7 @@ def _write_deployment_profile_fixture(project_root: Path, monkeypatch: pytest.Mo
     monkeypatch.setenv("KSTOCK_SOURCE_COMMIT", "a" * 40)
     monkeypatch.setattr(generator, "request_local_gpt_proposal", lambda context: {
         "schema_version": 1,
-        "score_model_version": "candidate-four-factor-v1",
+        "score_model_version": SCORE_MODEL_VERSION,
         "weights": _checked_in_score_weights(),
         "rationale": ["Deterministic export fixture"],
         "uses_account_state": False,
@@ -331,9 +464,10 @@ def _write_deployment_profile_fixture(project_root: Path, monkeypatch: pytest.Mo
         "as_of_date": latest_completed_session_date(now),
         "items": [{
             "code": "000001", "gap20": 2,
-            "score_model_version": "candidate-four-factor-v1",
+            "score_model_version": SCORE_MODEL_VERSION,
             "lead_lag_score": 40, "chart_type_score": 10,
             "trend_structure_score": 20, "quality_score": 30,
+            **factor_fields(10, 20, as_of=latest_completed_session_date(now)),
         }],
     }).encode("utf-8")
     sealed = generator.generate_deployment_profile(snapshot, source_commit="a" * 40, now=now)
@@ -926,6 +1060,7 @@ def test_failed_export_keeps_existing_data_and_removes_staging(tmp_path: Path) -
 
 
 def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.market_data_lifecycle import latest_completed_session_date
     _write_deployment_profile_fixture(tmp_path, monkeypatch)
     now = datetime.now(timezone.utc).astimezone()
     scanned_at = now.isoformat()
@@ -944,7 +1079,7 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "lead_lag_score": 40 + index,
             "chart_type_score": 10 + index,
             "trend_structure_score": 20 + index,
-            "score_model_version": "candidate-four-factor-v1",
+            "score_model_version": SCORE_MODEL_VERSION,
             "leader_code": codes[-1],
             "leader_name": f"Stock {len(codes)}",
             "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
@@ -957,6 +1092,7 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "quality_score": 30 + index,
             "pattern_score": 20 + index,
             "signal_reasons": ["validated fixture reason"],
+            **factor_fields(10 + index, 20 + index, as_of=latest_completed_session_date(now)),
         }
         for index, code in enumerate(codes, start=1)
     ]
@@ -1021,6 +1157,31 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             }
         },
     }
+    # Supplement only public display copies. The saved price/short session is
+    # yesterday, while a newer daily value and lending snapshot already exist.
+    saved_session = (now.date() - timedelta(days=1)).isoformat()
+    research = {
+        "freshness_status": "fresh", "snapshot_scanned_at": scanned_at,
+        "candidates": [{"code": code, "price_as_of_date": saved_session, "avg_trading_value_20": None,
+                        "longterm_score": 71.25, "liquidity_risk_score": 84} for code in codes],
+    }
+    _write_json(tmp_path / "cache/longterm_research.json", research)
+    anomaly = payloads["/api/anomaly/summary"]
+    scoring = {"snapshot": dict(anomaly["snapshot"]), "rows": [
+        {"code": row["code"], "short_trade_value_ratio": row["short_trade_value_ratio"],
+         "history": [{"date": saved_session, "short_trade_value_krw": row["short_trade_value_krw"]}]}
+        for row in anomaly["risk_pressure"]
+    ]}
+    _write_json(tmp_path / "cache/anomaly_scoring_latest.json", scoring)
+    _write_json(tmp_path / "cache/public_anomaly_summary.json", anomaly)
+    for candidate in payloads["/api/longterm/summary"]["candidates"]:
+        candidate.update({"avg_trading_value_20": None, "longterm_score": 71.25, "liquidity_risk_score": 84,
+                          "anomaly_as_of_date": anomaly["snapshot"]["as_of_date"],
+                          "short_trade_value_krw": 3_000_000, "short_trade_value_ratio": 7.5})
+    protected_paths = [tmp_path / "cache" / name for name in
+                       ("longterm_research.json", "anomaly_scoring_latest.json", "public_anomaly_summary.json")]
+    protected_bytes = {path: path.read_bytes() for path in protected_paths}
+
     for row in rows:
         code = str(row["code"])
         payloads[f"/api/stocks/{code}"] = row
@@ -1049,10 +1210,15 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
     public_data = tmp_path / "public-web" / "public" / "data"
     _write_json(public_data / "anomaly-summary.json", {"state": "old-fixture"})
     _write_json(public_data / "sentinel.json", {"state": "keep"})
-    for code in codes:
+    for index, code in enumerate(codes):
         cache_path = tmp_path / "cache" / "daily" / f"{code}.pkl"
         cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_bytes(b"fixture")
+        column, value = ("trade_value", 20) if index == 0 else ("trading_value", 30_000_000)
+        pd.DataFrame({
+            "date": [(now.date() - timedelta(days=20 - offset)).isoformat() for offset in range(21)],
+            "close": [101] * 21, column: [value] * 20 + [999_000_000],
+        }).to_pickle(cache_path)
+        protected_bytes[cache_path] = cache_path.read_bytes()
     server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -1093,17 +1259,34 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
     assert result.returncode == 0, result.stdout + result.stderr
     published_anomaly = json.loads((public_data / "anomaly-summary.json").read_text(encoding="utf-8"))
     assert published_anomaly["snapshot"]["source"] == "kiwoom_rest"
+    public_longterm = json.loads((public_data / "longterm-summary.json").read_text(encoding="utf-8"))
+    public_scan = json.loads((public_data / "scan-snapshot.json").read_text(encoding="utf-8"))
+    for index, code in enumerate(codes):
+        risk = next(row for row in published_anomaly["risk_pressure"] if row["code"] == code)
+        scan_row = next(row for row in public_scan["rows"] if row["code"] == code)
+        detail = json.loads((public_data / "stocks" / f"{code}.json").read_text(encoding="utf-8"))
+        candidate = next(row for row in public_longterm["candidates"] if row["code"] == code)
+        assert risk["observed_short_trade_value_ratio_pct"] == scan_row["observed_short_trade_value_ratio_pct"] == detail["observed_short_trade_value_ratio_pct"] == candidate["observed_short_trade_value_ratio_pct"] == (15 if index == 0 else 10)
+        assert risk["short_trade_value_ratio"] == scan_row["short_trade_value_ratio"] == detail["short_trade_value_ratio"] == candidate["short_trade_value_ratio"] == 7.5
+        assert candidate["avg_trading_value_20"] == (20_000_000 if index == 0 else 30_000_000)
+        assert candidate["longterm_score"] == 71.25 and candidate["liquidity_risk_score"] == 84
+        assert risk["anomaly_risk_score"] == scan_row["anomaly_risk_score"] == detail["anomaly_risk_score"] == 50.0
+        assert risk["anomaly_risk_coverage_ratio"] == 1.0
+    assert published_anomaly["short_pressure"][0]["observed_short_trade_value_ratio_pct"] == 10
+    assert published_anomaly["short_pressure"][0]["short_trade_value_ratio"] == 7.5
+    assert all(path.read_bytes() == original for path, original in protected_bytes.items())
     assert "news" not in published_anomaly
     assert not (public_data / "sentinel.json").exists()
     manifest = json.loads((public_data / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["preserved_files"] == []
     assert manifest["public_simulation_removed"] is True
-    assert manifest["score_model_version"] == "candidate-four-factor-v1"
+    assert manifest["score_model_version"] == SCORE_MODEL_VERSION
     assert not {"simulation_replay", "simulation_feature_tape_set", "simulation_provenance", "candidate_weight_policy"} & manifest.keys()
     assert not (public_data / "simulation").exists()
     assert not (public_data / "shortterm-simulation-summary.json").exists()
     assert not (public_data / "candidate-weight-policy.json").exists()
     assert manifest["data_as_of"]["anomaly"] == published_anomaly["snapshot"]["collected_at"]
+    assert manifest["public_daily_trade_values"]["risk_scores"] == "stored_snapshot_unchanged"
     anomaly_exports = [item for item in manifest["exports"] if item["path"] == "/api/anomaly/summary"]
     assert anomaly_exports == [
         {

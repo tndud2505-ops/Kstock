@@ -44,6 +44,11 @@ from scripts.export_trading_parameter_defaults import export_parameter_defaults 
 from shared.models import RecommendationWeights  # noqa: E402
 from shared.analysis.chart_factors import SCORE_MODEL_VERSION
 from scripts.public_chart_history import INDICATOR_HISTORY_BARS, with_indicator_history
+from scripts.public_daily_trade_values import (
+    OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD,
+    enrich_public_anomaly_trade_values,
+    enrich_public_longterm_trade_values,
+)
 
 
 _PRESERVED_PUBLIC_EVENT_FIELDS = (
@@ -175,6 +180,7 @@ _ANOMALY_SCAN_PROJECTION_FIELDS = (
     "short_trade_qty_20d",
     "short_trade_value_krw",
     "short_trade_value_ratio",
+    OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD,
     "short_trade_value_40d_avg_krw",
     "short_trade_value_40d_multiple",
     "short_avg_price_krw",
@@ -619,7 +625,11 @@ def _merge_research_metrics(project_root: Path, summary: Any) -> dict[str, Any]:
                 candidate[field] = source[field]
         after = tuple(candidate.get(field) for field in ("return_3m_pct", "return_6m_pct", "return_12m_pct", "recommendation_group", "data_quality"))
         changed += int(before != after)
-    return {"applied": True, "reason": "research_cache_merge", "enriched_candidates": changed, "source": str(research_path)}
+    trade_values = enrich_public_longterm_trade_values(
+        summary, source_by_code=source_by_code, daily_cache_dir=project_root / "cache" / "daily",
+    )
+    return {"applied": True, "reason": "research_cache_merge", "enriched_candidates": changed,
+            "source": str(research_path), "public_daily_trade_values": trade_values}
 
 
 def _fetch_longterm_summary_with_stable_research(
@@ -724,6 +734,7 @@ def export_bundle(
         ]
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
         anomaly_payload: dict[str, Any] | None = None
+        anomaly_trade_values: dict[str, Any] = {}
         for endpoint, filename in endpoint_files.items():
             if endpoint == "/api/longterm/summary":
                 payload, longterm_metrics = _fetch_longterm_summary_with_stable_research(
@@ -735,7 +746,27 @@ def export_bundle(
                 payload = _fetch_json(api_base, endpoint, timeout)
             if endpoint == "/api/anomaly/summary":
                 payload = _sanitize_public_anomaly_price_changes(payload)
+                try:
+                    scoring = json.loads((project_root / "cache" / "anomaly_scoring_latest.json").read_text(encoding="utf-8-sig"))
+                except (OSError, ValueError):
+                    scoring = None
+                anomaly_trade_values = enrich_public_anomaly_trade_values(
+                    payload, scoring_snapshot=scoring, daily_cache_dir=project_root / "cache" / "daily",
+                )
                 anomaly_payload = payload if isinstance(payload, dict) else None
+            if endpoint == "/api/longterm/summary" and isinstance(payload, dict) and anomaly_payload:
+                # Display the same supplemental ratio in public candidate/detail
+                # views only when their saved numerator and anomaly date agree.
+                risk_by_code = {str(row.get("code") or ""): row for row in anomaly_payload.get("risk_pressure", [])}
+                for candidate in payload.get("candidates", []):
+                    risk = risk_by_code.get(str(candidate.get("code") or ""), {})
+                    if "short_trade_value_krw" in candidate:
+                        candidate[OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD] = (
+                            risk.get(OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD)
+                            if candidate.get("anomaly_as_of_date") == anomaly_payload["snapshot"].get("as_of_date")
+                            and candidate.get("short_trade_value_krw") == risk.get("short_trade_value_krw")
+                            else None
+                        )
             _json_write(staging / filename, payload)
             exported.append({"path": endpoint, "output": f"data/{filename}", "bytes": (staging / filename).stat().st_size})
 
@@ -969,6 +1000,15 @@ def export_bundle(
             "scan_snapshot_is_stale": False,
             "exports": exported,
             "longterm_summary_metrics": longterm_metrics,
+            "public_daily_trade_values": {
+                "source": "existing_local_daily_cache",
+                "rest_source_api_id": "ka10081",
+                "rest_trade_value_unit_krw": 1_000_000,
+                "legacy_trading_value_unit_krw": 1,
+                "risk_scores": "stored_snapshot_unchanged",
+                "display_only_field": OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD,
+                "anomaly": anomaly_trade_values,
+            },
             "stock_exports": stock_exports,
             "warnings": [*partial_release.rejected, *disclosures["warnings"]],
             "partial_release": release_report,
