@@ -646,9 +646,15 @@ export function StockPriceChart({
       return { ...overlay, paths, bands, labels, measurements, slopeTriangle };
     });
     // Place explanations in two dimensions; leaders preserve the real price anchors.
-    const occupied: { x: number; y: number; w: number; h: number }[] = [];
+    const occupied: { x: number; y: number; w: number; h: number; anchor: { x: number; y: number } }[] = [];
     const maxWidth = Math.min(285, (width - padding.left - padding.right) * .8);
     const textWidth = (text: string) => [...text].reduce((sum, c) => sum + (/[^\x00-\x7F]/.test(c) ? 11 : 6.2), 0);
+    // Leaders run from the price anchor to the nearest box edge, as rendered below.
+    const leaderEnd = (anchor: { x: number; y: number }, box: { x: number; y: number; w: number; h: number }) =>
+      ({ x: Math.max(box.x, Math.min(box.x + box.w, anchor.x)), y: Math.max(box.y, Math.min(box.y + box.h, anchor.y)) });
+    const turn = (p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number }) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+    const crosses = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }, d: { x: number; y: number }) =>
+      turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
     for (const label of overlays.flatMap((overlay) => overlay.labels).filter(label => label.showLabel)) {
       let line = "";
       for (const c of label.label) {
@@ -668,11 +674,20 @@ export function StockPriceChart({
         const y = Math.max(padding.top + 2, Math.min(chartView.priceBottom - h - 2, label.point.y + dy - h / 2));
         const overlap = occupied.reduce((sum, box) => sum + Math.max(0, Math.min(x + w + 5, box.x + box.w) - Math.max(x - 5, box.x)) * Math.max(0, Math.min(y + h + 4, box.y + box.h) - Math.max(y - 4, box.y)), 0);
         const crossed = ink.filter((p) => p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).length;
-        const score = overlap * 1000 + crossed * 28 + Math.hypot(x + w / 2 - label.point.x, y + h / 2 - label.point.y);
+        // When zoom compresses nearby price levels, keep captions in the same vertical
+        // order as their anchors so a resistance caption never sits under a support one.
+        const end = leaderEnd(label.point, { x, y, w, h });
+        const tangled = occupied.filter((box) => {
+          const sameColumn = Math.min(x + w, box.x + box.w) > Math.max(x, box.x);
+          const rise = label.point.y - box.anchor.y;
+          const inverted = sameColumn && Math.abs(rise) > 3 && rise * (y + h / 2 - box.y - box.h / 2) < 0;
+          return inverted || crosses(label.point, end, box.anchor, leaderEnd(box.anchor, box));
+        }).length;
+        const score = overlap * 1000 + tangled * 20000 + crossed * 28 + Math.hypot(x + w / 2 - label.point.x, y + h / 2 - label.point.y);
         if (score < best.score) best = { x, y, score };
       }
       label.labelX = best.x; label.labelY = best.y; label.labelWidth = w; label.labelHeight = h;
-      occupied.push({ x: best.x, y: best.y, w, h });
+      occupied.push({ x: best.x, y: best.y, w, h, anchor: label.point });
     }
     return overlays;
   }, [candles, chartView, patternOverlay, searchOverlays, lineColors, focusedOverlayId, hoveredMark, workspaceMode]);

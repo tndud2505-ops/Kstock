@@ -1,4 +1,6 @@
 import { PageMeta } from "../../app/PageMeta";
+const chartLabelOrderImage = new URL("../../assets/changelog/2026-11-06-chart-label-order.png", import.meta.url).href;
+const roundedComparisonImage = new URL("../../assets/changelog/2026-11-06-rounded-comparison.png", import.meta.url).href;
 const industryGraphPreferencesImage = new URL("../../assets/changelog/2026-11-06-industry-graph-preferences.png", import.meta.url).href;
 const bookmarkHelpImage = new URL("../../assets/changelog/2026-11-05-bookmark-help.png", import.meta.url).href;
 const detailDisclosuresImage = new URL("../../assets/changelog/2026-11-05-detail-disclosures.jpg", import.meta.url).href;
@@ -27,6 +29,8 @@ const releases = [
   {
     date: "2026-11-06",
     changes: [
+      { title: "좁은 차트에서도 지지·저항 라벨을 가격 순서대로", image: chartLabelOrderImage, alt: "GST 월봉 대칭삼각형에서 저항선 라벨이 지지선 라벨 위에 놓인 차트", description: "두 선의 가격이 가까워져도 위쪽 선의 라벨을 위에 두고, 라벨을 잇는 선이 서로 엇갈리지 않게 배치합니다. 가격 계산은 그대로입니다." },
+      { title: "검색 판정값과 반올림 기준을 함께 표시", image: roundedComparisonImage, alt: "박스 상단 거리 0% 이상 조건에서 반올림 저장값 0%와 차트 재계산값 -0.0041%를 함께 보여 주는 검색 결과", description: "검색은 공개 자료에 반올림해 저장한 값으로 판정합니다. 차트로 다시 계산한 값만 보면 기준을 벗어나 보일 때, 판정에 쓴 값을 먼저 보여 주고 반올림 전 값을 함께 적습니다." },
       { title: "산업군 그래프 보기를 그대로 유지", image: industryGraphPreferencesImage, alt: "전체 후보 평균만 켠 산업군 수익률 그래프와 종목표", description: "다른 기업·산업군을 고르거나 새로고침해도 비교선과 등락률·대비 보기를 같은 브라우저에 유지합니다." },
     ],
   },

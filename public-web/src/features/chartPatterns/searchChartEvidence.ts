@@ -308,8 +308,14 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     if (matches) {
       addGeometry(`metric:${raw}`, label, value);
       items[items.length - 1].overlay!.legendLabel = metricLegend(field as NumericField);
-      Object.assign(items[items.length - 1], { comparisons: numericComparisons(rule, hasScannerValue ? scannerValue : criterionValue),
-        compactSummary: evidenceValue(rule.field, value.actual), help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : field === "atr" ? "변동폭 비교" : "가격 차트" });
+      // Search compares the published, rounded value. When the redrawn chart value
+      // alone would read as failing (e.g. -0.0041% for "0% 이상"), name that basis.
+      const compared = hasScannerValue ? scannerValue : criterionValue, shown = evidenceValue(rule.field, value.actual);
+      const roundedBasis = number(compared) && !satisfies(value.actual, rule) ? evidenceValue(rule.field, compared) : "";
+      Object.assign(items[items.length - 1], { comparisons: numericComparisons(rule, compared),
+        compactSummary: roundedBasis ? `${roundedBasis} (반올림 전 ${shown})` : shown,
+        ...(roundedBasis ? { observations: [...(value.observations || []), { label: "비교 기준", value: `반올림 저장값 ${roundedBasis}로 판정 · 차트 재계산 ${shown}` }] } : {}),
+        help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : field === "atr" ? "변동폭 비교" : "가격 차트" });
     } else {
       const observed = hasScannerValue ? scannerValue : source[field] ?? context.values?.[field];
       const basis = hasScannerValue ? "검색 당시" : definition.unit === "점" ? "현재 값 · 검색 당시 값 없음" : "공개 자료";
