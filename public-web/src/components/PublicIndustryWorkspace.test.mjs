@@ -15,7 +15,7 @@ function load(relativePath, dependencies = {}) {
 }
 const { buildPublicIndustryComparisonSeries, publicIndustryComparisonPath, defaultPublicIndustrySeries, publicIndustryRelativeReference, readPublicIndustryControls, comparePublicIndustryCandidates, publicIndustryTabIndex } = load("./PublicIndustryWorkspace.tsx");
 const { parseCompanyFundamentalsSnapshot, fetchCompanyFundamentals } = load("../api/companyFundamentals.ts");
-const { formatCompanyMeasurement, formatCompanyMarketCap, getCompanyFacts } = load("./CompanyFacts.tsx");
+const { formatCompanyMeasurement, formatCompanyMarketCap, formatCompanyPer, getCompanyFacts } = load("./CompanyFacts.tsx");
 
 test("the comparison plots absolute returns, preserving each missing horizon and the fixed candidate baseline", () => {
   const industry = {
@@ -141,6 +141,10 @@ test("company units do not invent zero or financial periods", () => {
   assert.equal(formatCompanyMeasurement(NaN, "%"), "미관측");
   assert.equal(formatCompanyMeasurement(undefined, "배"), "미관측");
   assert.equal(formatCompanyMeasurement(-0.001, "%"), "−<0.01%");
+  // A blank PER with negative ROE is a loss, not a missing observation.
+  assert.equal(formatCompanyPer(null, -38.9), "적자");
+  assert.equal(formatCompanyPer(null, 6.2), "미관측");
+  assert.equal(formatCompanyPer(12.5, -3), "12.5배");
   const source = parseCompanyFundamentalsSnapshot(snapshot());
   assert.deepEqual(getCompanyFacts("000001", source).facts.map(fact => fact.value), ["3.25조 원", "-4.2배", "0배", "미관측"]);
   assert.ok(getCompanyFacts("000002", source).facts.every(fact => fact.value === "미관측"));

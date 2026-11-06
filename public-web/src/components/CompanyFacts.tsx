@@ -16,6 +16,12 @@ export function formatCompanyMarketCap(value: number | null | undefined): string
   return Math.abs(value) >= 1e12 ? formatCompanyMeasurement(value / 1e12, "조 원") : formatCompanyMeasurement(value / 1e8, "억 원");
 }
 
+/** Kiwoom leaves PER blank for loss-making companies; a negative ROE identifies that case. */
+export function formatCompanyPer(per: number | null | undefined, roe: number | null | undefined, missing = "미관측"): string {
+  if (typeof per === "number" && Number.isFinite(per)) return formatCompanyMeasurement(per, "배");
+  return typeof roe === "number" && Number.isFinite(roe) && roe < 0 ? "적자" : missing;
+}
+
 export function formatCompanyObservationTime(value: string | null | undefined): string {
   if (!value || !Number.isFinite(Date.parse(value))) return "미관측";
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
@@ -32,7 +38,7 @@ export function getCompanyFacts(code: string, fundamentals?: CompanyFundamentals
     stale: available && item?.status === "stale",
     facts: [
       { label: "시가총액", value: formatCompanyMarketCap(available ? item?.market_cap_krw : null) },
-      { label: "PER", value: formatCompanyMeasurement(available ? item?.per : null, "배") },
+      { label: "PER", value: available ? formatCompanyPer(item?.per, item?.roe) : "미관측" },
       { label: "PBR", value: formatCompanyMeasurement(available ? item?.pbr : null, "배") },
       { label: "ROE", value: formatCompanyMeasurement(available ? item?.roe : null, "%") },
     ],

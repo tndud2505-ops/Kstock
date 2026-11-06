@@ -11,7 +11,7 @@ import { boxLevelText } from "@shared/utils/publicBoxObservation";
 import { rsiReading } from "@shared/components/chartIndicators";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "@shared/utils/publicDisclosures";
 import { fetchCompanyFundamentals } from "../../api/companyFundamentals";
-import { formatCompanyMarketCap, formatCompanyMeasurement } from "../../components/CompanyFacts";
+import { formatCompanyMarketCap, formatCompanyMeasurement, formatCompanyPer } from "../../components/CompanyFacts";
 import { ComparisonEvidenceDetails } from "./ComparisonEvidenceDetails";
 import { comparisonStateLabel } from "./comparisonScoreView";
 import { usePanelDisplayOptions } from "./PanelDisplayOptions";
@@ -55,6 +55,8 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   const company = fundamentals.data?.stocks[code];
   const availableCompany = company?.code === code && company.status !== "unavailable" ? company : null;
   const companyValue = (value: number | null | undefined, unit = "") => finite(value) ? formatCompanyMeasurement(value, unit) : "—";
+  // A missing short feed is a recorded absence of recent history, unlike an unloaded value.
+  const shortValue = (text: string) => detail?.short_component_status === "missing" ? "자료 없음" : text;
   const qualityAvailability = { available: detail?.total_score != null, reason: '공개 점수 미산출' };
   const score = scores?.totalScore ?? null;
   const filingRows = [...(disclosures?.disclosures || [])].filter(item => item.title?.trim()).sort((a, b) => disclosureDateKey(b.received_at).localeCompare(disclosureDateKey(a.received_at))).slice(0, 8);
@@ -88,7 +90,7 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
           return <tr key={period.key}><th scope="row">{period.label}</th>{industryReturnValues(period, industryMode).map((value, index) => <td key={index} className={direction(value)}>{signed(value, unit)}</td>)}</tr>;
         })}</tbody></table></div>
       </> : <p className="stock-info-meta" role="status">산업군 비교 자료가 없습니다.</p>}
-      <p className="stock-info-company-label">기업 정보</p><Pairs items={[{ label: "시가총액", value: finite(availableCompany?.market_cap_krw) ? formatCompanyMarketCap(availableCompany.market_cap_krw) : "—" }, { label: "PER", value: companyValue(availableCompany?.per, "배") }, { label: "PBR", value: companyValue(availableCompany?.pbr, "배") }, { label: "ROE", value: companyValue(availableCompany?.roe, "%") }]} />
+      <p className="stock-info-company-label">기업 정보</p><Pairs items={[{ label: "시가총액", value: finite(availableCompany?.market_cap_krw) ? formatCompanyMarketCap(availableCompany.market_cap_krw) : "—" }, { label: "PER", value: formatCompanyPer(availableCompany?.per, availableCompany?.roe, "—") }, { label: "PBR", value: companyValue(availableCompany?.pbr, "배") }, { label: "ROE", value: companyValue(availableCompany?.roe, "%") }]} />
       {company?.status === "stale" && <p className="stock-info-meta" role="status">기업 정보 지연</p>}
       <div className="stock-info-industry-foot">{industry && <a href={`/longterm/${encodeURIComponent(industry.group_key)}?stock=${encodeURIComponent(code)}`}>산업군 전체 보기 →</a>}
       </div>
@@ -102,8 +104,8 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
       ]} /></DetailDisclosure>
     </section>
     <section id="c2-section-short" hidden={display.hidden.includes("risk")} className="stock-info-group stock-full-chart-section-risk">
-      <div className="stock-info-heading"><h2>공매도·대차</h2><span className="stock-info-meta">{displayPatternDate(risk.date)}</span><DetailHelp title="공매도·대차"><p>공매도 비중은 거래량 기준입니다. 대차잔고는 빌린 뒤 아직 갚지 않은 주식 수입니다. —는 미관측, 0은 관측값입니다.</p></DetailHelp></div><Pairs items={[{ label: "공매도 거래량 비중", value: measurement(risk.ratio, 2, "%") }, { label: "대차잔고 5일 변화", value: signed(risk.loanChange), tone: direction(risk.loanChange) }]} />
-      <DetailDisclosure title="공매도"><Pairs items={[{ label: "KSTOCK 위험점수", value: measurement(risk.score, 1) }, { label: "공매도·대차 감점", value: penaltyText(risk.penalty) }, { label: "5일 평균 공매도 비중", value: measurement(risk.ratio5, 2, "%") }, { label: "20일 평균 공매도 비중", value: measurement(risk.ratio20, 2, "%") }, { label: "공매도 거래대금", value: money(risk.value), wide: true }, { label: "공매도 거래대금 비중", value: measurement(risk.valueRatio, 2, "%"), wide: true }, { label: "직전 40관측일 대비", value: measurement(risk.value40, 2, "배"), wide: true }, { label: "공매도 평균 체결가", value: money(risk.average), wide: true }, { label: "대차잔고", value: finite(risk.loanBalance) ? `${formatInteger(risk.loanBalance)}주` : "—", wide: true }]} /></DetailDisclosure>
+      <div className="stock-info-heading"><h2>공매도·대차</h2><span className="stock-info-meta">{displayPatternDate(risk.date)}</span><DetailHelp title="공매도·대차"><p>공매도 비중은 거래량 기준입니다. 대차잔고는 빌린 뒤 아직 갚지 않은 주식 수입니다. —는 미관측, 0은 관측값입니다.</p></DetailHelp></div><Pairs items={[{ label: "공매도 거래량 비중", value: shortValue(measurement(risk.ratio, 2, "%")) }, { label: "대차잔고 5일 변화", value: signed(risk.loanChange), tone: direction(risk.loanChange) }]} />
+      <DetailDisclosure title="공매도"><Pairs items={[{ label: "KSTOCK 위험점수", value: measurement(risk.score, 1) }, { label: "공매도·대차 감점", value: penaltyText(risk.penalty) }, { label: "5일 평균 공매도 비중", value: shortValue(measurement(risk.ratio5, 2, "%")) }, { label: "20일 평균 공매도 비중", value: shortValue(measurement(risk.ratio20, 2, "%")) }, { label: "공매도 거래대금", value: shortValue(money(risk.value)), wide: true }, { label: "공매도 거래대금 비중", value: shortValue(measurement(risk.valueRatio, 2, "%")), wide: true }, { label: "직전 40관측일 대비", value: shortValue(measurement(risk.value40, 2, "배")), wide: true }, { label: "공매도 평균 체결가", value: shortValue(money(risk.average)), wide: true }, { label: "대차잔고", value: finite(risk.loanBalance) ? `${formatInteger(risk.loanBalance)}주` : "—", wide: true }]} /></DetailDisclosure>
     </section>
     <section id="c2-section-filing" hidden={display.hidden.includes("disclosures")} className="stock-info-group stock-full-chart-section-disclosures" aria-label="최근 공시">
       <div className="stock-info-heading"><h2>공시</h2><a href={DART_DISCLOSURE_SEARCH_URL} target="_blank" rel="noreferrer">DART 검색 ↗</a></div>
