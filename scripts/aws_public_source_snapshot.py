@@ -49,6 +49,7 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/PublicAnomalyWorkspace.tsx',
     'ui-shared/components/PublicStockDetailWorkspace.tsx',
     'ui-shared/components/PublicControlShell.tsx',
+    'ui-shared/components/PublicInfoHint.tsx',
     'ui-shared/components/ScannerResultsTable.tsx',
     # Browser-only comparison controls/types; no execution consumer imports these.
     'ui-shared/components/PublicParameterSettings.tsx', 'ui-shared/components/ScannerPublicOverview.tsx',

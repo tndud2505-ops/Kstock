@@ -46,7 +46,7 @@ SENSITIVE_PREFIXES = (
 # in main does not attest that an AWS publisher has installed them.
 PUBLISHER_ONLY_FILES = frozenset({
     "scripts/run_linux_morning_pipeline.py", "scripts/public_static_release_receipt.py",
-    "scripts/aws_public_source_snapshot.py",
+    "scripts/aws_public_source_snapshot.py", "scripts/run_aws_public_source_handoff.py",
     "tests/test_linux_morning_pipeline.py", "tests/test_public_static_release_receipt.py",
     "tests/test_scheduled_public_source.py",
 })

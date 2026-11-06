@@ -188,6 +188,7 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             public.write_text('old public\n')
             private.write_text('old private\n')
             shared_detail = ('ui-shared/styles/stockDetailV2.css',
+                             'ui-shared/components/PublicInfoHint.tsx',
                              'ui-shared/utils/publicScoreExplanation.ts',
                              'ui-shared/utils/publicMetricHelp.ts')
             for path in shared_detail:
@@ -202,7 +203,7 @@ class ScheduledPublicSourceTest(unittest.TestCase):
                 (repo/path).write_text('new public detail\n')
             chart_parts = ('ChartIndicatorPane.tsx', 'chartIndicators.ts', 'chartIndicators.css',
                            'rsiSearchHistory.ts', 'StockPriceChart.css')
-            (repo/'ui-shared/components').mkdir(parents=True)
+            (repo/'ui-shared/components').mkdir(parents=True, exist_ok=True)
             for name in chart_parts:
                 (repo/'ui-shared/components'/name).write_text('public RSI delivery\n')
             git('add', '.')

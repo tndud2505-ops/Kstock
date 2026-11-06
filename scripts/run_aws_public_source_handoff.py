@@ -331,6 +331,15 @@ def execute(args: argparse.Namespace) -> int:
             report['image_verification']=json.loads(run(['docker','run','--rm','--network','none',image,'python','-c',verification]))
             if report['image_verification']['public_identity']!=[effective,'main']:
                 raise RuntimeError('Built image source verification failed')
+            # Compile the projected public tree, whose retained runtime blobs can
+            # differ from the locally typechecked main checkout.
+            typecheck_log=directory/'public-ui-typecheck.log'
+            report['public_ui_typecheck']={'status':'running','log':str(typecheck_log)}
+            with typecheck_log.open('w',encoding='utf-8') as log:
+                subprocess.run(['docker','run','--rm','--network','none','--workdir','/app/public-web',
+                                image,'node','./node_modules/typescript/bin/tsc','--noEmit'],
+                               stdout=log,stderr=subprocess.STDOUT,check=True,timeout=300)
+            report['public_ui_typecheck']['status']='passed'
             assert_preserved(before,runtime_snapshot(root))
             rollback=f'kstock-public-source:rollback-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}'
             run(['docker','tag',publisher['image'],rollback]);report['rollback_image']=rollback
