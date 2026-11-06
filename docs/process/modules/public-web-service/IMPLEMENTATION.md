@@ -1,5 +1,33 @@
 # Public Web Service Implementation Notes
 
+## November 7 — public observations and detachable information
+
+`scripts/public_daily_trade_values.py` supplements the exported public copy
+from existing `cache/daily` files. Legacy `trading_value`/`거래대금` values are
+won; REST `trade_value` retains ka10081's million-won unit and is converted once.
+Twenty-session averages end at the saved price session and require twenty valid
+observations. Short-sale denominators use the exact numerator session recovered
+from the matching saved anomaly snapshot. Missing, conflicting or invalid data
+remains unavailable. This path neither collects broker data nor writes shared
+research/anomaly caches. Original score inputs and saved scores are preserved;
+supplemented short-sale ratios are display-only observations.
+
+Public fundamentals freshness uses the existing latest-completed-KRX-session
+calendar, so midnight and weekends do not invalidate a current observation.
+Future timestamps, explicit failed/stale observations and genuinely older data
+remain stale. Same-day collection reuse is separate and does not skip the next
+scheduled collection. Cached re-export projects the original fundamentals cache.
+
+The stock-information sections share `DetachableInfoSection.tsx`: desktop
+title double-click or the adjacent action detaches/redocks the existing subtree;
+dragging and resizing persist geometry only. A new visit starts docked. Narrow
+or coarse-pointer screens use a modal sheet. Live selection, expanded content
+and graph settings remain shared with the original section. The approved concept
+is a design reference; its headline and mock figures are not production content.
+Bookmark help covers definition, formula, units, source, time and interpretation.
+The user guide is `project-communication/kstock-chart-reading.html`; validation
+and actual publication status are recorded in the November 7 daily history.
+
 ## November 5 — one publication harness across models
 
 `run_public_ui_release.py` copies the hash-verified production bundle into its

@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="KSTOCK 산업군 섹션 분리 패널의 독립 인터랙션 시안과 검토용 명세. 운영 연결 없음.">
+  <title>KSTOCK · 산업군 분리 패널 시안</title>
+  <style>
+    :root { --ink:#172d36; --muted:#60747d; --line:#e8eeef; --section:#dbe4e6; --accent:#1d4f99; --up:#c73e4b; --down:#376cbb; --industry:#a26824; --market:#728789; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#fff; color:var(--ink); font:14px/1.6 "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+    button, select { font:inherit; color:inherit; }
+    button { cursor:pointer; background:transparent; border:0; border-radius:0; }
+    button:hover { color:var(--accent); background:#f2f6f8; }
+    button:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+    a { color:var(--accent); text-underline-offset:3px; }
+    [hidden] { display:none !important; }
+    .masthead { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:58px; padding:0 36px; border-bottom:1px solid var(--section); }
+    .brand { font-size:17px; letter-spacing:.12em; font-weight:800; }
+    .edition { color:var(--muted); font-size:12px; }
+    main { max-width:1512px; margin:auto; padding:26px 36px 48px; }
+    .intro { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; margin-bottom:22px; }
+    .eyebrow { margin:0 0 5px; color:var(--accent); font-size:11px; font-weight:700; letter-spacing:.12em; }
+    h1 { margin:0; font-size:27px; line-height:1.4; letter-spacing:-.04em; font-weight:650; }
+    .intro p:last-child { margin:7px 0 0; color:var(--muted); font-size:13px; }
+    .reset { flex:none; padding:7px 0; border-bottom:1px solid #aebcc8; font-size:12px; }
+    .instruction { display:flex; flex-wrap:wrap; gap:6px 24px; padding:11px 0; border-top:1px solid var(--section); font-size:12px; }
+    .instruction strong { font-weight:600; }
+    .instruction span { color:var(--muted); }
+    .mobile-copy { display:none; }
+    .workspace { border-top:1px solid var(--section); border-bottom:1px solid var(--section); }
+    .stockbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; min-height:57px; border-bottom:1px solid var(--section); }
+    .stockbar label { display:flex; align-items:center; gap:12px; color:var(--muted); font-size:12px; }
+    .stockbar select { max-width:100%; padding:7px 26px 7px 9px; border:1px solid var(--section); background:#fff; font-weight:600; font-size:14px; }
+    .stockbar small { font-size:11px; color:var(--muted); }
+    .scene { display:grid; grid-template-columns:minmax(0,1fr) 420px; min-height:500px; }
+    .chart-context { min-width:0; padding:18px 22px 16px 0; }
+    .chart-head { display:flex; justify-content:space-between; align-items:center; gap:14px; font-size:12px; }
+    .chart-head strong { font-weight:600; }
+    .chart-head span { color:var(--muted); }
+    .price-chart { display:block; width:100%; height:350px; margin-top:13px; }
+    .chart-caption { margin:12px 0 0; color:var(--muted); font-size:11px; }
+    .info-rail { min-width:0; border-left:1px solid var(--section); }
+    .rail-label { padding:9px 14px; border-bottom:1px solid var(--section); font-size:12px; font-weight:600; }
+    .adjacent { padding:9px 14px; border-bottom:1px solid var(--section); }
+    .adjacent:last-child { border-bottom:0; }
+    .adjacent h3 { margin:0 0 4px; font-size:13px; font-weight:650; }
+    .pair { display:flex; justify-content:space-between; gap:12px; padding:3px 0; font-size:12px; }
+    .pair span { color:var(--muted); }
+    .pair strong { font-weight:500; font-variant-numeric:tabular-nums; }
+    .industry-panel { display:flex; flex-direction:column; min-width:0; background:white; padding:0 12px; border-bottom:1px solid var(--section); }
+    .panel-head { display:flex; flex:none; align-items:center; gap:8px; min-height:43px; border-bottom:1px solid var(--section); }
+    .move-handle { flex:1; min-width:0; padding:9px 0; user-select:none; touch-action:none; }
+    .move-handle h3 { margin:0; font-size:14px; font-weight:650; line-height:20px; }
+    .panel-toggle { flex:none; min-height:32px; padding:4px 6px; color:var(--accent); font-size:12px; }
+    .panel-toggle svg { width:13px; height:13px; vertical-align:-2px; margin-right:4px; fill:none; stroke:currentColor; stroke-width:1.4; }
+    .panel-body { min-height:0; overflow:auto; overscroll-behavior:contain; padding-bottom:8px; }
+    .panel-meta { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; padding:7px 0 3px; font-size:11px; color:var(--muted); }
+    .panel-meta strong { font-weight:600; color:var(--ink); }
+    .modes { display:flex; align-items:center; gap:16px; border-bottom:1px solid var(--line); }
+    .modes > button { min-height:32px; padding:3px 0; border-bottom:1px solid transparent; color:var(--muted); font-size:12px; }
+    .modes > button[aria-pressed="true"] { border-bottom-color:#aebcc8; color:var(--ink); }
+    .legend { display:flex; flex-wrap:wrap; gap:4px 13px; padding:9px 0 0; font-size:11px; color:var(--muted); }
+    .legend span { display:inline-flex; align-items:center; gap:5px; }
+    .legend i { display:inline-block; width:13px; border-top:2px solid; }
+    .legend .stock { border-color:var(--down); }
+    .legend .industry { border-color:var(--industry); }
+    .legend .market { border-color:var(--market); }
+    .return-chart { display:block; width:100%; height:134px; }
+    .table-scroll { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+    th, td { padding:5px 5px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; font-weight:500; }
+    thead th { color:var(--muted); font-weight:400; position:sticky; top:0; background:#fff; }
+    th:first-child { text-align:left; padding-left:0; }
+    td:last-child, th:last-child { padding-right:0; }
+    .positive { color:var(--up); }
+    .negative { color:var(--down); }
+    .help { margin-top:8px; font-size:11px; color:var(--muted); }
+    .help summary { cursor:pointer; width:fit-content; min-height:28px; padding:4px 0; color:var(--accent); }
+    .help p { margin:5px 0; line-height:1.6; }
+    .resize-grip { display:none; }
+    .industry-panel.is-floating { position:fixed; z-index:40; margin:0; border:1px solid #b9c9cf; box-shadow:0 8px 28px #17364220; padding-bottom:22px; }
+    .is-floating .move-handle { cursor:grab; }
+    .is-floating.is-moving .move-handle { cursor:grabbing; }
+    .is-floating .move-handle h3::before { content:'⠿'; margin-right:7px; color:#8da0a8; font-weight:400; }
+    .is-floating .resize-grip { display:block; position:absolute; right:0; bottom:0; width:28px; height:26px; padding:0; cursor:nwse-resize; touch-action:none; color:var(--muted); }
+    .resize-grip::after { content:''; position:absolute; right:6px; bottom:6px; width:10px; height:10px; border-right:1px solid; border-bottom:1px solid; }
+    .dock-placeholder { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px 8px; padding:12px 14px; border-bottom:1px solid var(--section); font-size:12px; color:var(--muted); }
+    .dock-placeholder button { color:var(--accent); padding:4px 0; }
+    .status { margin:9px 0 16px; min-height:20px; color:var(--muted); font-size:11px; }
+    .spec { border-top:1px solid var(--section); padding-top:12px; }
+    .spec > summary { width:fit-content; cursor:pointer; font-size:14px; font-weight:600; }
+    .spec-content { max-width:1060px; padding-top:12px; }
+    .spec dl { margin:0; }
+    .spec dl > div { display:grid; grid-template-columns:150px minmax(0,1fr); gap:18px; padding:10px 0; border-bottom:1px solid var(--line); }
+    .spec dt { font-size:12px; font-weight:600; }
+    .spec dd { margin:0; font-size:12px; color:#506670; }
+    .spec h2 { font-size:14px; margin:23px 0 6px; }
+    .spec ul { padding-left:20px; font-size:12px; }
+    .spec .source { overflow-wrap:anywhere; font-size:11px; color:var(--muted); }
+    code { font-size:11px; }
+    dialog { padding:0; border:0; max-width:none; max-height:none; }
+    dialog::backdrop { background:#203b4855; }
+    #sheet[open] { width:100%; height:100%; height:100dvh; inset:0; margin:0; background:#fff; }
+    #sheet .industry-panel { width:100%; height:100%; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); border:0; }
+    #sheet .panel-head { min-height:58px; }
+    #sheet .panel-toggle, #sheet .modes button, #sheet .help summary { min-height:44px; }
+    #sheet .return-chart { height:185px; }
+    #sheet .move-handle { touch-action:auto; }
+    .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+    @media (max-width:900px), (pointer:coarse) {
+      .desktop-copy { display:none; }
+      .mobile-copy { display:inline; }
+      .scene { display:block; }
+      .info-rail { border-left:0; border-top:1px solid var(--section); }
+      .chart-context { padding:15px 0; }
+      .price-chart { height:230px; }
+      .panel-toggle, .modes > button { min-height:44px; }
+      .move-handle { touch-action:auto; }
+    }
+    @media (max-width:600px) {
+      .masthead { padding:0 18px; min-height:51px; }
+      .edition { font-size:10px; }
+      main { padding:20px 18px 36px; }
+      .intro { align-items:flex-start; gap:14px; }
+      h1 { font-size:22px; }
+      .intro p:last-child { font-size:12px; }
+      .reset { font-size:11px; }
+      .stockbar { padding:10px 0; }
+      .stockbar label { gap:8px; }
+      .stockbar small { font-size:10px; }
+      .chart-head { font-size:11px; }
+      .price-chart { height:180px; }
+      .spec dl > div { grid-template-columns:1fr; gap:4px; }
+      .spec dd { line-height:1.7; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead"><span class="brand">KSTOCK</span><span class="edition">INTERACTION STUDY / 05 · 2026.11.07</span></header>
+  <main>
+    <div class="intro">
+      <div><p class="eyebrow">검토용 콘셉트 · 운영 미적용</p><h1>산업군을, 차트 곁으로.</h1><p>같은 페이지 안에서 떼어 보고 다시 붙입니다. 모든 기업·수치·차트는 예시이며 운영 연결은 없습니다.</p></div>
+      <button class="reset" id="resetLayout" type="button">배치 초기화</button>
+    </div>
+    <div class="instruction" id="interactionHint">
+      <strong class="desktop-copy">산업군 제목을 더블클릭해 보세요.</strong><span class="desktop-copy">분리 후 제목을 끌어 이동 · 오른쪽 아래에서 크기 조절</span>
+      <strong class="mobile-copy">산업군의 ‘크게 보기’를 눌러 보세요.</strong><span class="mobile-copy">전체 화면에서 읽고 원래 자리로 돌아옵니다.</span>
+    </div>
+    <section class="workspace" aria-label="종목 상세 맥락 예시">
+      <div class="stockbar"><label for="company">예시 기업 <select id="company"><option value="0">가온 반도체</option><option value="1">누리 반도체</option></select></label><small>가상 종목 · 실제 시세/추천 아님</small></div>
+      <div class="scene">
+        <div class="chart-context">
+          <div class="chart-head"><strong id="chartCompany">가온 반도체 · 일봉</strong><span>배치 확인용 차트</span></div>
+          <svg id="priceChart" class="price-chart" viewBox="0 0 780 350" role="img" aria-label="패널 배치를 확인하기 위한 가상 캔들 차트"></svg>
+          <p class="chart-caption">패널을 분리한 동안에도 예시 기업 선택을 바꿀 수 있습니다.</p>
+        </div>
+        <aside class="info-rail" aria-label="정보 패널 예시">
+          <div class="rail-label">종목 정보</div>
+          <section class="adjacent"><h3>사용자 점수</h3><div class="pair"><span>예시 점수</span><strong id="exampleScore">72.4</strong></div></section>
+          <div id="dockSlot">
+            <div class="dock-placeholder" id="placeholder" hidden><span>산업군 · 분리하여 보는 중</span><button id="restoreFromSlot" type="button">원래 자리에 붙이기 ↙</button></div>
+            <section id="industryPanel" class="industry-panel" aria-labelledby="industryTitle">
+              <header class="panel-head" id="panelHeader">
+                <div class="move-handle" id="moveHandle" tabindex="0" aria-describedby="keyboardHint"><h3 id="industryTitle">산업군 <span style="font-weight:400">· 반도체</span></h3></div>
+                <button class="panel-toggle" id="togglePanel" type="button" aria-controls="industryPanel"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5M14 2 7 9M6 3H2v11h11v-4"/></svg><span id="toggleLabel">떼어 보기</span></button>
+              </header>
+              <div class="panel-body">
+                <div class="panel-meta"><strong id="selectedCompany">가온 반도체</strong><span>가상 수치 · 2026.11.06 기준 예시</span></div>
+                <div class="modes" role="group" aria-label="수익률 표시 방식"><button id="absoluteMode" type="button" aria-pressed="true">등락률 (%)</button><button id="relativeMode" type="button" aria-pressed="false">산업 대비 (%p)</button></div>
+                <div class="legend" id="legend" aria-label="그래프 범례"></div>
+                <svg class="return-chart" id="returnChart" viewBox="0 0 380 140" role="img" aria-label="예시 기간별 등락률 그래프"></svg>
+                <div class="table-scroll"><table aria-label="산업군 기간별 수익률 예시"><thead id="returnHead"></thead><tbody id="returnRows"></tbody></table></div>
+                <details class="help"><summary>비교 기준 읽기</summary><p>등락률은 기간 수익률(%)입니다. 산업 대비는 ‘종목 − 산업 평균’, ‘산업 평균 − 전체 후보 평균’의 차이(%p)입니다. 전체 후보 평균은 주가지수가 아닙니다. 이 표의 값은 동작 확인용으로 만든 예시이며, ‘—’는 미관측 예시입니다.</p></details>
+              </div>
+              <button class="resize-grip" id="resizeGrip" type="button" aria-label="패널 크기 조절" aria-describedby="keyboardHint"></button>
+            </section>
+          </div>
+          <section class="adjacent"><h3>차트 상태</h3><div class="pair"><span>추세 · 예시</span><strong>완만한 상승</strong></div></section>
+        </aside>
+      </div>
+    </section>
+    <p class="status" id="status" role="status" aria-live="polite">원래 자리에서 보는 중</p>
+    <span class="sr-only" id="keyboardHint">제목에 초점을 두고 Enter 또는 Space로 분리하거나 다시 붙입니다. 분리한 제목에서 방향키로 이동, Shift와 방향키로 크기를 조절합니다. 크기 조절 손잡이에서도 방향키를 사용할 수 있습니다. Escape로 다시 붙입니다.</span>
+    <details class="spec" id="specification">
+      <summary>콘셉트 명세 · 적용 전 결정 사항</summary>
+      <div class="spec-content">
+        <dl>
+          <div><dt>목적과 범위</dt><dd>정보 패널의 산업군 한 섹션을 차트 가까이 옮겨 비교합니다. 이 HTML 내부에서만 작동하는 시안입니다. 실제 앱 컴포넌트, 데이터, 계정, 주문 및 배포와 연결하지 않습니다. 외부 라이브러리·글꼴·네트워크 요청 없이 파일을 직접 열 수 있습니다.</dd></div>
+          <div><dt>데스크톱 분리</dt><dd>제목의 더블클릭 또는 ‘떼어 보기’ 버튼으로 페이지 내부의 비모달 패널로 전환합니다. 헤더의 버튼은 더블클릭 영역에서 제외합니다. 원래 자리에는 복귀 행 하나만 남겨 아래 섹션이 올라옵니다. 새 브라우저 창은 열지 않습니다.</dd></div>
+          <div><dt>이동과 크기</dt><dd>제목 영역으로 이동하고 오른쪽 아래 손잡이로 크기를 조절합니다. 기본 크기 460×470px, 최소 360×320px을 제안합니다. 화면 경계 안으로 제한하고 창 크기가 바뀌면 위치·크기를 보정합니다. 내용은 패널 내부에서 스크롤하며 헤더와 복귀 버튼은 항상 남습니다.</dd></div>
+          <div><dt>다시 붙이기</dt><dd>분리된 제목 더블클릭, ‘다시 붙이기’, 원래 자리의 복귀 버튼으로 돌아옵니다. 패널 내부에 초점이 있을 때 Escape도 같습니다. 같은 내용 요소를 이동하므로 수익률 모드·도움말 상태·선택 기업이 유지됩니다. 복귀 후 버튼으로 초점을 돌려줍니다.</dd></div>
+          <div><dt>위치 기억</dt><dd>마지막 데스크톱 위치·크기만 이 브라우저의 <code>kstock.concept.industry-detach.geometry.v1</code>에 저장합니다. 새로고침은 붙은 상태로 시작하며, 다시 떼면 저장한 위치를 복원합니다. 기기 간 동기화와 분리 여부 저장은 하지 않습니다. 저장 불가 시 이번 탭에서만 유지하며 상태 메시지로 알립니다. ‘배치 초기화’는 이 시안의 저장값만 지웁니다.</dd></div>
+          <div><dt>모바일 제안</dt><dd>폭 900px 이하 또는 주 입력이 터치인 환경은 ‘크게 보기’로 전체 화면 시트를 엽니다. 이동·크기 조절·제목 더블클릭은 끄고, 배경 조작과 스크롤을 잠급니다. 시트 안에서 Tab 초점을 유지하고 ‘다시 붙이기’ 또는 Escape로 복귀합니다. 데스크톱 분리 중 모바일 폭이 되면 시트로 전환하고, 다시 넓어지면 원래 자리에 붙입니다. 데스크톱 저장 배치는 보존합니다.</dd></div>
+          <div><dt>키보드와 데이터</dt><dd>제목 Enter/Space로 분리·복귀, 방향키로 12px 이동, Shift+방향키 또는 크기 손잡이 방향키로 12px 크기 조절을 지원합니다. 분리 중 기업을 바꾸면 패널도 같은 선택을 따릅니다. 표와 그래프는 하나의 예시 배열을 사용하고 소수 첫째 자리로 표시합니다. 미관측은 0으로 바꾸지 않고 그래프 선도 연결하지 않습니다.</dd></div>
+          <div><dt>시각 기준</dt><dd>현재 정보 패널의 흰 바탕, 1px 구분선, 14px 제목, 우측 정렬 수치와 적색 상승·청색 하락을 따릅니다. 붙은 상태에는 카드 테두리·그림자를 추가하지 않고, 분리된 패널에만 위치를 구별하는 얇은 테두리와 약한 그림자를 둡니다.</dd></div>
+        </dl>
+        <h2>사용자 승인 후 결정할 범위</h2>
+        <ul><li>이 페이지 내부 분리 방식을 산업군에 먼저 적용할지.</li><li>모바일 ‘전체 화면 시트’를 채택할지, 모바일 분리를 끌지.</li><li>위치·크기만 기억하고 재방문은 붙은 상태로 시작하는 방식을 채택할지.</li></ul>
+        <p class="source">참조한 현재 소스: <code>public-web/src/features/chartPatterns/StockInfoPanel.tsx</code>의 산업군 섹션, <code>public-web/src/styles/stockInfoPanel.css</code>의 얇은 구분선, <code>ui-shared/components/StockIndustryPerformance.tsx</code>의 수익률 표시 의미. 현재 코드와 완전히 같은 화면이라는 주장은 하지 않습니다.</p>
+        <p class="source">운영 적용 전 남은 검증: 실제 차트의 포인터 이벤트·레이어와 함께 동작하는지, 실제 긴 산업명·데이터 결측, 터치 기기와 보조공학에서의 사용성. 이 파일 검토는 운영 구현 승인이 아닙니다.</p>
+      </div>
+    </details>
+    <noscript>인터랙션을 보려면 JavaScript를 켜세요. 위 명세는 JavaScript 없이도 읽을 수 있습니다.</noscript>
+  </main>
+  <dialog id="sheet" aria-labelledby="industryTitle"></dialog>
+  <script>
+    (() => {
+      'use strict';
+      const $ = id => document.getElementById(id);
+      const panel = $('industryPanel'), slot = $('dockSlot'), sheet = $('sheet');
+      const media = matchMedia('(max-width: 900px), (pointer: coarse)');
+      const storageKey = 'kstock.concept.industry-detach.geometry.v1';
+      const companies = [
+        { name:'가온 반도체', score:72.4, values:[[-1.2,-0.8,-0.3],[4.8,2.6,1.5],[9.6,5.4,3.8],[18.2,11.4,7.1],[27.6,19.8,12.3]] },
+        { name:'누리 반도체', score:64.8, values:[[0.6,-0.8,-0.3],[1.8,2.6,1.5],[4.1,5.4,3.8],[8.7,11.4,7.1],[null,19.8,12.3]] }
+      ];
+      const periods = ['1주','1개월','3개월','6개월','1년'];
+      let mode = 'absolute', placement = 'docked', selected = 0, geometry = null, storageAvailable = true, gesture = null;
+      let priorBodyOverflow = '';
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey));
+        if (saved && ['x','y','w','h'].every(key => typeof saved[key] === 'number' && Number.isFinite(saved[key])) && saved.w > 0 && saved.h > 0) geometry = saved;
+      } catch { storageAvailable = false; }
+      const announce = text => { $('status').textContent = text + (storageAvailable ? '' : ' · 브라우저 저장 불가: 이번 탭에서만 기억'); };
+      const clamp = (n, min, max) => Math.min(Math.max(n, min), Math.max(min, max));
+      const bounded = value => {
+        const w = clamp(value.w, Math.min(360,innerWidth-16), innerWidth-16);
+        const h = clamp(value.h, Math.min(320,innerHeight-16), innerHeight-16);
+        return { w, h, x:clamp(value.x,8,innerWidth-w-8), y:clamp(value.y,8,innerHeight-h-8) };
+      };
+      const persist = () => {
+        try { localStorage.setItem(storageKey, JSON.stringify(geometry)); } catch { storageAvailable = false; }
+      };
+      const setGeometry = () => {
+        geometry = bounded(geometry || {x:Math.max(24,innerWidth/2-80),y:130,w:460,h:470});
+        Object.assign(panel.style,{left:geometry.x+'px',top:geometry.y+'px',width:geometry.w+'px',height:geometry.h+'px'});
+      };
+      const label = () => { $('toggleLabel').textContent = placement === 'docked' ? (media.matches ? '크게 보기' : '떼어 보기') : '다시 붙이기'; };
+      function detach() {
+        if (placement !== 'docked') return;
+        $('placeholder').hidden = false;
+        if (media.matches) {
+          placement = 'sheet'; sheet.append(panel);
+          priorBodyOverflow = document.body.style.overflow;
+          document.body.style.overflow = 'hidden';
+          sheet.showModal();
+        } else {
+          placement = 'floating'; document.body.append(panel); panel.classList.add('is-floating'); setGeometry();
+        }
+        label(); $('togglePanel').focus({preventScroll:true});
+        announce(placement === 'sheet' ? '전체 화면에서 보는 중' : '분리하여 보는 중 · 위치와 크기는 이 브라우저에서 기억합니다');
+      }
+      function stopGesture() {
+        if (!gesture) return;
+        const { target, id } = gesture; gesture = null;
+        if (target.hasPointerCapture(id)) target.releasePointerCapture(id);
+        panel.classList.remove('is-moving');
+        persist();
+      }
+      function dock(focus = true) {
+        stopGesture();
+        if (placement === 'sheet') { sheet.close(); document.body.style.overflow = priorBodyOverflow; }
+        placement = 'docked'; panel.classList.remove('is-floating'); panel.removeAttribute('style');
+        slot.append(panel); $('placeholder').hidden = true; label();
+        if (focus) $('togglePanel').focus({preventScroll:true});
+        announce('원래 자리에서 보는 중');
+      }
+      const toggle = () => placement === 'docked' ? detach() : dock();
+      $('togglePanel').addEventListener('click', toggle);
+      $('restoreFromSlot').addEventListener('click', () => dock());
+      $('panelHeader').addEventListener('dblclick', event => { if (!media.matches && !event.target.closest('button')) toggle(); });
+      sheet.addEventListener('cancel', event => { event.preventDefault(); dock(); });
+      panel.addEventListener('keydown', event => { if (event.key === 'Escape' && placement !== 'docked') { event.preventDefault(); event.stopPropagation(); dock(); } });
+      function startGesture(event, type) {
+        if (placement !== 'floating' || event.button !== 0 || !event.isPrimary || gesture) return;
+        event.preventDefault(); event.currentTarget.focus({preventScroll:true});
+        gesture = {type, x:event.clientX,y:event.clientY,origin:{...geometry},target:event.currentTarget,id:event.pointerId};
+        event.currentTarget.setPointerCapture(event.pointerId);
+        panel.classList.add('is-moving');
+      }
+      for (const [id,type] of [['moveHandle','move'],['resizeGrip','resize']]) {
+        const handle = $(id);
+        handle.addEventListener('pointerdown', event => startGesture(event,type));
+        handle.addEventListener('pointermove', event => {
+          if (!gesture || event.pointerId !== gesture.id) return;
+          const dx = event.clientX-gesture.x, dy = event.clientY-gesture.y, origin = gesture.origin;
+          geometry = gesture.type === 'move' ? {...origin,x:origin.x+dx,y:origin.y+dy} : {...origin,w:clamp(origin.w+dx,360,innerWidth-origin.x-8),h:clamp(origin.h+dy,320,innerHeight-origin.y-8)};
+          setGeometry();
+        });
+        handle.addEventListener('pointerup', stopGesture);
+        handle.addEventListener('pointercancel', stopGesture);
+        handle.addEventListener('lostpointercapture', stopGesture);
+        handle.addEventListener('keydown', event => {
+          if (id === 'moveHandle' && ['Enter',' '].includes(event.key)) { event.preventDefault(); toggle(); return; }
+          if (placement !== 'floating' || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
+          event.preventDefault();
+          const dx = event.key === 'ArrowLeft' ? -12 : event.key === 'ArrowRight' ? 12 : 0;
+          const dy = event.key === 'ArrowUp' ? -12 : event.key === 'ArrowDown' ? 12 : 0;
+          if (type === 'resize' || event.shiftKey) { geometry.w += dx; geometry.h += dy; } else { geometry.x += dx; geometry.y += dy; }
+          setGeometry(); persist();
+          announce(type === 'resize' || event.shiftKey ? `패널 크기 ${Math.round(geometry.w)} × ${Math.round(geometry.h)}` : '패널 위치를 옮겼습니다');
+        });
+      }
+      window.addEventListener('blur', stopGesture);
+      window.addEventListener('resize', () => { if (placement === 'floating' && !media.matches) setGeometry(); });
+      media.addEventListener('change', () => {
+        if (placement === 'floating' && media.matches) { dock(false); detach(); }
+        else if (placement === 'sheet' && !media.matches) dock();
+        label();
+      });
+      $('resetLayout').addEventListener('click', () => {
+        dock(false); geometry = null;
+        try { localStorage.removeItem(storageKey); storageAvailable = true; } catch { storageAvailable = false; }
+        announce('저장한 배치를 초기화했습니다');
+      });
+      const signed = value => value === null ? '—' : `${value>0?'+':''}${value.toFixed(1)}`;
+      function renderReturns() {
+        const company = companies[selected];
+        $('selectedCompany').textContent = company.name;
+        $('chartCompany').textContent = company.name + ' · 일봉';
+        $('exampleScore').textContent = company.score.toFixed(1);
+        const relative = mode === 'relative', unit = relative ? '%p' : '%';
+        const names = relative ? ['종목 − 산업','산업 − 전체 후보'] : ['종목','산업 평균','전체 후보 평균'];
+        const rows = company.values.map(([stock,industry,market]) => relative ? [stock===null?null:stock-industry,industry-market] : [stock,industry,market]);
+        $('absoluteMode').setAttribute('aria-pressed',String(!relative)); $('relativeMode').setAttribute('aria-pressed',String(relative));
+        $('legend').innerHTML = names.map((name,i)=>`<span><i class="${['stock','industry','market'][i]}"></i>${name}</span>`).join('');
+        $('returnHead').innerHTML = `<tr><th scope="col">기간</th>${names.map(name=>`<th scope="col">${name}</th>`).join('')}</tr>`;
+        $('returnRows').innerHTML = rows.map((row,i)=>`<tr><th scope="row">${periods[i]}</th>${row.map(value=>`<td class="${value>0?'positive':value<0?'negative':''}"${value===null?' aria-label="미관측"':''}>${signed(value)}${value===null?'':unit}</td>`).join('')}</tr>`).join('');
+        const values = rows.flat().filter(value=>value!==null), low=Math.min(0,...values), high=Math.max(1,...values), span=high-low;
+        const x = i => 48+i*76, y = v => 111-(v-low)/span*90;
+        let svg = [low,(low+high)/2,high].map(value=>`<line x1="48" y1="${y(value)}" x2="355" y2="${y(value)}" stroke="#e8eeef"/><text x="40" y="${y(value)+4}" text-anchor="end" fill="#60747d" font-size="10">${value.toFixed(1)}</text>`).join('');
+        svg += `<text x="5" y="12" fill="#60747d" font-size="10">${unit}</text>`;
+        names.forEach((name,j)=>{
+          let path='',connected=false;
+          rows.forEach((row,i)=>{ if(row[j]===null) { connected=false; return; } path+=`${connected?'L':'M'}${x(i)},${y(row[j])} `;connected=true; });
+          const color=['#376cbb','#a26824','#728789'][j];
+          svg+=`<path d="${path}" fill="none" stroke="${color}" stroke-width="1.7"/>`;
+          rows.forEach((row,i)=>{ if(row[j]!==null) svg+=`<circle cx="${x(i)}" cy="${y(row[j])}" r="2.3" fill="${color}"><title>${periods[i]} ${name} ${signed(row[j])}${unit}</title></circle>`; });
+        });
+        svg+=periods.map((period,i)=>`<text x="${x(i)}" y="134" text-anchor="middle" font-size="10" fill="#60747d">${period}</text>`).join('');
+        $('returnChart').innerHTML=svg;
+        $('returnChart').setAttribute('aria-label',`${company.name} 예시 기간별 ${relative?'산업 대비':'등락률'} 그래프 (${unit}). 정확한 수치는 다음 표 참조.`);
+      }
+      $('absoluteMode').addEventListener('click',()=>{mode='absolute';renderReturns();});
+      $('relativeMode').addEventListener('click',()=>{mode='relative';renderReturns();});
+      $('company').addEventListener('change',event=>{selected=Number(event.target.value);renderReturns();renderPrice();announce('예시 기업을 '+companies[selected].name+'로 바꿨습니다');});
+      function renderPrice() {
+        let svg='';
+        [40,110,180,250,320].forEach((v,i)=>{svg+=`<line x1="0" y1="${v}" x2="732" y2="${v}" stroke="#e8eeef"/><text x="742" y="${v+4}" fill="#60747d" font-size="11">${120-i*10}</text>`;});
+        for(let i=0;i<55;i++) {
+          const center=260-i*2.8+Math.sin(i*.48+selected)*23, open=center+Math.sin(i*2.1)*10, close=center+Math.cos(i*1.8)*11;
+          const color=close<open?'#c73e4b':'#376cbb', x=14+i*12.7;
+          svg+=`<line x1="${x}" y1="${Math.min(open,close)-8}" x2="${x}" y2="${Math.max(open,close)+9}" stroke="${color}"/><rect x="${x-3}" y="${Math.min(open,close)}" width="6" height="${Math.max(2,Math.abs(close-open))}" fill="${color}"/>`;
+        }
+        svg+='<text x="12" y="345" fill="#60747d" font-size="11">8월</text><text x="265" y="345" fill="#60747d" font-size="11">9월</text><text x="518" y="345" fill="#60747d" font-size="11">10월</text><text x="690" y="345" fill="#60747d" font-size="11">11월</text>';
+        $('priceChart').innerHTML=svg;
+      }
+      label(); renderReturns(); renderPrice(); announce('원래 자리에서 보는 중');
+    })();
+  </script>
+</body>
+</html>
