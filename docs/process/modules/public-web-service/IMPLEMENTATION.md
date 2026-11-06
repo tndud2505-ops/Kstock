@@ -1475,6 +1475,15 @@ build/source receipts are retained in the explicitly named output directory.
 Run without `--apply` first; a verified plan is not source activation or publication.
 Failure after changing the publisher tag restores only that publisher image.
 
+The November 6 morning build exposed a retained `PublicInfoHint.tsx` whose
+props no longer matched the public reader. Its exact public presentation path
+is now included in the projection. Before any publisher image/tag transition,
+the handoff typechecks the actual built public image with networking disabled;
+the existing handoff receipt records the result and log. A local main typecheck
+does not prove that a projected tree compiles. The source-handoff script is
+classified alongside its snapshot helper as publisher-only for static-release
+scope resolution; the UI wrapper does not execute or attest AWS activation.
+
 `public_release_source.py` distinguishes immutable public code identity from the
 unchanged shared calculation source. A verified public-only path manifest and
 live shared HEAD check bind read-only collector/export children to their existing

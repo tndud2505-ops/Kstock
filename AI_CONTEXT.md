@@ -6,9 +6,12 @@ The later user request keeps graph series and absolute/relative mode across
 company/industry changes and reloads. One optional browser-local preference
 replaces separate company/averages banks; explicit sort URLs still take priority.
 The focused 15 tests, typecheck, canonical preview and desktop/mobile behavior
-passed. This fix is not yet deployed: the existing morning publication started
-07:54 KST is being supervised without restart. See the same-day history for the
-subsequent source/Pages receipts before claiming operational completion.
+passed. This fix is not yet deployed. The original 07:54 KST morning job ended
+09:42 at public_web_build, before upload: its public projection retained an old
+PublicInfoHint incompatible with DetailHelp. The bounded repair includes that
+exact public helper and typechecks the projected image before activation. The
+previous good site remains live. See the same-day history for the subsequent
+source/Pages receipts before claiming operational completion.
 
 ## November 6 — resumed industry and detail UI publication completed
 
