@@ -2,8 +2,13 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { createPortal } from "react-dom";
 
 type Geometry = { x: number; y: number; width: number; height: number };
-type Gesture = { pointerId: number; target: HTMLElement; x: number; y: number; geometry: Geometry; resize: boolean };
+type Gesture = { pointerId: number; target: Element; x: number; y: number; geometry: Geometry; resize: boolean };
 const compactQuery = "(max-width: 900px), (pointer: coarse)";
+const headerControls = "a,button,input,select,textarea,summary,label,details,iframe,object,embed,audio[controls],video[controls],"
+  + "[tabindex],[contenteditable]:not([contenteditable='false']),[draggable='true'],"
+  + "[role='button'],[role='link'],[role='checkbox'],[role='radio'],[role='switch'],[role='tab'],[role='menuitem'],"
+  + "[role='menuitemcheckbox'],[role='menuitemradio'],[role='combobox'],[role='listbox'],[role='option'],"
+  + "[role='slider'],[role='spinbutton'],[role='textbox'],[role='searchbox'],[role='treeitem'],[role='dialog'],[role='alertdialog']";
 let frontPanel: HTMLElement | null = null;
 let sheetLocks = 0;
 let previousOverflow = "";
@@ -80,13 +85,25 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
     persist();
   }
   function startGesture(event: PointerEvent<HTMLElement>, resize = false) {
-    if (!active || compact || event.button !== 0 || !event.isPrimary || gesture.current || !geometry.current) return;
+    if (!active || compact || event.defaultPrevented || event.button !== 0 || !event.isPrimary || gesture.current || !geometry.current) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!resize) {
+      // React portal events also bubble here; only the header's own passive area drags.
+      if (!target || !event.currentTarget.contains(target)) return;
+      const control = target.closest(headerControls);
+      if (control && event.currentTarget.contains(control)) return;
+    }
     event.preventDefault();
     event.stopPropagation();
     raise();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    gesture.current = { pointerId: event.pointerId, target: event.currentTarget, x: event.clientX, y: event.clientY, geometry: { ...geometry.current }, resize };
+    // Keep the original click target so title double-clicks still reach the h2.
+    const captureTarget = resize ? event.currentTarget : target!;
+    captureTarget.setPointerCapture(event.pointerId);
+    gesture.current = { pointerId: event.pointerId, target: captureTarget, x: event.clientX, y: event.clientY, geometry: { ...geometry.current }, resize };
     host.classList.add("is-moving");
+  }
+  function finishGesture(event: PointerEvent<HTMLElement>) {
+    if (gesture.current?.pointerId === event.pointerId) stopGesture();
   }
   function moveGesture(event: PointerEvent<HTMLElement>) {
     const current = gesture.current;
@@ -122,6 +139,7 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
 
   useLayoutEffect(() => {
     if (!slot.current) return;
+    stopGesture();
     const focused = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) ? document.activeElement : null;
     // Close an existing bookmark through its own trigger before changing native
     // modal ancestry. Reopening then targets the sheet's top layer, not the page.
@@ -191,9 +209,9 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
     role={active && !compact ? "dialog" : undefined} aria-modal={active && !compact ? false : undefined}
     onPointerDown={() => { if (active && !compact) raise(); }} onFocusCapture={() => { if (active && !compact) raise(); }}
     onKeyDown={event => { if (active && !event.defaultPrevented && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDetached(false); } }}>
-    <div className="stock-info-heading">
-      <h2 id={titleId} className="stock-detach-title" onDoubleClick={() => { if (!compact) toggle(); }}
-        onPointerDown={event => startGesture(event)} onPointerMove={moveGesture} onPointerUp={stopGesture} onPointerCancel={stopGesture} onLostPointerCapture={stopGesture}>{title}</h2>
+    <div className="stock-info-heading stock-detach-header" onPointerDown={event => startGesture(event)} onPointerMove={moveGesture}
+      onPointerUp={finishGesture} onPointerCancel={finishGesture} onLostPointerCapture={finishGesture}>
+      <h2 id={titleId} className="stock-detach-title" onDoubleClick={() => { if (!compact) toggle(); }}>{title}</h2>
       {heading}
       <button ref={toggleButton} type="button" className="stock-section-detach" aria-label={`${title} ${action}`} aria-controls={id}
         aria-expanded={active} aria-describedby={active && !compact ? keyboardId : undefined} title={action} onClick={toggle} onKeyDown={event => adjustWithKeyboard(event)}>
@@ -206,7 +224,7 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
       <span id={keyboardId} className="stock-detach-keyboard-help">방향키로 이동, Shift와 방향키로 크기 조절, Escape로 다시 붙입니다.</span>
       <button type="button" className="stock-section-resize" aria-label={`${title} 크기 조절`} aria-describedby={keyboardId}
         onKeyDown={event => adjustWithKeyboard(event, true)} onPointerDown={event => startGesture(event, true)} onPointerMove={moveGesture}
-        onPointerUp={stopGesture} onPointerCancel={stopGesture} onLostPointerCapture={stopGesture} />
+        onPointerUp={finishGesture} onPointerCancel={finishGesture} onLostPointerCapture={finishGesture} />
     </>}
   </section>;
   return <>
