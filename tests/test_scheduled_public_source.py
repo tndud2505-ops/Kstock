@@ -210,7 +210,8 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             for path in shared_detail:
                 (repo/path).write_text('new public detail\n')
             chart_parts = ('ChartIndicatorPane.tsx', 'chartIndicators.ts', 'chartIndicators.css',
-                           'rsiSearchHistory.ts', 'StockPriceChart.css')
+                           'rsiSearchHistory.ts', 'StockPriceChart.css',
+                           'chartCaptionLayout.ts', 'chartCaptionLayout.test.mjs')
             (repo/'ui-shared/components').mkdir(parents=True, exist_ok=True)
             for name in chart_parts:
                 (repo/'ui-shared/components'/name).write_text('public RSI delivery\n')
