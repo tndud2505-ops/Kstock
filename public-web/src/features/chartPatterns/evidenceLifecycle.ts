@@ -41,7 +41,8 @@ export function evidenceLifecycle(e: ComparisonEvidence, asOf: string) {
       value: spec?.evaluator === "pennant" ? "수렴 끝 도달·20거래일 경과 또는 깃대 반대 방향의 최초 돌파"
         : spec?.evaluator === "triangle" ? "수렴 끝 도달 또는 인식 후 20거래일 경과"
         : "인식 후 20거래일 경과" });
-    if (e.target !== null && !(expected && e.direction !== expected)) rows.push({ label: "구조상 목표", value: price(e.target) });
+    if (e.target != null && !(expected && e.direction !== expected)) rows.push({ label: "구조상 목표",
+      value: Number.isFinite(e.target) && e.target > 0 ? price(e.target) : "유효 목표 없음" });
     if (e.phase === "expired") rows.push({ label: "만료 기준", value:
       `${!e.breakoutDate && ["triangle", "pennant"].includes(spec?.evaluator ?? "") ? "수렴 끝 도달 또는 " : ""}인식일·돌파일 중 늦은 날부터 20거래일 경과` });
   } else if (e.bucket === "direction" && e.failureLevel !== null) {

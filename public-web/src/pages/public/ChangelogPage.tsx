@@ -31,6 +31,7 @@ const releases = [
   {
     date: "2026-11-07",
     changes: [
+      { title: "거래 품질 정렬과 가격 표시 수정", image: "", alt: "", description: "거래 품질이 없는 종목은 높은순·낮은순 모두 뒤에 표시합니다. 여러 지지·저항선을 함께 켜도 가격 라벨이 높은 가격부터 배치되며, 0 이하의 구조상 목표는 유효 목표 없음으로 표시합니다." },
       { title: "종목정보를 떼어 보고 다시 붙이기", image: detachableInfoImage, alt: "삼성전자 차트 위로 산업군 비교 패널을 분리하고 이동·크기 조절한 실제 화면", description: "PC에서는 묶음 제목을 두 번 누르거나 옆 버튼으로 패널을 분리합니다. 제목을 끌어 이동하고 오른쪽 아래에서 크기를 조절하며 다시 붙일 수 있습니다. 위치와 크기는 기억하고 새 방문은 원래 자리에서 시작합니다. 모바일에서는 전체 화면으로 봅니다." },
       { title: "펼친 수치와 책갈피 설명을 정리", image: metricHelpImage, alt: "모바일 종목정보의 공매도·대차 책갈피에서 정의·계산식·단위·출처·시점·해석 주의를 확인하는 화면", description: "차트 특징도 책갈피로 설명을 고정하고, 기업·재무·산업·공매도 지표의 계산법과 기준 시점을 함께 확인합니다. 긴 금액은 억·조 원으로 줄이고 잘리던 값과 반복 점수를 정리했습니다. 저장된 일봉으로 거래대금 관측값을 보완하고 기업정보의 자정 이후 지연 표시를 바로잡습니다." },
     ],
@@ -142,12 +143,12 @@ export function ChangelogPage() {
             <time dateTime={release.date}>{release.date.replace(/-/g, ".")}</time>
             {release.preview && <small> · 미리보기</small>}
           </h2>
-          {release.changes.map((change) => <details className="changelog-entry" key={change.image}>
+          {release.changes.map((change) => <details className="changelog-entry" key={change.title}>
             <summary>{change.title}</summary>
             <figure>
-              <a href={patchImage(change.image)} target="_blank" rel="noreferrer" aria-label={`${change.title} 이미지 크게 보기`}>
+              {change.image && <a href={patchImage(change.image)} target="_blank" rel="noreferrer" aria-label={`${change.title} 이미지 크게 보기`}>
                 <img src={patchImage(change.image)} alt={change.alt} loading="lazy" decoding="async" />
-              </a>
+              </a>}
               <figcaption>{change.description}</figcaption>
             </figure>
           </details>)}

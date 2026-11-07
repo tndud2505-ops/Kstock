@@ -19,6 +19,7 @@ import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, SETUP_LABELS, hasChartSelection, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, patternChipLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePatternScan } from "../../features/chartPatterns/usePatternScan";
 import { rememberScannerMatchContext } from "./scannerMatchContext";
+import { compareScannerNumbers } from "./scannerNumericSort";
 import { PatternProgress } from "../../features/chartPatterns/PatternControls";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 import { DailyLeadLagDataError } from "@shared/utils/dailyLeadLagScore";
@@ -1005,28 +1006,17 @@ export function ScannerPage() {
           const token = sortBy.slice("metric:".length);
           const l = metricReadingsByCode.get(left.code)?.get(token)?.value;
           const r = metricReadingsByCode.get(right.code)?.get(token)?.value;
-          if (l == null && r == null) return tieBreak();
-          if (l == null) return 1;
-          if (r == null) return -1;
-          return (sortDirection === "asc" ? l - r : r - l) || tieBreak();
+          return compareScannerNumbers(l, r, sortDirection) || tieBreak();
         }
         if (["user_score", "total_score", "chart_type_score", "trend_structure_score"].includes(sortBy)) {
           const map = sortBy === "chart_type_score" ? chartTypeScoreByCode : sortBy === "trend_structure_score" ? trendScoreByCode : displayTotalScoreByCode;
           const l = map.get(left.code), r = map.get(right.code);
-          if (l == null && r == null) return tieBreak();
-          if (l == null) return 1;
-          if (r == null) return -1;
-          return (sortDirection === "asc" ? l - r : r - l) || tieBreak();
+          return compareScannerNumbers(l, r, sortDirection) || tieBreak();
         }
         if (sortBy === "anomaly_penalty") {
           const leftPenalty = anomalyPenaltyByCode.get(left.code);
           const rightPenalty = anomalyPenaltyByCode.get(right.code);
-          if (leftPenalty == null && rightPenalty == null) return tieBreak();
-          if (leftPenalty == null) return 1;
-          if (rightPenalty == null) return -1;
-          const delta = rightPenalty - leftPenalty;
-          const directedDelta = sortDirection === "asc" ? -delta : delta;
-          return directedDelta || tieBreak();
+          return compareScannerNumbers(leftPenalty, rightPenalty, sortDirection) || tieBreak();
         }
         const rightValue =
           sortBy === "rs_score"
@@ -1040,10 +1030,7 @@ export function ScannerPage() {
 
               : sortBy === "quality_score" ? qualityScoreByCode.get(left.code) ?? SORT_ACCESSORS.quality_score(left)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(left);
-        const delta = rightValue - leftValue;
-        const directedDelta = sortDirection === "asc" ? -delta : delta;
-        if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
-        return tieBreak();
+        return compareScannerNumbers(leftValue, rightValue, sortDirection) || tieBreak();
       });
   }, [metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, searchRows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 

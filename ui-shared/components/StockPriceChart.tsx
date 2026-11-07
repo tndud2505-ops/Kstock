@@ -2,6 +2,7 @@ import { measureChartRange, type ChartMeasurement } from "../utils/chartMeasurem
 import { PublicInfoHint } from "./PublicInfoHint";
 import type { PeriodCandle } from "./chartTimeframe";
 import { anchoredChartViewport } from "./chartViewport";
+import { priceCaptionYRange } from "./chartCaptionLayout";
 import {
   useEffect,
   useId,
@@ -544,8 +545,8 @@ export function StockPriceChart({
     const ink: { x: number; y: number }[] = chartView.plotted.flatMap((bar) => [{ x: bar.x, y: bar.highY }, { x: bar.x, y: bar.lowY }, { x: bar.x, y: bar.closeY }]);
     const activeOverlays = [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays];
     const overlays = activeOverlays.sort((a, b) => Number(b.id === focusedOverlayId) - Number(a.id === focusedOverlayId)).map((overlay) => {
-      const labels: { label: string; detailLabel?: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean; showLabel: boolean; markKey: string }[] = [];
-      const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark), slopeButton = false) => {
+      const labels: { label: string; detailLabel?: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean; showLabel: boolean; markKey: string; priceCaption: boolean }[] = [];
+      const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark), slopeButton = false, priceCaption = false) => {
         const key = `${mark.date}:${mark.price}:${mark.label}:${mark.detailLabel || ""}`;
         if (!anchor || anchor.x < padding.left || anchor.x > width - padding.right || anchor.y < padding.top || anchor.y > chartView.priceBottom || seenLabels.has(key)) return;
         seenLabels.add(key);
@@ -557,7 +558,7 @@ export function StockPriceChart({
           : overlay.compactMarks && detailed && circle ? `${name} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : name;
         // A compact event may leave a context dot uncaptioned; its full evidence stays interactive.
         const showLabel = Boolean(label);
-        labels.push({ ...mark, label, showLabel, markKey, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton });
+        labels.push({ ...mark, label, showLabel, markKey, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton, priceCaption });
       };
       const paths = overlay.paths.flatMap((path) => {
         path = { ...path, color: path.lineKey ? lineColors[path.lineKey] : path.color };
@@ -588,12 +589,12 @@ export function StockPriceChart({
                 && measurement.lineKey === path.lineKey && measurement.from.price === anchorMark.price
                 && disclosureDateKey(measurement.from.date) === disclosureDateKey(anchorMark.date))
                 .map(measurement => measurement.caption!);
-              addLabel({ ...anchorMark, label: [`${path.endLabel} ${formatNumber(anchorMark.price, 0)}원`, ...new Set(captions)].join("\n"), color: path.color }, true);
+              addLabel({ ...anchorMark, label: [`${path.endLabel} ${formatNumber(anchorMark.price, 0)}원`, ...new Set(captions)].join("\n"), color: path.color }, true, project(anchorMark), false, true);
             }
           } else {
             // Tie boundary captions to the visible line end, rather than a
             // floating position shared with several nearby price lines.
-            addLabel({ ...end, label: path.endLabel, color: path.color }, false);
+            addLabel({ ...end, label: path.endLabel, color: path.color }, false, project(end), false, true);
           }
         }
         return [{ ...path, d: buildPath(projected) }];
@@ -607,7 +608,9 @@ export function StockPriceChart({
       overlay.marks.forEach((mark) => {
         const measurements = overlay.measurements?.filter((measurement) => measurement.labelAtMark
           && !measurement.hoverOnly && disclosureDateKey(measurement.to.date) === disclosureDateKey(mark.date) && measurement.to.price === mark.price) || [];
-        addLabel({ ...mark, label: [mark.label, ...measurements.map((measurement) => measurement.label)].join("\n") }, true);
+        const priceCaption = overlay.paths.some(path => path.labelMark
+          && path.labelMark.price === mark.price && disclosureDateKey(path.labelMark.date) === disclosureDateKey(mark.date));
+        addLabel({ ...mark, label: [mark.label, ...measurements.map((measurement) => measurement.label)].join("\n") }, true, project(mark), false, priceCaption);
       });
       const measurements = (overlay.measurements || []).flatMap((measurement) => {
         if (measurement.hoverOnly && hoveredMark !== `${overlay.id}:${measurement.to.date}:${measurement.to.price}`) return [];
@@ -655,7 +658,8 @@ export function StockPriceChart({
     const turn = (p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number }) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
     const crosses = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }, d: { x: number; y: number }) =>
       turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
-    for (const label of overlays.flatMap((overlay) => overlay.labels).filter(label => label.showLabel)) {
+    const visibleLabels = overlays.flatMap((overlay) => overlay.labels).filter(label => label.showLabel);
+    for (const label of visibleLabels) {
       let line = "";
       for (const c of label.label) {
         if (c === "\n") { if (line) label.lines.push(line.trimEnd()); line = ""; continue; }
@@ -667,11 +671,23 @@ export function StockPriceChart({
         line += c;
       }
       if (line) label.lines.push(line);
-      const w = Math.max(...label.lines.map(textWidth)) + 8, h = label.lines.length * 15 + 4;
+      label.labelWidth = Math.max(...label.lines.map(textWidth)) + 8;
+      label.labelHeight = label.lines.length * 15 + 4;
+    }
+    // Place level captions before pivot/date notes. Price order is a constraint,
+    // not an overlap penalty that another placement preference can outweigh.
+    const priceCaptions = visibleLabels.filter(label => label.priceCaption).sort((a, b) => b.price - a.price);
+    const captionHeights = priceCaptions.map(label => label.labelHeight);
+    let previousCaptionBottom: number | undefined;
+    for (const label of [...priceCaptions, ...visibleLabels.filter(label => !label.priceCaption)]) {
+      const w = label.labelWidth, h = label.labelHeight;
+      const range = label.priceCaption
+        ? priceCaptionYRange(captionHeights, priceCaptions.indexOf(label), padding.top + 2, chartView.priceBottom - 2, previousCaptionBottom)
+        : { min: padding.top + 2, max: chartView.priceBottom - h - 2 };
       let best = { x: 0, y: 0, score: Infinity };
       for (const dy of [-24, 24, -52, 52, -84, 84, -120, 120, -160, 160]) for (const dx of [0, -90, 90, -180, 180, -280, 280]) {
         const x = Math.max(padding.left + 2, Math.min(width - padding.right - w - 2, label.point.x - w / 2 + dx));
-        const y = Math.max(padding.top + 2, Math.min(chartView.priceBottom - h - 2, label.point.y + dy - h / 2));
+        const y = Math.max(range.min, Math.min(range.max, label.point.y + dy - h / 2));
         const overlap = occupied.reduce((sum, box) => sum + Math.max(0, Math.min(x + w + 5, box.x + box.w) - Math.max(x - 5, box.x)) * Math.max(0, Math.min(y + h + 4, box.y + box.h) - Math.max(y - 4, box.y)), 0);
         const crossed = ink.filter((p) => p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).length;
         // When zoom compresses nearby price levels, keep captions in the same vertical
@@ -687,6 +703,7 @@ export function StockPriceChart({
         if (score < best.score) best = { x, y, score };
       }
       label.labelX = best.x; label.labelY = best.y; label.labelWidth = w; label.labelHeight = h;
+      if (label.priceCaption) previousCaptionBottom = best.y + h;
       occupied.push({ x: best.x, y: best.y, w, h, anchor: label.point });
     }
     return overlays;
