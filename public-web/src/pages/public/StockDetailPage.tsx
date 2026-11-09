@@ -19,6 +19,7 @@ import { PublicStockFullChartView } from "./PublicStockFullChartView";
 import { readScannerMatchContext, restoreScannerMatchContext } from "./scannerMatchContext";
 import { readPatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { fetchChartHistory, fetchHistoryManifest } from "../../api/chartHistory";
+import { isInternalPath, listLocationLabel, readListLocation } from "../../app/listReturnLocation";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -105,8 +106,9 @@ export function StockDetailPage() {
   const storedMatch = useMemo(() => restoreScannerMatchContext(code, location.search), [code, location.key, location.search]);
   const routedMatch = readScannerMatchContext(routeState?.scannerMatch, code);
   const scannerMatch = routedMatch && new URLSearchParams(routedMatch.query || "").toString() === searchParams.toString() ? routedMatch : storedMatch?.context ?? null;
-  const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
-  const returnTo = hasReturnLocation ? routeState.from as string : storedMatch?.from || `/${location.search}`;
+  // Router state wins; then this tab's last list screen; a stored scanner match covers new tabs.
+  const returnTo = isInternalPath(routeState?.from) ? routeState.from : readListLocation() || storedMatch?.from || `/${location.search}`;
+  const exitLabel = listLocationLabel(returnTo) || "종목검색";
 
   const exitFullChart = () => {
     navigate(returnTo, { replace: true });
@@ -149,6 +151,7 @@ export function StockDetailPage() {
         activePeriod={period}
         onPeriodChange={setPeriod}
         onExit={exitFullChart}
+        exitLabel={exitLabel}
       />
     </>
   );

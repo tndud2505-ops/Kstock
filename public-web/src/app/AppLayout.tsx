@@ -12,6 +12,7 @@ import { fetchAnomalySummary } from "../api/anomalyApi";
 import { fetchLongTermBoard } from "../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../api/signalsApi";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
+import { rememberListLocation } from "./listReturnLocation";
 
 const scrollPositionsByLocationKey = new Map<string, number>();
 const MAX_SAVED_SCROLL_POSITIONS = 50;
@@ -227,6 +228,10 @@ export function AppLayout() {
 
   useEffect(() => {
     setIsMobileMoreOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    rememberListLocation(location.pathname, location.search);
   }, [location.pathname, location.search]);
 
   useEffect(() => {

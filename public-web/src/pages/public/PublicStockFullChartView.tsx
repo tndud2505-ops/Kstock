@@ -51,6 +51,13 @@ type InfoRailResizeSession = {
 };
 
 
+function readStoredInterval(key: string): ChartInterval | null {
+  try {
+    const value = window.sessionStorage.getItem(key);
+    return value === "day" || value === "week" || value === "month" ? value : null;
+  } catch { return null; }
+}
+
 function numberValue(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -105,6 +112,7 @@ export function PublicStockFullChartView({
   activePeriod,
   onPeriodChange,
   onExit,
+  exitLabel = "종목검색",
 }: {
   code: string;
   searchQuery?: string;
@@ -129,10 +137,16 @@ export function PublicStockFullChartView({
   activePeriod: number;
   onPeriodChange: (period: number) => void;
   onExit: () => void;
+  exitLabel?: string;
 }) {
   const detail = normalizePublicStockDetail(detailData);
   const [periodSearch] = useState(() => readPeriodPattern(new URLSearchParams(searchQuery)));
-  const [interval, setInterval] = useState<ChartInterval>(() => periodSearch?.interval ?? "day");
+  // Without a search context, keep the interval this tab last chose for this stock across refresh/back.
+  const intervalKey = `kstock-chart-interval:${code}`;
+  const [interval, setInterval] = useState<ChartInterval>(() => periodSearch?.interval ?? (searchQuery.replace(/^\?/, "") ? null : readStoredInterval(intervalKey)) ?? "day");
+  useEffect(() => {
+    try { window.sessionStorage.setItem(intervalKey, interval); } catch { /* Storage is optional. */ }
+  }, [intervalKey, interval]);
   const [splitChart, setSplitChart] = useState(false);
   const [originalSearch] = useState(() => new URLSearchParams(searchQuery));
   const [requestedIndicator, setRequestedIndicator] = useState<SearchIndicatorRequest | undefined>(() => {
@@ -454,7 +468,7 @@ export function PublicStockFullChartView({
                 onLineColorsChange={setEvidenceLineColors}
                 onToggleOverlay={toggleOverlay}
                 toolbarStart={<>
-                  <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label="종목검색으로 돌아가기"><span aria-hidden="true">←</span> 종목검색</button>
+                  <button type="button" className="stock-full-chart-exit" onClick={onExit} aria-label={`${exitLabel}(으)로 돌아가기`}><span aria-hidden="true">←</span> {exitLabel}</button>
                   <div className="chart-interval-controls">
                     <select aria-label="봉 간격" value={interval} onChange={event => { setFocusedOverlay(null); setInterval(event.target.value as ChartInterval); }}>
                       {(["day", "week", "month"] as ChartInterval[]).map(value => <option key={value} value={value}>{INTERVAL_LABELS[value]}</option>)}
@@ -485,7 +499,7 @@ export function PublicStockFullChartView({
             </>
           ) : (
             <div className="stock-full-chart-loading">
-              <button type="button" className="stock-full-chart-exit" onClick={onExit}>← 종목검색</button>
+              <button type="button" className="stock-full-chart-exit" onClick={onExit}>← {exitLabel}</button>
               <strong>{chartError ? "일봉 차트 자료를 불러오지 못했습니다" : "분석 자료 불러오는 중"}</strong>
               {chartError ? <button type="button" onClick={onChartRetry}>다시 불러오기</button> : <span>장 마감 일봉</span>}
             </div>

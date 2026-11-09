@@ -146,7 +146,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 2,
     inputStep: 0.1,
-    detail: "(현재가−5일선)÷5일선×100(%). +는 선 위, −는 선 아래이며, 2% 이하는 음수도 포함합니다.",
+    detail: "(현재가−5일선)÷5일선×100(%). +는 선 위, −는 선 아래이며, ‘이하’ 조건은 음수도 포함합니다.",
   },
   {
     value: "gap20",
@@ -155,7 +155,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 3,
     inputStep: 0.1,
-    detail: "(현재가−20일선)÷20일선×100(%). +는 선 위, −는 선 아래입니다. −2% 이상·+3% 이하 범위는 양 끝을 포함합니다.",
+    detail: "(현재가−20일선)÷20일선×100(%). +는 선 위, −는 선 아래이며, 범위 조건은 양 끝 값을 포함합니다.",
   },
   {
     value: "gap60",
@@ -164,7 +164,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 0,
     inputStep: 0.1,
-    detail: "(현재가−60일선)÷60일선×100(%). +는 선 위, −는 선 아래이며, 0% 이상은 선과 같거나 위인 상태입니다.",
+    detail: "(현재가−60일선)÷60일선×100(%). +는 선 위, −는 선 아래이며, 0%는 선과 같은 위치입니다.",
   },
   {
     value: "pullback20",
@@ -200,7 +200,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 2,
     inputStep: 0.1,
-    detail: "(20일선−60일선)÷60일선×100(%). +는 20일선이 위, −는 아래입니다. 2% 이하는 음수도 포함하며, −2~+2% 범위는 양 끝을 포함합니다.",
+    detail: "(20일선−60일선)÷60일선×100(%). +는 20일선이 위, −는 아래입니다. ‘이하’ 조건은 음수도 포함하며, 범위 조건은 양 끝 값을 포함합니다.",
   },
 ];
 

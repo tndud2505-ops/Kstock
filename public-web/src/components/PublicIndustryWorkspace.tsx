@@ -243,11 +243,19 @@ function readGraphPreferences(): GraphPreferences {
 }
 
 const LIST_SCROLL_KEY = "kstock-public-industry-list-scroll";
+const SELECTION_KEY = "kstock-public-industry-selection";
 function readSession(key: string) {
   try { return window.sessionStorage.getItem(key) || ""; } catch { return ""; }
 }
 function saveSession(key: string, value: string) {
   try { window.sessionStorage.setItem(key, value); } catch { /* Browser storage is optional for navigation. */ }
+}
+// Restore the company chosen before opening its detail page and returning.
+function readSelection(): { industry: string; code: string | null } | null {
+  try {
+    const parsed = JSON.parse(readSession(SELECTION_KEY) || "null");
+    return parsed && typeof parsed.industry === "string" && (parsed.code === null || typeof parsed.code === "string") ? { industry: parsed.industry, code: parsed.code } : null;
+  } catch { return null; }
 }
 
 export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onSelectIndustry, candidateHrefBuilder, isLoading = false, fundamentals, fundamentalsLoading = false, financials, financialsLoading = false }: {
@@ -265,7 +273,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
   const [graphPreferences, setGraphPreferences] = useState(readGraphPreferences);
   const [controls, setControls] = useState(() => readControls(graphPreferences.mode || "absolute"));
   const [openGroup, setOpenGroup] = useState("");
-  const [comparisonSelection, setComparisonSelection] = useState<{ industry: string; code: string | null } | null>(null);
+  const [comparisonSelection, setComparisonSelection] = useState<{ industry: string; code: string | null } | null>(readSelection);
   const [upperTab, setUpperTab] = useState<UpperTab>("returns");
   const [upperCollapsed, setUpperCollapsed] = useState(false);
   const [returnMode, setReturnMode] = useState<ReturnMode>(() => sortReturnMode(controls.sort, graphPreferences.mode || "absolute"));
@@ -308,6 +316,10 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
     try { window.localStorage.setItem(GRAPH_PREFERENCES_KEY, JSON.stringify(graphPreferences)); }
     catch { /* Keep the current choices usable when browser storage is unavailable. */ }
   }, [graphPreferences]);
+
+  useEffect(() => {
+    if (comparisonSelection) saveSession(SELECTION_KEY, JSON.stringify(comparisonSelection));
+  }, [comparisonSelection]);
 
   useEffect(() => {
     setOpenGroup(row?.trendLabel || rows[0]?.trendLabel || "");
