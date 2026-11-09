@@ -52,10 +52,12 @@ export type ComparisonField = "current_price" | "ma5" | "ma20" | "ma60" | "ma120
 
 export type ComparisonOperator = ">" | "<" | "cross_up" | "cross_down" | "cross_up_above" | "cross_down_below";
 
+const REGRESSION_SLOPE_HELP = "선택한 기간의 종가 전체에 맞춘 회귀선의 하루 변화액 ÷ 기간 평균 종가 × 100(%/일)";
+
 export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
   {
     value: "total_score",
-    label: "종합 비교점수",
+    label: "사용자 점수",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 50,
@@ -105,7 +107,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 45,
     inputStep: 1,
-    detail: "기존 보조 지표로, 모양·진행 상태에 따른 차트 점수와 별개입니다. 기존 유형별 고정 점수에 이동평균선 상승 상태를 더한 사이트 내부 0~100점입니다. 45점 이상부터 상승 후보로 분류하지만 상승확률은 아닙니다.",
+    detail: "유형별 고정 점수에 이동평균선 상승 상태를 더한 보조 점수(0~100)입니다. 45점 이상은 상승 후보입니다.",
   },
   {
     value: "bearish_score",
@@ -114,7 +116,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 40,
     inputStep: 1,
-    detail: "기존 보조 지표로, 모양·진행 상태에 따른 차트 점수와 별개입니다. 하락 기울기, 이동평균선 아래 위치, 큰 낙폭과 변동성을 합친 0~100점입니다. 40점 이상은 하락 주의 후보이며, 제외하려면 40점 미만으로 설정합니다.",
+    detail: "하락 기울기·이동평균선 아래 위치·큰 낙폭·변동성을 합친 보조 점수(0~100)입니다. 40점 이상은 하락 주의 후보입니다.",
   },
   {
     value: "breakdown_score",
@@ -123,7 +125,7 @@ export const SCORE_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 35,
     inputStep: 1,
-    detail: "기존 보조 지표로, 모양·진행 상태에 따른 차트 점수와 별개입니다. 40일 가격 범위 하단과 20·60일선 하향 이탈 등을 합친 0~100점입니다. 35점 이상은 하단 이탈 후보이며, 제외하려면 35점 미만으로 설정합니다.",
+    detail: "40일 가격 범위 하단과 20·60일선 하향 이탈 등을 합친 보조 점수(0~100)입니다. 35점 이상은 하단 이탈 후보입니다.",
   },
 ];
 
@@ -135,7 +137,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 10000,
     inputStep: 100,
-    detail: "최근 공개 자료의 현재가입니다. 일봉 차트에서는 최신 거래일의 종가에 해당하며 실시간 호가가 아닙니다.",
+    detail: "최근 공개 자료의 현재가로, 일봉에서는 최신 거래일 종가입니다. 단위는 원입니다.",
   },
   {
     value: "gap5",
@@ -144,7 +146,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 2,
     inputStep: 0.1,
-    detail: "(현재가−5일 이동평균선)÷5일 이동평균선×100입니다. +는 현재가가 선보다 높음, −는 낮음이며 기간 상승률이 아닙니다. 2% 이하는 선 아래 가격도 포함합니다.",
+    detail: "(현재가−5일선)÷5일선×100(%). +는 선 위, −는 선 아래이며, ‘이하’ 조건은 음수도 포함합니다.",
   },
   {
     value: "gap20",
@@ -153,7 +155,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 3,
     inputStep: 0.1,
-    detail: "(현재가−20일 이동평균선)÷20일 이동평균선×100입니다. +3%는 현재가가 선보다 3% 높음, −2%는 2% 낮음이며 20일간 상승률이 아닙니다. 선 근처는 −2% 이상과 +3% 이하처럼 아래·위 범위를 함께 지정합니다.",
+    detail: "(현재가−20일선)÷20일선×100(%). +는 선 위, −는 선 아래이며, 범위 조건은 양 끝 값을 포함합니다.",
   },
   {
     value: "gap60",
@@ -162,7 +164,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 0,
     inputStep: 0.1,
-    detail: "(현재가−60일 이동평균선)÷60일 이동평균선×100입니다. +는 현재가가 선보다 높음, −는 낮음이며 60일간 상승률이 아닙니다. 0% 이상은 선과 같거나 위에 있는 상태입니다.",
+    detail: "(현재가−60일선)÷60일선×100(%). +는 선 위, −는 선 아래이며, 0%는 선과 같은 위치입니다.",
   },
   {
     value: "pullback20",
@@ -171,7 +173,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 3,
     inputStep: 0.1,
-    detail: "(최근 20거래일 최고 종가−현재가)÷최고 종가×100입니다. 5%는 현재가가 그 최고 종가보다 5% 낮다는 뜻입니다. 최신 일봉을 포함하며 장중 고가는 제외합니다.",
+    detail: "최신 일봉을 포함한 최근 20거래일의 (최고 종가−현재가)÷최고 종가×100(%). 5%는 최고 종가보다 5% 낮은 위치입니다.",
   },
   {
     value: "rebound20",
@@ -180,7 +182,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 5,
     inputStep: 0.1,
-    detail: "(현재가−최근 20거래일 최저 종가)÷최저 종가×100입니다. 5%는 현재가가 그 최저 종가보다 5% 높다는 뜻입니다. 최신 일봉을 포함하며 장중 저가는 제외합니다.",
+    detail: "최신 일봉을 포함한 최근 20거래일의 (현재가−최저 종가)÷최저 종가×100(%). 5%는 최저 종가보다 5% 높은 위치입니다.",
   },
   {
     value: "breakout_proximity_pct",
@@ -189,7 +191,7 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 3,
     inputStep: 0.1,
-    detail: "(40일 박스 상단−현재가)÷상단×100입니다. +3%는 현재가가 상단보다 3% 아래, −1%는 1% 위입니다. 현재가와 이평선 거리와는 부호 방향이 다릅니다.",
+    detail: "(40일 박스 상단−현재가)÷상단×100(%). +3%는 상단보다 3% 아래, −1%는 1% 위입니다.",
   },
   {
     value: "ma20_ma60_gap_pct",
@@ -198,17 +200,17 @@ export const POSITION_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 2,
     inputStep: 0.1,
-    detail: "(20일선−60일선)÷60일선×100입니다. +는 20일선이 위, −는 아래입니다. 절댓값이 아니므로 2% 이하에는 −10%도 포함됩니다. 간격이 작은 후보는 −2% 이상과 +2% 이하처럼 범위를 지정합니다.",
+    detail: "(20일선−60일선)÷60일선×100(%). +는 20일선이 위, −는 아래입니다. ‘이하’ 조건은 음수도 포함하며, 범위 조건은 양 끝 값을 포함합니다.",
   },
 ];
 
 export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
   { value: "macd", label: "MACD(12·26·9) · 추세", unit: "원", defaultOperator: ">", defaultValue: 0, inputStep: 0.01,
-    detail: "12일 EMA에서 26일 EMA를 뺀 값입니다. 0보다 크면 단기 평균이 장기 평균보다 높습니다. 단위는 원이며 수익률이 아니므로 종목 간 크기를 단순 비교하지 않습니다. 검색은 12·26·9로 고정되며 차트 설정을 바꿔도 검색 조건은 바뀌지 않습니다." },
+    detail: "12일 EMA−26일 EMA, 단위 원. 양수는 단기 평균이 장기 평균보다 높은 상태입니다. 검색 기준은 12·26·9로 고정됩니다." },
   { value: "macd_histogram", label: "MACD 막대(12·26·9) · 신호선 차이", unit: "원", defaultOperator: ">", defaultValue: 0, inputStep: 0.01,
-    detail: "MACD에서 신호선(MACD의 9일 EMA)을 뺀 값입니다. 0보다 크면 MACD가 신호선 위에 있습니다. 최신 값이 양수인 것과 오늘 상향 돌파한 것은 다릅니다. 돌파일은 발생 조건의 0 초과 진입으로 찾습니다. 검색은 12·26·9로 고정되며 매수·매도 신호를 보장하지 않습니다." },
+    detail: "MACD−신호선(MACD의 9일 EMA), 단위 원. 양수는 신호선 위 상태이며, ‘0 초과 진입’은 직전 거래일 0 이하에서 해당일 양수로 바뀐 날입니다. 검색 기준은 12·26·9로 고정됩니다." },
   { value: "bbw20", label: "BBW(20·2) · 밴드 폭", unit: "%", defaultOperator: "<=", defaultValue: 10, inputStep: 0.1,
-    detail: "(볼린저 상단−하단)÷20일 평균 종가×100입니다. 표준편차 배수는 2로 고정합니다. 값이 작으면 최근 가격 범위가 좁다는 뜻이며 상승·하락 방향을 나타내지 않습니다. 차트 설정을 바꿔도 검색 기준은 20·2입니다." },
+    detail: "(볼린저 상단−하단)÷20일 평균 종가×100(%). 작을수록 평균 종가 대비 밴드 폭이 좁습니다. 검색은 20일·표준편차 2배로 고정됩니다." },
   { value: "rsi14", label: "RSI(14) · 상승·하락 강도", unit: "", defaultOperator: "<",
     defaultValue: 30, inputStep: 0.1, detail: RSI_HELP },
   {
@@ -218,7 +220,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 1.2,
     inputStep: 0.1,
-    detail: "최근 5거래일 평균 거래량÷최근 20거래일 평균 거래량입니다. 1.2배는 5일 평균이 20일 평균보다 20% 많다는 뜻이며 전일 대비 증가율이 아닙니다. 20일 평균에는 최근 5일도 포함됩니다.",
+    detail: "최근 5거래일 평균 거래량÷최근 20거래일 평균 거래량(배). 1.2배는 5일 평균이 20일 평균보다 20% 많은 상태입니다. 20일 평균에는 최근 5일도 포함됩니다.",
   },
   {
     value: "atr",
@@ -227,7 +229,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 4,
     inputStep: 0.1,
-    detail: "일중 고가·저가와 전일 종가 간 차이를 반영한 14일 ATR을 최신 종가로 나눈 비율입니다. 하루 변동폭을 완화해 나타낸 값이며 14일간 상승률이나 하락률이 아닙니다.",
+    detail: "일중 고가·저가와 전일 종가 간 차이를 반영한 14일 ATR ÷ 최신 종가 ×100, 단위 %.",
   },
   {
     value: "slope20",
@@ -236,7 +238,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">",
     defaultValue: 0,
     inputStep: 0.1,
-    detail: "최근 20거래일의 종가 전체에 가장 잘 맞는 직선으로 가격 흐름을 요약합니다. 첫날과 마지막 날만 연결한 선이 아닙니다. 기울기 = 회귀선의 하루 변화액 ÷ 20일 평균 종가 × 100. 평균 종가 10,000원에서 선이 하루 20원 높아지면 +0.2%/일입니다. 화면 각도나 실제 하루 수익률, 20일 총수익률과 다릅니다.",
+    detail: REGRESSION_SLOPE_HELP,
   },
   {
     value: "slope60",
@@ -245,7 +247,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">",
     defaultValue: 0,
     inputStep: 0.1,
-    detail: "최근 60거래일의 종가 전체에 가장 잘 맞는 직선으로 가격 흐름을 요약합니다. 첫날과 마지막 날만 연결한 선이 아닙니다. 기울기 = 회귀선의 하루 변화액 ÷ 60일 평균 종가 × 100. 평균 종가 10,000원에서 선이 하루 20원 높아지면 +0.2%/일입니다. 화면 각도나 실제 하루 수익률, 60일 총수익률과 다릅니다.",
+    detail: REGRESSION_SLOPE_HELP,
   },
   {
     value: "ma20_slope",
@@ -254,7 +256,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">",
     defaultValue: 0,
     inputStep: 0.1,
-    detail: "(최신 20일 이동평균÷직전 거래일 20일 이동평균−1)×100입니다. 종가의 기간 회귀 기울기와 다릅니다.",
+    detail: "(최신 20일선÷직전 거래일 20일선−1)×100, 단위 %.",
   },
   {
     value: "ma60_slope",
@@ -263,7 +265,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">",
     defaultValue: 0,
     inputStep: 0.1,
-    detail: "(최신 60일 이동평균÷직전 거래일 60일 이동평균−1)×100입니다. 종가의 기간 회귀 기울기와 다릅니다.",
+    detail: "(최신 60일선÷직전 거래일 60일선−1)×100, 단위 %.",
   },
   {
     value: "box_width_pct",
@@ -272,7 +274,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: "<=",
     defaultValue: 15,
     inputStep: 0.1,
-    detail: "최근 40거래일 고가 82백분위와 저가 18백분위로 정한 박스의 폭입니다. (상단−하단)÷하단×100이며 박스 성립 조건을 충족한 경우만 계산합니다.",
+    detail: "최근 40거래일 고가 82백분위와 저가 18백분위의 추정폭입니다. (상단−하단)÷하단×100, 단위 %.",
   },
   {
     value: "recent_large_drop_pct_20d",
@@ -281,7 +283,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 12,
     inputStep: 0.1,
-    detail: "최근 20거래일 (최고 종가−최저 종가)÷최고 종가×100입니다. 고점·저점의 발생 순서는 보지 않으며 최대 낙폭(MDD)이 아닙니다.",
+    detail: "최근 20거래일 (최고 종가−최저 종가)÷최고 종가×100(%). 두 종가의 발생 순서와 무관한 기간 전체 폭입니다.",
   },
   {
     value: "recent_large_drop_pct_60d",
@@ -290,7 +292,7 @@ export const ACTIVITY_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 18,
     inputStep: 0.1,
-    detail: "최근 60거래일 (최고 종가−최저 종가)÷최고 종가×100입니다. 고점·저점의 발생 순서는 보지 않으며 최대 낙폭(MDD)이 아닙니다.",
+    detail: "최근 60거래일 (최고 종가−최저 종가)÷최고 종가×100(%). 두 종가의 발생 순서와 무관한 기간 전체 폭입니다.",
   },
 ];
 
@@ -356,22 +358,22 @@ const addField = (value: NumericField, base: NumericField, label: string, detail
   if (!NUMERIC_FIELD_OPTIONS.some((item) => item.value === value)) NUMERIC_FIELD_OPTIONS.push({ ...NUMERIC_FIELD_OPTIONS.find((item) => item.value === base)!, value, label, detail });
 };
 for (const n of MA_PERIODS) {
-  addField(`gap${n}`, "gap20", `현재가와 ${n}일선 거리`, `(해당일 종가−${n}일선)÷${n}일선×100입니다. +는 선 위, −는 선 아래입니다.`);
-  for (const lag of [1, 5, 20, 60]) addField(metricField({ ...metricParameters("ma20_slope"), period: n, lag }), "ma20_slope", `${n}일선 ${lag}거래일 전 대비 변화율`, `(해당일 ${n}일선÷${lag}거래일 전 ${n}일선−1)×100입니다. 이평선 계산 기간과 비교 기간은 서로 다릅니다.`);
-  for (const b of MA_PERIODS) if (n !== b) addField(`ma${n}_ma${b}_gap_pct`, "ma20_ma60_gap_pct", `${n}일선과 ${b}일선 간격`, `(${n}일선−${b}일선)÷${b}일선×100입니다. +는 첫 번째 선이 위, −는 아래입니다.`);
+  addField(`gap${n}`, "gap20", `현재가와 ${n}일선 거리`, `(해당일 종가−${n}일선)÷${n}일선×100(%). +는 선 위, −는 선 아래입니다.`);
+  for (const lag of [1, 5, 20, 60]) addField(metricField({ ...metricParameters("ma20_slope"), period: n, lag }), "ma20_slope", `${n}일선 ${lag}거래일 전 대비 변화율`, `(해당일 ${n}일선÷${lag}거래일 전 ${n}일선−1)×100, 단위 %.`);
+  for (const b of MA_PERIODS) if (n !== b) addField(`ma${n}_ma${b}_gap_pct`, "ma20_ma60_gap_pct", `${n}일선과 ${b}일선 간격`, `(${n}일선−${b}일선)÷${b}일선×100(%). +는 첫 번째 선이 위, −는 아래입니다.`);
 }
 for (const n of EXTREME_PERIODS) {
-  const periodHelp = n === 250 ? " 250거래일은 약 1년이며 정확한 52주가 아닙니다. 유효한 종가가 250개 모두 있어야 계산하며 부족하거나 누락되면 미관측입니다." : "";
-  addField(`pullback${n}`, "pullback20", `현재가의 ${n}거래일 최고 종가 대비 하락률`, `(최근 ${n}거래일 최고 종가−해당일 종가)÷최고 종가×100입니다. 검사하는 거래일을 포함하며 장중 고가는 제외합니다. 0%는 기간 최고 종가와 같다는 뜻이며 새 고점 돌파를 구분하지 않습니다.${periodHelp}`);
-  addField(`rebound${n}`, "rebound20", `현재가의 ${n}거래일 최저 종가 대비 상승률`, `(해당일 종가−최근 ${n}거래일 최저 종가)÷최저 종가×100입니다. 검사하는 거래일을 포함하며 장중 저가는 제외합니다. 0%는 기간 최저 종가와 같다는 뜻이며 새 저점 이탈을 구분하지 않습니다.${periodHelp}`);
+  const periodHelp = n === 250 ? " 250거래일은 약 1년입니다. 유효 종가 250개가 모두 필요하며 누락·부족 시 미관측입니다." : "";
+  addField(`pullback${n}`, "pullback20", `현재가의 ${n}거래일 최고 종가 대비 하락률`, `(최근 ${n}거래일 최고 종가−해당일 종가)÷최고 종가×100(%). 검사일을 포함한 종가 기준이며, 0%에는 기존 최고 종가와 같은 날과 새 최고 종가인 날이 모두 포함됩니다.${periodHelp}`);
+  addField(`rebound${n}`, "rebound20", `현재가의 ${n}거래일 최저 종가 대비 상승률`, `(해당일 종가−최근 ${n}거래일 최저 종가)÷최저 종가×100(%). 검사일을 포함한 종가 기준이며, 0%에는 기존 최저 종가와 같은 날과 새 최저 종가인 날이 모두 포함됩니다.${periodHelp}`);
 }
 for (const n of [5, 20, 60]) {
-  addField(`slope${n}`, "slope20", `${n}일 종가 회귀선 기울기`, `${n}거래일 종가에 가장 잘 맞는 직선의 하루 변화액÷기간 평균 종가×100입니다. 단위는 %/일이며 화면 각도나 기간 수익률이 아닙니다.`);
-  addField(metricField({ ...metricParameters("range5"), period: n }), "recent_large_drop_pct_20d", `${n}거래일 최고·최저 종가 차이`, `최근 ${n}거래일 (최고 종가−최저 종가)÷최고 종가×100입니다. 발생 순서와 무관하며 최대 낙폭(MDD)이 아닙니다.`);
+  addField(`slope${n}`, "slope20", `${n}일 종가 회귀선 기울기`, REGRESSION_SLOPE_HELP);
+  addField(metricField({ ...metricParameters("range5"), period: n }), "recent_large_drop_pct_20d", `${n}거래일 최고·최저 종가 차이`, `최근 ${n}거래일 (최고 종가−최저 종가)÷최고 종가×100(%). 두 종가의 발생 순서와 무관한 기간 전체 폭입니다.`);
 }
 for (const n of [20, 40, 60]) {
-  addField(`box${n}_distance`, "breakout_proximity_pct", `현재가와 ${n}일 박스 상단 거리`, `(${n}일 박스 상단−해당일 종가)÷상단×100입니다. +는 상단 아래, −는 상단 위입니다.`);
-  addField(`box${n}_width`, "box_width_pct", `${n}일 박스 상·하단 폭`, `${n}거래일 고가 82백분위와 저가 18백분위의 유효 박스입니다. (상단−하단)÷하단×100으로 계산합니다.`);
+  addField(`box${n}_distance`, "breakout_proximity_pct", `현재가와 ${n}일 박스 상단 거리`, `(${n}일 박스 상단−해당일 종가)÷상단×100(%). +는 상단 아래, −는 상단 위입니다.`);
+  addField(`box${n}_width`, "box_width_pct", `${n}일 박스 상·하단 폭`, `최근 ${n}거래일 고가 82백분위와 저가 18백분위의 추정폭입니다. (상단−하단)÷하단×100, 단위 %.`);
 }
 for (const [a, b] of [[5, 60], [20, 60]]) addField(`volume${a}_${b}`, "vol_ratio", `${a}일·${b}일 평균 거래량 비율`, `최근 ${a}거래일 평균 거래량÷최근 ${b}거래일 평균 거래량입니다. 긴 기간에 짧은 기간도 포함됩니다.`);
 
@@ -398,12 +400,12 @@ export const COMPARISON_OPERATOR_LABELS: Record<ComparisonOperator, string> = {
 };
 
 export const COMPARISON_OPERATOR_HELP: Record<ComparisonOperator, string> = {
-  ">": "검사하는 거래일에 비교 대상이 기준선보다 높은 종목을 찾습니다.",
-  "<": "검사하는 거래일에 비교 대상이 기준선보다 낮은 종목을 찾습니다.",
-  cross_up: "왼쪽 값이 오른쪽 값을 아래에서 위로 지난 종목을 찾습니다.",
-  cross_down: "왼쪽 값이 오른쪽 값을 위에서 아래로 지난 종목을 찾습니다.",
-  cross_up_above: "지정 기간 안에 상향 돌파했고 최신 값도 기준선 위인 종목입니다. 기간 내내 위에 있었다는 뜻은 아닙니다.",
-  cross_down_below: "지정 기간 안에 하향 이탈했고 최신 값도 기준선 아래인 종목입니다. 기간 내내 아래에 있었다는 뜻은 아닙니다.",
+  ">": "검사일의 왼쪽 값 > 오른쪽 값(초과).",
+  "<": "검사일의 왼쪽 값 < 오른쪽 값(미만).",
+  cross_up: "직전 거래일 왼쪽 값 ≤ 오른쪽 값, 검사일 왼쪽 값 > 오른쪽 값으로 바뀐 종목입니다.",
+  cross_down: "직전 거래일 왼쪽 값 ≥ 오른쪽 값, 검사일 왼쪽 값 < 오른쪽 값으로 바뀐 종목입니다.",
+  cross_up_above: "지정 기간 내 상향 돌파와 최신 값 > 기준선을 모두 충족합니다.",
+  cross_down_below: "지정 기간 내 하향 이탈과 최신 값 < 기준선을 모두 충족합니다.",
 };
 
 export const OPERATOR_LABELS: Record<RuleOperator, string> = {

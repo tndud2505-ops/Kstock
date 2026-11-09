@@ -2,6 +2,7 @@ import { measureChartRange, type ChartMeasurement } from "../utils/chartMeasurem
 import { PublicInfoHint } from "./PublicInfoHint";
 import type { PeriodCandle } from "./chartTimeframe";
 import { anchoredChartViewport } from "./chartViewport";
+import { priceCaptionYRange } from "./chartCaptionLayout";
 import {
   useEffect,
   useId,
@@ -24,7 +25,8 @@ import { formatNumber } from "../utils/formatters";
 import { CHART_TYPES, CHART_TYPE_STORAGE_KEY, ChartTypeIcon, readChartType, StockChartSeries, type ChartType } from "./StockChartSeries";
 import { ChartIndicatorControls } from "./ChartIndicatorControls";
 import { ChartIndicatorPane } from "./ChartIndicatorPane";
-import { calculateChartIndicators, indicatorPath, readIndicatorSettings, INDICATOR_KINDS, INDICATOR_NAMES, INDICATOR_STORAGE_KEY, withSearchIndicators, retainManualIndicatorChanges, SEARCH_INDICATORS, type SearchIndicatorRequest, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
+import { calculateChartIndicators, indicatorPath, indicatorValueLabel, readIndicatorSettings, INDICATOR_KINDS, INDICATOR_NAMES, INDICATOR_STORAGE_KEY, withSearchIndicators, retainManualIndicatorChanges, SEARCH_INDICATORS, type SearchIndicatorRequest, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
+import "./StockPriceChart.css";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
 type RegressionSlope = { period: number; mean: number; perDay: number; percent: number; color: string; from: { date: string; price: number }; to: { date: string; price: number } };
@@ -37,6 +39,7 @@ export type StockChartOverlay = {
   search?: boolean;
   legendLabel?: string;
   compactMarks?: boolean;
+  scalePrices?: number[];
   slope?: RegressionSlope;
   paths: { points: { date: string; price: number }[]; boundary?: boolean; extension?: boolean; label?: string; color?: string; endLabel?: string; labelMark?: { date: string; price: number }; lineKey?: MaKey }[];
   bands?: { points: { date: string; lower: number; upper: number }[]; label: string; color: string }[];
@@ -220,7 +223,7 @@ function foreignAvgLabel(key: string | null | undefined) {
   return "외국인 기간 매수평균가";
 }
 
-function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>, showVolume: boolean, bands?: Map<string, IndicatorValues>, mobileMode = false, padding = DEFAULT_PADDING, workspaceMode = false, minimumBars = MIN_RENDERABLE_CANDLES) {
+function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | null | undefined, visibleCount: number, offsetFromEnd: number, width: number, height: number, indicators: Record<IndicatorToggleKey, boolean>, showVolume: boolean, bands?: Map<string, IndicatorValues>, mobileMode = false, padding = DEFAULT_PADDING, workspaceMode = false, minimumBars = MIN_RENDERABLE_CANDLES, scalePrices: number[] = []) {
   const complete = completeCandles(candles);
   if (complete.length < minimumBars) return null;
 
@@ -253,8 +256,9 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
   });
   const boxUpper = numberOrNull(chart?.box_upper);
   const boxLower = numberOrNull(chart?.box_lower);
-  const maxPrice = Math.max(...priceValues, ...foreignAvgValues, indicators.boxUpper ? boxUpper ?? -Infinity : -Infinity);
-  const minPrice = Math.min(...priceValues, ...foreignAvgValues, indicators.boxLower ? boxLower ?? Infinity : Infinity);
+  const referencePrices = scalePrices.filter(value => Number.isFinite(value) && value > 0);
+  const maxPrice = Math.max(...priceValues, ...referencePrices, ...foreignAvgValues, indicators.boxUpper ? boxUpper ?? -Infinity : -Infinity);
+  const minPrice = Math.min(...priceValues, ...referencePrices, ...foreignAvgValues, indicators.boxLower ? boxLower ?? Infinity : Infinity);
   const priceMargin = Math.max((maxPrice - minPrice) * (workspaceMode ? 0.14 : 0.07), maxPrice * 0.005, 1);
   const scaleMax = maxPrice + priceMargin;
   const scaleMin = Math.max(0, minPrice - priceMargin);
@@ -414,6 +418,14 @@ export function StockPriceChart({
   const chartTypeLabel = CHART_TYPES.find((item) => item.id === chartType)!.label;
   const [technicalSettings, setTechnicalSettings] = useState(readIndicatorSettings);
   const manualTechnicalSettings = useRef(technicalSettings);
+  const withRequestedIndicators = (manual: IndicatorSettings, fields = requestedIndicator?.fields) => {
+    const next = withSearchIndicators(manual, fields);
+    if (workspaceMode) for (const field of fields || []) {
+      const kind = SEARCH_INDICATORS[field];
+      if (manual[kind].added) next[kind] = { ...next[kind], visible: manual[kind].visible };
+    }
+    return next;
+  };
   const [activeOscillator, setActiveOscillator] = useState<OscillatorKind>("rsi");
   const [hoverDate, setHoverDate] = useState<string | null>(null);
   const [hoverY, setHoverY] = useState<number | null>(null);
@@ -430,7 +442,7 @@ export function StockPriceChart({
   useEffect(() => { onLineColorsChange?.(lineColors); }, [lineColors, onLineColorsChange]);
   const [selectedCandleDate, setSelectedCandleDate] = useState<string | null>(null);
   useEffect(() => {
-    setTechnicalSettings(withSearchIndicators(manualTechnicalSettings.current, requestedIndicator?.fields));
+    setTechnicalSettings(withRequestedIndicators(manualTechnicalSettings.current));
     if (requestedIndicator) setActiveOscillator(SEARCH_INDICATORS[requestedIndicator.focus]);
   }, [requestedIndicator]);
   const [annotationTool, setAnnotationTool] = useState<AnnotationTool>("navigate");
@@ -459,7 +471,8 @@ export function StockPriceChart({
   const pinchRef = useRef<{ distance: number; count: number; anchorIndex: number } | null>(null);
   const pointerCandleDateRef = useRef<string | null>(null);
   const dragMovedRef = useRef(false);
-  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showVolume, showBands ? technicalValues : undefined, mobileMode, padding, workspaceMode, minimumBars), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showVolume, showBands, technicalValues, mobileMode, padding, workspaceMode, minimumBars]);
+  const overlayScalePrices = useMemo(() => searchOverlays.flatMap(overlay => overlay.scalePrices || []), [searchOverlays]);
+  const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd, width, height, indicatorToggles, showVolume, showBands ? technicalValues : undefined, mobileMode, padding, workspaceMode, minimumBars, overlayScalePrices), [candles, chart, offsetFromEnd, visibleCount, width, height, indicatorToggles, showVolume, showBands, technicalValues, mobileMode, padding, workspaceMode, minimumBars, overlayScalePrices]);
   useEffect(() => {
     if (!workspaceMode || !persistPreferences) return;
     try { window.localStorage.setItem(CHART_TYPE_STORAGE_KEY, chartType); } catch { /* Browser storage is optional. */ }
@@ -528,12 +541,12 @@ export function StockPriceChart({
     };
     // Keep offscreen endpoints and clip paths, so zoom/pan never invent new anchors.
     const seenLabels = new Set<string>(), seenPaths = new Set<string>(), seenMeasurements = new Set<string>();
-    let measurementSlot = 0, pathSlot = 0;
+    let measurementSlot = 0;
     const ink: { x: number; y: number }[] = chartView.plotted.flatMap((bar) => [{ x: bar.x, y: bar.highY }, { x: bar.x, y: bar.lowY }, { x: bar.x, y: bar.closeY }]);
     const activeOverlays = [...(patternOverlay ? [patternOverlay] : []), ...searchOverlays];
     const overlays = activeOverlays.sort((a, b) => Number(b.id === focusedOverlayId) - Number(a.id === focusedOverlayId)).map((overlay) => {
-      const labels: { label: string; detailLabel?: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean; showLabel: boolean; markKey: string }[] = [];
-      const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark), slopeButton = false) => {
+      const labels: { label: string; detailLabel?: string; color?: string; kind?: "crossing"; point: { x: number; y: number }; labelX: number; labelY: number; lines: string[]; labelWidth: number; labelHeight: number; circle: boolean; date: string; price: number; slopeButton?: boolean; showLabel: boolean; markKey: string; priceCaption: boolean }[] = [];
+      const addLabel = (mark: StockChartOverlay["marks"][number], circle: boolean, anchor = project(mark), slopeButton = false, priceCaption = false) => {
         const key = `${mark.date}:${mark.price}:${mark.label}:${mark.detailLabel || ""}`;
         if (!anchor || anchor.x < padding.left || anchor.x > width - padding.right || anchor.y < padding.top || anchor.y > chartView.priceBottom || seenLabels.has(key)) return;
         seenLabels.add(key);
@@ -545,7 +558,7 @@ export function StockPriceChart({
           : overlay.compactMarks && detailed && circle ? `${name} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원` : name;
         // A compact event may leave a context dot uncaptioned; its full evidence stays interactive.
         const showLabel = Boolean(label);
-        labels.push({ ...mark, label, showLabel, markKey, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton });
+        labels.push({ ...mark, label, showLabel, markKey, color: mark.color || overlay.color, point: anchor, labelX: anchor.x, labelY: anchor.y - 9, circle, lines: [], labelWidth: 0, labelHeight: 0, slopeButton, priceCaption });
       };
       const paths = overlay.paths.flatMap((path) => {
         path = { ...path, color: path.lineKey ? lineColors[path.lineKey] : path.color };
@@ -576,14 +589,12 @@ export function StockPriceChart({
                 && measurement.lineKey === path.lineKey && measurement.from.price === anchorMark.price
                 && disclosureDateKey(measurement.from.date) === disclosureDateKey(anchorMark.date))
                 .map(measurement => measurement.caption!);
-              addLabel({ ...anchorMark, label: [`${path.endLabel} ${formatNumber(anchorMark.price, 0)}원`, ...new Set(captions)].join("\n"), color: path.color }, true);
+              addLabel({ ...anchorMark, label: [`${path.endLabel} ${formatNumber(anchorMark.price, 0)}원`, ...new Set(captions)].join("\n"), color: path.color }, true, project(anchorMark), false, true);
             }
           } else {
-            const fraction = [.25, .65, .45, .8, .15][pathSlot++ % 5];
-            const first = visible[0], last = visible[visible.length - 1];
-            const anchor = projected.length === 2 ? { x: first.x + (last.x - first.x) * fraction, y: first.y + (last.y - first.y) * fraction }
-              : visible[Math.round((visible.length - 1) * fraction)];
-            addLabel({ ...end, label: path.endLabel, color: path.color }, false, anchor);
+            // Tie boundary captions to the visible line end, rather than a
+            // floating position shared with several nearby price lines.
+            addLabel({ ...end, label: path.endLabel, color: path.color }, false, project(end), false, true);
           }
         }
         return [{ ...path, d: buildPath(projected) }];
@@ -597,7 +608,9 @@ export function StockPriceChart({
       overlay.marks.forEach((mark) => {
         const measurements = overlay.measurements?.filter((measurement) => measurement.labelAtMark
           && !measurement.hoverOnly && disclosureDateKey(measurement.to.date) === disclosureDateKey(mark.date) && measurement.to.price === mark.price) || [];
-        addLabel({ ...mark, label: [mark.label, ...measurements.map((measurement) => measurement.label)].join("\n") }, true);
+        const priceCaption = overlay.paths.some(path => path.labelMark
+          && path.labelMark.price === mark.price && disclosureDateKey(path.labelMark.date) === disclosureDateKey(mark.date));
+        addLabel({ ...mark, label: [mark.label, ...measurements.map((measurement) => measurement.label)].join("\n") }, true, project(mark), false, priceCaption);
       });
       const measurements = (overlay.measurements || []).flatMap((measurement) => {
         if (measurement.hoverOnly && hoveredMark !== `${overlay.id}:${measurement.to.date}:${measurement.to.price}`) return [];
@@ -611,7 +624,7 @@ export function StockPriceChart({
           && disclosureDateKey(mark.date) === disclosureDateKey(measurement.to.date) && mark.price === measurement.to.price)
           || measurement.caption && labels.some(mark => mark.circle && mark.price === measurement.from.price
             && disclosureDateKey(mark.date) === disclosureDateKey(measurement.from.date) && mark.label.split("\n").includes(measurement.caption!));
-        if (!captionAtMark) addLabel({ ...measurement.to, label: measurement.label, color: measurement.color }, false, { x: x - 7, y: (from.y + to.y) / 2 });
+        if (!captionAtMark) addLabel({ ...measurement.to, label: measurement.label, color: measurement.color }, false, { x, y: (from.y + to.y) / 2 });
         return [{ ...measurement, from: { ...from, price: measurement.from.price }, to: { ...to, price: measurement.to.price }, x }];
       });
       let slopeTriangle: { from: { x: number; y: number }; to: { x: number; y: number }; steps: number } | null = null;
@@ -636,10 +649,17 @@ export function StockPriceChart({
       return { ...overlay, paths, bands, labels, measurements, slopeTriangle };
     });
     // Place explanations in two dimensions; leaders preserve the real price anchors.
-    const occupied: { x: number; y: number; w: number; h: number }[] = [];
+    const occupied: { x: number; y: number; w: number; h: number; anchor: { x: number; y: number } }[] = [];
     const maxWidth = Math.min(285, (width - padding.left - padding.right) * .8);
     const textWidth = (text: string) => [...text].reduce((sum, c) => sum + (/[^\x00-\x7F]/.test(c) ? 11 : 6.2), 0);
-    for (const label of overlays.flatMap((overlay) => overlay.labels).filter(label => label.showLabel)) {
+    // Leaders run from the price anchor to the nearest box edge, as rendered below.
+    const leaderEnd = (anchor: { x: number; y: number }, box: { x: number; y: number; w: number; h: number }) =>
+      ({ x: Math.max(box.x, Math.min(box.x + box.w, anchor.x)), y: Math.max(box.y, Math.min(box.y + box.h, anchor.y)) });
+    const turn = (p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number }) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+    const crosses = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }, d: { x: number; y: number }) =>
+      turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+    const visibleLabels = overlays.flatMap((overlay) => overlay.labels).filter(label => label.showLabel);
+    for (const label of visibleLabels) {
       let line = "";
       for (const c of label.label) {
         if (c === "\n") { if (line) label.lines.push(line.trimEnd()); line = ""; continue; }
@@ -651,18 +671,40 @@ export function StockPriceChart({
         line += c;
       }
       if (line) label.lines.push(line);
-      const w = Math.max(...label.lines.map(textWidth)) + 8, h = label.lines.length * 15 + 4;
+      label.labelWidth = Math.max(...label.lines.map(textWidth)) + 8;
+      label.labelHeight = label.lines.length * 15 + 4;
+    }
+    // Place level captions before pivot/date notes. Price order is a constraint,
+    // not an overlap penalty that another placement preference can outweigh.
+    const priceCaptions = visibleLabels.filter(label => label.priceCaption).sort((a, b) => b.price - a.price);
+    const captionHeights = priceCaptions.map(label => label.labelHeight);
+    let previousCaptionBottom: number | undefined;
+    for (const label of [...priceCaptions, ...visibleLabels.filter(label => !label.priceCaption)]) {
+      const w = label.labelWidth, h = label.labelHeight;
+      const range = label.priceCaption
+        ? priceCaptionYRange(captionHeights, priceCaptions.indexOf(label), padding.top + 2, chartView.priceBottom - 2, previousCaptionBottom)
+        : { min: padding.top + 2, max: chartView.priceBottom - h - 2 };
       let best = { x: 0, y: 0, score: Infinity };
       for (const dy of [-24, 24, -52, 52, -84, 84, -120, 120, -160, 160]) for (const dx of [0, -90, 90, -180, 180, -280, 280]) {
         const x = Math.max(padding.left + 2, Math.min(width - padding.right - w - 2, label.point.x - w / 2 + dx));
-        const y = Math.max(padding.top + 2, Math.min(chartView.priceBottom - h - 2, label.point.y + dy - h / 2));
+        const y = Math.max(range.min, Math.min(range.max, label.point.y + dy - h / 2));
         const overlap = occupied.reduce((sum, box) => sum + Math.max(0, Math.min(x + w + 5, box.x + box.w) - Math.max(x - 5, box.x)) * Math.max(0, Math.min(y + h + 4, box.y + box.h) - Math.max(y - 4, box.y)), 0);
         const crossed = ink.filter((p) => p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).length;
-        const score = overlap * 1000 + crossed * 28 + Math.hypot(x + w / 2 - label.point.x, y + h / 2 - label.point.y);
+        // When zoom compresses nearby price levels, keep captions in the same vertical
+        // order as their anchors so a resistance caption never sits under a support one.
+        const end = leaderEnd(label.point, { x, y, w, h });
+        const tangled = occupied.filter((box) => {
+          const sameColumn = Math.min(x + w, box.x + box.w) > Math.max(x, box.x);
+          const rise = label.point.y - box.anchor.y;
+          const inverted = sameColumn && Math.abs(rise) > 3 && rise * (y + h / 2 - box.y - box.h / 2) < 0;
+          return inverted || crosses(label.point, end, box.anchor, leaderEnd(box.anchor, box));
+        }).length;
+        const score = overlap * 1000 + tangled * 20000 + crossed * 28 + Math.hypot(x + w / 2 - label.point.x, y + h / 2 - label.point.y);
         if (score < best.score) best = { x, y, score };
       }
       label.labelX = best.x; label.labelY = best.y; label.labelWidth = w; label.labelHeight = h;
-      occupied.push({ x: best.x, y: best.y, w, h });
+      if (label.priceCaption) previousCaptionBottom = best.y + h;
+      occupied.push({ x: best.x, y: best.y, w, h, anchor: label.point });
     }
     return overlays;
   }, [candles, chartView, patternOverlay, searchOverlays, lineColors, focusedOverlayId, hoveredMark, workspaceMode]);
@@ -684,6 +726,22 @@ export function StockPriceChart({
   const selectedCandle = chartView?.plotted.find((candle) => candle.date === selectedCandleDate) ?? null;
   const selectedMovePct = closeMovePct(selectedCandle);
   const selectedPreviousCloseMovePct = previousCloseMovePct(selectedCandle);
+  // Values of the indicators already shown on the chart for the selected bar, read from
+  // the same calculation the chart and indicator panes use (display only).
+  const selectedIndicatorRows: Array<{ label: string; value: string }> = [];
+  if (selectedCandle) {
+    const values = technicalValues.get(selectedCandle.date);
+    const price = (label: string, value: number | null | undefined) => { if (numberOrNull(value) !== null) selectedIndicatorRows.push({ label, value: displayPrice(value) }); };
+    const reading = (label: string, value: number | null | undefined, unit = "") => { if (typeof value === "number" && Number.isFinite(value)) selectedIndicatorRows.push({ label, value: `${indicatorValueLabel(value)}${unit}` }); };
+    for (const key of ["ma5", "ma20", "ma60", "ma120"] as MaKey[]) if ((indicatorToggles as Record<string, boolean>)[key]) price(key.toUpperCase(), selectedCandle[key]);
+    if (showBands) { price("볼린저 상단", values?.upper); price("볼린저 하단", values?.lower); }
+    for (const kind of oscillatorKinds) {
+      if (kind === "rsi") reading(`RSI(${technicalSettings.rsi.period})`, values?.rsi);
+      if (kind === "macd") { reading("MACD", values?.macd); reading("MACD 신호", values?.signal); reading("MACD 막대", values?.histogram); }
+      if (kind === "bbw") reading("밴드 폭(BBW)", values?.bbw, "%");
+      if (kind === "adx") { reading("ADX", values?.adx); reading("+DI", values?.plusDi); reading("−DI", values?.minusDi); }
+    }
+  }
   const latestCandle = chartView?.plotted[chartView.plotted.length - 1] ?? null;
   const latestClose = numberOrNull(latestCandle?.close);
   const latestMovePct = closeMovePct(latestCandle);
@@ -1076,6 +1134,24 @@ export function StockPriceChart({
     setIndicatorToggles((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const selectLegacyIndicator = (key: IndicatorToggleKey, selected: boolean) => {
+    setSelectedIndicators(previous => ({ ...previous, [key]: selected }));
+    setIndicatorToggles(previous => ({ ...previous, [key]: selected }));
+  };
+  const selectTechnicalIndicator = (kind: typeof INDICATOR_KINDS[number], selected: boolean) => {
+    manualTechnicalSettings.current = { ...manualTechnicalSettings.current, [kind]: { ...technicalSettings[kind], added: selected, visible: selected } };
+    setTechnicalSettings(withRequestedIndicators(manualTechnicalSettings.current));
+    try { if (persistPreferences) window.localStorage.setItem(INDICATOR_STORAGE_KEY, JSON.stringify(manualTechnicalSettings.current)); } catch { /* Optional preference. */ }
+  };
+  const catalogSettings = Object.fromEntries(INDICATOR_KINDS.map(kind => [kind, { ...technicalSettings[kind], added: manualTechnicalSettings.current[kind].added, visible: manualTechnicalSettings.current[kind].added }])) as IndicatorSettings;
+  const changeCatalogSettings = (next: IndicatorSettings) => {
+    const changed = INDICATOR_KINDS.find(kind => next[kind].visible !== catalogSettings[kind].visible || next[kind].added !== catalogSettings[kind].added);
+    if (changed) { selectTechnicalIndicator(changed, next[changed].added && next[changed].visible); return; }
+    // Settings updates preserve a selected-but-hidden indicator's visibility.
+    const configs = Object.fromEntries(INDICATOR_KINDS.map(kind => [kind, { ...next[kind], added: manualTechnicalSettings.current[kind].added, visible: manualTechnicalSettings.current[kind].visible }])) as IndicatorSettings;
+    changeTechnicalSettings(withRequestedIndicators(configs));
+  };
+
   const updateLineColor = (key: ChartColorTargetKey, value: string) => {
     if (!workspaceMode || !isHexColor(value)) return;
     setLineColors((prev) => ({ ...prev, [key]: value.toLowerCase() }));
@@ -1114,11 +1190,11 @@ export function StockPriceChart({
   return (
     <section className={`chart-shell${workspaceMode ? " stock-price-chart-workspace" : ""}${mobileMode ? " is-mobile-chart" : ""}`}>
       <div className="chart-toolbar">
-        <div className="chart-summary">
+        {!workspaceMode || !plotLegend ? <div className="chart-summary stock-price-chart-summary">
           <strong>{chart?.name || chart?.code || "가격 흐름"}</strong>
-          {chartView ? <span>{`${dateLabel(chartView.firstDate)} - ${dateLabel(chartView.lastDate)}`}</span> : null}
+          {chart?.code || stockCode ? <span className="chart-summary-code" aria-label="종목 코드">{chart?.code || stockCode}</span> : null}
           {latestClose !== null || latestMovePct !== null ? (
-            <span className="chart-summary-quote" aria-label="최근 종가와 당일 등락률">
+            <span className="chart-summary-quote" aria-label="표시 구간 마지막 봉 가격과 시가 대비 등락률">
               {latestClose !== null ? <strong>{`${formatNumber(latestClose, 0)}원`}</strong> : null}
               {latestMovePct !== null ? (
                 <span className={latestMovePct >= 0 ? "is-positive" : "is-negative"}>
@@ -1127,8 +1203,10 @@ export function StockPriceChart({
               ) : null}
             </span>
           ) : null}
-          {chartView ? <span>{`${formatNumber(chartView.shownCount, 0)} / ${formatNumber(chartView.totalCount, 0)}봉`}</span> : null}
-        </div>
+          {latestCandle ? <span className="chart-summary-date" title="표시 구간 마지막 봉의 수록 자료 기준">
+            {dateLabel(latestCandle.date)} {latestCandle.complete === false ? "마감 전" : "종가"} · 수록 자료 기준
+          </span> : null}
+        </div> : null}
         <div className="chart-controls" ref={chartControlsRef}>
           {toolbarStart}
           {mobileMode && toolbarActions ? <div className="chart-workspace-actions">{toolbarActions}</div> : null}
@@ -1173,10 +1251,10 @@ export function StockPriceChart({
           <details className="chart-tools-menu chart-indicators-menu" onKeyDown={(event) => { if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}>
             <summary>지표</summary>
             <div className="chart-tools-menu-body">
-          {chartDataReady ? <ChartIndicatorControls candleLabel={candleLabel} settings={technicalSettings} onChange={changeTechnicalSettings}
-            legacyItems={availableLegendItems.map((item) => ({ ...item,
+          {chartDataReady ? <ChartIndicatorControls candleLabel={candleLabel} settings={catalogSettings} onChange={changeCatalogSettings}
+            legacyItems={availableLegendItems.map((item) => ({ ...item, active: selectedIndicators[item.key],
               color: workspaceMode ? lineColors[item.key] : undefined,
-              onToggle: () => toggleIndicator(item.key),
+              onToggle: () => selectLegacyIndicator(item.key, !selectedIndicators[item.key]),
               onColorChange: workspaceMode ? (value: string) => updateLineColor(item.key, value) : undefined,
             }))} /> : null}
           {chartDataReady && disclosureDateKeys.size ? (
@@ -1192,7 +1270,10 @@ export function StockPriceChart({
               className="chart-annotation-toolbar"
               role="toolbar"
               aria-label="차트 그리기 도구"
-              onClick={(event) => { if ((event.target as Element).closest("button")) event.currentTarget.closest("details")!.open = false; }}
+              onClick={(event) => {
+                const target = event.target as Element;
+                if (target.closest("button") && !target.closest("[data-public-info-trigger='true']")) event.currentTarget.closest("details")!.open = false;
+              }}
               onPointerDown={(event) => event.stopPropagation()}
               onPointerMove={(event) => event.stopPropagation()}
               onPointerUp={(event) => event.stopPropagation()}
@@ -1201,9 +1282,14 @@ export function StockPriceChart({
               <button type="button" className={annotationTool === "line" ? "is-active" : ""} aria-label="직선 그리기" aria-pressed={annotationTool === "line"} title="직선 그리기" onClick={() => toggleAnnotationTool("line")}>
                 <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18 19 6" /><path d="M14 6h5v5" /></svg><span>직선</span>
               </button>
-              {workspaceMode && <button type="button" aria-label="차트 구간 측정" aria-pressed={annotationTool === "measure"} onClick={() => { toggleAnnotationTool("measure"); setSelectedCandleDate(null); }}>
-                <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17 17 4l4 4L8 21ZM8 13l3 3M11 10l2 2M14 7l3 3" /></svg><span>구간 측정</span>
-              </button>}
+              {workspaceMode && <span className="chart-measure-tool" role="group" aria-label="구간 측정">
+                <button type="button" aria-label="차트 구간 측정" aria-pressed={annotationTool === "measure"} onClick={() => { toggleAnnotationTool("measure"); setSelectedCandleDate(null); }}>
+                  <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17 17 4l4 4L8 21ZM8 13l3 3M11 10l2 2M14 7l3 3" /></svg><span>구간 측정</span>
+                </button>
+                <PublicInfoHint focusable={false} label="구간 측정" detail={<><p>두 지점을 누르거나 드래그하세요. 선택한 높이의 가격으로 계산하며 종가에 자동으로 맞추지 않습니다. 키보드에서는 봉에 초점을 두고 Enter를 두 번 눌러 종가 사이를 측정합니다.</p><p>등락률은 첫 가격 대비 두 번째 가격의 변화입니다. 봉 간격은 두 봉 사이의 칸 수(같은 봉은 0), 기간은 표시 날짜 사이의 주말·휴일 포함 일수입니다. 주·월봉 날짜는 각 봉에 수록된 마지막 거래일입니다.</p><p>진행 중인 봉은 갱신될 수 있습니다. 배당·수수료를 반영한 투자 수익률이 아니며, 측정은 새로고침하거나 종목·봉 간격을 바꾸면 사라집니다. Esc는 측정을 취소하고 ×는 결과를 지웁니다.</p></>}>
+                  <button type="button" className="chart-measure-help-button" data-public-info-trigger="true" aria-label="구간 측정 도움말"><span aria-hidden="true">ⓘ</span></button>
+                </PublicInfoHint>
+              </span>}
               <button type="button" className={annotationTool === "point" ? "is-active" : ""} aria-label="점 찍기" aria-pressed={annotationTool === "point"} title="점 찍기" onClick={() => toggleAnnotationTool("point")}>
                 <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" /></svg><span>점</span>
               </button>
@@ -1214,7 +1300,6 @@ export function StockPriceChart({
                 <svg className="chart-annotation-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10l-1 11H8L7 8Z" /><path d="M9 8V5h6v3M5 8h14" /></svg><span>전체 지우기</span>
               </button>
             </div>
-                {workspaceMode && <PublicInfoHint label="구간 측정" detail={<><p>구간 측정을 선택한 뒤 두 지점을 누르거나 드래그하세요. 선택한 높이의 가격으로 계산하며 종가에 자동으로 맞추지 않습니다. 키보드에서는 봉에 초점을 두고 Enter를 두 번 눌러 종가 사이를 측정합니다.</p><p>등락률은 첫 가격 대비 두 번째 가격의 변화입니다. 봉 간격은 두 봉 사이의 칸 수(같은 봉은 0), 기간은 표시 날짜 사이의 주말·휴일 포함 일수입니다. 주·월봉 날짜는 각 봉에 수록된 마지막 거래일입니다.</p><p>진행 중인 봉은 갱신될 수 있습니다. 배당·수수료를 반영한 투자 수익률이 아니며, 측정은 새로고침하거나 종목·봉 간격을 바꾸면 사라집니다. Esc는 측정을 취소하고 ×는 결과를 지웁니다.</p></>}><span className="chart-measure-help">구간 측정 ⓘ</span></PublicInfoHint>}
                 {workspaceMode ? <label className="chart-drawing-color">그리기 색상<input type="color" className="chart-inline-color" value={lineColors.drawing} aria-label="그리기 색상 선택" onInput={(event) => updateLineColor("drawing", event.currentTarget.value)} /></label> : null}
               </div>
             </details>
@@ -1265,11 +1350,11 @@ export function StockPriceChart({
           {availableLegendItems.filter((item) => selectedIndicators[item.key]).map((item) => <button key={item.key} type="button" aria-label={`${item.label} 차트 표시`} aria-pressed={item.active} title={item.active ? "차트에서 숨기기" : "차트에 표시하기"} onClick={() => toggleIndicator(item.key)}>
             <i style={{ background: lineColors[item.key] }} />{item.label}
           </button>)}
-          {INDICATOR_KINDS.filter(kind => technicalSettings[kind].added).map(kind => <button key={kind} type="button" aria-label={`${INDICATOR_NAMES[kind]} 차트 표시`} aria-pressed={technicalSettings[kind].visible} title={technicalSettings[kind].visible ? "차트에서 숨기기" : "차트에 표시하기"}
+          {INDICATOR_KINDS.filter(kind => manualTechnicalSettings.current[kind].added).map(kind => <button key={kind} type="button" aria-label={`${INDICATOR_NAMES[kind]} 차트 표시`} aria-pressed={technicalSettings[kind].visible} title={technicalSettings[kind].visible ? "차트에서 숨기기" : "차트에 표시하기"}
             onClick={() => changeTechnicalSettings({ ...technicalSettings, [kind]: { ...technicalSettings[kind], visible: !technicalSettings[kind].visible } })}>
             <i style={{ background: kind === "volume" ? "#64748b" : technicalSettings[kind].color }} />{INDICATOR_NAMES[kind]}
           </button>)}
-          {overlayLegendItems.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.legendLabel} 차트 표시`} title={overlay.visible ? "차트에서 숨기기" : "차트에 표시하기"} aria-pressed={overlay.visible}
+          {overlayLegendItems.filter(overlay => overlay.legendLabel).map(overlay => <button key={overlay.id} type="button" aria-label={`${overlay.label} 차트 표시`} title={overlay.visible ? "차트에서 숨기기" : "차트에 표시하기"} aria-pressed={overlay.visible}
             onPointerDown={event => event.stopPropagation()} onClick={() => onToggleOverlay?.(overlay.id)}>
             <i style={{ background: overlay.colorLineKey ? lineColors[overlay.colorLineKey] : overlay.color }} />{overlay.legendLabel}
           </button>)}
@@ -1311,8 +1396,11 @@ export function StockPriceChart({
               <div><span>시가 대비</span><strong className={selectedMovePct === null ? "" : selectedMovePct >= 0 ? "is-positive" : "is-negative"}>{signedPct(selectedMovePct)}</strong></div>
               {numberOrNull(selectedCandle.volume) !== null ? <div><span>거래량</span><strong>{displayPrice(selectedCandle.volume)}</strong></div> : null}
             </div>
+            {selectedIndicatorRows.length ? <div className="chart-selected-candle-grid chart-selected-candle-indicators" role="group" aria-label="선택한 봉의 지표 값">
+              {selectedIndicatorRows.map(row => <div key={row.label}><span>{row.label}</span><strong>{row.value}</strong></div>)}
+            </div> : null}
             {onViewUntil?.allowed(selectedCandle.date) ? <button type="button" className="chart-view-until" onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}
-              onClick={() => onViewUntil.open(selectedCandle.date)}>이날까지 보기</button> : null}
+              onClick={() => { onViewUntil.open(selectedCandle.date); setSelectedCandleDate(null); }}>▶ 여기서 재생</button> : null}
           </section>
         ) : null}
 
@@ -1411,6 +1499,7 @@ export function StockPriceChart({
                     onPointerEnter={() => setHoveredMark(mark.markKey)} onPointerLeave={(event) => { if (!mark.detailLabel || event.currentTarget !== document.activeElement) setHoveredMark(null); }}
                     onFocus={() => setHoveredMark(mark.markKey)} onBlur={() => setHoveredMark(null)}><title>{mark.detailLabel || (mark.kind === "crossing" ? `${mark.label} · 봉 사이 선 교차 위치` : `${mark.label} · ${dateLabel(mark.date)} · ${formatNumber(mark.price, 0)}원`)}</title></circle> : null}
                   {mark.showLabel ? <>
+                  {!mark.circle && !mark.slopeButton ? <circle cx={mark.point.x} cy={mark.point.y} r="2.5" style={{ fill: mark.color, stroke: mark.color, strokeWidth: 1 }} pointerEvents="none" /> : null}
                   <path className="measurement-leader" style={{ stroke: mark.color }} d={`M${mark.point.x},${mark.point.y} L${Math.max(mark.labelX, Math.min(mark.labelX + mark.labelWidth, mark.point.x))},${Math.max(mark.labelY, Math.min(mark.labelY + mark.labelHeight, mark.point.y))}`} />
                   <g className={`chart-evidence-label${mark.slopeButton ? " is-action" : ""}`} role={mark.slopeButton ? "button" : undefined} tabIndex={mark.slopeButton ? 0 : undefined}
                     aria-label={mark.slopeButton ? `${observedOverlay.slope?.period}일 회귀선 기울기 확대 설명` : undefined}
@@ -1419,6 +1508,7 @@ export function StockPriceChart({
                     onClick={mark.slopeButton ? (event) => { event.stopPropagation(); if (observedOverlay.slope && observedOverlay.slopeTriangle) setSlopeDetail({ id: observedOverlay.id, slope: observedOverlay.slope, steps: observedOverlay.slopeTriangle.steps }); } : undefined}
                     onKeyDown={mark.slopeButton ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); if (observedOverlay.slope && observedOverlay.slopeTriangle) setSlopeDetail({ id: observedOverlay.id, slope: observedOverlay.slope, steps: observedOverlay.slopeTriangle.steps }); } } : undefined}>
                     <rect x={mark.labelX} y={mark.labelY} width={mark.labelWidth} height={mark.labelHeight} />
+                    <line x1={mark.labelX} x2={mark.labelX} y1={mark.labelY + 2} y2={mark.labelY + mark.labelHeight - 2} style={{ stroke: mark.color, strokeWidth: 2 }} />
                     <text style={{ fill: mark.color }} x={mark.labelX + 4} y={mark.labelY + 12} textAnchor="start">{mark.lines.map((line, i) => <tspan key={i} x={mark.labelX + 4} dy={i ? 15 : 0}>{line}</tspan>)}</text>
                   </g>
                   </> : null}

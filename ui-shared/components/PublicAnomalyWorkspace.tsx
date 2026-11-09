@@ -1,4 +1,5 @@
 import { PUBLIC_METRIC_HELP } from "../utils/publicMetricHelp";
+import { publicShortTradeValueRatio } from "../adapters/publicReadModels";
 import { MobileResearchRow } from "./MobileResearchRow";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type {
@@ -61,6 +62,7 @@ type AnomalyUniverseRow = {
   short_trade_qty_20d?: number | null;
   short_trade_value_krw?: number | null;
   short_trade_value_ratio?: number | null;
+  observed_short_trade_value_ratio_pct?: number | null;
   short_trade_value_40d_avg_krw?: number | null;
   short_trade_value_40d_multiple?: number | null;
   short_avg_price_krw?: number | null;
@@ -179,6 +181,7 @@ function mergeRiskRows(
       short_trade_qty_20d: risk?.short_trade_qty_20d ?? short?.short_trade_qty_20d ?? signal?.short_trade_qty_20d ?? null,
       short_trade_value_krw: risk?.short_trade_value_krw ?? short?.short_trade_value_krw ?? signal?.short_trade_value_krw ?? null,
       short_trade_value_ratio: risk?.short_trade_value_ratio ?? short?.short_trade_value_ratio ?? signal?.short_trade_value_ratio ?? null,
+      observed_short_trade_value_ratio_pct: [risk, short, signal].find(row => row?.observed_short_trade_value_ratio_pct !== undefined)?.observed_short_trade_value_ratio_pct,
       short_trade_value_40d_avg_krw: risk?.short_trade_value_40d_avg_krw ?? short?.short_trade_value_40d_avg_krw ?? signal?.short_trade_value_40d_avg_krw ?? null,
       short_trade_value_40d_multiple: risk?.short_trade_value_40d_multiple ?? short?.short_trade_value_40d_multiple ?? signal?.short_trade_value_40d_multiple ?? null,
       short_avg_price_krw: risk?.short_avg_price_krw ?? short?.short_avg_price_krw ?? signal?.short_avg_price_krw ?? null,
@@ -287,9 +290,9 @@ function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
       label: "당일 공매도 수량",
       value: `${formatInteger(row.short_trade_qty)}주`,
     } : null,
-    hasNumber(row.short_trade_value_ratio) ? {
+    hasNumber(publicShortTradeValueRatio(row)) ? {
       label: "공매도 거래대금 비중",
-      value: `${formatNumber(row.short_trade_value_ratio, 2)}%`,
+      value: `${formatNumber(publicShortTradeValueRatio(row), 2)}%`,
     } : null,
     hasNumber(row.short_trade_value_krw) ? {
       label: "당일 공매도 거래대금",
@@ -476,7 +479,7 @@ export function PublicAnomalyWorkspace({
         shortRatio5d: [left.row.short_trade_ratio_5d, right.row.short_trade_ratio_5d],
         shortRatio20d: [left.row.short_trade_ratio_20d, right.row.short_trade_ratio_20d],
         shortValue: [left.row.short_trade_value_krw, right.row.short_trade_value_krw],
-        shortValueRatio: [left.row.short_trade_value_ratio, right.row.short_trade_value_ratio],
+        shortValueRatio: [publicShortTradeValueRatio(left.row), publicShortTradeValueRatio(right.row)],
         shortValueMultiple: [left.row.short_trade_value_40d_multiple, right.row.short_trade_value_40d_multiple],
         loanChange: [left.row.loan_change_5d_pct, right.row.loan_change_5d_pct],
       };
@@ -566,7 +569,7 @@ export function PublicAnomalyWorkspace({
       case "shortRatio5d": return `5일 평균 공매도 비중 ${percentLabel(row.short_trade_ratio_5d, 2)}`;
       case "shortRatio20d": return `20일 평균 공매도 비중 ${percentLabel(row.short_trade_ratio_20d, 2)}`;
       case "shortValue": return `당일 공매도 거래대금 ${tradeValueLabel(row.short_trade_value_krw) || "미집계"}`;
-      case "shortValueRatio": return `공매도 거래대금 비중 ${percentLabel(row.short_trade_value_ratio, 2)}`;
+      case "shortValueRatio": return `공매도 거래대금 비중 ${percentLabel(publicShortTradeValueRatio(row), 2)}`;
       case "shortValueMultiple": return `거래대금 40일 대비 ${tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}`;
       case "loanChange": return `대차잔고 5일 ${loanChangeLabel(row)}`;
       default: return `당일 공매도 비중 ${percentLabel(row.short_trade_ratio, 2)}`;
@@ -800,7 +803,7 @@ export function PublicAnomalyWorkspace({
                     <td className="is-numeric anomaly-metric-cell"><strong>{percentLabel(row.short_trade_ratio_5d, 2)}</strong></td>
                     <td className="is-numeric anomaly-metric-cell"><strong>{percentLabel(row.short_trade_ratio_20d, 2)}</strong></td>
                     <td className="is-numeric anomaly-metric-cell"><strong>{tradeValueLabel(row.short_trade_value_krw) || "미집계"}</strong></td>
-                    <td className="is-numeric anomaly-metric-cell"><strong>{percentLabel(row.short_trade_value_ratio, 2)}</strong></td>
+                    <td className="is-numeric anomaly-metric-cell"><strong>{percentLabel(publicShortTradeValueRatio(row), 2)}</strong></td>
                     <td className="is-numeric anomaly-metric-cell"><strong>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</strong><span>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)}` : "평균 미집계"}</span></td>
                     <td className="is-numeric anomaly-raw-cell">
                       <strong>{loanChangeLabel(row)}</strong>
@@ -817,13 +820,14 @@ export function PublicAnomalyWorkspace({
                 <MobileResearchRow key={row.code} name={row.name || row.code} code={row.code}
                   value={<>{riskScoreLabel(riskScore)}{sortKey !== "riskScore" ? <small className="mobile-research-value-label">위험점수</small> : null}</>} valueLabel="위험점수"
                   secondary={mobileObservation(row)}
+                  chartLink={renderStockLink({ to: `/stocks/${row.code}`, className: "anomaly-mobile-detail-link", children: null })}
                   status={row.short_component_status !== "observed" || normalizedMaxPenalty > 0 ? <>{row.short_component_status !== "observed" ? <span>{dataStatus(row)}</span> : null}{normalizedMaxPenalty > 0 ? <span>{penaltyLabel(penalty, normalizedMaxPenalty)}</span> : null}</> : undefined}
                   action={renderStockLink({ to: `/stocks/${row.code}`, className: "anomaly-mobile-detail-link", children: <>상세 차트 <span aria-hidden="true">→</span></> })}>
                   <dl className="anomaly-mobile-observation-grid" aria-label="주요 공매도·대차 관측값">
                     <div><dt><PublicInfoHint label="당일 공매도 거래량" detail={shortRatioHelp}>당일 비중</PublicInfoHint></dt><dd><strong>{percentLabel(row.short_trade_ratio, 2)}</strong><small>{shortQuantityLabel(row.short_trade_qty)?.replace(/^공매도 /, "") || "수량 미집계"}</small></dd></div>
                     <div><dt><PublicInfoHint label="5일 평균 공매도 거래량" detail={shortRatio5dHelp}>5일 평균</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio_5d, 2)}</dd></div>
                     <div><dt><PublicInfoHint label="20일 평균 공매도 거래량" detail={shortRatio20dHelp}>20일 평균</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_ratio_20d, 2)}</dd></div>
-                    <div><dt><PublicInfoHint label="공매도 거래대금 비중" detail={shortValueRatioHelp}>거래대금 비중</PublicInfoHint></dt><dd>{percentLabel(row.short_trade_value_ratio, 2)}</dd></div>
+                    <div><dt><PublicInfoHint label="공매도 거래대금 비중" detail={shortValueRatioHelp}>거래대금 비중</PublicInfoHint></dt><dd>{percentLabel(publicShortTradeValueRatio(row), 2)}</dd></div>
                     <div><dt><PublicInfoHint label="당일 공매도 거래대금" detail={shortValueAmountHelp}>당일 거래대금</PublicInfoHint></dt><dd>{tradeValueLabel(row.short_trade_value_krw)?.replace(/^공매도 /, "") || "미집계"}</dd></div>
                     <div><dt><PublicInfoHint label="공매도 거래대금 40일 대비" detail={shortValueMultipleHelp}>40일 대비</PublicInfoHint></dt><dd><strong>{tradeValueMultipleLabel(row.short_trade_value_40d_multiple)}</strong><small>{tradeValueLabel(row.short_trade_value_40d_avg_krw) ? `평균 ${tradeValueLabel(row.short_trade_value_40d_avg_krw)?.replace(/^공매도 /, "")}` : "평균 미집계"}</small></dd></div>
                     <div><dt><PublicInfoHint label="대차잔고 5일 변화" detail={loanChangeHelp}>대차잔고 5일</PublicInfoHint></dt><dd><strong>{loanChangeLabel(row)}</strong><small>{loanBalanceLabel(row.loan_balance) || "잔고 미집계"}</small></dd></div>

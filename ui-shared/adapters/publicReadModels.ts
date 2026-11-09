@@ -44,6 +44,17 @@ type LongTermMappedThemeLike = Partial<PublicLongTermMappedTheme> & Pick<PublicL
 type LongTermEvidenceGroupLike = Partial<PublicLongTermEvidenceGroup> & Pick<PublicLongTermEvidenceGroup, "key" | "label">;
 type StockDetailLike = Partial<PublicStockDetail> & Pick<PublicStockDetail, "code" | "name">;
 
+type ShortTradeValueDisplay = Pick<PublicSignalRow, "short_trade_value_ratio" | "observed_short_trade_value_ratio_pct">;
+
+/** Display only. An explicit null wins; only legacy absence permits fallback. */
+export function publicShortTradeValueRatio(...sources: Array<ShortTradeValueDisplay | null | undefined>): number | null {
+  const observed = sources.find(source => source?.observed_short_trade_value_ratio_pct !== undefined);
+  const value = observed
+    ? observed.observed_short_trade_value_ratio_pct
+    : sources.find(source => source?.short_trade_value_ratio != null)?.short_trade_value_ratio;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
+
 function numberValue(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -203,6 +214,7 @@ export function normalizePublicSignalRows(rows: SignalRowLike[] | null | undefin
     short_trade_qty_20d: row.short_trade_qty_20d ?? null,
     short_trade_value_krw: row.short_trade_value_krw ?? null,
     short_trade_value_ratio: row.short_trade_value_ratio ?? null,
+    observed_short_trade_value_ratio_pct: row.observed_short_trade_value_ratio_pct,
     short_trade_value_40d_avg_krw: row.short_trade_value_40d_avg_krw ?? null,
     short_trade_value_40d_multiple: row.short_trade_value_40d_multiple ?? null,
     short_avg_price_krw: row.short_avg_price_krw ?? null,
@@ -283,6 +295,7 @@ export function normalizePublicLongTermBoard(board: LongTermBoardLike | null | u
       short_trade_qty_20d: candidate.short_trade_qty_20d ?? null,
       short_trade_value_krw: candidate.short_trade_value_krw ?? null,
       short_trade_value_ratio: candidate.short_trade_value_ratio ?? null,
+      observed_short_trade_value_ratio_pct: candidate.observed_short_trade_value_ratio_pct,
       short_trade_value_40d_avg_krw: candidate.short_trade_value_40d_avg_krw ?? null,
       short_trade_value_40d_multiple: candidate.short_trade_value_40d_multiple ?? null,
       short_avg_price_krw: candidate.short_avg_price_krw ?? null,
@@ -461,6 +474,7 @@ export function normalizePublicStockDetail(detail: StockDetailLike | null | unde
     short_trade_qty_20d: detail.short_trade_qty_20d ?? null,
     short_trade_value_krw: detail.short_trade_value_krw ?? null,
     short_trade_value_ratio: detail.short_trade_value_ratio ?? null,
+    observed_short_trade_value_ratio_pct: detail.observed_short_trade_value_ratio_pct,
     short_trade_value_40d_avg_krw: detail.short_trade_value_40d_avg_krw ?? null,
     short_trade_value_40d_multiple: detail.short_trade_value_40d_multiple ?? null,
     short_avg_price_krw: detail.short_avg_price_krw ?? null,

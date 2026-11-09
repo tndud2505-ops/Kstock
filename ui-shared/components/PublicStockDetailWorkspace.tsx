@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
-import { normalizePublicStockDetail } from "../adapters/publicReadModels";
+import { normalizePublicStockDetail, publicShortTradeValueRatio } from "../adapters/publicReadModels";
 import type { PublicStockChart, PublicStockDisclosurePayload, PublicStockEventItem } from "../types/publicStocks";
 import { labelForEventSignalLevel, toneForEventSignalLevel } from "../utils/eventSignals";
 import { formatInteger, formatNumber } from "../utils/formatters";
 import { DART_DISCLOSURE_SEARCH_URL, disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "../utils/publicDisclosures";
 import { formatPublicChartCondition, formatPublicIndustryLabel, formatPublicSignalReason } from "../utils/publicLabels";
+import { PUBLIC_METRIC_HELP } from "../utils/publicMetricHelp";
+import { TOTAL_SCORE_HELP, LEAD_LAG_SCORE_HELP, SHORT_LOAN_PENALTY_HELP, CHART_SCORE_HELP, QUALITY_SCORE_HELP } from "../utils/publicChartScoreHelp";
 import { EmptyState } from "./EmptyState";
 import { Panel } from "./Panel";
 import { PublicInfoHint } from "./PublicInfoHint";
@@ -24,7 +26,7 @@ const DISCLOSURE_TABLE_COLUMNS: ResizableColumnSpec[] = [
 ];
 const DISCLOSURE_TABLE_HELP: Record<string, string> = {
   date: "OpenDART에 공시가 접수된 날짜입니다. 회사의 실제 사건 발생일과 다를 수 있습니다.",
-  category: "공시 성격을 묶은 분류입니다. 원문 판단을 대신하지 않습니다.",
+  category: PUBLIC_METRIC_HELP.disclosureCategory,
   title: "OpenDART에 등록된 공시 제목입니다. 제목을 누르면 공식 원문을 엽니다.",
   source: "공시 원문의 공식 제공처입니다. 현재 공개 화면은 OpenDART 링크만 표시합니다.",
 };
@@ -55,30 +57,30 @@ function isRepeatedCalculationReason(reason: string) {
 
 function detailHelpLabel(label: string, detail: ReactNode) {
   return (
-    <PublicInfoHint label={label} detail={detail}>
-      <span>{label}</span>
-    </PublicInfoHint>
+    <span className="stock-detail-help-label"><span>{label}</span><PublicInfoHint label={label} detail={detail} activation="click" focusable={false}>
+      <button type="button" className="detail-help-link" aria-label={`${label} 설명`} data-public-info-trigger="true"><svg width="14" height="17" viewBox="0 0 16 20" fill="none" aria-hidden="true"><path d="M3 2.5h10v15l-5-3.25-5 3.25z" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" /></svg></button>
+    </PublicInfoHint></span>
   );
 }
 
 const STOCK_DETAIL_HELP = {
-  totalScore: "선행·후행, 차트 유형, 안정성 등 공개된 구성요소를 합산한 종목 비교용 점수입니다. 매수·매도 추천이 아닙니다.",
-  relative: "일봉에서 업종조정 수익률의 1~5거래일 시차와 이후 반응을 비교한 점수입니다. 실시간 신호나 상승확률은 아닙니다.",
-  shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
+  totalScore: TOTAL_SCORE_HELP,
+  relative: LEAD_LAG_SCORE_HELP,
+  shortLoanPenalty: SHORT_LOAN_PENALTY_HELP,
   industry: "종목의 현재 산업군 분류입니다. 기타/미분류 종목은 산업군 비교 차트를 생략합니다.",
   pattern: "이동평균선, 박스권, 회복 흐름 같은 가격 패턴을 종목 비교용으로 정리한 값입니다.",
   close: "최신 장 마감 기준 종가입니다. 배당을 포함한 총수익률 값이 아닙니다.",
-  scoreEvidence: "선행·후행과 안정성 등 공개된 구성요소를 합산한 비교점수입니다.",
-  chartEvidence: "차트 유형, 이동평균선 거리, 박스권 조건을 묶어 현재 가격 흐름을 설명합니다.",
+  scoreEvidence: TOTAL_SCORE_HELP,
+  chartEvidence: CHART_SCORE_HELP,
   foreignAverage: "외국인 기간 총매수대금 ÷ 기간 총매수수량입니다. 실제 보유 평단가가 아닙니다.",
-  stability: "14일 ATR, 거래량, 중기 이동평균선과의 거리 등 공개 가격·거래 지표로 본 안정성 비교값입니다.",
-  shortToday: "당일 전체 거래량 중 공매도로 체결된 거래량 비율입니다.",
-  short5d: "최근 5개 관측일의 공매도 거래량 비중 평균입니다. 관측 부족 시 미관측으로 남깁니다.",
-  short20d: "최근 20개 관측일의 공매도 거래량 비중 평균입니다. 관측 부족 시 미관측으로 남깁니다.",
-  shortValueRatio: "당일 전체 거래대금 중 공매도 거래대금 비율입니다.",
-  shortValueMultiple: "당일 공매도 거래대금을 직전 40개 관측 거래일 평균과 비교한 KSTOCK 내부 계산값입니다.",
-  shortAveragePrice: "당일 공매도 체결금액÷체결수량입니다. 남아 있는 공매도 포지션의 평단이 아닙니다.",
-  loan5d: "대차잔고가 최근 5개 관측일 동안 얼마나 변했는지 본 비율입니다.",
+  stability: QUALITY_SCORE_HELP,
+  shortToday: PUBLIC_METRIC_HELP.shortTradeRatio,
+  short5d: PUBLIC_METRIC_HELP.shortTradeRatio5d,
+  short20d: PUBLIC_METRIC_HELP.shortTradeRatio20d,
+  shortValueRatio: PUBLIC_METRIC_HELP.shortTradeValueRatio,
+  shortValueMultiple: PUBLIC_METRIC_HELP.shortTradeValue40d,
+  shortAveragePrice: PUBLIC_METRIC_HELP.shortAveragePrice,
+  loan5d: PUBLIC_METRIC_HELP.loanChange5d,
   netShort: "공식 공매도 순보유잔고가 상장주식 대비 어느 정도인지 본 관측값입니다.",
   shortOverheat: "KRX 공매도 과열종목 지정 여부입니다. 지정 자료가 없으면 미수집으로 표시합니다.",
 } as const;
@@ -359,7 +361,7 @@ export function PublicStockDetailWorkspace({
           key: "short-value-ratio",
           label: "공매도 거래대금 비중",
           help: STOCK_DETAIL_HELP.shortValueRatio,
-          value: percentDetailLabel(detail.short_trade_value_ratio),
+          value: percentDetailLabel(publicShortTradeValueRatio(detail)),
           note: tradeValueDetailLabel(detail.short_trade_value_krw),
         },
         {
@@ -517,15 +519,15 @@ export function PublicStockDetailWorkspace({
                   {calculationRows.map((row) => (
                     <div className="stock-detail-calculation-row" key={row.key}>
                       {publicControls && row.key === "score" ? (
-                        <PublicInfoHint label="종합 점수" detail={STOCK_DETAIL_HELP.scoreEvidence}><strong>{row.label}</strong></PublicInfoHint>
+                        <strong>{detailHelpLabel(row.label, STOCK_DETAIL_HELP.scoreEvidence)}</strong>
                       ) : publicControls && row.key === "pattern" ? (
-                        <PublicInfoHint label="차트" detail={STOCK_DETAIL_HELP.chartEvidence}><strong>{row.label}</strong></PublicInfoHint>
+                        <strong>{detailHelpLabel(row.label, STOCK_DETAIL_HELP.chartEvidence)}</strong>
                       ) : publicControls && row.key === "foreign-buy-average" ? (
-                        <PublicInfoHint label="외국인 매수평균" detail={STOCK_DETAIL_HELP.foreignAverage}><strong>{row.label}</strong></PublicInfoHint>
+                        <strong>{detailHelpLabel(row.label, STOCK_DETAIL_HELP.foreignAverage)}</strong>
                       ) : publicControls && row.key === "stability" ? (
-                        <PublicInfoHint label="안정성" detail={STOCK_DETAIL_HELP.stability}><strong>{row.label}</strong></PublicInfoHint>
+                        <strong>{detailHelpLabel(row.label, STOCK_DETAIL_HELP.stability)}</strong>
                       ) : publicControls && row.key === "anomaly" ? (
-                        <PublicInfoHint label="KSTOCK 연구용 위험 감점" detail={STOCK_DETAIL_HELP.shortLoanPenalty}><strong>{row.label}</strong></PublicInfoHint>
+                        <strong>{detailHelpLabel(row.label, STOCK_DETAIL_HELP.shortLoanPenalty)}</strong>
                       ) : (
                         <strong>{row.label}</strong>
                       )}

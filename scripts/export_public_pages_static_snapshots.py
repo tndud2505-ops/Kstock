@@ -17,7 +17,7 @@ import shutil
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -44,6 +44,11 @@ from scripts.export_trading_parameter_defaults import export_parameter_defaults 
 from shared.models import RecommendationWeights  # noqa: E402
 from shared.analysis.chart_factors import SCORE_MODEL_VERSION
 from scripts.public_chart_history import INDICATOR_HISTORY_BARS, with_indicator_history
+from scripts.public_daily_trade_values import (
+    OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD,
+    enrich_public_anomaly_trade_values,
+    enrich_public_longterm_trade_values,
+)
 
 
 _PRESERVED_PUBLIC_EVENT_FIELDS = (
@@ -64,6 +69,105 @@ _STOCK_EXPORT_CHECKPOINT_VERSION = "public-stock-export-checkpoint-v1"
 _STOCK_EXPORT_CONTRACT_VERSION = "public-stock-detail-chart-history-box-status-v3"
 _STOCK_EXPORT_CHECKPOINT_NAME = ".stock-export-checkpoint"
 
+
+def _export_company_fundamentals(project_root: Path, staging: Path, previous_root: Path, accepted_codes: list[str]) -> dict[str, Any]:
+    """Publish only whitelisted company metrics; missing optional data stays explicit."""
+    from domains.market_data.public_company_fundamentals import project_public_company_fundamentals
+
+    payload = None
+    for path in (project_root / "cache" / "public_company_fundamentals.json", previous_root / "company-fundamentals.json"):
+        if not path.is_file():
+            continue
+        try:
+            candidate = json.loads(path.read_text(encoding="utf-8-sig"))
+            if isinstance(candidate, dict) and isinstance(candidate.get("stocks"), dict):
+                payload = candidate
+                break
+        except (OSError, ValueError):
+            print(json.dumps({"warning": "company_fundamentals_cache_unreadable", "file": path.name}), flush=True)
+    projected = project_public_company_fundamentals(payload, accepted_codes)
+    path = staging / "company-fundamentals.json"
+    path.write_text(json.dumps(projected, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+    return _artifact_descriptor(path, public_path="data/company-fundamentals.json")
+
+def _export_company_financials(project_root: Path, staging: Path, previous_root: Path, accepted_codes: list[str]) -> dict[str, Any]:
+    """Publish only whitelisted company metrics; missing optional data stays explicit."""
+    from domains.market_data.public_company_financials import project_public_company_financials
+
+    payload = None
+    for path in (project_root / "cache" / "public_company_financials.json", previous_root / "company-financials.json"):
+        if not path.is_file():
+            continue
+        try:
+            candidate = json.loads(path.read_text(encoding="utf-8-sig"))
+            if (isinstance(candidate, dict) and candidate.get("schema_version") == 1
+                    and candidate.get("source") == "opendart_fnlttMultiAcnt" and isinstance(candidate.get("stocks"), dict)):
+                payload = candidate
+                break
+        except (OSError, ValueError):
+            print(json.dumps({"warning": "company_financials_cache_unreadable", "file": path.name}), flush=True)
+    projected = project_public_company_financials(payload, accepted_codes)
+    path = staging / "company-financials.json"
+    path.write_text(json.dumps(projected, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+    return _artifact_descriptor(path, public_path="data/company-financials.json")
+
+def _export_stock_disclosures(project_root: Path, staging: Path, previous_root: Path,
+                              accepted_codes: list[str]) -> dict[str, Any]:
+    """Project the optional private raw window into the existing per-stock API."""
+    from scripts.export_public_stock_disclosures import (
+        build_public_disclosure_payload, merge_disclosure_rows, validate_public_disclosure_payload, write_disclosure_index,
+    )
+
+    warnings: list[dict[str, str]] = []
+    cache_path = project_root / "cache/public_stock_disclosures/raw-window.json"
+    cached = None
+    if cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8-sig"))
+            if (not isinstance(cached, dict) or cached.get("schema_version") != 1
+                    or cached.get("source") != "OpenDART" or not isinstance(cached.get("rows"), list)
+                    or not isinstance(cached.get("names"), dict)):
+                raise ValueError()
+        except (OSError, ValueError):
+            cached = None
+            warnings.append({"artifact": "disclosures", "reason": "disclosure_cache_unreadable"})
+    today = datetime.now(_KST).date()
+    rows_by_code: dict[str, list[dict[str, str]]] = {}
+    if cached is not None:
+        for row in merge_disclosure_rows(cached["rows"], [], codes=set(accepted_codes), today=today):
+            rows_by_code.setdefault(row["stock_code"], []).append(row)
+    public_paths = []
+    for code in accepted_codes:
+        public_path = f"data/disclosures/{code}.json"
+        destination = staging / "disclosures" / f"{code}.json"
+        try:
+            if cached is not None:
+                payload = build_public_disclosure_payload(code=code, name=str(cached["names"].get(code) or ""),
+                    rows=rows_by_code.get(code, []), updated_at=cached.get("updated_at"))
+            else:
+                previous_path = previous_root / "disclosures" / f"{code}.json"
+                if not previous_path.is_file():
+                    continue
+                payload = json.loads(previous_path.read_text(encoding="utf-8-sig"))
+                validate_public_disclosure_payload(payload, code)
+                cutoff = (today - timedelta(days=90)).isoformat()
+                payload["disclosures"] = [row for row in payload["disclosures"] if cutoff <= row["received_at"] <= today.isoformat()]
+            validate_public_disclosure_payload(payload, code)
+            # Absence retains the UI's existing 404/no-data behavior.
+            if not payload["disclosures"]:
+                continue
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+            public_paths.append(public_path)
+        except (OSError, ValueError, TypeError):
+            destination.unlink(missing_ok=True)
+            warnings.append({"artifact": public_path, "reason": "invalid_optional_disclosure_artifact"})
+    for warning in warnings:
+        print(json.dumps({"warning": warning}), flush=True)
+    descriptor = write_disclosure_index(staging, public_paths)
+    return {"descriptors": {descriptor["path"]: descriptor}, "warnings": warnings}
+
+
 _ANOMALY_SCAN_PROJECTION_FIELDS = (
     "anomaly_risk_score",
     "anomaly_risk_coverage_ratio",
@@ -76,6 +180,7 @@ _ANOMALY_SCAN_PROJECTION_FIELDS = (
     "short_trade_qty_20d",
     "short_trade_value_krw",
     "short_trade_value_ratio",
+    OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD,
     "short_trade_value_40d_avg_krw",
     "short_trade_value_40d_multiple",
     "short_avg_price_krw",
@@ -520,7 +625,11 @@ def _merge_research_metrics(project_root: Path, summary: Any) -> dict[str, Any]:
                 candidate[field] = source[field]
         after = tuple(candidate.get(field) for field in ("return_3m_pct", "return_6m_pct", "return_12m_pct", "recommendation_group", "data_quality"))
         changed += int(before != after)
-    return {"applied": True, "reason": "research_cache_merge", "enriched_candidates": changed, "source": str(research_path)}
+    trade_values = enrich_public_longterm_trade_values(
+        summary, source_by_code=source_by_code, daily_cache_dir=project_root / "cache" / "daily",
+    )
+    return {"applied": True, "reason": "research_cache_merge", "enriched_candidates": changed,
+            "source": str(research_path), "public_daily_trade_values": trade_values}
 
 
 def _fetch_longterm_summary_with_stable_research(
@@ -625,6 +734,7 @@ def export_bundle(
         ]
         longterm_metrics: dict[str, Any] = {"applied": False, "reason": "not_longterm_summary"}
         anomaly_payload: dict[str, Any] | None = None
+        anomaly_trade_values: dict[str, Any] = {}
         for endpoint, filename in endpoint_files.items():
             if endpoint == "/api/longterm/summary":
                 payload, longterm_metrics = _fetch_longterm_summary_with_stable_research(
@@ -636,7 +746,27 @@ def export_bundle(
                 payload = _fetch_json(api_base, endpoint, timeout)
             if endpoint == "/api/anomaly/summary":
                 payload = _sanitize_public_anomaly_price_changes(payload)
+                try:
+                    scoring = json.loads((project_root / "cache" / "anomaly_scoring_latest.json").read_text(encoding="utf-8-sig"))
+                except (OSError, ValueError):
+                    scoring = None
+                anomaly_trade_values = enrich_public_anomaly_trade_values(
+                    payload, scoring_snapshot=scoring, daily_cache_dir=project_root / "cache" / "daily",
+                )
                 anomaly_payload = payload if isinstance(payload, dict) else None
+            if endpoint == "/api/longterm/summary" and isinstance(payload, dict) and anomaly_payload:
+                # Display the same supplemental ratio in public candidate/detail
+                # views only when their saved numerator and anomaly date agree.
+                risk_by_code = {str(row.get("code") or ""): row for row in anomaly_payload.get("risk_pressure", [])}
+                for candidate in payload.get("candidates", []):
+                    risk = risk_by_code.get(str(candidate.get("code") or ""), {})
+                    if "short_trade_value_krw" in candidate:
+                        candidate[OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD] = (
+                            risk.get(OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD)
+                            if candidate.get("anomaly_as_of_date") == anomaly_payload["snapshot"].get("as_of_date")
+                            and candidate.get("short_trade_value_krw") == risk.get("short_trade_value_krw")
+                            else None
+                        )
             _json_write(staging / filename, payload)
             exported.append({"path": endpoint, "output": f"data/{filename}", "bytes": (staging / filename).stat().st_size})
 
@@ -824,6 +954,16 @@ def export_bundle(
             )
         }
         artifact_hashes["data/chart-analysis.json"] = chart_analysis["descriptor"]
+        artifact_hashes["data/company-fundamentals.json"] = _export_company_fundamentals(
+            project_root, staging, data_root, [str(export["code"]) for export in stock_exports],
+        )
+        artifact_hashes["data/company-financials.json"] = _export_company_financials(
+            project_root, staging, data_root, [str(export["code"]) for export in stock_exports],
+        )
+        disclosures = _export_stock_disclosures(
+            project_root, staging, data_root, [str(export["code"]) for export in stock_exports],
+        )
+        artifact_hashes.update(disclosures["descriptors"])
         if chart_analysis.get("search_history"):
             artifact_hashes[chart_analysis["search_history"]["path"]] = chart_analysis["search_history"]
         manifest = {
@@ -838,7 +978,7 @@ def export_bundle(
             "total_stock_count": len(stock_exports),
             "successful_detail_count": len(stock_exports),
             "chart_count": len(stock_exports),
-            "warning_count": partial_release.rejected_count,
+            "warning_count": partial_release.rejected_count + len(disclosures["warnings"]),
             "api_base": "local-public-api",
             "mode": "public-api-export",
             "deployment_mode": deployment_mode,
@@ -860,8 +1000,17 @@ def export_bundle(
             "scan_snapshot_is_stale": False,
             "exports": exported,
             "longterm_summary_metrics": longterm_metrics,
+            "public_daily_trade_values": {
+                "source": "existing_local_daily_cache",
+                "rest_source_api_id": "ka10081",
+                "rest_trade_value_unit_krw": 1_000_000,
+                "legacy_trading_value_unit_krw": 1,
+                "risk_scores": "stored_snapshot_unchanged",
+                "display_only_field": OBSERVED_SHORT_TRADE_VALUE_RATIO_FIELD,
+                "anomaly": anomaly_trade_values,
+            },
             "stock_exports": stock_exports,
-            "warnings": partial_release.rejected,
+            "warnings": [*partial_release.rejected, *disclosures["warnings"]],
             "partial_release": release_report,
             "preserved_files": [],
             "deployment_contract": {
@@ -886,7 +1035,7 @@ def export_bundle(
                 "chart_count": len(stock_exports),
                 "generated_at": generated_at,
                 "data_as_of": data_as_of,
-                "warning_count": partial_release.rejected_count,
+                "warning_count": partial_release.rejected_count + len(disclosures["warnings"]),
                 "parameter_profile": {
                     "schema_version": parameter_defaults["schema_version"],
                     "profile_id": parameter_defaults["profile_id"],

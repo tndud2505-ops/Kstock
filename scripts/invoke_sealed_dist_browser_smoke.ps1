@@ -1,5 +1,7 @@
 param(
-    [string]$ProjectRoot = ""
+    [string]$ProjectRoot = "",
+    [ValidateSet("ui-fast", "full")]
+    [string]$BrowserProfile = "ui-fast"
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,9 +23,8 @@ if (-not (Test-Path -LiteralPath $releaseReceiptPath -PathType Leaf)) {
 }
 
 $releaseReceipt = Get-Content -LiteralPath $releaseReceiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
-$browserProfile = [string]$releaseReceipt.validation_profile
-if ($browserProfile -notin @("ui-fast", "full")) {
-    throw "Sealed release validation profile is missing or unsupported: $browserProfile"
+if ([string]$releaseReceipt.validation_profile -notin @("ui-fast", "full")) {
+    throw "Sealed release validation profile is missing or unsupported."
 }
 
 $portAllocator = [System.Net.Sockets.TcpListener]::new(

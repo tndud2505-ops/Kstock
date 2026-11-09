@@ -152,6 +152,14 @@ and intent/implementation/deployment evidence distinction are defined once in
 - `domains/market_data/`: read-only market-data provider boundary. Kiwoom REST
   is the default for stock lists, daily bars, lending, and short-sale reads;
   provider selection keeps explicit legacy rollback options.
+- `domains/market_data/public_company_financials.py` and
+  `scripts/refresh_public_company_financials.py`: optional OpenDART report-period
+  company financials. The morning `opendart_company_financials` stage alone
+  receives `OPENDART_API_KEY`; missing credentials, request failures and collection
+  budgets retain prior reports with warning receipts. The existing static export,
+  quality, seal and quarantine boundaries project `data/company-financials.json`
+  to accepted stock identities. Industry and stock detail views consume that
+  optional file without changing scoring or trading behavior.
 - `domains/anomaly/`: public short-sale/lending snapshot calculation and strict
   REST-only snapshot validation.
 - `domains/rs/`: relative strength and group leader calculations.

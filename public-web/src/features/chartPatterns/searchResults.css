@@ -156,3 +156,13 @@
 .search-pattern-tabs button[aria-selected="true"] { border-bottom-color: #3567cc; color: #2456ad; font-weight: 600; }
 .search-result-title > .pattern-schematic { width: 58px; height: 32px; flex: 0 0 58px; align-self: center; }
 .search-result-value-link { border: 0; background: none; padding: 0; color: #2456ad; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.search-result-combo-title { display:flex; align-items:center; min-height:44px; font-size:13px; font-weight:600; }
+.search-result-combo-parts { margin:0 0 10px; }
+.search-result-combo-parts > summary { font-size:12px; font-weight:600; color:var(--muted); cursor:pointer; padding:4px 0 8px; }
+.search-result-combo-parts ol { padding-left:18px; margin:4px 0; font-size:13px; line-height:1.6; }
+.search-result-combo-parts li { padding:5px 0; }
+.search-result-combo-parts p { white-space:pre-line; font-size:12px; color:var(--muted); margin:4px 0; }
+.chart-panel-indicators { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:12px; }
+.chart-panel-indicators label { display:flex; align-items:center; gap:10px; min-height:40px; font-size:13px; border-bottom:1px solid var(--line); cursor:pointer; }
+.chart-panel-indicators input { width:18px; height:18px; min-height:18px; padding:0; margin:0; accent-color:#3567cc; }

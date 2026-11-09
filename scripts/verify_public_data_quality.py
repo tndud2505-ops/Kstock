@@ -216,7 +216,10 @@ def _validate_private_field_boundary(data_root: Path) -> int:
         try:
             raw = path.read_text(encoding="utf-8-sig")
         except UnicodeError as exc:
-            raise QualityError(f"public JSON is not valid UTF-8: {path}") from exc
+            if path.parent != data_root / "disclosures":
+                raise QualityError(f"public JSON is not valid UTF-8: {path}") from exc
+            # Still scan private field names before optional-file quarantine.
+            raw = path.read_text(encoding="utf-8-sig", errors="replace")
         checked_json_count += 1
         match = FORBIDDEN_PUBLIC_TRADING_FIELD_PATTERN.search(raw)
         if match:
@@ -1241,6 +1244,9 @@ def validate_public_data(
             if row.get("vol_ratio") is None or _finite_number(row.get("vol_ratio"), f"scan[{code}].vol_ratio") <= 0:
                 quality_issues.append({"code": code, "reason": "actionable_volume_ratio_invalid"})
         chart_count += 1
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, inspect_disclosure_artifacts
+    disclosures = inspect_disclosure_artifacts(data_root, manifest, accepted_codes)
+    quality_warnings.extend(disclosures["quarantined"])
     try:
         partial_release = assess_partial_release(
             codes,
@@ -1364,6 +1370,11 @@ def validate_public_data(
             "data/longterm-theme-map.json",
             "data/longterm-evidence.json",
         }
+        if DISCLOSURE_INDEX_PATH in artifact_hashes:
+            expected_hashed_artifacts.add(DISCLOSURE_INDEX_PATH)
+        else:
+            # Older cached bundles used direct descriptors before the index.
+            expected_hashed_artifacts.update(path for path in artifact_hashes if path.startswith("data/disclosures/"))
         if manifest.get("chart_analysis") is not None:
             expected_hashed_artifacts.add("data/chart-analysis.json")
             if manifest["chart_analysis"].get("search_history"):
@@ -1379,6 +1390,22 @@ def validate_public_data(
         except (ValueError, KeyError, TypeError, OSError) as exc:
             raise QualityError(f"Public chart history integrity failed: {exc}") from exc
         missing_hashed_artifacts = expected_hashed_artifacts - set(artifact_hashes)
+        if "data/company-fundamentals.json" in artifact_hashes:
+            expected_hashed_artifacts.add("data/company-fundamentals.json")
+            from domains.market_data.public_company_fundamentals import validate_public_company_fundamentals
+            try:
+                company_payload = json.loads((data_root / "company-fundamentals.json").read_text(encoding="utf-8-sig"))
+                validate_public_company_fundamentals(company_payload, [str(row.get("code") or "") for row in manifest.get("stock_exports", [])])
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                raise QualityError(f"Public company information contract failed: {exc}") from exc
+        if "data/company-financials.json" in artifact_hashes:
+            expected_hashed_artifacts.add("data/company-financials.json")
+            from domains.market_data.public_company_financials import validate_public_company_financials
+            try:
+                company_payload = json.loads((data_root / "company-financials.json").read_text(encoding="utf-8-sig"))
+                validate_public_company_financials(company_payload, [str(row.get("code") or "") for row in manifest.get("stock_exports", [])])
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                raise QualityError(f"Public company financials contract failed: {exc}") from exc
         if hash_contract_present and missing_hashed_artifacts:
             raise QualityError(
                 f"manifest artifact_hashes is missing required artifacts: {sorted(missing_hashed_artifacts)}"
@@ -1541,6 +1568,10 @@ def validate_public_data(
         raise QualityError("manifest.json is missing")
     mojibake_file_count = 0
     for path in data_root.rglob("*.json"):
+        if path.parent == data_root / "disclosures":
+            # Invalid optional text/schema is reported and removed from dist;
+            # it must not turn one filing artifact into a whole-release failure.
+            continue
         raw = path.read_text(encoding="utf-8-sig")
         if any(marker in raw for marker in MOJIBAKE_MARKERS) or "???" in raw:
             mojibake_file_count += 1
@@ -1575,6 +1606,7 @@ def validate_public_data(
         "partial_release": partial_release.to_manifest(include_codes=True),
         "quarantined_stock_count": len(quarantined_stocks),
         "quarantined_stocks": quarantined_stocks,
+        "disclosures": disclosures,
         "anomaly_checked": True,
         "longterm_checked": True,
         "simulation_delivery": simulation_delivery,

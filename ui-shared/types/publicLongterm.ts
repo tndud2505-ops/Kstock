@@ -35,6 +35,8 @@ export type PublicLongTermCandidate = {
   short_trade_qty_20d?: number | null;
   short_trade_value_krw?: number | null;
   short_trade_value_ratio?: number | null;
+  /** Public display observation; absent on older artifacts, null when unverified. */
+  observed_short_trade_value_ratio_pct?: number | null;
   short_trade_value_40d_avg_krw?: number | null;
   short_trade_value_40d_multiple?: number | null;
   short_avg_price_krw?: number | null;

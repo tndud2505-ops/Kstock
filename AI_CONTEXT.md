@@ -1,5 +1,59 @@
 # KIWOM AI Context
 
+## November 6 — industry graph preferences and publisher release completed
+
+The later user request keeps graph series and absolute/relative mode across
+company/industry changes and reloads. One optional browser-local preference
+replaces separate company/averages banks; explicit sort URLs still take priority.
+The focused 15 tests, typecheck, canonical preview and desktop/mobile behavior
+passed. The graph fix is live on Pages `e38296e8`, code `768fac0e5`, with unchanged
+production data; the primary verified Pages/www/apex and real desktop/mobile
+persistence. The original 07:54 KST morning job ended 09:42 at public_web_build,
+before upload: its projection retained an old PublicInfoHint incompatible with
+DetailHelp. The exact helper is now included, and the actual projected image's
+TypeScript check passed before activation. The single apply PID `1314529`
+completed with exit0; public source `2ef0ae4a1` was promoted at10:37 KST.
+The primary independently verified all four healthy services, unchanged private
+source/settings/processes, and no recovery marker. The original morning failure
+is preserved; this did not rerun collection or publish new morning data.
+See [today's receipts and rollback](docs/daily_history/2026-11-06.md).
+Both deployment invocations are consumed; subsequent documentation-only commits
+do not require replaying the release.
+
+## November 6 — resumed industry and detail UI publication completed
+
+The November 5 public UI work is now deployed together: approved main
+`c04fcf9a9`, public publisher projection `ccadb10c2`, and Pages `144f3e41`.
+The prior post-close job completed at 00:43 KST. The public-only publisher
+handoff completed at 01:20, and the same sealed UI build was published at 02:03
+after recovering a stalled npm/Wrangler preflight. Production data was preserved.
+The primary verified Pages/www/apex identities, live desktop/mobile behavior,
+and all four healthy AWS services. Private runtime source and protected settings
+were preserved; this is a public UI/source release, not a private trading rollout.
+See [November 6 history](docs/daily_history/2026-11-06.md) for receipts, rollback,
+the original failed preflight, and the separate stock-query selection observation.
+
+## November 5 — unified detail UI and shared publication harness
+
+The unified detail UI is live, and the public-only publisher handoff completed.
+The November 5 morning collection was published at 12:24 KST through the existing
+cache-only lane; live charts now end November 4, while supply data retains its
+separate November 3 basis. The November 5 session was still intraday at verification.
+Codex and Claude use the same existing site/publication harness and receipt;
+`CLAUDE.md` imports `AGENTS.md` rather than maintaining another policy.
+The recurring morning publication failure was a touch-only `tap()` in a
+touchless feature test, confirmed in the retained server stack. Installed checks
+use normal clicks and separate bounded publication smoke from full feature QA.
+Data integrity, private-field boundaries and sealed artifact identity remain
+required. UI builds consume verified data directly without renaming the source
+directory. Private trading services and their approved profile are unchanged.
+The follow-up publisher now verifies cached-source receipts once and checks
+sealed copies without recomputing chart geometry; full source-quality validation
+remains. The installed verifier passed against the existing production source.
+See [the November 5 history](docs/daily_history/2026-11-05.md) for actual UI,
+publisher and latest-data deployment receipts; do not infer data freshness from
+successful code deployment or rerun an already consumed release.
+
 ## October 31 — repaired source released and independently verified
 
 After the failed bf8939bfbf attempt, sealed recovery reconciled the date-only

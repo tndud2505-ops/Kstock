@@ -10,7 +10,9 @@ import tarfile
 
 PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/', 'wiki/')
 PUBLIC_FILES = frozenset({
-    'AI_CONTEXT.md', 'ui-shared/components/StockPriceChart.tsx',
+    'AI_CONTEXT.md', 'AGENTS.md', 'CLAUDE.md', 'ui-shared/components/StockPriceChart.tsx',
+    # Imported chart presentation styles must travel with the public UI.
+    'ui-shared/components/StockPriceChart.css', 'ui-shared/styles/stockDetailV2.css',
     'ui-shared/components/ChartIndicatorPane.tsx',
     'ui-shared/components/ChartIndicatorControls.tsx',
     'ui-shared/components/chartIndicators.css',
@@ -19,16 +21,29 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/StockIndustryPerformance.tsx',
     'scripts/run_test_suite.py', 'config/wiki_code_rag_scenarios.json',
     'scripts/export_public_pages_static_snapshots.py',
+    # Export-only turnover observations; never updates shared scoring caches.
+    'scripts/public_daily_trade_values.py',
     'scripts/precompute_public_chart_analysis.py', 'scripts/precompute_public_period_patterns.mjs', 'scripts/precompute_public_period_patterns.py', 'scripts/backfill_public_chart_history.py', 'scripts/precompute_public_chart_analysis.mjs',
     'scripts/public_search_history.py', 'scripts/public_search_artifact.py', 'scripts/quarantine_public_pages_dist.py',
     'scripts/run_linux_morning_pipeline.py', 'scripts/verify_chart_analysis.py',
     'scripts/verify_kstock_public_site_browser.py', 'scripts/public_release_source.py',
     'scripts/aws_public_source_snapshot.py', 'scripts/run_aws_public_source_handoff.py',
     'domains/market_data/kiwoom_rest_client.py', 'domains/market_data/public_chart_history.py',
+    # Read-only company facts collected by the existing public daily pipeline.
+    'domains/market_data/public_company_fundamentals.py',
+    'scripts/refresh_public_company_fundamentals.py',
+    'domains/market_data/public_company_financials.py',
+    'scripts/refresh_public_company_financials.py',
+    'scripts/export_public_stock_disclosures.py',
+    'scripts/refresh_public_stock_disclosures.py',
     'scripts/refresh_public_chart_history.py', 'scripts/run_linux_autotrade_scheduler.py',
     'scripts/public_static_release_receipt.py', 'scripts/verify_public_data_quality.py',
     'scripts/sync_kstock_public_bundle.py', 'shared/testing/suite_catalog.py',
     'scripts/run_kstock_site_harness.ps1',
+    'scripts/build_public_pages_bundle.ps1', 'scripts/deploy_public_pages_bundle.ps1',
+    'scripts/run_sealed_dist_browser_smoke.py', 'scripts/invoke_sealed_dist_browser_smoke.ps1',
+    'scripts/resolve_public_release_validation_profile.py',
+    'scripts/seal_public_pages_dist.py',
     'scripts/verify_sealed_public_preview.py',
     'scripts/run_bounded_public_upload.mjs',
     'ui-shared/styles/chartSeries.css',
@@ -40,12 +55,21 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/PublicAnomalyWorkspace.tsx',
     'ui-shared/components/PublicStockDetailWorkspace.tsx',
     'ui-shared/components/PublicControlShell.tsx',
+    'ui-shared/components/PublicInfoHint.tsx',
     'ui-shared/components/ScannerResultsTable.tsx',
     # Browser-only comparison controls/types; no execution consumer imports these.
     'ui-shared/components/PublicParameterSettings.tsx', 'ui-shared/components/ScannerPublicOverview.tsx',
     'ui-shared/utils/publicParameterSettings.ts',
+    # Browser explanation strings/formatting, not an execution scoring authority.
+    'ui-shared/utils/publicScoreExplanation.ts',
+    'ui-shared/utils/publicMetricHelp.ts',
+    # Optional public observation fields and their read-only browser projections.
+    'ui-shared/adapters/publicReadModels.ts',
+    'ui-shared/types/publicAnomaly.ts', 'ui-shared/types/publicLongterm.ts',
+    'ui-shared/types/publicSignals.ts', 'ui-shared/types/publicStocks.ts',
     'ui-shared/types/chartComparison.ts', 'ui-shared/utils/publicChartScoreHelp.ts',
     'ui-shared/components/chartViewport.test.mjs', 'ui-shared/components/chartViewport.ts',
+    'ui-shared/components/chartCaptionLayout.ts', 'ui-shared/components/chartCaptionLayout.test.mjs',
     # Selected-price display arithmetic; no scoring or execution consumer.
     'ui-shared/utils/chartMeasurement.ts', 'ui-shared/utils/chartMeasurement.test.mjs',
 })

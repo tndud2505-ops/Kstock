@@ -84,9 +84,8 @@ export function observedPatternOverlay(match: PatternMatch | null, chart?: Publi
         const role = reversalOuter ? `${match.kind === "double_bottom" ? "W 저점" : "M 고점"} 외곽선`
           : match.kind === "support" || match.kind === "resistance" ? levelCaption
           : `${match.kind === "double_bottom" ? "W" : match.kind === "double_top" ? "M" : PATTERN_LABELS[match.kind]} ${guide.label}`;
-        // Caption saved horizontal levels once; the chart places labels with leaders.
-        const endLabel = guide.from.price === guide.to.price
-          ? `${role} ${guide.to.price.toLocaleString("ko-KR", { maximumFractionDigits: 0 })}원` : undefined;
+        // Caption the saved endpoint price for both horizontal and sloped guides.
+        const endLabel = `${role} ${guide.to.price.toLocaleString("ko-KR", { maximumFractionDigits: 0 })}원`;
         const anchors = match.points.filter(point => {
           if (match.kind === "support" || match.kind === "resistance") return point.label.includes("고점") || point.label.includes("저점");
           if (guide.label === "목선") return point.label.includes("목선");

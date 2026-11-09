@@ -25,6 +25,8 @@ server integration activation receipts belong in `../docs/daily_history/2026-10-
 
 This folder holds human-facing communication artifacts for KIWOM.
 
+- [산업군 분리 패널 시안](industry-detachable-panel-concept.html): 2026-11-07 사용자 승인 디자인 참고. PC 분리·이동·크기 조절·복귀와 모바일 시트 예시이며, 실제 화면에는 중앙 패널과 조작만 적용한다. 현재 사용법은 차트 읽기 가이드에서 확인한다.
+
 - [KSTOCK 매일 기능 비교·추천](kstock-feature-evolution.html): Aside 조사,
   추천 범위, 기록 폴더와 코드/문서 분리 커밋 안내. 현재 후보는 연구 원장을 확인한다.
 

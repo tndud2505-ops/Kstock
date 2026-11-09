@@ -4,6 +4,8 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-
 import { PageMeta } from "../../app/PageMeta";
 import { fetchLongTermBoard, fetchLongTermTaxonomy } from "../../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
+import { fetchCompanyFinancials } from "../../api/companyFinancials";
+import { fetchCompanyFundamentals } from "../../api/companyFundamentals";
 import { PublicIndustryWorkspace } from "../../components/PublicIndustryWorkspace";
 import { formatPublicIndustryLabel } from "@shared/utils/publicLabels";
 import { projectPublicLongTermIndustries } from "../../features/publicLongTermIndustries";
@@ -17,6 +19,8 @@ export function LongTermPage() {
   const boardQuery = useQuery({ queryKey: ["public", "longterm", "summary"], queryFn: fetchLongTermBoard });
   const taxonomyQuery = useQuery({ queryKey: ["public", "longterm", "taxonomy"], queryFn: fetchLongTermTaxonomy });
   const scannerQuery = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot });
+  const fundamentalsQuery = useQuery({ queryKey: ["public", "company-fundamentals"], queryFn: ({ signal }) => fetchCompanyFundamentals({ signal }), staleTime: 5 * 60 * 1000, retry: false });
+  const financialsQuery = useQuery({ queryKey: ["public", "company-financials"], queryFn: ({ signal }) => fetchCompanyFinancials({ signal }), staleTime: 5 * 60 * 1000, retry: false });
   const comparison = useMemo(() => projectPublicLongTermIndustries(boardQuery.data, taxonomyQuery.data, scannerQuery.data?.rows),
     [boardQuery.data, taxonomyQuery.data, scannerQuery.data?.rows]);
   const resolved = requestedIndustry ? resolveComparisonIndustryRoute(requestedIndustry, comparison.taxonomy.industries || []) : null;
@@ -46,6 +50,10 @@ export function LongTermPage() {
         {!isLoading && !scannerQuery.data?.rows?.length ? <p role="status">공식 업종 자료를 불러오지 못해 업종 비교를 숨겼습니다.</p> : <PublicIndustryWorkspace
           board={comparison.board}
           taxonomy={comparison.taxonomy}
+          fundamentals={fundamentalsQuery.data}
+          fundamentalsLoading={fundamentalsQuery.isLoading}
+          financials={financialsQuery.data}
+          financialsLoading={financialsQuery.isLoading}
           candidateHrefBuilder={(candidate) => `/stocks/${candidate.code}`}
           isLoading={isLoading}
           selectedIndustry={requestedIndustry || null}

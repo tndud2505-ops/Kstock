@@ -17,8 +17,8 @@ function load(path) {
     : id.startsWith("@shared/") ? load(resolve(root, "ui-shared", id.slice(8))) : require(id), module, module.exports);
   return module.exports;
 }
-const { CHART_FILTER_PRESETS: presets, matchesRecommendation, chartConditionsForRow } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationDefinitions.ts"));
-const { buildRecommendationEvidence, groupRecommendationSearchEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationEvidence.ts"));
+const { CHART_FILTER_PRESETS: presets, matchesRecommendation, chartConditionsForRow, formatChartSearchCondition } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationDefinitions.ts"));
+const { buildRecommendationEvidence, groupRecommendationSearchEvidence, combineRecommendationEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/recommendationEvidence.ts"));
 const { buildSearchChartEvidence } = load(resolve(root, "public-web/src/features/chartPatterns/searchChartEvidence.ts"));
 const { remainingSearchConditions } = load(resolve(root, "public-web/src/features/chartPatterns/searchConditionSummary.ts"));
 const { numericRuleToken, lineRuleToken } = load(resolve(root, "public-web/src/features/chartPatterns/searchRuleHistory.ts"));
@@ -56,7 +56,7 @@ assert.equal(buildRecommendationEvidence(null, facts, analysis, { ...row, atr: 0
 assert.equal(buildRecommendationEvidence(null, facts, analysis, undefined, 120).length, 0, "Missing snapshot cannot authorize saved setup matches");
 const representativeOnly = buildRecommendationEvidence(null, { ...facts, source: {}, setups: [] }, analysis, aligned, 120);
 assert.ok(representativeOnly.some(item => item.id.endsWith(":bullish_alignment")), "Representative state remains independent of setup membership");
-assert.ok(representativeOnly.find(item => item.id.endsWith(":bullish_alignment")).details.includes("공개 검색 분류"));
+assert.ok(representativeOnly.find(item => item.id.endsWith(":bullish_alignment")).components.some(item => item.id === "state:UP_CHANNEL"));
 const explain = overrides => {
   const values = { ...breakout, breakout_proximity_pct: 3.5, box_width_pct: 12, pullback20: 2, ...overrides };
   return buildRecommendationEvidence(null, { status: "ok", source: values, setups: ["BREAKOUT_READY"] }, analysis, values, 120);
@@ -64,10 +64,10 @@ const explain = overrides => {
 const combined = explain({});
 assert.deepEqual(combined.map(item => item.id), ["analysis:recommendation:breakout_watch"], "Composite owns its overlapping constituents only in analysis");
 assert.equal(combined[0].observations.length, 2);
-assert.match(combined[0].help, /박스 폭 12.00%/);
+assert.ok(combined[0].comparisons.some(item => item.value === "12%" && item.criterion.includes("16%")));
 assert.match(combined[0].observations[1].value, /3.50% 아래/);
 assert.doesNotMatch(explain({ box_width_pct: null })[0].help, /박스 폭 16% 이하·20일/);
-assert.match(explain({ box_width_pct: null })[0].help, /세부 수치를 확인할 수 없습니다/);
+assert.match(explain({ box_width_pct: null })[0].compactSummary, /세부 수치 미관측/);
 const standalone = explain({ primary_chart_state: "NONE", breakout_proximity_pct: 8 });
 assert.equal(standalone.find(item => item.id.endsWith(":BOX_TOP_NEAR")).label, "좁은 가격대·20일 최고 종가 근접");
 assert.ok(standalone.some(item => item.id.endsWith(":BREAKOUT_READY")), "Independent setup remains when composite does not match");
@@ -87,7 +87,7 @@ assert.equal(searchCombined.length, 1);
 assert.equal(searchCombined[0].id, "analysis:recommendation:breakout_watch");
 assert.equal(searchCombined[0].overlay.paths.length, 2);
 assert.deepEqual(searchCombined[0].observations.map(x => x.label), ["20일 최고 종가", "40일 추정 상단"]);
-assert.match(searchCombined[0].help, /박스 폭 13.33%/);
+assert.ok(searchCombined[0].comparisons.some(item => Math.abs(parseFloat(item.value) - measured.box_width_pct) < 0.01 && item.criterion.includes("16%")));
 assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, query, searchCombined, [preset("breakout_watch").label]), []);
 assert.deepEqual(groupRecommendationSearchEvidence(raw, { candles }, measuredFacts, measuredAnalysis, undefined, 120, query), raw, "Missing or stale verified row must not replace saved search evidence");
 const manualQuery = new URLSearchParams(query);
@@ -106,9 +106,9 @@ const boxSource = { ...measured, box_upper: 99, breakout_proximity_pct: 1 / 99 *
 const boxItems = groupRecommendationSearchEvidence([], { candles }, { ...measuredFacts, source: boxSource }, measuredAnalysis, boxSource, 120, boxQuery);
 assert.equal(boxItems.length, 1);
 assert.ok(boxItems[0].overlay.paths.length);
-assert.match(boxItems[0].compactSummary, /상단 거리 분기/);
+assert.equal(boxItems[0].label, "40일 추정 상단 근처");
 assert.match(boxItems[0].observations[0].value, /1.01% 아래/);
-assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, boxQuery, boxItems, ["40일 상단 근접 또는 좁은 가격대"]), []);
+assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, boxQuery, boxItems, [formatChartSearchCondition("BOX_TOP_NEAR")]), []);
 // Selected OR flags survive direct links and show only the branch actually satisfied.
 const wind = { current_price: 55300, ma20: 53000, ma60: 46445.83, gap20: 55300 / 53000 * 100 - 100,
   gap60: 55300 / 46445.83 * 100 - 100, atr: 4, vol_ratio: 2 };
@@ -117,8 +117,9 @@ const windFacts = { status: "ok", source: wind, setups: [] };
 const windAnalysis = { ...analysis, asOf: "20261008" };
 const extended = groupRecommendationSearchEvidence([], windChart, windFacts, windAnalysis, wind, 120, new URLSearchParams("condition=EXTENDED"));
 assert.equal(extended.length, 1);
-assert.match(extended[0].details, /19.06%/);
-assert.doesNotMatch(extended[0].details, /20일선/);
+assert.match(extended[0].components[0].explanation, /19.06%/);
+assert.doesNotMatch(extended[0].components[0].explanation, /20일선/);
+assert.equal(extended[0].details, undefined, "Recursive rendering already retains each component's explanation");
 assert.ok(extended[0].overlay.paths.some(path => path.lineKey === "ma60"));
 assert.equal(groupRecommendationSearchEvidence([], windChart, windFacts, windAnalysis, wind, 120,
   new URLSearchParams("condition=VOLATILITY_EXPANSION&condition=VOLUME_EXPANSION")).length, 2);
@@ -132,10 +133,79 @@ const groupedPullback = groupRecommendationSearchEvidence(rawPullback, null, pul
 assert.equal(rawPullback.length, 7);
 assert.equal(groupedPullback.length, 1);
 assert.equal(groupedPullback[0].id, "analysis:recommendation:trend_pullback");
-assert.match(groupedPullback[0].details, /-2%~3%/);
+assert.ok(groupedPullback[0].comparisons.some(item => item.criterion.includes("-2%~3%")));
+assert.equal(groupedPullback[0].details, undefined);
 const incompleteQuery = new URLSearchParams(pullbackQuery);
 incompleteQuery.delete("compare");
 assert.deepEqual(groupRecommendationSearchEvidence(rawPullback, null, pullbackFacts, analysis, pullback, 120, incompleteQuery), rawPullback);
+
+// Every recommendation retains its own identity, caution, branches and recursive
+// details; the compatibility function must never manufacture a flattened combo.
+const independent = [...combined, ...extended, ...groupedPullback, manual];
+const untouched = structuredClone(independent);
+const preserved = combineRecommendationEvidence([...independent, combined[0]]);
+assert.deepEqual(preserved, untouched);
+assert.ok(preserved.every((item, index) => item === independent[index]));
+assert.equal(preserved[1].caution, true);
+assert.match(preserved[0].help, /또는.*좁은 가격대/);
+assert.ok(preserved[0].observations.length && preserved[0].components.length);
+assert.ok(extended[0].comparisons.every(item => item.criterion.includes("OR")), "An unfulfilled alternative cannot become another AND requirement");
+const alternatives = combined[0].comparisons.filter(item => /^[①②]/.test(item.label));
+assert.equal(alternatives.length, 3, "Both box alternatives retain their complete criteria");
+assert.ok(alternatives.some(item => item.criterion.includes("① 또는 ②")));
+assert.equal(alternatives.filter(item => item.criterion.includes("②의 두 기준 모두")).length, 2);
+
+// Base setups replace their own raw setup row, without consuming manual or
+// historical rules, or another independently selected setup/preset.
+const setupValues = { ...aligned, gap20: 2, gap60: -1, rebound20: 8, atr: 2, pullback20: 2, vol_ratio: 1.1 };
+const setupFacts = { status: "ok", source: setupValues, setups: ["UP_CHANNEL", "EARLY_TURN"] };
+const setupQuery = new URLSearchParams("setup=UP_CHANNEL&setup=UP_CHANNEL&setup=EARLY_TURN");
+const historicalToken = numericRuleToken({ field: "gap20", operator: ">=", value: 0, recentDays: 5, origin: "quick", sourceKey: "bullish_alignment" });
+const historical = { id: `metric:${historicalToken}`, label: "과거 조건", explanation: "과거 관측", overlay: null };
+setupQuery.append("rule", manualRule); setupQuery.append("rule", historicalToken);
+const rawSetups = buildSearchChartEvidence(null, setupFacts, analysis, { ...DEFAULT_PATTERN_OPTIONS, setups: ["UP_CHANNEL", "EARLY_TURN"] }, new URLSearchParams()).items;
+const baseGroups = groupRecommendationSearchEvidence([...rawSetups, manual, historical], null, setupFacts, analysis, setupValues, 120, setupQuery);
+assert.deepEqual(baseGroups.map(item => item.id), ["analysis:recommendation:UP_CHANNEL", "analysis:recommendation:EARLY_TURN", manual.id, historical.id]);
+assert.ok(baseGroups.includes(manual) && baseGroups.includes(historical));
+for (const item of baseGroups.slice(0, 2)) {
+  assert.ok(item.comparisons.some(row => row.label.includes("ATR") && row.value === "2%"));
+  assert.ok(item.help && item.components[0].help);
+  assert.equal(item.details, undefined);
+}
+assert.ok(!baseGroups[0].representedLabels.includes(baseGroups[1].label), "A setup may only claim its own labels");
+assert.deepEqual(groupRecommendationSearchEvidence(rawSetups, null, setupFacts, analysis, undefined, 120, setupQuery), rawSetups);
+const combinedSetupQuery = new URLSearchParams(query); combinedSetupQuery.append("setup", "BREAKOUT_READY");
+const rawBase = buildSearchChartEvidence({ candles }, measuredFacts, measuredAnalysis, { ...DEFAULT_PATTERN_OPTIONS, setups: ["BREAKOUT_READY"] }, new URLSearchParams()).items;
+const bothSelected = group(combinedSetupQuery, measured, [...raw, ...rawBase]);
+assert.deepEqual(bothSelected.map(item => item.id), ["analysis:recommendation:breakout_watch", "analysis:recommendation:BREAKOUT_READY"]);
+
+// Inherited setup limits remain visible even when no aligned chart geometry is
+// available; saved representative state and setup membership stay independent.
+const alignmentEvidence = buildRecommendationEvidence(null, setupFacts, analysis, setupValues, 120, ["bullish_alignment"])[0];
+for (const criterion of ["-1.5%~8% (양끝 포함)", "0.03%/일 초과", "0.01%/일 초과", "3.8% 미만"])
+  assert.ok(alignmentEvidence.comparisons.some(row => row.criterion === criterion), criterion);
+assert.match(alignmentEvidence.comparisons[0].criterion, /종가 > 5일선/);
+assert.ok(alignmentEvidence.comparisons.findIndex(row => row.criterion === "-1.5%~8% (양끝 포함)") < alignmentEvidence.comparisons.findIndex(row => row.criterion === "0.03%/일 초과"));
+assert.equal(alignmentEvidence.comparisons.at(-1).criterion, "3.8% 미만");
+
+// Parent overlays remove regressions and same-date arrows only; constituents
+// retain exact manual geometry and published crossing evidence for expansion.
+const trendBars = Array.from({ length: 60 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10), close: 100 + i, ma5: 157, ma20: 155, ma60: 150, ma120: 145 }));
+const trendValues = { primary_chart_state: "UP_CHANNEL", current_price: 159, ma5: 157, ma20: 155, ma60: 150, ma120: 145, slope20: 100 / 149.5, slope60: 100 / 129.5 };
+const trendEvidence = buildRecommendationEvidence({ candles: trendBars }, { status: "ok", source: trendValues, setups: [] }, { ...analysis, asOf: trendBars.at(-1).date }, trendValues, 120, ["bullish_alignment"])[0];
+assert.ok(trendEvidence.overlay.paths.length);
+assert.deepEqual(trendEvidence.overlay.measurements, []);
+const slopeParts = trendEvidence.components.filter(item => item.overlay?.slope);
+assert.equal(slopeParts.length, 2);
+assert.ok(slopeParts.every(item => item.overlay.paths.length && !trendEvidence.overlay.paths.includes(item.overlay.paths[0])));
+assert.ok(trendEvidence.components.some(item => item.overlay?.measurements?.length));
+const crossingBars = [{ date: "20260929", close: 99, ma20: 100 }, { date: "20260930", close: 101, ma20: 100 }];
+const crossingValues = { current_price: 101, ma20: 100, gap20: 1, days_since_price_cross_above_ma20: 0 };
+const crossingEvidence = buildRecommendationEvidence({ candles: crossingBars }, { status: "ok", source: crossingValues, setups: [] }, analysis, crossingValues, 120, ["support_check"])[0];
+assert.ok(crossingEvidence.overlay.marks.some(mark => mark.kind === "crossing"));
+assert.deepEqual(crossingEvidence.overlay.measurements, []);
+assert.ok(crossingEvidence.components.some(item => item.overlay?.measurements?.length));
+assert.ok(crossingEvidence.comparisons.some(item => item.criterion.includes("0~10거래일")));
 // Official industry drives labels and filters without touching the stored risk group.
 const { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText, matchesPublicIndustry } = load(resolve(root, "public-web/src/features/publicIndustry.ts"));
 const { projectPublicLongTermIndustries } = load(resolve(root, "public-web/src/features/publicLongTermIndustries.ts"));
@@ -213,6 +283,51 @@ const zeroScoreOrder = projectPublicLongTermIndustries({ candidates: [
   { code: "222222", name: "점수 없음", longterm_score: null, return_3m_pct: 100 },
 ] }, null, [{ code: "111111", rs_group_key: "industry:보험업" }, { code: "222222", rs_group_key: "industry:보험업" }]);
 assert.equal(zeroScoreOrder.board.candidates[0].industry_relative_rank, 1, "A valid zero research score ranks before a missing score");
+// Current scanner observations reach the industry trading tab by normalized
+// stock identity; ATR and its definition must always come from the same source.
+const tradingBoard = { candidates: [
+  { code: "005930", name: "삼성전자", longterm_score: 60, return_3m_pct: 10, return_6m_pct: 20,
+    atr: null, atr_definition: null, vol_ratio: null, avg_volume_20: 123450.5, avg_trading_value_20: 123e8,
+    volatility_60d_pct: 40, max_drawdown_6m_pct: -25 },
+  { code: " A000660 ", name: "동종", longterm_score: 40, return_3m_pct: -5, return_6m_pct: null,
+    atr: 2, atr_definition: "wilder_true_range_14_v1", vol_ratio: 1.5 },
+] };
+const tradingScan = [
+  { code: "a005930", rs_group_key: "industry:반도체 제조업", atr: 6.6005, atr_definition: "wilder_true_range_14_v1", vol_ratio: .989 },
+  { code: "000660", rs_group_key: "industry:반도체 제조업", atr: null, atr_definition: "wilder_true_range_14_v1", vol_ratio: null },
+  { code: "999999", rs_group_key: "industry:반도체 제조업", atr: 99, atr_definition: "wilder_true_range_14_v1", vol_ratio: 99 },
+];
+const tradingInputs = structuredClone({ board: tradingBoard, scan: tradingScan });
+const tradingProjection = projectPublicLongTermIndustries(tradingBoard, null, tradingScan);
+const tradingStock = tradingProjection.board.candidates[0];
+assert.equal(tradingStock.atr, 6.6005);
+assert.equal(tradingStock.atr_definition, "wilder_true_range_14_v1");
+assert.equal(tradingStock.vol_ratio, .989);
+const { normalizePublicLongTermBoard } = load(resolve(root, "ui-shared/adapters/publicReadModels.ts"));
+const normalizedTradingStock = normalizePublicLongTermBoard(tradingProjection.board).candidates[0];
+for (const key of ["atr", "atr_definition", "vol_ratio", "avg_volume_20", "avg_trading_value_20", "volatility_60d_pct", "max_drawdown_6m_pct"]) {
+  assert.equal(normalizedTradingStock[key], tradingStock[key], `Workspace normalization must retain ${key}`);
+}
+for (const key of ["avg_volume_20", "avg_trading_value_20", "volatility_60d_pct", "max_drawdown_6m_pct", "longterm_score", "return_3m_pct", "return_6m_pct"]) {
+  assert.equal(tradingStock[key], tradingBoard.candidates[0][key], `Scanner facts must preserve board ${key}`);
+}
+assert.equal(tradingProjection.board.candidates[1].atr, null, "Explicit scanner null must not revive an older board ATR");
+assert.equal(tradingProjection.board.candidates[1].vol_ratio, null);
+assert.deepEqual({ board: tradingBoard, scan: tradingScan }, tradingInputs, "Fact projection never mutates either source");
+const identityOnlyScan = tradingScan.map(({ code, rs_group_key }) => ({ code, rs_group_key }));
+const identityOnlyProjection = projectPublicLongTermIndustries(tradingBoard, null, identityOnlyScan);
+assert.deepEqual(tradingProjection.taxonomy.industries, identityOnlyProjection.taxonomy.industries, "Display facts cannot change industry returns, states or scores");
+assert.equal(identityOnlyProjection.board.candidates[1].atr, 2, "Legacy scanner rows without ATR fields retain a trusted board pair");
+assert.equal(identityOnlyProjection.board.candidates[1].vol_ratio, 1.5);
+const mismatchedAtr = projectPublicLongTermIndustries(tradingBoard, null, [
+  tradingScan[0], { ...tradingScan[1], atr: 8, atr_definition: null, vol_ratio: NaN },
+]).board.candidates[1];
+assert.equal(mismatchedAtr.atr, null, "Scanner ATR cannot borrow the board's trusted definition");
+assert.equal(mismatchedAtr.atr_definition, null);
+assert.equal(mismatchedAtr.vol_ratio, null);
+const zeroTrading = projectPublicLongTermIndustries(tradingBoard, null, [{ ...tradingScan[0], atr: 0, vol_ratio: 0 }]).board.candidates[0];
+assert.equal(zeroTrading.atr, 0);
+assert.equal(zeroTrading.vol_ratio, 0);
 const insurer = { group_key: "auto", rs_group_key: "industry:보험업" };
 assert.equal(publicIndustryLabel(publicIndustryKey(insurer)), "보험업");
 assert.equal(matchesPublicIndustry(insurer, "auto"), false);
@@ -258,10 +373,10 @@ assert.deepEqual(remainingSearchConditions(DEFAULT_PATTERN_OPTIONS, new URLSearc
 assert.equal(matchesPublicIndustry({ group_key: "semiconductor", rs_group_key: "industry:반도체 제조업" }, "semiconductor"), true, "Unmapped legacy bookmarks remain usable");
 // Failed contrary first breakout explains termination, without implying a price threshold crossing.
 const { oppositeBreakoutFailure, evidenceReason } = load(resolve(root, "public-web/src/features/chartPatterns/comparisonPresentation.ts"));
-assert.match(oppositeBreakoutFailure({ kind: "bear_flag", phase: "failed", direction: 1 }), /하락 가설.*상방 돌파/);
+assert.match(oppositeBreakoutFailure({ kind: "bear_flag", phase: "failed", direction: 1 }), /하락형.*상방 돌파/);
 assert.equal(oppositeBreakoutFailure({ kind: "bear_flag", phase: "failed", direction: -1 }), "");
 assert.equal(oppositeBreakoutFailure({ kind: "descending_triangle", phase: "failed", direction: 1 }), "");
-assert.match(evidenceReason({ kind: "bear_flag", phase: "failed", direction: 1, contribution: 0 }), /실패 가격 이탈로 종료된 것이 아닙니다/);
+assert.match(evidenceReason({ kind: "bear_flag", phase: "failed", direction: 1, contribution: 0 }), /상방 돌파.*기여.*0점/);
 const data = process.argv[2];
 if (data) {
   const scan = JSON.parse(readFileSync(resolve(data, "scan-snapshot.json"), "utf8"));

@@ -58,7 +58,9 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
     if not accepted_codes.issubset(export_codes):
         raise ValueError("quality report accepted codes are missing from dist manifest")
     rejected_codes = export_codes - accepted_codes
-    if not rejected_codes:
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, inspect_disclosure_artifacts, write_disclosure_index
+    disclosures = inspect_disclosure_artifacts(data_root, manifest, sorted(accepted_codes))
+    if not rejected_codes and not disclosures["quarantined"]:
         return {
             "ok": True,
             "accepted_count": len(exports),
@@ -75,6 +77,47 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         raise ValueError("quarantine would leave zero stock exports")
 
     removed_files: list[str] = []
+    for item in disclosures["quarantined"]:
+        public_path = item["artifact"]
+        # inspect_disclosure_artifacts verified the exact safe path and hashes.
+        (dist_root / public_path).unlink(missing_ok=True)
+        (manifest.get("artifact_hashes") or {}).pop(public_path, None)
+        removed_files.append(public_path)
+    if disclosures["quarantined"] and DISCLOSURE_INDEX_PATH in (manifest.get("artifact_hashes") or {}):
+        index = _load_object(data_root / "disclosures/index.json")
+        manifest["artifact_hashes"][DISCLOSURE_INDEX_PATH] = write_disclosure_index(
+            data_root, disclosures["accepted"], generated_at=index["generated_at"],
+        )
+    company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-fundamentals.json")
+    if company_descriptor is not None:
+        from scripts.verify_public_data_quality import _validate_artifact_descriptor
+        _validate_artifact_descriptor(data_root, company_descriptor, expected_public_path="data/company-fundamentals.json")
+        company_path = data_root / "company-fundamentals.json"
+        company_payload = _load_object(company_path)
+        from domains.market_data.public_company_fundamentals import validate_public_company_fundamentals
+        validate_public_company_fundamentals(company_payload, export_codes)
+        company_payload["stocks"] = {code: row for code, row in company_payload["stocks"].items() if code in accepted_codes}
+        company_raw = (json.dumps(company_payload, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+        company_path.write_bytes(company_raw)
+        manifest["artifact_hashes"]["data/company-fundamentals.json"] = {
+            "path": "data/company-fundamentals.json", "bytes": len(company_raw),
+            "sha256": hashlib.sha256(company_raw).hexdigest(),
+        }
+    company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-financials.json")
+    if company_descriptor is not None:
+        from scripts.verify_public_data_quality import _validate_artifact_descriptor
+        _validate_artifact_descriptor(data_root, company_descriptor, expected_public_path="data/company-financials.json")
+        company_path = data_root / "company-financials.json"
+        company_payload = _load_object(company_path)
+        from domains.market_data.public_company_financials import validate_public_company_financials
+        validate_public_company_financials(company_payload, export_codes)
+        company_payload["stocks"] = {code: row for code, row in company_payload["stocks"].items() if code in accepted_codes}
+        company_raw = (json.dumps(company_payload, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+        company_path.write_bytes(company_raw)
+        manifest["artifact_hashes"]["data/company-financials.json"] = {
+            "path": "data/company-financials.json", "bytes": len(company_raw),
+            "sha256": hashlib.sha256(company_raw).hexdigest(),
+        }
     history = manifest.get("chart_history")
     if history is not None:
         for code in sorted(rejected_codes):
@@ -108,7 +151,7 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
     manifest["total_stock_count"] = accepted_count
     manifest["successful_detail_count"] = accepted_count
     manifest["chart_count"] = accepted_count
-    manifest["warning_count"] = int(manifest.get("warning_count") or 0) + len(rejected_codes)
+    manifest["warning_count"] = int(manifest.get("warning_count") or 0) + len(rejected_codes) + len(disclosures["quarantined"])
     contract = manifest.get("deployment_contract")
     if isinstance(contract, dict):
         contract.update({
@@ -126,8 +169,9 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         {"code": code, "reason": "quarantined_before_dist_seal"}
         for code in sorted(rejected_codes)
     )
+    manifest_warnings.extend(disclosures["quarantined"])
     manifest["warnings"] = manifest_warnings
-    if manifest.get("chart_analysis") is not None:
+    if rejected_codes and manifest.get("chart_analysis") is not None:
         # A detail rejected by the existing quality pass must not remain a
         # searchable saved observation whose input chart was just quarantined.
         # Re-project only its missing-input facts; never run geometry here.
@@ -190,6 +234,7 @@ def quarantine_dist(dist_root: Path, report_path: Path) -> dict[str, Any]:
         "quarantined_count": len(rejected_codes),
         "quarantined_codes": sorted(rejected_codes),
         "removed_files": removed_files,
+        "quarantined_disclosures": disclosures["quarantined"],
     }
 
 

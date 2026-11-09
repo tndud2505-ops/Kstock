@@ -1,5 +1,7 @@
 param(
     [string]$ProjectRoot = "",
+    [string]$DataRoot = "",
+    [string]$ComparisonReceipt = "",
     [string]$PublicApiBase = "",
     [string]$RuntimeApiBase = "",
     [ValidateSet("preview", "production")]
@@ -31,7 +33,12 @@ if (-not $PublicApiBase) {
     throw "PublicApiBase is required. Example: -PublicApiBase https://api.example.com"
 }
 
-$scanSnapshotPath = Join-Path $ProjectRoot "public-web\public\data\scan-snapshot.json"
+if ($DataRoot -and $RefreshStaticSnapshots.IsPresent) {
+    throw "DataRoot is a read-only build input; do not combine it with RefreshStaticSnapshots."
+}
+if (-not $DataRoot) { $DataRoot = Join-Path $ProjectRoot "public-web\public\data" }
+$DataRoot = (Resolve-Path -LiteralPath $DataRoot).Path
+$scanSnapshotPath = Join-Path $DataRoot "scan-snapshot.json"
 $scanSnapshot = Get-Content -LiteralPath $scanSnapshotPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $expectedStockCount = @($scanSnapshot.rows).Count
 if ($expectedStockCount -le 0) {
@@ -101,10 +108,10 @@ if ($RefreshStaticSnapshots.IsPresent) {
     }
 }
 
-$profileOutput = & $pythonPath $profileResolverScript `
-    --project-root $ProjectRoot `
-    --requested-profile $ValidationProfile `
-    --json
+$profileArgs = @($profileResolverScript, "--project-root", $ProjectRoot,
+    "--requested-profile", $ValidationProfile, "--data-root", $DataRoot, "--json")
+if ($ComparisonReceipt) { $profileArgs += @("--receipt", $ComparisonReceipt) }
+$profileOutput = & $pythonPath @profileArgs
 $profileExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
 if ($profileExitCode -ne 0) {
     throw "Public release validation profile resolution failed. exit_code=$profileExitCode"
@@ -121,7 +128,7 @@ if ($ValidationProfile -eq "ui-fast" -and $effectiveValidationProfile -eq "full"
 
 $qualityArgs = @(
     $qualityScript,
-    "--data-root", (Join-Path $publicWebRoot "public\data"),
+    "--data-root", $DataRoot,
     "--release-profile", $effectiveValidationProfile,
     "--minimum-stock-coverage-ratio", [string]$MinimumCoverageRatio,
     "--report-path", $qualityReportPath
@@ -150,8 +157,10 @@ if ($exitCode -ne 0) {
 Push-Location $publicWebRoot
 $previousViteApiBase = $env:VITE_API_BASE
 $previousQualityReport = $env:KSTOCK_QUALITY_REPORT
+$previousDataRoot = $env:KSTOCK_PUBLIC_DATA_ROOT
 try {
     $env:KSTOCK_QUALITY_REPORT = $qualityReportPath
+    $env:KSTOCK_PUBLIC_DATA_ROOT = $DataRoot
     if ($StaticOnly.IsPresent) {
         $env:VITE_API_BASE = ""
     } elseif ($RuntimeApiBase) {
@@ -175,6 +184,11 @@ try {
     } else {
         $env:KSTOCK_QUALITY_REPORT = $previousQualityReport
     }
+    if ($null -eq $previousDataRoot) {
+        Remove-Item Env:KSTOCK_PUBLIC_DATA_ROOT -ErrorAction SilentlyContinue
+    } else {
+        $env:KSTOCK_PUBLIC_DATA_ROOT = $previousDataRoot
+    }
     Pop-Location
 }
 
@@ -196,7 +210,7 @@ if ($BuildProfile -eq "release") {
         $sealDistScript,
         "--dist-root", $distPath,
         "--data-root", (Join-Path $distPath "data"),
-        "--source-data-root", (Join-Path $publicWebRoot "public\data"),
+        "--source-data-root", $DataRoot,
         "--quality-report", $qualityReportPath,
         "--receipt", $receiptPath,
         "--git-commit", $gitCommit.Trim(),

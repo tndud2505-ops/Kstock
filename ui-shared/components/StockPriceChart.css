@@ -1,0 +1,41 @@
+.chart-shell .stock-price-chart-summary {
+  flex-direction: row;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.stock-price-chart-summary .chart-summary-code,
+.stock-price-chart-summary .chart-summary-date {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chart-annotation-toolbar .chart-measure-tool {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  min-width: 0;
+}
+
+.chart-annotation-toolbar .chart-measure-tool > button {
+  flex: 1 1 auto;
+}
+
+.stock-price-chart-workspace .chart-annotation-toolbar .chart-measure-help-button {
+  min-width: 36px;
+  padding-inline: 8px;
+  justify-content: center;
+}
+
+.stock-price-chart-workspace .chart-annotation-toolbar .chart-measure-help-button:focus-visible {
+  outline: 2px solid var(--accent, #286fd9);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .stock-price-chart-workspace .chart-annotation-toolbar .chart-measure-help-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

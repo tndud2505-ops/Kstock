@@ -8,6 +8,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from scripts.resolve_public_release_validation_profile import image_source_authority
+
 
 RECEIPT_VERSION = 1
 RELEASE_MARKER_NAME = "release-marker.json"
@@ -91,6 +96,7 @@ def _current_fingerprints(dist_root: Path, data_root: Path, receipt_path: Path) 
 
 
 def create_receipt(args: argparse.Namespace) -> dict[str, Any]:
+    authority = image_source_authority(ROOT, args.git_commit)
     data_sha256, data_file_count = _sha256_tree(args.data_root, excluded=set())
     source_data_sha256 = ""
     source_data_file_count = 0
@@ -115,6 +121,7 @@ def create_receipt(args: argparse.Namespace) -> dict[str, Any]:
     marker_path = args.dist_root / RELEASE_MARKER_NAME
     marker = {
         "version": RECEIPT_VERSION,
+        **authority,
         "git_commit": args.git_commit,
         "deployment_mode": args.deployment_mode,
         "validation_profile": args.validation_profile,
@@ -131,6 +138,7 @@ def create_receipt(args: argparse.Namespace) -> dict[str, Any]:
     fingerprints = _current_fingerprints(args.dist_root, args.data_root, args.receipt)
     payload = {
         "version": RECEIPT_VERSION,
+        **authority,
         "git_commit": args.git_commit,
         "git_branch": args.git_branch,
         "deployment_mode": args.deployment_mode,
@@ -169,6 +177,7 @@ def verify_receipt(args: argparse.Namespace) -> dict[str, Any]:
     for field in (
         "version",
         "git_commit",
+        "approved_main_commit",
         "deployment_mode",
         "validation_profile",
         "data_sha256",

@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import type { PublicStockIndustryPerformance, PublicStockIndustryPerformancePeriod } from "../types/publicStocks";
 import { formatNumber } from "../utils/formatters";
 import { formatPublicIndustryLabel } from "../utils/publicLabels";
+import { PUBLIC_METRIC_HELP } from "../utils/publicMetricHelp";
 import { ResizableGridHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
 
 const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
@@ -15,7 +16,7 @@ const INDUSTRY_TABLE_COLUMNS: ResizableColumnSpec[] = [
 const INDUSTRY_TABLE_HELP: Record<string, string> = {
   period: "수익률을 비교한 기간입니다. 예: 3M은 약 3개월 전 종가와 기준일 종가를 비교합니다.",
   stock: "종목 수익률 = (기준일 종가 - 기간 시작 종가) ÷ 기간 시작 종가 × 100. 예: 10,000원에서 11,000원이면 +10%입니다.",
-  industry: "같은 산업군에서 해당 기간 수익률이 있는 종목의 단순 평균입니다. 결측을 제외하므로 전체 종목 수와 다를 수 있습니다. 예: 두 종목이 +8%, +2%라면 평균은 +5%입니다.",
+  industry: PUBLIC_METRIC_HELP.industryBaseline,
   excess: "산업군 대비 = 종목 수익률 - 산업군 평균. 예: 종목 +10%, 산업군 +4%면 대비는 +6%p(퍼센트포인트)입니다.",
   market: "장기 연구 대상 전체 후보의 해당 기간 평균입니다. KOSPI·KOSDAQ 지수 수익률은 아닙니다.",
 };
@@ -27,7 +28,8 @@ function numberValue(value: unknown) {
 function signedPercent(value: number | null | undefined, suffix = "%") {
   const numeric = numberValue(value);
   if (numeric === null) return "미관측";
-  return `${numeric > 0 ? "+" : ""}${formatNumber(numeric, 2)}${suffix}`;
+  const text = numeric !== 0 && Math.abs(numeric) < 0.1 ? `${numeric < 0 ? "−" : ""}<0.1` : formatNumber(numeric, 1);
+  return `${numeric > 0 ? "+" : ""}${text}${suffix}`;
 }
 
 function tone(value: number | null | undefined) {
@@ -77,6 +79,62 @@ function pathFor(
   return segments.join(" ");
 }
 
+/** Column labels for each mode. Relative columns name their own reference. */
+export function industryReturnLabels(mode: "absolute" | "relative") {
+  return mode === "relative" ? ["종목 − 산업", "산업 − 전체 후보"] : ["종목", "산업 평균", "전체 후보 평균"];
+}
+
+/**
+ * Absolute: stock, industry and candidate-average returns (%).
+ * Relative: stock minus industry, and industry minus all candidates (%p). The second keeps the
+ * direction used by the industry state labels instead of mirroring it as candidates minus industry.
+ */
+export function industryReturnValues(period: PublicStockIndustryPerformancePeriod, mode: "absolute" | "relative") {
+  const industry = numberValue(period.industry_return_pct);
+  const market = numberValue(period.market_return_pct);
+  return mode === "relative"
+    ? [numberValue(period.excess_return_pct), industry === null || market === null ? null : industry - market]
+    : [numberValue(period.stock_return_pct), industry, market];
+}
+
+/** The chart and adjacent table share the same period values and units. */
+export function StockIndustryReturnChart({ periods, mode }: { periods: PublicStockIndustryPerformancePeriod[]; mode: "absolute" | "relative" }) {
+  const rows = periods.map(period => {
+    const [stock, industry, market] = industryReturnValues(period, mode);
+    return { ...period, stock_return_pct: stock, industry_return_pct: industry, market_return_pct: market ?? null };
+  });
+  const values = rows.flatMap(row => [row.stock_return_pct, row.industry_return_pct, row.market_return_pct]).filter((n): n is number => n !== null);
+  if (!values.length) return <p className="stock-info-meta">그래프 자료가 없습니다.</p>;
+  const lower = Math.min(0, ...values), upper = Math.max(0, ...values);
+  const roughStep = (upper - lower || 2) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const step = ([1, 2, 2.5, 5, 10].find(multiplier => multiplier * magnitude >= roughStep) || 10) * magnitude;
+  const low = Math.floor(lower / step) * step - (lower === upper ? step : 0);
+  const high = Math.ceil(upper / step) * step + (lower === upper ? step : 0);
+  const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, index) => low + index * step);
+  const span = high - low;
+  const xAt = (index: number) => rows.length <= 1 ? 188 : 64 + index * (242 / (rows.length - 1));
+  const yAt = (value: number) => 108 - (value - low) / span * 86;
+  const unit = mode === "relative" ? "%p" : "%";
+  const fields = ["stock_return_pct", "industry_return_pct", "market_return_pct"] as const;
+  const tones = ["stock", "industry", "market"] as const;
+  const series = industryReturnLabels(mode).map((label, index) => ({ field: fields[index], label, tone: tones[index] }));
+  return <figure className="stock-info-return-chart">
+    <figcaption>{series.map(item => <span key={item.field}><i className={`is-${item.tone}`} />{item.label}</span>)}</figcaption>
+    <svg viewBox="0 0 320 136" role="img" aria-label={`기간별 ${mode === "relative" ? "산업 대비" : "등락률"} 그래프 (${unit})`}>
+      {ticks.map(value => <g key={value}>
+        <line className={Math.abs(value) < step / 100 ? "return-zero" : "return-grid"} x1="64" x2="310" y1={yAt(value)} y2={yAt(value)} />
+        <text x="58" y={yAt(value) + 3} textAnchor="end">{Number(value.toFixed(Math.max(0, -Math.floor(Math.log10(step)) + 1)))}{unit}</text>
+      </g>)}
+      {series.map(item => <g key={item.field} className={`is-${item.tone}`}>
+        <path d={pathFor(rows, item.field, xAt, yAt)} />
+        {rows.map((period, index) => period[item.field] === null ? null : <circle key={period.key} cx={xAt(index)} cy={yAt(period[item.field]!)} r="2.5"><title>{period.label} · {item.label} {signedPercent(period[item.field], unit)}</title></circle>)}
+      </g>)}
+      {rows.map((period, index) => <text key={period.key} x={xAt(index)} y="129" textAnchor="middle">{period.label}</text>)}
+    </svg>
+  </figure>;
+}
+
 export function StockIndustryPerformance({
   performance,
 }: {
@@ -90,8 +148,10 @@ export function StockIndustryPerformance({
     .map(numberValue)
     .filter((value): value is number => value !== null));
   const maxAbs = Math.max(5, ...values.map((value) => Math.abs(value)));
-  const xAt = (index: number) => periods.length <= 1 ? 50 : 20 + index * (240 / (periods.length - 1));
-  const yAt = (value: number) => 48 - (value / maxAbs) * 31;
+  const xAt = (index: number) => periods.length <= 1 ? 140 : 20 + index * (240 / (periods.length - 1));
+  // Reserve a separate axis strip below every possible return, including the
+  // most negative series. The old -maxAbs point shared the label baseline.
+  const yAt = (value: number) => 43 - (value / maxAbs) * 27;
   const industryLabel = formatPublicIndustryLabel(performance.industry_label || performance.group_key);
   const href = `/longterm/${encodeURIComponent(performance.group_key.trim().replace(/[\s\/-]+/g, "_").toLowerCase())}`;
   const unclassifiedIndustry = isUnclassifiedIndustry(performance);
@@ -138,8 +198,8 @@ export function StockIndustryPerformance({
           <span><i className="is-industry" />산업군 평균</span>
           <span title="장기 연구 대상 전체 후보 평균이며 KOSPI·KOSDAQ 지수 수익률은 아닙니다."><i className="is-market" />시장 평균(전체 후보)</span>
         </div>
-        <svg viewBox="0 0 280 84" role="img" aria-label={`${industryLabel} 산업군, 시장 평균과 종목의 기간별 가격 수익률`}>
-          <line className="stock-full-chart-industry-zero" x1="14" y1="48" x2="266" y2="48" />
+        <svg viewBox="0 0 280 104" role="img" aria-label={`${industryLabel} 산업군, 시장 평균과 종목의 기간별 가격 수익률`}>
+          <line className="stock-full-chart-industry-zero" x1="14" y1={yAt(0)} x2="266" y2={yAt(0)} />
           <path className="stock-full-chart-industry-market-line" d={pathFor(periods, "market_return_pct", xAt, yAt)} />
           <path className="stock-full-chart-industry-stock-line" d={pathFor(periods, "stock_return_pct", xAt, yAt)} />
           <path className="stock-full-chart-industry-industry-line" d={pathFor(periods, "industry_return_pct", xAt, yAt)} />
@@ -153,7 +213,7 @@ export function StockIndustryPerformance({
                 {market !== null ? <circle className="stock-full-chart-industry-market-dot" cx={x} cy={yAt(market)} r="2.6" /> : null}
                 {stock !== null ? <circle className="stock-full-chart-industry-stock-dot" cx={x} cy={yAt(stock)} r="2.8" /> : null}
                 {industry !== null ? <circle className="stock-full-chart-industry-industry-dot" cx={x} cy={yAt(industry)} r="3" /> : null}
-                <text className="stock-full-chart-industry-axis-label" x={x} y="76" textAnchor="middle">{period.label}</text>
+                <text className="stock-full-chart-industry-axis-label" x={x} y="94" textAnchor="middle">{period.label}</text>
               </g>
             );
           })}

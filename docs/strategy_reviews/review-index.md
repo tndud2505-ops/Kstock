@@ -1,8 +1,13 @@
 # Strategy Review Index
 
-Updated at: 2026-11-03 KST
+Updated at: 2026-11-05 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
+
+November5 [daily normal trading check](2026-11-05-daily-normal-trading-check.md)
+finds trading running by rule: no orders on 11/04, one filled short-term rebound BUY
+(004410) on 11/05 that exercised the intent link end to end for the first time. Long-term
+168330 sits at -14.9%; its loss exit needs a research exit decision as well as -15%.
 
 November3 [entry evidence recording check](2026-11-03-entry-evidence-recording-check.md)
 finds facts, long-term price basis and the evening outcome job working, but few matured

@@ -19,6 +19,7 @@ import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, SETUP_LABELS, hasChartSelection, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, patternChipLabel, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePatternScan } from "../../features/chartPatterns/usePatternScan";
 import { rememberScannerMatchContext } from "./scannerMatchContext";
+import { compareScannerNumbers } from "./scannerNumericSort";
 import { PatternProgress } from "../../features/chartPatterns/PatternControls";
 import { ChartCharacteristics } from "../../features/chartPatterns/ChartCharacteristics";
 import { DailyLeadLagDataError } from "@shared/utils/dailyLeadLagScore";
@@ -123,7 +124,8 @@ const SORT_ACCESSORS: Record<string, (row: PublicSignalRow) => number> = {
   bearish_score: (row) => row.bearish_score ?? Number.NEGATIVE_INFINITY,
   breakdown_score: (row) => row.breakdown_score ?? Number.NEGATIVE_INFINITY,
   rs_score: (row) => row.rs_score ?? Number.NEGATIVE_INFINITY,
-  quality_score: (row) => row.quality_score ?? Number.NEGATIVE_INFINITY,
+  // A stock without a computed total (e.g. no trading) has no meaningful quality reading.
+  quality_score: (row) => row.total_score == null ? Number.NEGATIVE_INFINITY : row.quality_score ?? Number.NEGATIVE_INFINITY,
   chart_type_score: (row) => row.chart_type_score ?? Number.NEGATIVE_INFINITY,
   trend_structure_score: (row) => row.trend_structure_score ?? Number.NEGATIVE_INFINITY,
   similarity: (row) => row.similarity ?? Number.NEGATIVE_INFINITY,
@@ -307,7 +309,7 @@ const PUBLIC_INDUSTRY_OVERRIDES_BY_CODE: Record<string, string> = {
 };
 
 const SORT_LABELS: Record<string, string> = {
-  total_score: "종합 비교점수",
+  total_score: "사용자 점수",
   bullish_score: "상승 흐름 점수",
   bearish_score: "하락 부담 점수",
   breakdown_score: "하단 이탈 점수",
@@ -552,7 +554,7 @@ function numericValue(row: PublicSignalRow, field: NumericField, displayScores?:
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   if (field === "quality_score") {
-    const value = displayScores?.qualityScoreByCode?.get(row.code) ?? row.quality_score;
+    const value = row.total_score == null ? null : displayScores?.qualityScoreByCode?.get(row.code) ?? row.quality_score;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   }
   if (field === "trend_structure_score" && displayScores?.trendScoreByCode) return displayScores.trendScoreByCode.get(row.code) ?? null;
@@ -595,7 +597,7 @@ function finalScoreDetail(base: number, deduction: number, final: number | null 
   if (final == null) return "미산출";
   const displayed = Number(base.toFixed(1)) - Number(deduction.toFixed(1));
   const relation = displayed.toFixed(1) === final.toFixed(1) ? "=" : "≈";
-  return `기본 ${formatNumber(base, 1)} - 감점 ${formatNumber(deduction, 1)} ${relation} 최종 ${formatNumber(final, 1)}`;
+  return `감점 전 ${formatNumber(base, 1)} - 감점 ${formatNumber(deduction, 1)} ${relation} 최종 ${formatNumber(final, 1)}`;
 }
 
 function ScannerHoverHint({ label, detail, children }: { label: string; detail: ReactNode; children: ReactNode }) {
@@ -707,6 +709,18 @@ export function ScannerPage() {
   // Disclosure state is independent of the filter URL: restoring a selection
   // must not reopen long option lists and push the results below the fold.
   const [conditionDialogOpen, setConditionDialogOpen] = useState(false);
+  // Shift+F opens the existing condition editor, as in common screeners; ignored while typing.
+  useEffect(() => {
+    const openOnShortcut = (event: KeyboardEvent) => {
+      if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.key.toLowerCase() !== "f") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], dialog[open]")) return;
+      event.preventDefault();
+      setConditionDialogOpen(true);
+    };
+    window.addEventListener("keydown", openOnShortcut);
+    return () => window.removeEventListener("keydown", openOnShortcut);
+  }, []);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
   const [comparisonRules, setComparisonRules] = useState<ComparisonRule[]>(initialRouteState.comparisonRules);
@@ -836,16 +850,22 @@ export function ScannerPage() {
   const displayTotalScoreByCode = useMemo(
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.totalScore])), [effectiveScores]);
   const qualityScoreByCode = useMemo(
-    () => new Map([...effectiveScores].map(([code, score]) => [code, score.qualityScore])), [effectiveScores]);
+    () => new Map(rows.flatMap((row) => {
+      const score = effectiveScores.get(row.code);
+      return score && row.total_score != null ? [[row.code, score.qualityScore] as [string, number]] : [];
+    })), [effectiveScores, rows]);
   const chartTypeScoreByCode = useMemo(
     () => new Map([...effectiveScores].map(([code, score]) => [code, score.chartTypeScore])), [effectiveScores]);
   const trendScoreByCode = useMemo(() => new Map([...effectiveScores].map(([code, score]) => [code, score.trendStructureScore])), [effectiveScores]);
   const derivedScoreByCode = displayTotalScoreByCode;
-  const currentPrimaryScoreLabel = userScore.customActive ? "사용자 점수" : "비교점수";
+  const currentPrimaryScoreLabel = "사용자 점수";
   const activeMainWeights = userScore.customActive ? userScore.mainWeights : baselineWeights;
   const activeQualityWeights = userScore.customActive ? userScore.qualityWeights : baselineQualityWeights;
   const includeUserScore = userScore.customActive;
-  const resultMetricRules = useMemo(() => metricRules.filter(rule => !isScoreRule(rule)), [metricRules]);
+  const resultMetricRules = useMemo(() => metricRules.filter((rule, index) => !isScoreRule(rule)
+    // Latest price bounds read the same close; keep the rules but show it once.
+    && !(rule.field === "current_price" && !rule.recentDays && metricRules.slice(0, index)
+      .some(previous => previous.field === rule.field && !previous.recentDays))), [metricRules]);
   const resultMetricLabel = (rule: NumericRule) => resultMetricRules.filter(other => other.field === rule.field).length > 1
     ? metricChipLabel(rule).replace(/^기존 조건 · /, "").replace(/ · 최신 (일봉|자료) 기준$/, "") : metricColumnLabel(rule);
   const activeResultMetric = resultMetricRules.find(rule => metricSortKey(rule) === sortBy);
@@ -998,28 +1018,17 @@ export function ScannerPage() {
           const token = sortBy.slice("metric:".length);
           const l = metricReadingsByCode.get(left.code)?.get(token)?.value;
           const r = metricReadingsByCode.get(right.code)?.get(token)?.value;
-          if (l == null && r == null) return tieBreak();
-          if (l == null) return 1;
-          if (r == null) return -1;
-          return (sortDirection === "asc" ? l - r : r - l) || tieBreak();
+          return compareScannerNumbers(l, r, sortDirection) || tieBreak();
         }
         if (["user_score", "total_score", "chart_type_score", "trend_structure_score"].includes(sortBy)) {
           const map = sortBy === "chart_type_score" ? chartTypeScoreByCode : sortBy === "trend_structure_score" ? trendScoreByCode : displayTotalScoreByCode;
           const l = map.get(left.code), r = map.get(right.code);
-          if (l == null && r == null) return tieBreak();
-          if (l == null) return 1;
-          if (r == null) return -1;
-          return (sortDirection === "asc" ? l - r : r - l) || tieBreak();
+          return compareScannerNumbers(l, r, sortDirection) || tieBreak();
         }
         if (sortBy === "anomaly_penalty") {
           const leftPenalty = anomalyPenaltyByCode.get(left.code);
           const rightPenalty = anomalyPenaltyByCode.get(right.code);
-          if (leftPenalty == null && rightPenalty == null) return tieBreak();
-          if (leftPenalty == null) return 1;
-          if (rightPenalty == null) return -1;
-          const delta = rightPenalty - leftPenalty;
-          const directedDelta = sortDirection === "asc" ? -delta : delta;
-          return directedDelta || tieBreak();
+          return compareScannerNumbers(leftPenalty, rightPenalty, sortDirection) || tieBreak();
         }
         const rightValue =
           sortBy === "rs_score"
@@ -1033,10 +1042,7 @@ export function ScannerPage() {
 
               : sortBy === "quality_score" ? qualityScoreByCode.get(left.code) ?? SORT_ACCESSORS.quality_score(left)
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(left);
-        const delta = rightValue - leftValue;
-        const directedDelta = sortDirection === "asc" ? -delta : delta;
-        if (Number.isFinite(directedDelta) && directedDelta !== 0) return directedDelta;
-        return tieBreak();
+        return compareScannerNumbers(leftValue, rightValue, sortDirection) || tieBreak();
       });
   }, [metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, searchRows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
@@ -1327,7 +1333,7 @@ export function ScannerPage() {
   const mobileSortKeyOptions = sortKeyOptions.filter((key) => (
     userScore.customActive ? key !== "total_score" : key !== "user_score"
   ));
-  const primaryScoreHelp = "차트 점수, 추세·가격 위치, 선행·후행, 거래 품질을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.";
+  const primaryScoreHelp = "차트 점수, 추세·가격 위치, 선행·후행, 거래 품질을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 감점 전 72.0점 - 감점 1.5점 = 70.5점.";
   const mobileSortControls = (
     <div className="mobile-list-toolbar"><div className="scanner-mobile-sort-controls" aria-label="검색 결과 정렬">
       <label>
@@ -1390,6 +1396,8 @@ export function ScannerPage() {
                       className="scanner-condition-open"
                       aria-haspopup="dialog"
                       aria-expanded={conditionDialogOpen}
+                      aria-keyshortcuts="Shift+F"
+                      title="검색 필터 (Shift+F)"
                       onClick={() => setConditionDialogOpen(true)}
                     >
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

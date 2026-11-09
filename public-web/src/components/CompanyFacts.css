@@ -1,0 +1,7 @@
+.company-facts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; row-gap: 0; margin: 0; }
+.company-fact { min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.company-fact dt { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.5; }
+.company-fact dd { margin: 5px 0 0; color: var(--text); font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.company-facts-meta { margin: 10px 0 4px; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.6; overflow-wrap: anywhere; }
+.company-facts-status { margin: 4px 0; color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.5; }
+.industry-company-help { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:34px; border-bottom:1px solid var(--line); color:var(--muted); font-size:12px; }

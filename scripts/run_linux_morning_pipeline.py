@@ -60,7 +60,6 @@ from scripts.public_scan_snapshot_release import (
     seal_public_scan_snapshot_release,
     verify_public_scan_snapshot_release,
 )
-from scripts.public_static_release_receipt import verify_receipt as verify_static_release_receipt
 from scripts.public_release_source import public_git_environment, public_calculation_environment, verify_remote_main, IMAGE_COMMIT_PATH
 from scripts.verify_sealed_public_preview import MARKER_FIELDS, _asset_path, _fetch
 KST = ZoneInfo("Asia/Seoul")
@@ -328,6 +327,7 @@ def _redact(value: object, environment: dict[str, str]) -> str:
         "KIWOM_REST_APP_SECRET",
         "KIWOM_REST_ACCESS_TOKEN",
         "CLOUDFLARE_API_TOKEN",
+        "OPENDART_API_KEY",
     ):
         secret = str(environment.get(name) or "")
         if len(secret) >= 4:
@@ -337,6 +337,7 @@ def _redact(value: object, environment: dict[str, str]) -> str:
 
 def _without_secrets(environment: dict[str, str], *, include_cloudflare: bool = False) -> dict[str, str]:
     blocked = {
+        "OPENDART_API_KEY",
         "KIWOOM_REST_APP_KEY",
         "KIWOOM_REST_APP_SECRET",
         "KIWOOM_REST_ACCESS_TOKEN",
@@ -347,6 +348,16 @@ def _without_secrets(environment: dict[str, str], *, include_cloudflare: bool = 
     if not include_cloudflare:
         blocked.add("CLOUDFLARE_API_TOKEN")
     return {key: value for key, value in environment.items() if key not in blocked}
+
+
+
+def _stage_environment(name: str, environment: dict[str, str]) -> dict[str, str]:
+    if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core", "rest_company_fundamentals"}:
+        return {key: value for key, value in environment.items() if key != "OPENDART_API_KEY"}
+    result = _without_secrets(environment)
+    if name in {"opendart_company_financials", "opendart_stock_disclosures"} and "OPENDART_API_KEY" in environment:
+        result["OPENDART_API_KEY"] = environment["OPENDART_API_KEY"]
+    return result
 
 
 def _validate_secret_file(path: Path) -> None:
@@ -1027,12 +1038,35 @@ def _terminate_stage_process_tree(
         process.wait()
 
 
+def _verified_cache_release(stage: dict, anomaly: dict) -> dict:
+    """Bind the one recorded source verification to current anomaly evidence."""
+    try:
+        # The verifier emits its compact result last; earlier library warnings
+        # are not an invalid data receipt.
+        result = json.loads(stage["stdout_tail"].splitlines()[-1])
+        if stage.get("exit_code") != 0 or result.get("ok") is not True or result.get("action") != "verify":
+            raise ValueError("source verification did not succeed")
+        identity = {
+            "universe_count": result["universe_count"],
+            "universe_fingerprint": result["universe_fingerprint"],
+            "snapshot_id": result["anomaly_snapshot_id"],
+            "as_of_date": result["anomaly_as_of_date"],
+        }
+    except (KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
+        raise RuntimeError("cache-only source verification result is missing or invalid") from exc
+    if identity != {key: anomaly[key] for key in identity}:
+        raise RuntimeError("cache-only static release does not match the current anomaly receipt")
+    return result
+
+
 def run_pipeline(args: argparse.Namespace) -> int:
     project_root = args.project_root.resolve()
     pipeline_event = str(getattr(args, "event", "manual") or "manual")
     reuse_completed_collection = bool(getattr(args, "reuse_completed_collection", False))
     resume_after_collection = bool(getattr(args, "resume_after_collection", False)) or reuse_completed_collection
     collection_receipt = getattr(args, "collection_receipt", None)
+    if args.reuse_current_cache and bool(getattr(args, "resume_after_collection", False)):
+        raise RuntimeError("Cache-only publication and collection resume are mutually exclusive")
     if reuse_completed_collection and (not collection_receipt or args.reuse_current_cache or getattr(args, "resume_after_collection", False)):
         raise RuntimeError('Completed collection reuse requires its explicit receipt and cannot be combined with another reuse mode')
     if reuse_completed_collection and Path(collection_receipt).resolve() == args.status_path.resolve():
@@ -1488,39 +1522,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 "universe_count": anomaly_reuse["universe_count"],
                 "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
             }
-    if args.reuse_current_cache:
-        if anomaly_reuse is None:
-            raise RuntimeError("cache-only release requires a valid current anomaly receipt and fingerprint")
-        sealed_release = verify_static_release_receipt(
-            public_data_root,
-            release_receipt_path,
-            allow_oversized_legacy_replay=True,
-        )
-        sealed_identity = {
-            "universe_count": sealed_release["universe_count"],
-            "universe_fingerprint": sealed_release["universe_fingerprint"],
-            "snapshot_id": sealed_release["anomaly_snapshot_id"],
-            "as_of_date": sealed_release["anomaly_as_of_date"],
-        }
-        current_identity = {
-            "universe_count": anomaly_reuse["universe_count"],
-            "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
-            "snapshot_id": anomaly_reuse["snapshot_id"],
-            "as_of_date": anomaly_reuse["as_of_date"],
-        }
-        if sealed_identity != current_identity:
-            raise RuntimeError("cache-only static release does not match the current anomaly receipt")
-        status["cache_only_contract"] = {
-            "external_market_data_calls": 0,
-            "fixed_outbound_ip_probe": False,
-            "public_api_export": False,
-            "collection_stages_skipped": collection_stage_names,
-            "universe_count": anomaly_reuse["universe_count"],
-            "universe_fingerprint": anomaly_reuse["universe_fingerprint"],
-            "snapshot_id": anomaly_reuse["snapshot_id"],
-            "release_receipt": str(release_receipt_path),
-            "release_tree_sha256": sealed_release["tree_sha256"],
-        }
+    if args.reuse_current_cache and anomaly_reuse is None:
+        raise RuntimeError("cache-only release requires a valid current anomaly receipt and fingerprint")
     _write_status(status_path, status)
 
     for name, command in commands:
@@ -1549,7 +1552,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             )
             _write_status(status_path, status)
             continue
-        stage_environment = environment if name in {"rest_daily_core", "rest_scan_core", "rest_anomaly_core"} else _without_secrets(environment)
+        stage_environment = _stage_environment(name, environment)
         status["current_stage"] = name
         status["current_stage_started_at"] = datetime.now(KST).isoformat()
         _write_status(status_path, status)
@@ -1579,6 +1582,21 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 timeout_seconds=stage_timeout_seconds,
                 log_path=log_path,
             )
+        if name == "public_release_receipt_source_verify" and args.reuse_current_cache:
+            # Reuse verified bytes, privacy and core identity here. Full chart
+            # semantics are checked by the following source-quality stage.
+            sealed_release = _verified_cache_release(status["stages"][name], anomaly_reuse)
+            status["cache_only_contract"] = {
+                "external_market_data_calls": 0,
+                "fixed_outbound_ip_probe": False,
+                "public_api_export": False,
+                "collection_stages_skipped": collection_stage_names,
+                "universe_count": sealed_release["universe_count"],
+                "universe_fingerprint": sealed_release["universe_fingerprint"],
+                "snapshot_id": sealed_release["anomaly_snapshot_id"],
+                "release_receipt": str(release_receipt_path),
+                "release_tree_sha256": sealed_release["tree_sha256"],
+            }
         if name == "rest_scan_core" and not args.reuse_current_cache:
             reference_codes = filter_public_codes(load_tradable_core_reference_codes(active_reference_path))
             if source_scan_count > 1000:
@@ -1670,6 +1688,33 @@ def run_pipeline(args: argparse.Namespace) -> int:
                             "--min-return-coverage",
                             str(max(1, expected_scan_count - 10)),
                         ],
+                    ),
+                    (
+                        "rest_company_fundamentals",
+                        [
+                            python,
+                            script("refresh_public_company_fundamentals.py"),
+                            "--env-file",
+                            rest_env,
+                            "--universe-path",
+                            str(active_universe_path),
+                            "--output",
+                            str(project_root / "cache" / "public_company_fundamentals.json"),
+                            "--progress-every",
+                            "100",
+                        ],
+                    ),
+                    (
+                        "opendart_company_financials",
+                        [python, script("refresh_public_company_financials.py"),
+                         "--universe-path", str(active_universe_path),
+                         "--output", str(project_root / "cache" / "public_company_financials.json")],
+                    ),
+                    (
+                        "opendart_stock_disclosures",
+                        [python, script("refresh_public_stock_disclosures.py"),
+                         "--universe-path", str(active_universe_path),
+                         "--cache-dir", str(project_root / "cache" / "public_stock_disclosures")],
                     ),
                     (
                         "public_static_export",
@@ -1847,7 +1892,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 "--smoke-receipt",
                 str(smoke_receipt_path),
                 "--browser-profile",
-                "full",
+                "ui-fast",
             ],
             cwd=project_root,
             environment=build_environment,

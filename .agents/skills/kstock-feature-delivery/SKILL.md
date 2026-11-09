@@ -151,11 +151,11 @@ and mobile, along with the existing source-identity checks.
 
 ## Past-date chart view
 
-The detail chart's 이날까지 보기 truncates the source with `chartUntil` before every
+The detail chart's replay (캔들 카드 ▶ 여기서 재생, one TradingView-style block: play/pause, inline speed·bars choices, exit) truncates the source with `chartUntil` before every
 derived calculation: daily/period bars, indicators, shapes (same precompute scorer on
 the prefix), comparison pane and disclosure markers. Hide current-only levels and any
-search drawing anchored after the date; keep score/info/trading values on latest data
-and say so in the one help hint. A new chart feature must read the truncated source,
+search drawing anchored after the date; keep score/info/trading values on latest data.
+Keep the control to the single compact group; no date or helper copy (the quote shows the date). A new chart feature must read the truncated source,
 not `chart` directly. `verify_as_of_view` checks quote/date against source closes.
 
 ## Verify proportionately

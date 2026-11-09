@@ -70,7 +70,7 @@ def _validate_private_field_boundary(files: list[Path]) -> None:
                 with gzip.open(path, "rt", encoding="utf-8-sig") as handle:
                     raw = handle.read()
             elif path.suffix == ".json":
-                raw = path.read_text(encoding="utf-8-sig")
+                raw = path.read_text(encoding="utf-8-sig", errors="replace" if path.parent.name == "disclosures" else "strict")
             else:
                 continue
         except (OSError, UnicodeError) as exc:
@@ -112,12 +112,7 @@ def _validate_partial_release(
             raise RuntimeError(f"static release partial release metadata mismatch: {field}")
 
 
-def build_receipt(
-    data_root: Path,
-    *,
-    allow_oversized_legacy_replay: bool = False,
-) -> dict[str, Any]:
-    root = data_root.resolve()
+def _core_identity(root: Path) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
     scan = _read_json(root / "scan-snapshot.json")
     rows = scan.get("rows") if isinstance(scan, dict) else None
     if not isinstance(rows, list):
@@ -137,6 +132,33 @@ def build_receipt(
         raise RuntimeError("static release anomaly universe count does not match scanner membership")
     if str(snapshot.get("universe_fingerprint") or "") != str(membership["fingerprint"]):
         raise RuntimeError("static release anomaly fingerprint does not match scanner membership")
+    return source_codes, membership, snapshot
+
+
+def _file_inventory(root: Path, files: list[Path]) -> tuple[list[dict[str, Any]], str]:
+    rows = []
+    digest = hashlib.sha256()
+    for path in files:
+        relative = path.relative_to(root).as_posix()
+        size = path.stat().st_size
+        if size > PUBLIC_ARTIFACT_MAX_BYTES:
+            raise RuntimeError(
+                "static release artifact exceeds the Cloudflare Pages per-file limit: "
+                f"{relative}={size}>{PUBLIC_ARTIFACT_MAX_BYTES}"
+            )
+        content_hash = _sha256(path)
+        rows.append({"path": relative, "size": size, "sha256": content_hash})
+        digest.update(f"{relative}\0{size}\0{content_hash}\n".encode("utf-8"))
+    return rows, digest.hexdigest()
+
+
+def build_receipt(
+    data_root: Path,
+    *,
+    allow_oversized_legacy_replay: bool = False,
+) -> dict[str, Any]:
+    root = data_root.resolve()
+    source_codes, membership, snapshot = _core_identity(root)
 
     manifest = _read_json(root / "manifest.json")
     if not isinstance(manifest, dict):
@@ -166,11 +188,33 @@ def build_receipt(
             if str(row.get(f"{kind}_sha256") or "") != _sha256(path):
                 raise RuntimeError(f"static release stock artifact hash mismatch: {relative}")
 
-    file_rows: list[dict[str, Any]] = []
-    tree_digest = hashlib.sha256()
     files = _static_files(root)
     actual_paths = {path.relative_to(root).as_posix() for path in files}
     expected_paths = set(ROOT_DATA_FILES)
+    from scripts.export_public_stock_disclosures import DISCLOSURE_INDEX_PATH, inspect_disclosure_artifacts
+    disclosures = inspect_disclosure_artifacts(root, manifest, manifest_codes)
+    if DISCLOSURE_INDEX_PATH in (manifest.get("artifact_hashes") or {}):
+        expected_paths.add("disclosures/index.json")
+    # Seal optional quarantined bytes too so the verified dist can safely remove
+    # them after the quality pass, without weakening declared hash integrity.
+    expected_paths.update(path.removeprefix("data/") for path in disclosures["accepted"])
+    expected_paths.update(row["artifact"].removeprefix("data/") for row in disclosures["quarantined"])
+    company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-fundamentals.json")
+    if company_descriptor is not None:
+        from scripts.verify_public_data_quality import _validate_artifact_descriptor
+        from domains.market_data.public_company_fundamentals import validate_public_company_fundamentals
+
+        _validate_artifact_descriptor(root, company_descriptor, expected_public_path="data/company-fundamentals.json")
+        validate_public_company_fundamentals(_read_json(root / "company-fundamentals.json"), manifest_codes)
+        expected_paths.add("company-fundamentals.json")
+    company_descriptor = (manifest.get("artifact_hashes") or {}).get("data/company-financials.json")
+    if company_descriptor is not None:
+        from scripts.verify_public_data_quality import _validate_artifact_descriptor
+        from domains.market_data.public_company_financials import validate_public_company_financials
+
+        _validate_artifact_descriptor(root, company_descriptor, expected_public_path="data/company-financials.json")
+        validate_public_company_financials(_read_json(root / "company-financials.json"), manifest_codes)
+        expected_paths.add("company-financials.json")
     from domains.market_data.public_chart_history import validate_exported_histories
     expected_paths.update(validate_exported_histories(root, manifest))
     if manifest.get("chart_analysis") is not None:
@@ -207,22 +251,12 @@ def build_receipt(
             f"unexpected={unexpected[:10]} missing={missing[:10]}"
         )
     _validate_private_field_boundary(files)
-    for path in files:
-        relative = path.relative_to(root).as_posix()
-        size = path.stat().st_size
-        if size > PUBLIC_ARTIFACT_MAX_BYTES:
-            raise RuntimeError(
-                "static release artifact exceeds the Cloudflare Pages per-file limit: "
-                f"{relative}={size}>{PUBLIC_ARTIFACT_MAX_BYTES}"
-            )
-        digest = _sha256(path)
-        file_rows.append({"path": relative, "size": size, "sha256": digest})
-        tree_digest.update(f"{relative}\0{size}\0{digest}\n".encode("utf-8"))
+    file_rows, tree_digest = _file_inventory(root, files)
     return {
         "version": RECEIPT_VERSION,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "file_count": len(file_rows),
-        "tree_sha256": tree_digest.hexdigest(),
+        "tree_sha256": tree_digest,
         "universe_count": membership["count"],
         "universe_fingerprint": membership["fingerprint"],
         "anomaly_snapshot_id": str(snapshot.get("snapshot_id") or ""),
@@ -250,10 +284,32 @@ def verify_receipt(
     expected = _read_json(receipt_path.resolve())
     if not isinstance(expected, dict) or expected.get("version") != RECEIPT_VERSION:
         raise RuntimeError("static release receipt version is invalid")
-    observed = build_receipt(
-        data_root,
-        allow_oversized_legacy_replay=allow_oversized_legacy_replay,
-    )
+    # This receipt was produced by the fully validating writer. Verify exact
+    # bytes instead of recomputing every stock's chart geometry on each copy.
+    # Source-quality validation remains responsible for full calculation QA.
+    root = data_root.resolve()
+    files = _static_files(root)
+    actual_paths = {path.relative_to(root).as_posix() for path in files}
+    if not ROOT_DATA_FILES.issubset(actual_paths):
+        raise RuntimeError("static release is missing required core indexes")
+    file_rows, tree_digest = _file_inventory(root, files)
+    # Comparing enumerated actual paths also rejects unsafe or duplicate receipt
+    # paths without ever opening a path supplied by the receipt.
+    if file_rows != expected.get("files"):
+        raise RuntimeError("static release receipt mismatch: files")
+    _validate_private_field_boundary(files)
+    _, membership, snapshot = _core_identity(root)
+    observed = {
+        "version": RECEIPT_VERSION,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "file_count": len(file_rows),
+        "tree_sha256": tree_digest,
+        "universe_count": membership["count"],
+        "universe_fingerprint": membership["fingerprint"],
+        "anomaly_snapshot_id": str(snapshot.get("snapshot_id") or ""),
+        "anomaly_as_of_date": str(snapshot.get("as_of_date") or ""),
+        "files": file_rows,
+    }
     for field in (
         "file_count",
         "tree_sha256",
@@ -298,6 +354,8 @@ def main() -> int:
                 "tree_sha256": payload["tree_sha256"],
                 "universe_count": payload["universe_count"],
                 "universe_fingerprint": payload["universe_fingerprint"],
+                "anomaly_snapshot_id": payload["anomaly_snapshot_id"],
+                "anomaly_as_of_date": payload["anomaly_as_of_date"],
             },
             ensure_ascii=False,
         )

@@ -38,6 +38,8 @@ export type PublicShortPressureRow = {
   short_trade_ratio_20d?: number | null;
   short_trade_value_krw?: number | null;
   short_trade_value_ratio?: number | null;
+  /** Public display observation; never an input to the stored risk calculation. */
+  observed_short_trade_value_ratio_pct?: number | null;
   short_trade_value_40d_avg_krw?: number | null;
   short_trade_value_40d_multiple?: number | null;
   short_avg_price_krw?: number | null;
@@ -67,6 +69,8 @@ export type PublicAnomalyRiskRow = {
   short_trade_qty_20d?: number | null;
   short_trade_value_krw?: number | null;
   short_trade_value_ratio?: number | null;
+  /** Public display observation; never an input to the stored risk calculation. */
+  observed_short_trade_value_ratio_pct?: number | null;
   short_trade_value_40d_avg_krw?: number | null;
   short_trade_value_40d_multiple?: number | null;
   short_avg_price_krw?: number | null;

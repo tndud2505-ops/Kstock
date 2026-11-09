@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
+import { buildIndustryRows } from "@shared/components/LongTermIndustryExplorer";
 import { buildPublicStockIndustryPerformance } from "@shared/utils/stockIndustryPerformance";
 import {
   anomalySettingsProfileFingerprint,
@@ -18,6 +19,7 @@ import { PublicStockFullChartView } from "./PublicStockFullChartView";
 import { readScannerMatchContext, restoreScannerMatchContext } from "./scannerMatchContext";
 import { readPatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { fetchChartHistory, fetchHistoryManifest } from "../../api/chartHistory";
+import { isInternalPath, listLocationLabel, readListLocation } from "../../app/listReturnLocation";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -93,22 +95,20 @@ export function StockDetailPage() {
     parameterDefaults?.selection.effective_profile_id ?? parameterDefaults?.profile_id,
     parameterDefaults?.config_fingerprint,
   );
-  const industryPerformance = useMemo(() => {
-    const comparison = projectPublicLongTermIndustries(
-      normalizePublicLongTermBoard(longTermBoardQuery.data),
-      normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data), scannerQuery.data?.rows);
-    return buildPublicStockIndustryPerformance({
-      code,
-      board: comparison.board,
-      taxonomy: comparison.taxonomy,
-    });
-  }, [code, longTermBoardQuery.data, longTermTaxonomyQuery.data, scannerQuery.data?.rows]);
+  const industryComparison = useMemo(() => projectPublicLongTermIndustries(
+    normalizePublicLongTermBoard(longTermBoardQuery.data),
+    normalizePublicLongTermTaxonomy(longTermTaxonomyQuery.data), scannerQuery.data?.rows),
+    [longTermBoardQuery.data, longTermTaxonomyQuery.data, scannerQuery.data?.rows]);
+  const industryPerformance = useMemo(() => buildPublicStockIndustryPerformance({ code, ...industryComparison }), [code, industryComparison]);
+  const industryState = useMemo(() => buildIndustryRows(industryComparison.board, industryComparison.taxonomy, true)
+    .find(row => row.groupKey === industryPerformance?.group_key)?.trendLabel, [industryComparison, industryPerformance?.group_key]);
   const routeState = location.state as { from?: unknown; scannerMatch?: unknown } | null;
   const storedMatch = useMemo(() => restoreScannerMatchContext(code, location.search), [code, location.key, location.search]);
   const routedMatch = readScannerMatchContext(routeState?.scannerMatch, code);
   const scannerMatch = routedMatch && new URLSearchParams(routedMatch.query || "").toString() === searchParams.toString() ? routedMatch : storedMatch?.context ?? null;
-  const hasReturnLocation = typeof routeState?.from === "string" && routeState.from.startsWith("/") && !routeState.from.startsWith("//");
-  const returnTo = hasReturnLocation ? routeState.from as string : storedMatch?.from || `/${location.search}`;
+  // Router state wins; then this tab's last list screen; a stored scanner match covers new tabs.
+  const returnTo = isInternalPath(routeState?.from) ? routeState.from : readListLocation() || storedMatch?.from || `/${location.search}`;
+  const exitLabel = listLocationLabel(returnTo) || "종목검색";
 
   const exitFullChart = () => {
     navigate(returnTo, { replace: true });
@@ -122,7 +122,7 @@ export function StockDetailPage() {
     <>
       <PageMeta
         title={`${detail?.name || code} (${code}) 상세차트 | K Stock`}
-        description={`${detail?.name || code}(${code})의 장 마감 일봉과 KSTOCK 비교점수, 객관 지표를 한 화면에서 확인합니다.`}
+        description={`${detail?.name || code}(${code})의 장 마감 일봉과 사용자 점수, 객관 지표를 한 화면에서 확인합니다.`}
         canonicalPath={`/stocks/${code}`}
         robots={detailQuery.isError ? "noindex,nofollow" : "noindex,follow"}
       />
@@ -144,12 +144,14 @@ export function StockDetailPage() {
         onChartRetry={() => { void chartQuery.refetch(); }}
         disclosures={disclosureQuery.data}
         industryPerformance={industryPerformance}
+        industryState={industryState}
         anomalySummary={anomalyQuery.data}
         defaultParameterSettings={defaultParameterSettings}
         profileFingerprint={anomalyProfileFingerprint}
         activePeriod={period}
         onPeriodChange={setPeriod}
         onExit={exitFullChart}
+        exitLabel={exitLabel}
       />
     </>
   );

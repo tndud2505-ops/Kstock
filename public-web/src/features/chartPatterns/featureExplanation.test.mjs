@@ -78,9 +78,31 @@ test("neutral families do not invent prebreak failure; descending confirmed tria
   assert.match(rows.find(r => r.label === "구조 실패 조건").value, /9,890원 미만/);
 });
 test("ended and zero-contribution evidence do not claim a stronger substitute", () => {
+  const unavailable = evidenceLifecycle({ ...w, contribution: null }, "20261019").find(row => row.label === "현재 점수 반영");
+  assert.match(unavailable.value, /미산출/);
+  assert.doesNotMatch(unavailable.value, /없음 · 현재 유효한/);
   for (const [phase, contribution] of [["failed", 0], ["forming", 0]]) {
     assert.doesNotMatch(evidenceLifecycle({ ...w, phase, contribution }, "20261019").slice(-1)[0].value, /더 강한/);
   }
+});
+test("ended bear flags suppress invalid targets while retaining positive historical targets and ended status", () => {
+  const flag = { ...w, kind: "bear_flag", direction: -1, phase: "failed", contribution: 0,
+    breakoutDate: "20261001", breakoutLevel: 3395, raw: { terminalAt: "20261002" } };
+  for (const target of [-10, 0, NaN, Infinity, -Infinity]) {
+    const evidence = { ...flag, target };
+    const original = structuredClone(evidence);
+    const rows = evidenceLifecycle(evidence, "20261019");
+    assert.equal(rows.find(row => row.label === "구조상 목표").value, "유효 목표 없음");
+    assert.equal(rows.find(row => row.label === "현재 점수 반영").value, "없음 · 종료된 근거");
+    assert.ok(rows.some(row => row.label === "종료 관측"));
+    assert.deepEqual(evidence, original);
+  }
+  for (const phase of ["failed", "reached", "expired"]) {
+    const rows = evidenceLifecycle({ ...flag, phase, target: 3000 }, "20261019");
+    assert.equal(rows.find(row => row.label === "구조상 목표").value, "3,000원");
+    assert.equal(rows.find(row => row.label === "현재 점수 반영").value, "없음 · 종료된 근거");
+  }
+  assert.ok(!evidenceLifecycle({ ...flag, target: null }, "20261019").some(row => row.label === "구조상 목표"));
 });
 test("wrong first break and pre-recognition crossing are not labelled pattern confirmation", () => {
   const wrong = evidenceLifecycle({ ...w, kind: "bull_pennant", phase: "failed", direction: -1,

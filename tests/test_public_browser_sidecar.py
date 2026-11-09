@@ -29,8 +29,8 @@ def test_sidecar_runs_outside_the_pool_with_its_own_ceiling():
     args = sidecar.run_arguments(API["id"], PIPELINE["image"])
     assert "--cgroup-parent" not in args
     assert args[args.index("--network") + 1] == f"container:{API['id']}"
-    assert args[args.index("--memory") + 1] == args[args.index("--memory-swap") + 1] == "2g"
-    assert f"{sidecar.LABEL}.memory=2g" in args
+    assert args[args.index("--memory") + 1] == args[args.index("--memory-swap") + 1] == "1536m"
+    assert f"{sidecar.LABEL}.memory=1536m" in args
     assert args[args.index("--oom-score-adj") + 1] == "1000"
     assert args[-4:] == ["--port", "3311", "--host", "127.0.0.1"]
 
@@ -128,3 +128,126 @@ def test_no_marker_keeps_the_existing_local_launch(monkeypatch):
     playwright.chromium = FakeChromium(failures=0)
     assert verifier._launch_browser(playwright) == "local-browser"
     assert playwright.chromium.connects == 0
+
+
+@pytest.fixture
+def publication_site(tmp_path, monkeypatch):
+    """Real touchless Chromium, local route fixtures, no external services."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    state = {"fault": "", "requests": []}
+    bodies = {
+        "/": '<input id="scanner-search-input"><table class="scanner-data-table"><tbody><tr><td>Stock</td></tr></tbody></table>',
+        "/rs": '<section class="rs-workspace"><div data-screen="lead-lag-desktop">Relationships</div></section>',
+        "/longterm": '<div class="public-industry-workspace">Industries</div>',
+        "/anomaly": '<section class="anomaly-hub"><div class="anomaly-hub-table-shell"><table class="anomaly-hub-table"><tbody><tr><td>Stock</td></tr></tbody></table></div></section>',
+        "/stocks/000001": '<svg class="chart-svg" width="100" height="100"><text y="20">Chart</text></svg><span>Stock</span>',
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            state["requests"].append(self.path)
+            fault = state["fault"]
+            status = 503 if fault == "unavailable" and self.path == "/anomaly" else (200 if self.path in bodies else 404)
+            body = bodies.get(self.path, "")
+            if fault == "blank" and self.path == "/stocks/000001":
+                body = ""
+            injection = {
+                "asset": '<script src="/assets/missing.js"></script>',
+                "private": '<script>fetch("/api/account/state").catch(()=>{})</script>',
+                "write": '<script>fetch("/api/public/settings",{method:"POST"}).catch(()=>{})</script>',
+                "runtime": '<script>throw new Error("broken runtime")</script>',
+                "external": '<script src="https://optional.invalid/ad.js"></script><link rel="stylesheet" href="https://optional.invalid/ad.css">',
+            }.get(fault, "") if self.path == "/" else ""
+            payload = f'<html><body><div id="root">{body}</div>{injection}</body></html>'.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    (tmp_path / "scan-snapshot.json").write_text(json.dumps({"rows": [{"code": "000001", "name": "Stock", "rs_scoring_version": "industry-lead-lag-daily-role-max-v1"}]}))
+    (tmp_path / "manifest.json").write_text(json.dumps({"common_universe_count": 1, "stock_exports": [{"code": "000001"}]}))
+    def launch(pw):
+        browser = pw.chromium.launch(headless=True)
+        original = browser.new_context
+        def new_context(**kwargs):
+            assert kwargs.get("has_touch") is False
+            context = original(**kwargs)
+            context.route("https://optional.invalid/**", lambda route: route.abort() if route.request.url.endswith('.css') else route.fulfill(status=503, body="optional unavailable"))
+            return context
+        browser.new_context = new_context
+        return browser
+    monkeypatch.setattr(verifier, "_launch_browser", launch)
+
+    def verify(profile="ui-fast"):
+        return verifier.verify_site(base_url=f"http://127.0.0.1:{server.server_port}", data_root=tmp_path,
+                                    screenshot_path=tmp_path / "failure.png", timeout_ms=500, profile=profile)
+    try:
+        yield state, verify
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_publication_lane_skips_features_but_full_enters_them(publication_site, monkeypatch):
+    state, verify = publication_site
+    def unexpected(*args, **kwargs):
+        # Full QA begins with its desktop configuration after mobile availability.
+        assert args[0].contexts[0].pages[0].viewport_size == {"width": 1440, "height": 1000}
+        raise RuntimeError("full feature QA entered")
+    for name in ("_verify_adfit_devices", "_verify_compact_scanner_filters", "_verify_four_factor_parity",
+                 "_verify_ui_fast_surfaces", "verify_feature_explanations", "verify_industry_workspace",
+                 "_verify_central_anomaly_route_propagation"):
+        monkeypatch.setattr(verifier, name, unexpected)
+    result = verify()
+    assert result["ok"] is True
+    assert {r["width"] for r in result["checks"]["publication_pages"]} == {1440, 390}
+    assert {r["route"] for r in result["checks"]["publication_pages"]} == {"/", "/rs", "/longterm", "/anomaly", "/stocks/000001"}
+    assert result["checks"]["simulation_removed"]["status"] == 404
+    with pytest.raises(RuntimeError, match="full feature QA entered"):
+        verify("full")
+
+
+def test_publication_lane_warns_on_optional_external_asset_failures(publication_site):
+    state, verify = publication_site
+    state["fault"] = "external"
+    result = verify()
+    assert result["ok"] is True
+    assert any("optional external asset unavailable" in warning for warning in result["checks"]["warnings"])
+
+
+@pytest.mark.parametrize("fault,reason", [
+    ("unavailable", "critical public route unavailable"),
+    ("blank", "Timeout"),
+    ("asset", "critical public assets/runtime failed"),
+    ("runtime", "critical public assets/runtime failed"),
+    ("private", "private runtime or API write path"),
+    ("write", "private runtime or API write path"),
+])
+def test_publication_lane_blocks_critical_failures(publication_site, fault, reason):
+    state, verify = publication_site
+    state["fault"] = fault
+    with pytest.raises(Exception, match=reason):
+        verify()
+    # The boundary guard stops requests before they can reach a runtime.
+    assert not any(path.startswith("/api/") for path in state["requests"])
+
+
+def test_publication_lane_has_one_deadline(monkeypatch):
+    from unittest.mock import MagicMock
+    page = MagicMock()
+    page.goto.return_value.status = 200
+    ticks = iter([0, 0, 0, 0, 61])
+    monkeypatch.setattr(verifier.time, "monotonic", lambda: next(ticks))
+    with pytest.raises(RuntimeError, match="shared loading budget"):
+        verifier._verify_publication_surfaces(page, "http://localhost", "000001", timeout_ms=500)
+    assert page.goto.call_count == 1

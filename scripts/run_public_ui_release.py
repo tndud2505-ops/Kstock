@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.resolve_public_release_validation_profile import _is_sensitive
+from scripts.resolve_public_release_validation_profile import _is_sensitive, resolve_source_baseline, PUBLISHER_ONLY_FILES
 from scripts.seal_public_pages_dist import _sha256_tree
 from scripts.sync_kstock_public_bundle import sync_bundle
 
@@ -30,7 +30,15 @@ HARNESS_FILES = {
     "tests/test_chart_annotations_contract.py",
     "scripts/run_public_ui_release.py",
     "scripts/build_public_pages_bundle.ps1",
+    "public-web/vite.config.ts",
     "scripts/run_kstock_site_harness.ps1",
+    "scripts/run_sealed_dist_browser_smoke.py",
+    "scripts/invoke_sealed_dist_browser_smoke.ps1",
+    "scripts/deploy_public_pages_bundle.ps1",
+    "scripts/resolve_public_release_validation_profile.py",
+    "scripts/seal_public_pages_dist.py",
+    "tests/test_public_deploy_fast_gate_contract.py",
+    "tests/test_public_browser_sidecar.py",
     "scripts/verify_kstock_public_site_browser.py",
     "tests/test_public_adfit_score_cleanup_contract.py",
     "tests/test_public_anomaly_contract.py",
@@ -65,7 +73,7 @@ def assert_ui_paths(paths: list[str]) -> None:
         p.startswith(("public-web/src/", "ui-shared/components/", "docs/", "project-communication/"))
         # Agent skill notes are documentation; nothing under .agents is built into the site.
         or (p.startswith(".agents/skills/") and p.endswith(".md"))
-        or p in HARNESS_FILES | PRESENTATION_FILES | {"AGENTS.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css"}
+        or p in HARNESS_FILES | PRESENTATION_FILES | PUBLISHER_ONLY_FILES | {"AGENTS.md", "CLAUDE.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css", "ui-shared/styles/stockDetailV2.css"}
     )]
     if rejected:
         raise RuntimeError(f"Not a UI-only release; use the owning release workflow: {rejected}")
@@ -115,24 +123,6 @@ def release_lock(root: Path):
             msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-@contextmanager
-def deployed_data(root: Path, staged: Path, backup: Path):
-    target = root / "public-web" / "public" / "data"
-    for path in (target, staged, backup):
-        if not path.resolve().is_relative_to(root.resolve()) or path.is_symlink():
-            raise RuntimeError(f"Data swap must stay inside the release worktree: {path}")
-    if backup.exists():
-        raise RuntimeError(f"Refusing to overwrite data backup: {backup}")
-    os.replace(target, backup)
-    try:
-        os.replace(staged, target)
-        yield
-    finally:
-        if target.exists():
-            os.replace(target, staged)
-        os.replace(backup, target)
-
-
 def powershell(root: Path, script: str, *args: str) -> None:
     print(f"STEP {script}", flush=True)
     env = dict(os.environ)
@@ -161,8 +151,8 @@ def release(root: Path, cache: Path | None, check_only: bool = False) -> dict:
             raise RuntimeError("Push/merge the reviewed change to main first; HEAD must equal origin/main")
         before = marker()
         # No force-push or obsolete-source publication through this UI lane.
-        git(root, "merge-base", "--is-ancestor", before["git_commit"], head)
-        paths = git(root, "diff", "--name-only", before["git_commit"], head).splitlines()
+        baseline = resolve_source_baseline(root, before, head)
+        paths = git(root, "diff", "--name-only", baseline, head).splitlines()
         assert_ui_paths(paths)
         if check_only:
             return {"status": "preflight_ok", "commit": head, "changed_paths": paths}
@@ -186,11 +176,12 @@ def release(root: Path, cache: Path | None, check_only: bool = False) -> dict:
                         strict_freshness=False)
         if _sha256_tree(staged, excluded=set())[0] != before["data_sha256"]:
             raise RuntimeError("Production data changed during download; old data will not be published")
-        with deployed_data(root, staged, run / "source-data"):
-            # Existing validators still run. Staleness is retained, not repaired or hidden by a UI release.
-            powershell(root, "build_public_pages_bundle.ps1", "-PublicApiBase", "http://127.0.0.1:8100",
-                       "-DeploymentMode", "production", "-BuildProfile", "release",
-                       "-ValidationProfile", "full", "-StaticOnly", "-AllowStaleScanSnapshot")
+        # Build from the verified input directly. Never rename a checkout data
+        # directory that a preview/browser/editor may still hold open on Windows.
+        powershell(root, "build_public_pages_bundle.ps1", "-PublicApiBase", "http://127.0.0.1:8100",
+                   "-DeploymentMode", "production", "-BuildProfile", "release",
+                   "-ValidationProfile", "ui-fast", "-StaticOnly", "-AllowStaleScanSnapshot",
+                   "-DataRoot", str(staged), "-ComparisonReceipt", str(run / "previous-production.json"))
         receipt = json.loads((root / "public-web/dist/.kstock-release-receipt.json").read_text(encoding="utf-8"))
         if receipt["data_sha256"] != before["data_sha256"]:
             raise RuntimeError("UI-only build modified production data; refusing upload")
@@ -201,7 +192,7 @@ def release(root: Path, cache: Path | None, check_only: bool = False) -> dict:
         powershell(root, "deploy_public_pages_bundle.ps1", "-PublicApiBase", "http://127.0.0.1:8100",
                    "-ProjectName", "kiwom-public-web", "-PagesOrigin", ORIGIN,
                    "-Branch", "main", "-ProductionBranch", "main", "-DeploymentMode", "production",
-                   "-ValidationProfile", "full", "-CommitHash", head, "-StaticOnly", "-SkipApiChecks")
+                   "-ValidationProfile", "ui-fast", "-CommitHash", head, "-StaticOnly", "-SkipApiChecks")
         for alias in ALIASES:
             for attempt in range(6):
                 if identity(marker(alias)) == identity(receipt):

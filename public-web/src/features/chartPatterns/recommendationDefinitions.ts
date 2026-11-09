@@ -4,9 +4,25 @@ import type { StoredNumericRule, StoredLineRule } from "./searchConditionDrafts"
 import type { NumericField, ComparisonField } from "./searchConditionDefinitions";
 import { satisfies } from "./searchRuleHistory";
 
+export const RECOMMENDATION_SUMMARIES: Record<string, string> = {
+  "setup:UP_CHANNEL": "20·60일 종가 상승 추세 · 20일선 거리·변동폭 조건",
+  "preset:bullish_alignment": "종가 상승 추세형 · 현재가 > 5일선 > 20일선 > 60일선 > 120일선",
+  "preset:trend_pullback": "20일선 근처 · 20일 최고 종가 대비 조정 · 종가 상승 추세 · 20일선 > 60일선",
+  "setup:TIGHT_BASE": "20일선 근처 · 20일 최고 종가 대비 조정 · 작은 변동폭",
+  "setup:EARLY_TURN": "이평선 혼조 · 종가 흐름 회복 · 20일 최저 종가 대비 반등",
+  "preset:early_turn": "단기 흐름 회복형 · 5·20일선 상향 교차(기준일로부터 0~10거래일 전) · 20일 최저 종가 대비 반등",
+  "preset:support_check": "종가의 20일선 상향 돌파(기준일로부터 0~10거래일 전) · 현재 20일선 대비 -2~+2%",
+  "setup:BREAKOUT_READY": "20일 최고 종가 근처 · 종가 추세·20일선 거리·거래량 조건",
+  "preset:breakout_watch": "20일 최고 종가 근접형 · 40일 상단 거리 -1~4% · 상단 근접 또는 (좁은 가격대·20일 최고 종가 근접)",
+  "condition:BOX_TOP_NEAR": "40일 상단 거리 -1~3% 또는 (박스 폭 ≤16% · 20일 최고 종가 대비 하락률 0~3%)",
+  "condition:VOLUME_EXPANSION": "5일 평균 거래량이 20일 평균의 1.5배 이상",
+  "condition:EXTENDED": "현재가가 20일선보다 10% 초과 또는 60일선보다 18% 초과 높음",
+  "condition:VOLATILITY_EXPANSION": "14일 ATR이 종가의 3.5% 이상",
+};
+
 /** Public search names describe the full saved OR predicate. */
 export function formatChartSearchCondition(key: string) {
-  return key === "BOX_TOP_NEAR" ? "40일 상단 근접 또는 좁은 가격대" : sharedChartConditionLabel(key);
+  return key === "BOX_TOP_NEAR" ? "40일 추정 상단 근접 또는 (좁은 가격대·20일 최고 종가 근접)" : sharedChartConditionLabel(key);
 }
 
 export type ChartFilterPreset = {
@@ -23,7 +39,7 @@ export const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   {
     key: "trend_pullback",
     label: "상승 추세 눌림",
-    detail: "현재가가 20일선 -2~+3%이고 20거래일 최고 종가 대비 3~12% 낮은 후보입니다. 종가 회귀선 기울기는 20거래일 양수·60거래일 0 이상이며 20일선 > 60일선입니다. 선행 상승폭이나 지지 확인 조건은 아닙니다.",
+    detail: "현재가는 20일선 대비 -2~+3%이고 20거래일 최고 종가 대비 3~12% 낮은 조건입니다. 종가 회귀선 기울기는 20거래일 양수·60거래일 0 이상이며 20일선 > 60일선입니다.",
     patternName: "",
     metricRules: [
       { field: "gap20", operator: ">=", value: -2 },
@@ -38,7 +54,7 @@ export const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   {
     key: "bullish_alignment",
     label: "정배열 상승",
-    detail: "현재가 > 5일선 > 20일선 > 60일선 > 120일선이고 20·60거래일 종가 상승 추세 조건을 충족한 후보입니다. 현재 배열이며 120거래일 연속 상승을 뜻하지 않습니다.",
+    detail: "종가 상승 추세형 중 현재가 > 5일선 > 20일선 > 60일선 > 120일선이며, 20·60거래일 종가 회귀선 기울기가 모두 0%/일 초과인 조건입니다.",
     patternName: "UP_CHANNEL",
     metricRules: [
       { field: "slope20", operator: ">", value: 0 },
@@ -53,8 +69,8 @@ export const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   },
   {
     key: "early_turn",
-    label: "상승 전환 초기",
-    detail: "단기 흐름 회복형 중 최근 10거래일 안에 5일선이 20일선을 상향 돌파하고, 최근 20거래일 최저 종가 대비 5% 이상 반등한 후보입니다. 전환 확정은 아닙니다.",
+    label: "5·20일선 상향 교차·저점 반등",
+    detail: "단기 흐름 회복형 중 기준일로부터 0~10거래일 전에 5일선이 20일선을 상향 교차했고, 최근 20거래일 최저 종가 대비 5% 이상 반등한 조건입니다.",
     patternName: "EARLY_TURN",
     metricRules: [{ field: "rebound20", operator: ">=", value: 5 }],
     comparisonRules: [{ left: "ma5", operator: "cross_up", right: "ma20", withinDays: 10 }],
@@ -62,7 +78,7 @@ export const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   {
     key: "breakout_watch",
     label: "20일 최고 종가·40일 상단 동시 근접",
-    detail: "20일 최고 종가 근처 분류 중 40일 추정 상단보다 4% 아래~1% 위이며, 상단 근접 또는 좁은 가격대 조건도 충족한 후보입니다. 20일 조건은 최고 종가와 추세·거래량을 함께 보고, 40일 상단은 고가·저가의 통계적 구간으로 추정합니다. 돌파 여부를 예측하는 조건은 아닙니다.",
+    detail: "20일 최고 종가 근접형 중 40일 추정 상단보다 4% 아래~1% 위이며, 상단 근접 또는 (좁은 가격대·20일 최고 종가 근접) 조건을 함께 충족합니다. 20일 조건은 최고 종가·추세·거래량을 함께 보고, 40일 상단은 고가·저가의 통계적 구간으로 추정합니다.",
     patternName: "BREAKOUT_READY",
     chartConditions: ["BOX_TOP_NEAR"],
     metricRules: [
@@ -73,8 +89,8 @@ export const CHART_FILTER_PRESETS: ChartFilterPreset[] = [
   },
   {
     key: "support_check",
-    label: "20일선 상향 돌파 후 현재 근접",
-    detail: "최근 10거래일 안에 종가가 20일선을 상향 돌파했고 지금은 20일선 -2~+2%인 후보입니다. 현재 선 아래일 수도 있으며 지지 확인 조건은 아닙니다.",
+    label: "20일선 돌파 후 근접",
+    detail: "기준일로부터 0~10거래일 전에 종가가 20일선을 상향 돌파했고, 현재가는 20일선 대비 -2~+2%인 조건입니다.",
     patternName: "",
     metricRules: [
       { field: "gap20", operator: ">=", value: -2 },

@@ -3,6 +3,10 @@
   --chart-down-color: #356fd4;
 }
 
+.stock-detail-help-label { display:inline-flex; align-items:center; gap:3px; }
+.public-info-click-panel .public-info-click-panel-body { white-space:pre-line; }
+.public-info-click-panel .metric-help-entries p { white-space:pre-line; text-align:left; }
+
 .chart-stage.rich-chart {
   position: relative;
 }
@@ -135,7 +139,7 @@
 
 .chart-selected-candle-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.35rem 0;
 }
 
@@ -148,7 +152,7 @@
 }
 
 .chart-selected-candle-grid > div:first-child,
-.chart-selected-candle-grid > div:nth-child(4n + 1) {
+.chart-selected-candle-grid > div:nth-child(2n + 1) {
   border-left: 0;
 }
 
@@ -160,7 +164,8 @@
 .chart-selected-candle-grid strong {
   color: var(--text);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .chart-selected-candle-grid strong.is-positive {
@@ -169,6 +174,12 @@
 
 .chart-selected-candle-grid strong.is-negative {
   color: var(--chart-down-color);
+}
+
+.chart-selected-candle-indicators {
+  margin-top: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--line);
 }
 
 @media (max-width: 720px) {

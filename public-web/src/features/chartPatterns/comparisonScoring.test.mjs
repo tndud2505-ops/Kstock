@@ -51,6 +51,46 @@ test("shared score explanations distinguish missing evidence, zero and normalize
   const quality = scoreExplanation.qualityExplanation({ atr: null, vol_ratio: 1.2 }, { atr: 62, vol_ratio: 7 });
   assert.match(quality[0].value, /미관측/);
   assert.match(quality[1].value, /100.0%.*100.0점/);
+  assert.deepEqual(scoreExplanation.qualityExplanation({ atr: null, vol_ratio: 1.2 }, { atr: 62, vol_ratio: 7 }, { available: true }), quality);
+  const unavailable = { available: false, reason: "필수 관측값 또는 ATR 계산 불가" };
+  for (const [atr, qualityScore, observation] of [[0.0002, 99.99, "관측 0.01% 미만"], [0, 0, "관측 0.00%"]]) {
+    const rows = scoreExplanation.qualityExplanation({ atr, vol_ratio: null }, { atr: 55, vol_ratio: 45 }, unavailable);
+    assert.equal(rows.find(row => row.label === "거래 품질").value, `미산출 · ${unavailable.reason}`);
+    assert.equal(rows.find(row => row.label === "14일 변동폭(ATR) 원자료").value, observation);
+    assert.equal(rows.find(row => row.label === "거래량 비율 원자료").value, "미관측");
+    assert.doesNotMatch(rows.map(row => row.value).join("\n"), /점|비중|반영|재배분|→/);
+    // Published invalid rows retain raw quality even though the public total is null.
+    const input = { atr, vol_ratio: null, quality_score: qualityScore, total_score: null,
+      pattern_name: "WEAK_MIXED", lead_lag_score: 0, lead_lag_status: "insufficient_sample",
+      chart_type_score: null, trend_structure_score: null };
+    const comparison = { status: "invalid", reason: unavailable.reason, score_effect: "public_comparison_only", chartScore: null, trendScore: null };
+    const scores = settings.effectivePublicScore(input, settings.DEFAULT_PUBLIC_PARAMETER_SETTINGS, comparison);
+    assert.equal(scores.totalScore, null);
+    const normal = scoreExplanation.totalExplanation(scores, settings.DEFAULT_PUBLIC_PARAMETER_SETTINGS);
+    const masked = scoreExplanation.totalExplanation(scores, settings.DEFAULT_PUBLIC_PARAMETER_SETTINGS, unavailable);
+    assert.equal(masked.find(row => row.label === "거래 품질").value, "미산출");
+    assert.match(normal.find(row => row.label === "거래 품질").value, /점.*15.0%/);
+    assert.deepEqual(masked.filter(row => row.label !== "거래 품질"), normal.filter(row => row.label !== "거래 품질"));
+    for (const custom of [false, true]) {
+      const selected = { ...settings.DEFAULT_PUBLIC_PARAMETER_SETTINGS, scoreBasis: "current",
+        customActive: { score: custom, anomaly: false },
+        ...(custom ? { mainWeights: { lead_lag: 40, chart_type: 10, trend_structure: 25, quality: 25 },
+          qualityWeights: { atr: 0, vol_ratio: 100 } } : {}) };
+      const current = settings.effectivePublicScore(input, selected, comparison);
+      // Custom weights use the missing-volume-only arithmetic (0), not stored quality.
+      assert.equal(current.qualityScore, custom ? 0 : qualityScore);
+      assert.equal(current.totalScore, custom ? 20 : atr > 0 ? 37.5 : 22.5);
+      const currentNormal = scoreExplanation.totalExplanation(current, selected);
+      const currentUnavailable = scoreExplanation.totalExplanation(current, selected, unavailable);
+      const contribution = currentNormal.find(row => row.label === "거래 품질").value;
+      assert.equal(currentUnavailable.find(row => row.label === "거래 품질").value,
+        `공개 점수 미산출 · 현재 합산에는 ${contribution} 반영`);
+      assert.deepEqual(currentUnavailable.filter(row => row.label !== "거래 품질"), currentNormal.filter(row => row.label !== "거래 품질"));
+      assert.deepEqual(scoreExplanation.qualityExplanation(input, selected.qualityWeights, unavailable), rows);
+    }
+  }
+  const rawOnly = scoreExplanation.qualityExplanation({ atr: NaN, vol_ratio: 1.2 }, { atr: 55, vol_ratio: 45 }, { available: false });
+  assert.deepEqual(rawOnly.map(row => row.value), ["미산출", "미관측", "관측 1.20배"]);
   const missing = scoreExplanation.penaltyExplanation({}, { anomaly: { ...settings.DEFAULT_PUBLIC_PARAMETER_SETTINGS.anomaly, maxPenalty: 5 } });
   assert.match(missing.find(row => row.label === "현재 감점").value, /미산출/);
   const disabled = scoreExplanation.penaltyExplanation({}, settings.DEFAULT_PUBLIC_PARAMETER_SETTINGS);
@@ -288,7 +328,7 @@ test("saved scoring geometry drives the same search stage, date and volume as de
 
 test("explanations distinguish no evidence, neutral formation, ended and unavailable", () => {
   const e = api.evaluateCandidate(fixtures.range, candidate(fixtures.range, "range"));
-  assert.match(presentation.evidenceReason(e), /방향이 정해지지 않아 50점/);
+  assert.match(presentation.evidenceReason(e), /돌파 방향 미정 · 현재 기여 0점/);
   assert.match(presentation.evidenceReason({ ...e, phase: "failed" }), /구조 실패/);
   assert.match(presentation.evidenceReason({ ...e, contribution: null }), /미산출/);
   assert.match(presentation.comparisonSummary({ chartScore: 50, evidence: [] }, "pattern"), /근거가 없어/);

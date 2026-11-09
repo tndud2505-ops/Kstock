@@ -103,7 +103,38 @@ def _make_partial_tree(root: Path, accepted_codes: list[str]) -> None:
             (root / "stocks" / f"{code}-chart.json").unlink()
 
 
-def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) -> None:
+@pytest.mark.parametrize("lane", ["fundamentals", "financials"])
+def test_company_information_is_optional_but_sealed_and_public_only(tmp_path: Path, lane: str) -> None:
+    import hashlib
+    from importlib import import_module
+    project = getattr(import_module(f"domains.market_data.public_company_{lane}"), f"project_public_company_{lane}")
+
+    source = tmp_path / "source"
+    _static_tree(source)
+    company_path = source / f"company-{lane}.json"
+    _write_json(company_path, project(None, ["000001", "000002", "000003"]))
+    manifest_path = source / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    def update_descriptor():
+        raw = company_path.read_bytes()
+        manifest.setdefault("artifact_hashes", {})[f"data/company-{lane}.json"] = {
+            "path": f"data/company-{lane}.json", "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+        }
+        _write_json(manifest_path, manifest)
+    update_descriptor()
+    receipt = tmp_path / "receipt.json"
+    write_receipt(source, receipt)
+    verify_receipt(source, receipt)
+
+    payload = json.loads(company_path.read_text(encoding="utf-8"))
+    payload["stocks"]["000001"]["account_no"] = "must-not-publish"
+    _write_json(company_path, payload)
+    update_descriptor()
+    with pytest.raises((RuntimeError, ValueError)):
+        write_receipt(source, tmp_path / "unsafe-receipt.json")
+
+
+def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / "source"
     dist = tmp_path / "dist"
     receipt = tmp_path / "receipt.json"
@@ -111,11 +142,48 @@ def test_static_release_receipt_verifies_an_exact_copied_tree(tmp_path: Path) ->
 
     written = write_receipt(source, receipt)
     shutil.copytree(source, dist)
+    def unexpected_recalculation(*args, **kwargs):
+        raise AssertionError("copy verification must not rerun chart calculations")
+    monkeypatch.setattr("scripts.public_static_release_receipt.build_receipt", unexpected_recalculation)
     observed = verify_receipt(dist, receipt)
 
     assert written["file_count"] == 14
     assert observed["tree_sha256"] == written["tree_sha256"]
     assert observed["universe_count"] == 3
+
+
+@pytest.mark.parametrize("field", ["universe_count", "universe_fingerprint", "anomaly_snapshot_id",
+                                  "anomaly_as_of_date", "file_count", "tree_sha256", "unsafe_path", "duplicate_path"])
+def test_static_copy_verification_rejects_receipt_identity_or_inventory_tampering(tmp_path: Path, field: str) -> None:
+    source, receipt = tmp_path / "source", tmp_path / "receipt.json"
+    _static_tree(source)
+    expected = write_receipt(source, receipt)
+    if field == "unsafe_path":
+        expected["files"][0]["path"] = "../outside.json"
+    elif field == "duplicate_path":
+        expected["files"].append(dict(expected["files"][0]))
+    else:
+        expected[field] = "tampered"
+    _write_json(receipt, expected)
+    with pytest.raises(RuntimeError, match="receipt mismatch"):
+        verify_receipt(source, receipt)
+
+
+def test_static_copy_verification_keeps_private_boundary_even_with_rewritten_hashes(tmp_path: Path) -> None:
+    import hashlib
+    source, receipt = tmp_path / "source", tmp_path / "receipt.json"
+    _static_tree(source)
+    expected = write_receipt(source, receipt)
+    _write_json(source / "stocks/000001.json", {"code": "000001", "account_no": "never-public"})
+    tree = hashlib.sha256()
+    for row in expected["files"]:
+        raw = (source / row["path"]).read_bytes()
+        row.update(size=len(raw), sha256=hashlib.sha256(raw).hexdigest())
+        tree.update(f"{row['path']}\0{row['size']}\0{row['sha256']}\n".encode())
+    expected["tree_sha256"] = tree.hexdigest()
+    _write_json(receipt, expected)
+    with pytest.raises(RuntimeError, match="private trading field"):
+        verify_receipt(source, receipt)
 
 
 def _add_chart_analysis(root: Path) -> dict:

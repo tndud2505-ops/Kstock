@@ -1,5 +1,107 @@
 # Public Web Service Implementation Notes
 
+## November 7 — public observations and detachable information
+
+`scripts/public_daily_trade_values.py` supplements the exported public copy
+from existing `cache/daily` files. Legacy `trading_value`/`거래대금` values are
+won; REST `trade_value` retains ka10081's million-won unit and is converted once.
+Twenty-session averages end at the saved price session and require twenty valid
+observations. Short-sale denominators use the exact numerator session recovered
+from the matching saved anomaly snapshot. Missing, conflicting or invalid data
+remains unavailable. This path neither collects broker data nor writes shared
+research/anomaly caches. Original score inputs and saved scores are preserved;
+supplemented short-sale ratios are display-only observations.
+
+Public fundamentals freshness uses the existing latest-completed-KRX-session
+calendar, so midnight and weekends do not invalidate a current observation.
+Future timestamps, explicit failed/stale observations and genuinely older data
+remain stale. Same-day collection reuse is separate and does not skip the next
+scheduled collection. Cached re-export projects the original fundamentals cache.
+
+The stock-information sections share `DetachableInfoSection.tsx`: desktop
+title double-click or the adjacent action detaches/redocks the existing subtree;
+dragging and resizing persist geometry only. A new visit starts docked. Narrow
+or coarse-pointer screens use a modal sheet. Live selection, expanded content
+and graph settings remain shared with the original section. The approved concept
+is a design reference; its headline and mock figures are not production content.
+Bookmark help covers definition, formula, units, source, time and interpretation.
+The user guide is `project-communication/kstock-chart-reading.html`; validation
+and actual publication status are recorded in the November 7 daily history.
+
+## November 5 — one publication harness across models
+
+`run_public_ui_release.py` copies the hash-verified production bundle into its
+existing run directory and passes `-DataRoot` to `build_public_pages_bundle.ps1`.
+The build uses that same input for quality checks, Vite copying and the source
+seal. It never swaps `public-web/public/data`; a Windows reader holding the
+checkout directory no longer creates a rename/restore failure. Vite's build-only
+`KSTOCK_PUBLIC_DATA_ROOT` is set and restored by the existing build script, not
+a separately maintained operator configuration. Data refresh cannot be combined
+with this read-only input. Deploy reads the sealed dist, not checkout data.
+
+Publication uses the existing `ui-fast` browser profile; `full` retains feature
+acceptance interactions. Data validation remains independent: UI-only reuse of
+the existing production-marker data hash selects fast validation only when the
+resolver proves the actual staged input matches and no canonical calculation or
+contract path changed. Unverifiable/changed inputs promote to full; scheduled
+data publication remains full. Both browser profiles preserve exact sealed identity, core rendered
+routes, required assets and private/API-write boundaries. Failed checks invalidate
+the prior smoke receipt. The full feature suite is not claimed as run by the fast
+profile. No new service, schedule or model-specific harness is introduced.
+
+The UI wrapper and validation profile resolver share source-authority resolution.
+A server public projection is not a canonical-main ancestor: a legacy equivalent-tree
+projection is admitted only through a matching successful handoff receipt and exact
+reconstructed Git identity. New server seals export `approved_main_commit` only from
+the validated image-owned proof, with no retained public UI/calculation drift; marker
+and receipt must agree. Canonical ancestry, unchanged data and UI-path admission still
+apply. Actual production commit/data/asset identity remains the concurrency and recovery
+key. Repository-only publisher maintenance files do not run in a static upload and
+are installed separately through the existing public source handoff. No baseline flag,
+SSH dependency or persistent override is added to the UI release lane. The source
+snapshot includes the sealer so future publisher builds retain this authority.
+The preview harness also prints the original bundle-sync failure before validating
+a fallback local bundle, so a later freshness failure cannot erase its cause.
+
+Native Codex and Claude follow `AGENTS.md` (`CLAUDE.md` imports it). Their actual
+completion proof is the existing deploy receipt and production marker, not model
+wording, a preflight, unit tests or a successful push. Claude's native login and
+the Codex-connected Claude 2 reviewer are distinct environments. See the November
+5 daily history for observed validation and actual deployment status.
+
+## November 4 — selected-company industry information (implementation)
+
+The industry workspace keeps the existing left industry accordion and lower
+stock-selection table. The selected row drives the upper return/company/trading/
+short-sale-and-lending tabs; tab changes do not reorder or replace the lower
+list. Return mode and visible-series controls sit above the plot. Subjective
+stock judgments and volume adjectives are removed from this public surface;
+classification formulas and private trading logic are unchanged.
+
+`domains/market_data/public_company_fundamentals.py` owns the public-only
+projection of Kiwoom `ka10001` market capitalization (`mac`, provider units of
+100 million KRW), PER, PBR and ROE. Dividend yield is intentionally excluded.
+`scripts/refresh_public_company_fundamentals.py` uses the existing REST transport,
+credentials and rate limit. The existing daily pipeline invokes it with the
+accepted active universe before the static export; no new scheduler is added.
+Cache-only/resumed publication reuses cached observations without broker calls.
+
+`cache/public_company_fundamentals.json` is projected to the accepted published
+membership in `data/company-fundamentals.json`. The static exporter, manifest
+hashes, release receipt and quarantine keep that file coherent. This optional
+dataset does not impose an all-stock coverage gate. Failed observations retain
+their original timestamp and stale status, or explicit unavailable values.
+Only the public metric whitelist is exported; no account/order fields or raw
+broker response is serialized. The browser reads this public snapshot.
+
+`collected_at` records retrieval, not the fiscal reporting date. Kiwoom describes
+PER/ROE as external-vendor data updated weekly or around earnings announcements.
+Do not invent TTM/forward/consolidated bases or a fiscal period absent from the
+source. Missing data remains null; signed ROE is preserved. Rollback is the prior
+source/release; optional snapshots are backward compatible and have no execution
+authority. Actual validation and deployment status are in the November 4 history.
+User guide: `project-communication/kstock-chart-reading.html`.
+
 ## October17 shared long-term industry definition
 
 `config/industry_groups.json` is shared by the public reader, route generator and
@@ -924,7 +1026,15 @@ Shorter runtime documents link here instead of restating it.
   `cache/public_static_release_receipt.json`, including SHA-256, byte length,
   scanner membership, anomaly snapshot, and manifest parity. Cache-only release
   verifies that receipt against both source data and built `dist/data`; one
-  added, removed, or changed file blocks upload. The whole `dist` bundle tree
+  added, removed, or changed file blocks upload. Source verification runs once
+  in the existing recorded `public_release_receipt_source_verify` stage. Its
+  successful compact result supplies the anomaly identity comparison before
+  quality/build; an inline second full semantic pass is not required. Dist
+  verification and the quality stage's distinct checks remain. The receipt writer
+  performs full semantic validation. Verification of an exact copy checks actual
+  inventory, sizes, hashes, core-index identity and private-field boundaries
+  without recomputing chart geometry. It uses the existing publisher-created
+  receipt, not an arbitrary caller's claim of valid calculations. The whole `dist` bundle tree
   is also hashed after validation and rechecked immediately before the pinned
   Wrangler upload. Reusing data never bypasses freshness, membership, receipt,
   or quality gates and never falls back to a collection path.
@@ -1198,10 +1308,56 @@ the two tabs to avoid duplicate lines and legends. Detail navigation carries the
 selected quick condition and ownership tokens. Saved snapshotAsOf is the bundle
 epoch; scannedAt remains the stock's completed-bar date. A legacy saved selection
 without that epoch retains its original evidence rather than borrowing new facts.
-Compact list rows retain current status and expand evidence inline; opening a
-row shows its available overlay. Checkboxes allow multiple overlays.
+Compact list rows retain current evidence and expand full explanations inline.
+Opening details does not select an overlay; checkboxes own overlay selection.
 
-The analysis rail uses the condition dialog's categories: 추천 조합 and 차트 모양.
+### Unified detail presentation (2026-11-05)
+
+The three tabs share `DetailPanelPrimitives`: compact label/value pairs, structured
+current/criterion tables and inline heading disclosure controls. Stock information keeps
+its two-pair rows and visible industry table, with additional details opened by the
+heading's chevron rather than a separate footer row. Search and analysis use the same evidence
+renderer without repeating the search panel inside analysis. Parent explanation,
+OR branch assumptions, inherited setup thresholds and child evidence survive.
+Recommendation identity is preserved per item rather than one fixed combo ID;
+only the same verified recommendation is shared between search and analysis.
+
+The selection dialog groups existing choices by trend, pullback, recovery and
+price position. Related choices and full descriptions expand separately. Volume
+and caution conditions remain independently selectable without predicate changes.
+The analysis panel separates volume and caution observations. Price references
+and crossings lead the chart; regression and same-session comparison clutter is
+reduced for combinations. ATR never uses one day's TR as its price annotation.
+The price date/freshness remains visible. Measurement help lives beside its tool.
+Exclusive focus is available only when another condition picture can be hidden,
+or when returning from focus. Legend hiding retains membership; panel unchecking
+removes the item. This changes presentation only, not scores or trading rules.
+
+The analysis rail groups recommendation combinations, volume evidence, caution states
+and chart patterns using the same reading structure. Indicator membership and settings
+remain in the existing chart-top menu. Selected legend entries use thin color lines
+and quiet text; hiding a legend retains membership and removing it in the menu removes
+the legend. The shared two-pair/disclosure layout remains, with unfilled headings and
+lighter rules rather than boxed controls. The industry table is visible without
+opening details. Its absolute (%) / industry-relative (%p) switch preserves missing
+observations; the full industry workspace shares its chart mode with table values
+and sorting. Current values and criteria remain in the disclosures; definitions and full calculations use the adjacent bookmark help panel.
+In relative mode the industry chart uses the industry average as zero while the
+selected stock line is shown, and the all-candidate average as zero otherwise, so
+the industry line keeps the industry-state direction (industry minus candidates).
+The stock detail chart and table show stock − industry and industry − all
+candidates. The industry company-info tab shows values on thin row lines without
+definition paragraphs or source/time lines.
+On desktop, the industry search shares the left list's column width; the right
+chart/table frame spans the full height of that search-plus-list column. Mobile
+retains its single-column navigation and table scrolling.
+Search/analysis rows combine the existing label and current state in one header;
+the header expands all evidence below without toggling chart selection. Full dates,
+conditions and calculation inputs remain available. Industry chart controls combine
+series selection with the selected period's values, removing the duplicate legend
+row and empty selection instruction. Missing quality summaries and explanations
+share the existing `total_score` availability guard; unavailable explanations show
+raw observations and the published unavailable state. When a selected score basis still has a numeric total, its total explanation explicitly identifies the quality contribution actually used; it does not present that as a valid published quality score.
 Recommendation analysis evaluates all five curated presets, four published quick
 conditions and four overlapping saved setups. Only fulfilled entries appear;
 the same names and extracted scanner predicates are shared through
@@ -1347,6 +1503,15 @@ build/source receipts are retained in the explicitly named output directory.
 Run without `--apply` first; a verified plan is not source activation or publication.
 Failure after changing the publisher tag restores only that publisher image.
 
+The November 6 morning build exposed a retained `PublicInfoHint.tsx` whose
+props no longer matched the public reader. Its exact public presentation path
+is now included in the projection. Before any publisher image/tag transition,
+the handoff typechecks the actual built public image with networking disabled;
+the existing handoff receipt records the result and log. A local main typecheck
+does not prove that a projected tree compiles. The source-handoff script is
+classified alongside its snapshot helper as publisher-only for static-release
+scope resolution; the UI wrapper does not execute or attest AWS activation.
+
 `public_release_source.py` distinguishes immutable public code identity from the
 unchanged shared calculation source. A verified public-only path manifest and
 live shared HEAD check bind read-only collector/export children to their existing
@@ -1445,14 +1610,16 @@ installation and layer commits; a warm continuation completed. The budget is
 still bounded and introduces no new setting. The identity-image build budget,
 target/seal checks, private preservation and rollback are unchanged.
 
-The pipeline full-browser stage defaults to30minutes through the existing
+The pipeline browser stage retains a30-minute outer process deadline through the existing
 `KIWOM_PIPELINE_SMOKE_TIMEOUT_SECONDS` (accepted range60–1800seconds). The
-October16 server run completed mandatory browser checks and the final seal in
+October16 server run completed the then-full browser checks and the final seal in
 about23minutes, after its manual20-minute client had timed out. This successful
 late receipt is not a passing20-minute invocation. The canonical pipeline stage
 owns the deadline and terminates its process group on timeout; do not substitute
 a host-side `timeout docker exec` that can leave the in-container child running.
-No new timer, service, configuration key or relaxed mandatory assertion is added.
+The November5 publication profile removes feature interactions from the daily
+critical path and uses a bounded core-page loading budget inside that deadline;
+explicit full feature review remains available. No new timer or service is added.
 
 ### Public anomaly reuse must be serveable (2026-09-28)
 
@@ -1476,3 +1643,18 @@ October17 route generation adds populated comparison parents from the shared map
 Raw legacy research-taxonomy keys without a current reader resolution are not
 published as empty industry shells or sitemap links. Verified auto/insurance/ship
 aliases retain their official-member definition, including automotive parts sales.
+
+Public browser-computed totals use the concise label `사용자 점수` across scanner, filters, detail and settings, including default weights. Stored server totals and individual component scores retain distinct names. The stock-information industry heading includes its category (`산업군(교육)`); disclosed evidence keeps the same label/value edges as the section headings, using weight and thin rules for hierarchy; disclosure arrows sit at the right without nested indentation or cards.
+
+
+### November 5 — compact evidence and bookmark help
+
+Search results, chart analysis and stock information separate evidence expansion from help. The heading chevron reveals current values, criteria and essential observations. An adjacent outline bookmark opens one pinned, non-modal explanation panel containing definitions, calculation details and concept diagrams. There is no global help-mode switch and no extra help row. Clicking another bookmark replaces the panel; close, the same bookmark or Escape dismisses it. Outside clicks and scrolling retain the explanation. Desktop uses a floating panel; narrow screens use a bounded bottom panel.
+
+Recommendation tables deduplicate exact repeated parent/child evidence while retaining distinct OR branches, dates, unknown values and unique criteria. Score summaries and disclosures use lead/lag, trade quality, short/lending penalty, chart, trend/price position and user-total order. A null contribution is explicitly uncalculated. Industry comparison restores its graph above the table with shared absolute/relative values. These are presentation changes, not changes to recommendation predicates, weights or trading behavior.
+
+Use `관측값` for dated evidence tables. Shared recommendation summaries and metric definitions feed both selection and detail help; a bookmark must not repeat the expanded evidence table. Retain inclusive ages, signed distances, AND/OR alternatives and missing-value states while removing generic guarantee disclaimers. Source reviews covered 13 recommendation choices and 16 pattern kinds with Claude 2 Opus 5.5 and Astra; rendered checks are recorded separately in the daily history.
+
+### November 6 — industry graph viewing preferences
+
+The industry workspace remembers one common set of selected stock/industry/candidate-average series and the absolute/relative display choice in browser-local storage. Changing companies, clearing/reselecting a company, changing industries, returning to the page or refreshing preserves a user-selected combination. Until the user changes a control, the existing defaults still adapt to whether a company is selected. Missing series and all-disabled choices do not replace the stored preference. Valid explicit sort URLs take precedence over a remembered mode, and the table keeps the corresponding units/sort column. Unavailable storage falls back to usable state for the current mount; no account or server setting is written. Hovered period readings remain temporary. Return calculations, comparison references, recommendations and live execution are unchanged.

@@ -1,9 +1,45 @@
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { searchIndicatorField } from "@shared/components/chartIndicators";
 import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidence";
 import { displayPatternDate, PATTERN_LABELS, type PatternKind } from "./patternPresentation";
 import { PatternSchematic } from "./PatternControls";
-import { PublicInfoHint } from "./ConditionInfoHint";
+import { DetailComparisons, DetailValues } from "./DetailPanelPrimitives";
+import { DetailHelp } from "./DetailHelp";
+import { PATTERN_EXPLANATIONS } from "./patternExplanations";
+
+/** Keep parent AND/OR explanations as well as every constituent's evidence. */
+function EvidenceDetails({ item, shownSummary = "", nested = false, explain = false, seen = new Set<string>(), definition, diagram }: { item: SearchChartEvidence; shownSummary?: string; nested?: boolean; explain?: boolean; seen?: Set<string>; definition?: string; diagram?: ReactNode }): ReactNode {
+  const pattern = Boolean(item.patternKind) || item.id.startsWith("pattern:");
+  if (definition) for (const line of definition.split("\n")) seen.add(`prose:${JSON.stringify(line.trim())}`);
+  const proofLines = new Set((item.comparisons || []).map(row => `${row.label} ${row.value} · 기준 ${row.criterion}`));
+  const prose = [...new Set([item.help, pattern ? undefined : item.details, !pattern && !item.components?.length ? item.explanation : undefined, ...(item.overlay?.readouts || []).filter(row => nested || !row.bars?.length).map(row => row.context)]
+    .flatMap(text => text?.split("\n") || []).map(text => text.trim())
+    .filter(text => text && text !== shownSummary && text !== "조건 충족" && text !== item.label && !proofLines.has(text)))];
+  const unique = <T,>(rows: T[], type: string) => rows.filter(row => {
+    const key = `${type}:${JSON.stringify(row)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const comparisons = explain ? [] : unique(item.comparisons || [], "comparison");
+  const observations = explain ? [] : unique(item.observations || [], "observation");
+  const visibleProse = explain ? unique(prose, "prose") : !item.comparisons?.length && !item.observations?.length && !item.components?.length && item.explanation !== "조건 충족" ? [item.explanation] : [];
+  const ownContent = comparisons.length > 0 || observations.length > 0 || visibleProse.some(Boolean);
+  // Resolve children in order so shared parent/child criteria appear once.
+  const children = item.components?.flatMap(part => {
+    const content = EvidenceDetails({ item: part, nested: true, explain, seen });
+    return content ? [<div key={part.id}>{content}</div>] : [];
+  });
+  if (!ownContent && !children?.length && !definition && !diagram) return null;
+  return <div className={nested ? "detail-evidence-component" : "detail-evidence-proof"}>
+    {definition && <p>{definition}</p>}{diagram}
+    {nested && ownContent && <h4>{item.label}</h4>}
+    <DetailComparisons rows={comparisons} title={item.label} />
+    {observations.length ? <DetailValues items={observations.map(row => ({ ...row, wide: true, text: true }))} /> : null}
+    {visibleProse.map((text, index) => <p key={index}>{text}</p>)}
+    {children}
+  </div>;
+}
 
 export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, onShowOnly, focused = false, asOf, help, onActivate }: {
   onActivate?: () => void;
@@ -11,61 +47,45 @@ export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, onSho
   item: SearchChartEvidence; checked: boolean; onToggle: (visible: boolean) => void;
   onSelectDate?: (id: string, date: string) => void; asOf: string; help?: ReactNode;
 }) {
+  const toggleId = useId();
+  const contentId = useId();
+  const [expanded, setExpanded] = useState(false);
   const drawable = hasPriceGeometry(item);
   const patternId = item.id.replace(/^analysis:/, "").replace(/^pattern:/, "");
   const kind = item.patternKind || ((item.id.startsWith("pattern:") || item.id.startsWith("analysis:pattern:")) && patternId in PATTERN_LABELS ? patternId as PatternKind : undefined);
-  const level = kind === "support" || kind === "resistance";
-  const roleReversal = level && Boolean(item.overlay?.marks.some(mark => mark.label.includes(kind === "support" ? "고점" : "저점")));
+  const roleReversal = (kind === "support" || kind === "resistance") && Boolean(item.overlay?.marks.some(mark => mark.label.includes(kind === "support" ? "고점" : "저점")));
+  const label = item.label.replace(/ · 최신 (일봉|자료) 기준$/, "");
   const latest = item.id.startsWith("pattern:") || item.id.startsWith("analysis:") ? undefined : item.observations?.[item.observations.length - 1];
-  const dateLabel = item.group === "events" ? "발생일" : "충족일";
-  const summary = latest?.value || item.compactSummary || item.explanation;
-  const simpleIndicator = Boolean(searchIndicatorField(item.id)) && item.group !== "events";
+  const candidate = item.compactSummary || latest?.value || item.explanation;
+  const fullSummary = candidate || "";
+  const summary = ![label, "조건 충족", "검색·관측 조건"].includes(fullSummary) && fullSummary.length <= 140 && !fullSummary.includes("÷") ? fullSummary : "";
+  const headerSummary = kind ? summary.replace(/\s*·\s*\d{4}\.\d{2}\.\d{2}\s*(?:확인|기준)$/, "") : summary;
+  const summaryDateLink = Boolean(searchIndicatorField(item.id) && item.selectedDate && onSelectDate);
   const barReadouts = item.overlay?.readouts?.filter(readout => readout.bars?.length) || [];
   const swatch = item.overlay?.colorLineKey ? `var(--chart-${item.overlay.colorLineKey}-color, ${item.overlay.color})` : item.overlay?.color;
-  const label = item.label.replace(/ · 최신 (일봉|자료) 기준$/, "");
-  return <article className="search-result-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
-    {drawable ? <input className="search-result-toggle" type="checkbox" aria-label={`${item.label} 차트 표시`} checked={checked} onChange={event => onToggle(event.target.checked)} /> : <span className="search-result-no-plot" aria-hidden="true">·</span>}
-    <details className="search-result-disclosure">
-      <summary aria-label={`${label} 상세 내용${item.caution ? " · 주의" : ""}`} onClick={() => { if (kind && drawable) { onActivate?.(); if (!checked) onToggle(true); } }}>
-        <span className="search-result-title">{kind && <PatternSchematic kind={kind} compact roleReversal={roleReversal} />}{drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}<span className="search-result-title-text" title={label}>{label}</span></span>
-        {item.caution && <span className="search-result-caution">주의</span>}
-        <span className="search-result-disclosure-icon" aria-hidden="true"><span>＋</span><span>−</span></span>
-      </summary>
-      <div className="search-result-expanded">
-        {drawable && onShowOnly && <div className="search-result-display-actions">
-          <button type="button" aria-pressed={focused} onClick={onShowOnly}>{focused ? "이전 표시로" : "이 조건만 보기"}</button>
-          <PublicInfoHint label="이 조건만 보기" detail="다른 조건의 그림만 잠시 숨깁니다. 검색 조건과 직접 고른 지표는 유지합니다.">
-            <button type="button" data-public-info-trigger="true" aria-label="이 조건만 보기 도움말">?</button>
-          </PublicInfoHint>
-        </div>}
-        <p className="search-result-current">{searchIndicatorField(item.id) && item.selectedDate && onSelectDate ? <button className="search-result-value-link" type="button" title="해당 날짜의 일봉에서 이 지표 보기" aria-label={`${label} 충족일 값으로 이동`} onClick={() => onSelectDate(item.id, item.selectedDate!)}>{summary}</button> : summary}</p>
-        {item.matchedDates && item.matchedDates.length > 1 && <label className="search-result-date">{dateLabel}
-          <select aria-label={`${item.label} ${dateLabel}`} value={item.selectedDate} onChange={event => onSelectDate?.(item.id, event.target.value)}>
-            {item.matchedDates.map(match => <option key={match.date} value={match.date}>{displayPatternDate(match.date)}</option>)}
-          </select>
-        </label>}
-        {!kind && summary !== item.explanation && <p className="search-result-summary">{item.explanation}</p>}
-        {!simpleIndicator && item.observations?.length ? <dl className="search-result-observations">{item.observations.map((entry, i) => <div key={i}><dt>{entry.label}</dt><dd>{entry.value}</dd></div>)}</dl> : null}
-        {barReadouts.map((readout, i) => {
-          const maximum = Math.max(1, ...readout.bars!.map(bar => bar.value)), unit = readout.barUnit || "주";
-          return <figure className="search-result-bars" key={i} aria-label={`${readout.label} 비교 · ${item.selectedDate ? displayPatternDate(item.selectedDate) : asOf} 기준`}>
-            <figcaption>{item.selectedDate ? displayPatternDate(item.selectedDate) : asOf} · 같은 {unit} 척도</figcaption>
-            {readout.bars!.map(bar => <div className="search-result-bar" key={bar.label}>
-              <span>{bar.label}</span><strong>{bar.value.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}{unit}</strong>
-              <span className="search-result-bar-track" aria-hidden="true"><i style={{ width: `${Math.max(0, bar.value) / maximum * 100}%` }} /></span>
-            </div>)}
-            {readout.context && readout.context !== item.explanation && <p>{readout.context}</p>}
-          </figure>;
-        })}
-        {!simpleIndicator && item.details && (!kind || level) && item.details !== item.explanation && !barReadouts.some(readout => readout.context === item.details) && <p className="search-result-proof">{item.details}</p>}
-        {item.help && <details className="search-result-help">
-          <summary>{kind ? "설명·그림" : "조건 설명"}</summary>
-          {kind && <figure className="search-result-schematic"><PatternSchematic kind={kind} roleReversal={roleReversal} />
-            <figcaption>{roleReversal ? "돌파·이탈 뒤 재접촉과 반응을 확인하는 예시" : "회색: 가격 · 색상 실선: 근거 · 점선: 연장"}<br />개념도이며 실제 종목의 현재 단계를 뜻하지 않습니다.</figcaption></figure>}
-          <div className="search-result-help-copy">{item.help.split(/(?<=\.)\s+/).map((sentence, index) => <p key={index}>{sentence}</p>)}</div>
-        </details>}
-        {help}
-      </div>
-    </details>
+  return <article className="search-result-row detail-evidence-row" data-condition-id={item.id} data-selected-date={item.selectedDate}>
+    <header className="detail-evidence-heading">
+      {drawable && <input id={toggleId} className="search-result-toggle" type="checkbox" aria-label={`${label} 차트 표시`} checked={checked} onChange={event => { onActivate?.(); onToggle(event.target.checked); }} />}
+      {drawable && <i className="search-condition-swatch" style={{ background: swatch }} aria-hidden="true" />}
+      <h3><button className="detail-evidence-toggle" type="button" aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded(value => !value)}>
+        <span>{label}</span>{headerSummary && <span className="detail-evidence-state"> · {headerSummary}</span>}<span aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
+      </button></h3><DetailHelp title={label}><EvidenceDetails item={item} explain definition={kind ? PATTERN_EXPLANATIONS[kind] : item.help} diagram={kind && <figure className="search-result-schematic"><PatternSchematic kind={kind} roleReversal={roleReversal} /><figcaption>개념도</figcaption></figure>} />{help}</DetailHelp>{item.caution && <span className="search-result-caution">주의</span>}
+    </header>
+    <div className="detail-evidence-content" id={contentId} hidden={!expanded}>
+      {(summaryDateLink || (summary && summary !== headerSummary)) && <p className="detail-panel-summary">{summaryDateLink
+        ? <button className="search-result-value-link" type="button" aria-label={`${label} 충족일 값으로 이동`} onClick={() => onSelectDate?.(item.id, item.selectedDate!)}>{fullSummary}</button> : fullSummary}</p>}
+      {barReadouts.map((readout, i) => {
+        const maximum = Math.max(1, ...readout.bars!.map(bar => bar.value)), unit = readout.barUnit || "주";
+        return <figure className="search-result-bars detail-panel-bars" key={i} aria-label={`${readout.label} 비교 · ${item.selectedDate ? displayPatternDate(item.selectedDate) : asOf} 기준`}>
+          <figcaption>{item.selectedDate ? displayPatternDate(item.selectedDate) : asOf} 기준 · 같은 척도({unit})</figcaption>
+          {readout.bars!.map(bar => <div className="search-result-bar" key={bar.label}><span>{bar.label}</span><strong>{bar.value.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}{unit}</strong><span className="search-result-bar-track" aria-hidden="true"><i style={{ width: `${Math.max(0, bar.value) / maximum * 100}%` }} /></span></div>)}
+        </figure>;
+      })}
+      {item.matchedDates && item.matchedDates.length > 1 && <label className="search-result-date">{item.group === "events" ? "발생일" : "충족일"}
+        <select aria-label={`${label} 충족일`} value={item.selectedDate} onChange={event => onSelectDate?.(item.id, event.target.value)}>{item.matchedDates.map(match => <option key={match.date} value={match.date}>{displayPatternDate(match.date)}</option>)}</select>
+      </label>}
+      <EvidenceDetails item={item} shownSummary={fullSummary} />
+      {drawable && onShowOnly && <div className="search-result-display-actions"><button type="button" aria-pressed={focused} onClick={onShowOnly}>{focused ? "이전 표시로" : "이 조건만 보기"}</button></div>}
+    </div>
   </article>;
 }

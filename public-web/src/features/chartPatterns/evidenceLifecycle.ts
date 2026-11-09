@@ -17,8 +17,6 @@ export function evidenceLifecycle(e: ComparisonEvidence, asOf: string) {
   if (e.breakoutDate) rows.push({ label: opposite ? "반대 방향 경계 통과"
     : e.breakoutDate < e.knownAt ? "인식 전 경계 통과" : "종가 돌파 확인", value: date(e.breakoutDate) });
   if (opposite) rows.push({ label: "종료 사유", value: opposite });
-  if (e.breakoutDate && e.breakoutDate < e.knownAt) rows.push({ label: "인식 시점 주의",
-    value: "경계를 넘은 뒤 모양이 인식됐습니다. 경계 통과일에 이 모양을 미리 알 수 있었다는 뜻은 아닙니다." });
   if (typeof e.raw.terminalAt === "string") rows.push({ label: "종료 관측", value: date(e.raw.terminalAt) });
   if (e.bucket === "pattern") {
     if (!e.breakoutDate && !ended) {
@@ -43,20 +41,19 @@ export function evidenceLifecycle(e: ComparisonEvidence, asOf: string) {
       value: spec?.evaluator === "pennant" ? "수렴 끝 도달·20거래일 경과 또는 깃대 반대 방향의 최초 돌파"
         : spec?.evaluator === "triangle" ? "수렴 끝 도달 또는 인식 후 20거래일 경과"
         : "인식 후 20거래일 경과" });
-    if (e.target !== null && !(expected && e.direction !== expected)) rows.push({ label: "구조상 목표", value: `${price(e.target)} · 도달 보장 아님` });
-    if (e.phase === "returned") rows.push({ label: "현재 의미", value: "종가가 돌파선으로 돌아왔지만 구조 실패 조건에는 아직 닿지 않았습니다." });
-    if (e.phase === "forming") rows.push({ label: "현재 의미", value: "모양 후보만 인식했습니다. 종가 돌파는 아직 확인되지 않았습니다." });
+    if (e.target != null && !(expected && e.direction !== expected)) rows.push({ label: "구조상 목표",
+      value: Number.isFinite(e.target) && e.target > 0 ? price(e.target) : "유효 목표 없음" });
     if (e.phase === "expired") rows.push({ label: "만료 기준", value:
-      `${!e.breakoutDate && ["triangle", "pennant"].includes(spec?.evaluator ?? "") ? "수렴 끝 도달 또는 " : ""}인식일·돌파일 중 늦은 날부터 20거래일 경과. 저장된 종료일 이후에는 같은 사건의 기여가 되살아나지 않습니다.` });
+      `${!e.breakoutDate && ["triangle", "pennant"].includes(spec?.evaluator ?? "") ? "수렴 끝 도달 또는 " : ""}인식일·돌파일 중 늦은 날부터 20거래일 경과` });
   } else if (e.bucket === "direction" && e.failureLevel !== null) {
     rows.push({ label: "추세 실패 조건", value: `종가 ${price(e.failureLevel)} ${e.direction > 0 ? "미만 · 마지막 저점" : "초과 · 마지막 고점"}` });
   } else if (e.bucket === "reaction") {
     for (const [key, label] of [["touchDate", "가격대 접촉"], ["reactionDate", "반응 확인"]] as const) {
       if (typeof e.raw[key] === "string") rows.push({ label, value: date(e.raw[key] as string) });
     }
-    if (e.phase === "near") rows.push({ label: "반응 확인 조건", value: "접촉 이후 다른 일봉의 종가로 반등·반락을 확인합니다. 선 근처에 있다는 것만으로 확인하지 않습니다." });
+    if (e.phase === "near") rows.push({ label: "반응 확인 조건", value: `접촉 이후 다른 일봉의 종가 ${e.direction > 0 ? "반등" : e.direction < 0 ? "반락" : "반등·반락"}` });
   }
-  rows.push({ label: "현재 점수 반영", value: e.selected && e.contribution
+  rows.push({ label: "현재 점수 반영", value: e.contribution === null ? "미산출 · 필수 관측값 없음" : e.selected && e.contribution
     ? `${e.contribution > 0 ? "+" : ""}${e.contribution.toFixed(1)}점`
     : ended ? "없음 · 종료된 근거"
     : e.contribution ? `제외 · 같은 방향의 더 강한 ${e.bucket === "pattern" ? "모양" : e.bucket === "direction" ? "추세" : "가격대 반응"} 근거 반영 중`

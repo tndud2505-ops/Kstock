@@ -788,11 +788,20 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             "KIWOM_REST_ACCESS_TOKEN": "access-token",
             "CLOUDFLARE_API_TOKEN": "cloudflare-token",
             "SAFE_VALUE": "kept",
+            "OPENDART_API_KEY": "dart-secret",
         }
         sanitized = pipeline._without_secrets(environment)
         self.assertEqual(sanitized, {"SAFE_VALUE": "kept"})
         deploy_environment = pipeline._without_secrets(environment, include_cloudflare=True)
         self.assertEqual(deploy_environment, {"CLOUDFLARE_API_TOKEN": "cloudflare-token", "SAFE_VALUE": "kept"})
+        stages = ("rest_daily_core", "rest_scan_core", "rest_anomaly_core", "rest_company_fundamentals",
+                  "opendart_company_financials", "opendart_stock_disclosures", "public_static_export", "public_data_quality_source", "public_web_build")
+        for stage in stages:
+            stage_env = pipeline._stage_environment(stage, environment)
+            self.assertEqual("OPENDART_API_KEY" in stage_env, stage in {"opendart_company_financials", "opendart_stock_disclosures"})
+            if stage in {"opendart_company_financials", "opendart_stock_disclosures"}:
+                self.assertEqual(stage_env, {"SAFE_VALUE": "kept", "OPENDART_API_KEY": "dart-secret"})
+        self.assertEqual(pipeline._redact("dart-secret", environment), "[redacted]")
 
     def test_dry_run_includes_build_quality_and_optional_deploy_stages(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -959,6 +968,17 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 "universe_count": 3,
                 "universe_fingerprint": "fingerprint",
             }
+            verified = {
+                "ok": True, "action": "verify", "universe_count": 3,
+                "universe_fingerprint": "fingerprint", "anomaly_snapshot_id": "snapshot",
+                "anomaly_as_of_date": "2026-07-17", "tree_sha256": "tree", "file_count": 17,
+            }
+
+            def record_stage(name, command, **kwargs):
+                kwargs["status"]["stages"][name] = {
+                    "exit_code": 0, "stdout_tail": json.dumps(verified),
+                }
+
             with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
                 pipeline, "_validate_secret_file"
             ) as validate_secret, mock.patch.object(
@@ -972,18 +992,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             ), mock.patch.object(
                 pipeline, "validate_anomaly_premarket_data", return_value=receipt
             ), mock.patch.object(
-                pipeline,
-                "verify_static_release_receipt",
-                return_value={
-                    "universe_count": 3,
-                    "universe_fingerprint": "fingerprint",
-                    "anomaly_snapshot_id": "snapshot",
-                    "anomaly_as_of_date": "2026-07-17",
-                    "tree_sha256": "tree",
-                    "file_count": 17,
-                },
-            ), mock.patch.object(
-                pipeline, "_run_stage"
+                pipeline, "_run_stage", side_effect=record_stage
             ) as run_stage:
                 self.assertEqual(pipeline.run_pipeline(args), 0)
 
@@ -1014,6 +1023,33 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertEqual(payload["cache_only_contract"]["external_market_data_calls"], 0)
             self.assertFalse(payload["cache_only_contract"]["public_api_export"])
             self.assertEqual(payload["cache_only_contract"]["universe_count"], 3)
+
+    def test_cache_only_cannot_be_combined_with_exporting_resume_mode(self) -> None:
+        args = argparse.Namespace(project_root=Path.cwd(), reuse_current_cache=True,
+                                  resume_after_collection=True)
+        with mock.patch.object(pipeline, "_run_stage") as run_stage:
+            with self.assertRaisesRegex(RuntimeError, "mutually exclusive"):
+                pipeline.run_pipeline(args)
+        run_stage.assert_not_called()
+
+    def test_cache_release_requires_successful_verification_and_current_anomaly(self) -> None:
+        anomaly = {"universe_count": 3, "universe_fingerprint": "members",
+                   "snapshot_id": "current", "as_of_date": "2026-11-03"}
+        result = {"ok": True, "action": "verify", "universe_count": 3,
+                  "universe_fingerprint": "members", "anomaly_snapshot_id": "current",
+                  "anomaly_as_of_date": "2026-11-03", "tree_sha256": "verified-tree"}
+        stage = {"exit_code": 0, "stdout_tail": json.dumps(result)}
+        self.assertEqual(pipeline._verified_cache_release(stage, anomaly)["tree_sha256"], "verified-tree")
+        with_warning = {**stage, "stdout_tail": "Optional library warning\n" + stage["stdout_tail"]}
+        self.assertEqual(pipeline._verified_cache_release(with_warning, anomaly)["tree_sha256"], "verified-tree")
+        for changed in ({"snapshot_id": "other"}, {"as_of_date": "2026-11-04"},
+                        {"universe_fingerprint": "different"}, {"universe_count": 2}):
+            with self.subTest(changed=changed), self.assertRaisesRegex(RuntimeError, "does not match"):
+                pipeline._verified_cache_release(stage, {**anomaly, **changed})
+        for invalid in ({}, {**stage, "exit_code": 1}, {**stage, "stdout_tail": "not-json"},
+                        {**stage, "stdout_tail": json.dumps({**result, "ok": False})}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "missing or invalid"):
+                pipeline._verified_cache_release(invalid, anomaly)
 
     def test_production_source_guard_records_public_deploy_failure(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1128,6 +1164,11 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
                 call.args[0]: call.args[1]
                 for call in run_stage.call_args_list
             }
+            seal = commands_by_stage["public_dist_seal"]
+            smoke = commands_by_stage["public_smoke"]
+            self.assertEqual(seal[seal.index("--validation-profile") + 1], "full")
+            self.assertEqual(smoke[smoke.index("--browser-profile") + 1], "ui-fast")
+            self.assertEqual(seal[seal.index("--dist-root") + 1], smoke[smoke.index("--dist-root") + 1])
             for stage_name in ("public_static_export", "public_source_quality"):
                 command = commands_by_stage[stage_name]
                 minimum_index = command.index("--min-scan-rows")
@@ -1249,7 +1290,7 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             )
             rest_env = root / "kiwoom.rest.env"
             pipeline_env = root / "public_pipeline.env"
-            rest_env.write_text("", encoding="utf-8")
+            rest_env.write_text("KIWOM_REST_APP_KEY=test-key\nKIWOM_REST_APP_SECRET=test-secret\n", encoding="utf-8")
             pipeline_env.write_text("", encoding="utf-8")
             args = argparse.Namespace(
                 project_root=root,
@@ -1332,6 +1373,28 @@ class LinuxMorningPipelineContractTest(unittest.TestCase):
             self.assertEqual([row["code"] for row in active_rows], ["000001", "000003"])
             self.assertIn(str(active_path), commands["rest_anomaly_core"])
             self.assertIn(str(active_path), commands["longterm_research"])
+            # Company facts use the same accepted membership and daily owner,
+            # rather than a separate timer or browser-time broker request.
+            stage_names = [call.args[0] for call in run_stage.call_args_list]
+            financials_command = commands["opendart_company_financials"]
+            self.assertTrue(any("refresh_public_company_financials.py" in part for part in financials_command))
+            self.assertIn(str(root / "cache" / "public_company_financials.json"), financials_command)
+            self.assertEqual(stage_names.index("opendart_company_financials"), stage_names.index("rest_company_fundamentals") + 1)
+            disclosure_command = commands["opendart_stock_disclosures"]
+            self.assertTrue(any("refresh_public_stock_disclosures.py" in part for part in disclosure_command))
+            self.assertIn(str(active_path), disclosure_command)
+            self.assertIn(str(root / "cache" / "public_stock_disclosures"), disclosure_command)
+            self.assertEqual(stage_names.index("opendart_stock_disclosures"), stage_names.index("opendart_company_financials") + 1)
+            self.assertEqual(stage_names.index("public_static_export"), stage_names.index("opendart_stock_disclosures") + 1)
+            company_command = commands["rest_company_fundamentals"]
+            self.assertIn(str(active_path), company_command)
+            self.assertIn(str(root / "cache" / "public_company_fundamentals.json"), company_command)
+            stage_names = [call.args[0] for call in run_stage.call_args_list]
+            self.assertLess(stage_names.index("rest_company_fundamentals"), stage_names.index("public_static_export"))
+            company_stage = next(call for call in run_stage.call_args_list if call.args[0] == "rest_company_fundamentals")
+            self.assertEqual(company_stage.kwargs["environment"]["KIWOOM_REST_APP_KEY"], "test-key")
+            export_stage = next(call for call in run_stage.call_args_list if call.args[0] == "public_static_export")
+            self.assertNotIn("KIWOOM_REST_APP_KEY", export_stage.kwargs["environment"])
 
     def test_pipeline_rejects_empty_dynamic_active_membership(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1632,6 +1695,39 @@ class PublicOnlySourceSnapshotTest(unittest.TestCase):
             unpushed = commit("never pushed")
             with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
                 verify_remote_main(work, "main", unpushed, git_environment=environment)
+
+    def test_remote_main_probe_preserves_image_shallow_boundary(self):
+        from scripts.public_release_source import verify_remote_main
+        if shutil.which("git") is None:
+            self.skipTest("git is unavailable")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            origin, work, image = root / "origin.git", root / "work", root / "image.git"
+            environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            environment.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+                               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+            def git(*args, cwd=work):
+                return subprocess.run(["git", *args], cwd=cwd, env=environment, check=True,
+                                      capture_output=True, text=True).stdout.strip()
+            git("init", "--bare", "--quiet", "-b", "main", str(origin), cwd=root)
+            git("clone", "--quiet", str(origin), str(work), cwd=root)
+            git("commit", "--quiet", "--allow-empty", "-m", "baseline")
+            baseline = git("rev-parse", "HEAD")
+            git("commit", "--quiet", "--allow-empty", "-m", "installed image")
+            released = git("rev-parse", "HEAD")
+            git("branch", "public-image")
+            git("commit", "--quiet", "--allow-empty", "-m", "new main")
+            git("push", "--quiet", "origin", "main", "public-image")
+            git("clone", "--quiet", "--bare", "--depth=1", "--branch=public-image",
+                origin.as_uri(), str(image), cwd=root)
+            boundary = (image / "shallow").read_bytes()
+            image_environment = {**environment, "GIT_DIR": str(image), "GIT_WORK_TREE": str(work)}
+            verify_remote_main(work, "main", released, git_environment=image_environment)
+            # The same image must be rejected when actual main no longer contains it.
+            git("update-ref", "refs/heads/main", baseline, cwd=origin)
+            with self.assertRaisesRegex(RuntimeError, "verified current remote main"):
+                verify_remote_main(work, "main", released, git_environment=image_environment)
+            self.assertEqual((image / "shallow").read_bytes(), boundary)
 
 
 class PublicAnomalyReuseProbeTest(unittest.TestCase):

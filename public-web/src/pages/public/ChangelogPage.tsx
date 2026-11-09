@@ -1,4 +1,15 @@
 import { PageMeta } from "../../app/PageMeta";
+const detachableInfoImage = new URL("../../assets/changelog/2026-11-07-detachable-info.png", import.meta.url).href;
+const metricHelpImage = new URL("../../assets/changelog/2026-11-07-metric-help.png", import.meta.url).href;
+const chartLabelOrderImage = new URL("../../assets/changelog/2026-11-06-chart-label-order.png", import.meta.url).href;
+const roundedComparisonImage = new URL("../../assets/changelog/2026-11-06-rounded-comparison.png", import.meta.url).href;
+const industryGraphPreferencesImage = new URL("../../assets/changelog/2026-11-06-industry-graph-preferences.png", import.meta.url).href;
+const bookmarkHelpImage = new URL("../../assets/changelog/2026-11-05-bookmark-help.png", import.meta.url).href;
+const detailDisclosuresImage = new URL("../../assets/changelog/2026-11-05-detail-disclosures.jpg", import.meta.url).href;
+const industryControlsImage = new URL("../../assets/changelog/2026-11-05-industry-controls.jpg", import.meta.url).href;
+const compactInfoImage = new URL("../../assets/changelog/2026-11-04-compact-info.png", import.meta.url).href;
+const tidyPanelsImage = new URL("../../assets/changelog/2026-11-04-tidy-panels.png", import.meta.url).href;
+const readabilityImage = new URL("../../assets/changelog/2026-11-03-readability.png", import.meta.url).href;
 const asOfViewImage = new URL("../../assets/changelog/2026-11-03-as-of-view.png", import.meta.url).href;
 const industryComparisonImage = new URL("../../assets/changelog/2026-11-02-industry-comparison.png", import.meta.url).href;
 const supportImage = new URL("../../assets/changelog/2026-11-02-support.png", import.meta.url).href;
@@ -18,9 +29,42 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
+    date: "2026-11-07",
+    changes: [
+      { title: "정보창 이동과 좁은 폭의 줄바꿈 개선", image: "", alt: "", description: "떼어 놓은 정보창은 제목과 상단 빈 공간을 잡아 이동합니다. 정보창 폭에 따라 수치를 한 열 또는 두 열로 정렬하고, 다시 붙여도 같은 간격과 줄바꿈을 유지합니다. 관측값·기준 표는 긴 문장이 글자 단위로 끊기지 않도록 열 너비를 조정했습니다." },
+      { title: "거래 품질 정렬과 가격 표시 수정", image: "", alt: "", description: "거래 품질이 없는 종목은 높은순·낮은순 모두 뒤에 표시합니다. 여러 지지·저항선을 함께 켜도 가격 라벨이 높은 가격부터 배치되며, 0 이하의 구조상 목표는 유효 목표 없음으로 표시합니다." },
+      { title: "종목정보를 떼어 보고 다시 붙이기", image: detachableInfoImage, alt: "삼성전자 차트 위로 산업군 비교 패널을 분리하고 이동·크기 조절한 실제 화면", description: "PC에서는 묶음 제목을 두 번 누르거나 옆 버튼으로 패널을 분리합니다. 제목을 끌어 이동하고 오른쪽 아래에서 크기를 조절하며 다시 붙일 수 있습니다. 위치와 크기는 기억하고 새 방문은 원래 자리에서 시작합니다. 모바일에서는 전체 화면으로 봅니다." },
+      { title: "펼친 수치와 책갈피 설명을 정리", image: metricHelpImage, alt: "모바일 종목정보의 공매도·대차 책갈피에서 정의·계산식·단위·출처·시점·해석 주의를 확인하는 화면", description: "차트 특징도 책갈피로 설명을 고정하고, 기업·재무·산업·공매도 지표의 계산법과 기준 시점을 함께 확인합니다. 긴 금액은 억·조 원으로 줄이고 잘리던 값과 반복 점수를 정리했습니다. 저장된 일봉으로 거래대금 관측값을 보완하고 기업정보의 자정 이후 지연 표시를 바로잡습니다." },
+    ],
+  },
+  {
+    date: "2026-11-06",
+    changes: [
+      { title: "좁은 차트에서도 지지·저항 라벨을 가격 순서대로", image: chartLabelOrderImage, alt: "GST 월봉 대칭삼각형에서 저항선 라벨이 지지선 라벨 위에 놓인 차트", description: "두 선의 가격이 가까워져도 위쪽 선의 라벨을 위에 두고, 라벨을 잇는 선이 서로 엇갈리지 않게 배치합니다. 가격 계산은 그대로입니다." },
+      { title: "검색 판정값과 반올림 기준을 함께 표시", image: roundedComparisonImage, alt: "박스 상단 거리 0% 이상 조건에서 반올림 저장값 0%와 차트 재계산값 -0.0041%를 함께 보여 주는 검색 결과", description: "검색은 공개 자료에 반올림해 저장한 값으로 판정합니다. 차트로 다시 계산한 값만 보면 기준을 벗어나 보일 때, 판정에 쓴 값을 먼저 보여 주고 반올림 전 값을 함께 적습니다." },
+      { title: "산업군 그래프 보기를 그대로 유지", image: industryGraphPreferencesImage, alt: "전체 후보 평균만 켠 산업군 수익률 그래프와 종목표", description: "다른 기업·산업군을 고르거나 새로고침해도 비교선과 등락률·대비 보기를 같은 브라우저에 유지합니다." },
+    ],
+  },
+  {
+    date: "2026-11-05",
+    changes: [
+      { title: "핵심 근거는 펼치고, 상세 설명은 책갈피로", image: bookmarkHelpImage, alt: "차트 모양 제목 옆 책갈피를 눌러 간결한 정의와 개념도를 고정한 상세 화면", description: "화살표에는 관측값·기준·핵심 근거를, 옆 책갈피에는 용어·계산법·개념도를 모았습니다. 설명창은 다른 곳을 눌러도 유지되며 같은 책갈피·닫기·Esc로 닫습니다. 추천 조합과 차트 설명의 반복 문장을 줄이고, 종목정보의 산업군 그래프와 표를 함께 표시합니다." },
+      { title: "상세 정보는 제목 옆에서 펼치고, 차트 표시는 가볍게", image: detailDisclosuresImage, alt: "제목 옆 화살표와 두 칸 핵심 수치, 기본 표시 산업군 비교표가 있는 종목정보 패널", description: "차트 모양과 현재 상태를 한 줄에 모으고 제목 옆 화살표로 근거를 펼칩니다. 종목정보의 두 칸 배치와 전체 계산 설명은 유지하고, 표시 항목 라벨과 별도 자세히 줄을 없앴습니다. 산업명은 산업군(교육)처럼 구분하고 합산값은 사용자 점수로 통일했습니다. 세부 근거도 같은 좌우 열에 맞추고 제목 굵기와 얇은 구분선으로 단계를 구분합니다. 지표는 기존 상단 메뉴에서 관리하며 차트 범례는 얇은 선과 글자로 표시합니다. 거래 품질이 미산출이면 펼친 설명도 미산출 사유와 원자료를 보여줍니다." },
+      { title: "산업군 표와 차트를 같은 기준으로 비교", image: industryControlsImage, alt: "검색창과 왼쪽 산업 목록의 폭을 맞추고 두 줄 조작부 아래 수익률 차트와 표를 나란히 정렬한 산업군 화면", description: "산업군 비교표를 기본 화면에 표시하고 등락률(%)·산업 대비(%p) 전환에 따라 차트와 표를 함께 바꿉니다. 대비 차트에서 선택 기업을 끄면 전체 후보 평균이 0 기준선이 되어, 산업 평균 선이 전환 초입·약세 지속 같은 산업 상태와 같은 방향으로 보입니다. 검색창은 왼쪽 목록과 폭을 맞췄고 오른쪽은 왼쪽 전체 높이를 씁니다. 비교 대상과 수치를 한 줄에 모아 차트 조작부를 줄이고 선택 안내 문구를 뺐습니다." },
+    ],
+  },
+  {
+    date: "2026-11-04",
+    changes: [
+      { title: "종목정보를 한 줄 두 칸으로 촘촘하게", image: compactInfoImage, alt: "삼성전자 종목정보에서 선행·후행 50.0, 차트 점수 50.0처럼 한 줄에 항목 두 개씩 이름과 숫자가 나란히 놓인 패널", description: "종목정보의 숫자를 한 줄에 두 개씩 이름 옆에 붙여 같은 화면에 더 많이 보이게 했습니다. 묶음 제목은 옅은 바탕으로 구분하고, 오르고 내린 값은 빨강·파랑으로 표시합니다. 나머지 숫자는 그대로 각 묶음의 자세히 안에 있습니다." },
+      { title: "종목정보·산업군·차트 표시를 한 가지 규칙으로 정리", image: tidyPanelsImage, alt: "종목정보 탭 아래 점수·산업·차트 상태·공매도·공시 표시 버튼과 핵심 숫자만 남긴 패널", description: "차트 위 목록에는 오른쪽에서 체크한 항목만 나오고, 누르면 차트에서 보였다 숨습니다. 종목정보는 표시 버튼으로 묶음을 켜고 끄며 핵심 숫자만 보이고 나머지는 자세히에 있습니다. 산업군은 수익률·종목 정보 두 탭으로 줄였고 고른 종목이 탭을 바꿔도 유지됩니다." },
+    ],
+  },
+  {
     date: "2026-11-03",
     changes: [
-      { title: "지난 날짜까지만 차트 보기", image: asOfViewImage, alt: "삼성전자 차트에서 10.28 캔들의 이날까지 보기 버튼과 2026.10.30까지·다음 봉·현재로 줄이 표시된 화면", description: "차트에서 날짜를 누르고 이날까지 보기를 선택하면 그 뒤 봉을 숨기고 가격·지표·차트 모양을 그날 자료로 다시 그립니다. 다음 봉으로 한 칸씩 진행하고 현재로를 누르면 돌아옵니다. 주·월봉과 비교 차트도 같은 날짜를 따릅니다." },
+      { title: "지난 날짜부터 차트 재생", image: asOfViewImage, alt: "삼성전자 차트 가격 옆 재생 블록에 속도 0.5×·1×·2×와 1봉·5봉·20봉 선택이 한 줄로 펼쳐진 화면", description: "차트에서 날짜를 누르고 여기서 재생을 고르면 그 뒤 봉을 숨기고 자동으로 넘겨 보여 줍니다. 가격 옆 재생 블록에서 멈추거나 다시 재생하고, 설정을 누르면 속도와 한 번에 넘길 봉 수가 한 줄로 펼쳐집니다. 가격·지표·차트 모양과 비교 차트도 같은 날짜를 따릅니다." },
+      { title: "차트·검색 화면의 읽기 어려운 부분 정리", image: readabilityImage, alt: "NICE평가정보 차트에 250일 최고 종가 18,200원 기준선과 날짜가 함께 표시된 화면", description: "250일 고점 조건에 기준 최고 종가와 날짜, 기준선을 함께 보여 줍니다. 거래량 숫자와 패턴 가격 라벨, 산업 비교 그래프 글자가 겹치지 않게 했고, 선행·후행의 현재 단계 정렬과 모바일 설정창, 같은 점수가 화면마다 0.1 다르게 보이던 반올림, 미만·이하 조건 설명을 바로잡았습니다." },
     ],
   },
   {
@@ -100,12 +144,12 @@ export function ChangelogPage() {
             <time dateTime={release.date}>{release.date.replace(/-/g, ".")}</time>
             {release.preview && <small> · 미리보기</small>}
           </h2>
-          {release.changes.map((change) => <details className="changelog-entry" key={change.image}>
+          {release.changes.map((change) => <details className="changelog-entry" key={change.title}>
             <summary>{change.title}</summary>
             <figure>
-              <a href={patchImage(change.image)} target="_blank" rel="noreferrer" aria-label={`${change.title} 이미지 크게 보기`}>
+              {change.image && <a href={patchImage(change.image)} target="_blank" rel="noreferrer" aria-label={`${change.title} 이미지 크게 보기`}>
                 <img src={patchImage(change.image)} alt={change.alt} loading="lazy" decoding="async" />
-              </a>
+              </a>}
               <figcaption>{change.description}</figcaption>
             </figure>
           </details>)}

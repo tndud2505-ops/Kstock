@@ -28,6 +28,33 @@
 .condition-choice:hover, .condition-item:hover { border-color: #759cf5; }
 .condition-search-dialog .condition-choice:disabled { opacity: .55; cursor: not-allowed; }
 .condition-assistive-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.condition-recommendations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px 20px; }
+.condition-recommendation-group { min-width: 0; padding-bottom: 12px; border-bottom: 1px solid #e4eaf2; }
+.condition-recommendation-group h3 { margin: 0 0 6px; color: #516680; font-size: 12px; font-weight: 600; }
+.condition-recommendation-choice { min-width: 0; border-radius: 4px; }
+.condition-recommendation-choice.is-selected { background: #f1f5ff; }
+.condition-search-dialog .condition-recommendation-toggle { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 44px; padding: 7px; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: left; line-height: 1.5; }
+.condition-recommendation-toggle:hover { background: #f5f7fb; }
+.condition-recommendation-toggle > span:last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.condition-recommendation-toggle strong { display: block; font-size: 13px; font-weight: 600; }
+.condition-recommendation-toggle[aria-pressed="true"] strong, .condition-recommendation-toggle[aria-pressed="true"] .condition-recommendation-mark { color: #1755db; }
+.condition-recommendation-mark { flex: 0 0 18px; color: #627790; font-size: 16px; line-height: 20px; text-align: center; }
+.condition-recommendation-summary { display: block; margin-top: 3px; color: #627790; font-size: 12px; }
+.condition-recommendation-help { margin-left: 33px; padding: 0 7px 4px 0; color: #627790; font-size: 12px; }
+.condition-recommendation-help > summary, .condition-recommendation-variants > summary { width: fit-content; max-width: 100%; padding: 5px 0; cursor: pointer; line-height: 1.5; }
+.condition-recommendation-help p { margin: 6px 0; line-height: 1.65; overflow-wrap: anywhere; }
+.condition-recommendation-help p strong { display: block; margin-bottom: 4px; font-weight: 600; }
+.condition-recommendation-variants { margin-top: 4px; font-size: 12px; color: #516680; }
+.condition-recommendation-variants > summary { margin-left: 7px; }
+.condition-recommendation-variants[open] > .condition-recommendation-choice { margin-top: 6px; }
+.condition-recommendation-selected-count { color: #1755db; font-weight: 600; }
+.condition-recommendation-selected { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid #e4eaf2; font-size: 12px; }
+.condition-recommendation-selected > span { color: #627790; margin-right: 2px; }
+.condition-recommendation-selected button { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 32px; padding: 5px 8px; border: 1px solid #c7d7f8; border-radius: 4px; background: #f1f5ff; color: #1755db; text-align: left; overflow-wrap: anywhere; }
+.condition-recommendation-selected button > span { flex: 0 0 auto; font-size: 16px; }
+.condition-search-dialog .condition-risk-link { grid-column: 1 / -1; justify-self: start; padding: 8px 0; border: 0; background: none; color: #516680; font-size: 12px; text-align: left; }
+.condition-risk-conditions { margin-bottom: 18px; }
+.condition-recommendation-note { margin: 6px 0 10px; color: #627790; font-size: 12px; line-height: 1.6; }
 .condition-active-editor { margin-top: 18px; padding: 20px 0; border-top: 1px solid #e4eaf2; border-bottom: 1px solid #e4eaf2; }
 .condition-active-editor > .public-info-hint { display: block; }
 .search-inline-word { display: none; }
@@ -98,6 +125,9 @@
   .condition-dialog-nav button { padding: 10px 9px; font-size: 12px; }
   .condition-dialog-content { padding: 16px; }
   .condition-choice-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .condition-recommendations { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .condition-recommendation-selected button { min-height: 40px; }
+  .condition-recommendation-help > summary, .condition-recommendation-variants > summary { padding-top: 8px; padding-bottom: 8px; }
   .condition-item-search { max-width: none; }
   .condition-dialog-footer { padding: 12px; gap: 6px; }
   .condition-dialog-footer button { padding: 10px 12px; }
