@@ -820,6 +820,7 @@ export function PublicAnomalyWorkspace({
                 <MobileResearchRow key={row.code} name={row.name || row.code} code={row.code}
                   value={<>{riskScoreLabel(riskScore)}{sortKey !== "riskScore" ? <small className="mobile-research-value-label">위험점수</small> : null}</>} valueLabel="위험점수"
                   secondary={mobileObservation(row)}
+                  chartLink={renderStockLink({ to: `/stocks/${row.code}`, className: "anomaly-mobile-detail-link", children: null })}
                   status={row.short_component_status !== "observed" || normalizedMaxPenalty > 0 ? <>{row.short_component_status !== "observed" ? <span>{dataStatus(row)}</span> : null}{normalizedMaxPenalty > 0 ? <span>{penaltyLabel(penalty, normalizedMaxPenalty)}</span> : null}</> : undefined}
                   action={renderStockLink({ to: `/stocks/${row.code}`, className: "anomaly-mobile-detail-link", children: <>상세 차트 <span aria-hidden="true">→</span></> })}>
                   <dl className="anomaly-mobile-observation-grid" aria-label="주요 공매도·대차 관측값">

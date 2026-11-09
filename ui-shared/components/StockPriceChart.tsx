@@ -25,7 +25,7 @@ import { formatNumber } from "../utils/formatters";
 import { CHART_TYPES, CHART_TYPE_STORAGE_KEY, ChartTypeIcon, readChartType, StockChartSeries, type ChartType } from "./StockChartSeries";
 import { ChartIndicatorControls } from "./ChartIndicatorControls";
 import { ChartIndicatorPane } from "./ChartIndicatorPane";
-import { calculateChartIndicators, indicatorPath, readIndicatorSettings, INDICATOR_KINDS, INDICATOR_NAMES, INDICATOR_STORAGE_KEY, withSearchIndicators, retainManualIndicatorChanges, SEARCH_INDICATORS, type SearchIndicatorRequest, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
+import { calculateChartIndicators, indicatorPath, indicatorValueLabel, readIndicatorSettings, INDICATOR_KINDS, INDICATOR_NAMES, INDICATOR_STORAGE_KEY, withSearchIndicators, retainManualIndicatorChanges, SEARCH_INDICATORS, type SearchIndicatorRequest, type IndicatorSettings, type IndicatorValues, type OscillatorKind } from "./chartIndicators";
 import "./StockPriceChart.css";
 
 type MaKey = "ma5" | "ma20" | "ma60" | "ma120";
@@ -726,6 +726,22 @@ export function StockPriceChart({
   const selectedCandle = chartView?.plotted.find((candle) => candle.date === selectedCandleDate) ?? null;
   const selectedMovePct = closeMovePct(selectedCandle);
   const selectedPreviousCloseMovePct = previousCloseMovePct(selectedCandle);
+  // Values of the indicators already shown on the chart for the selected bar, read from
+  // the same calculation the chart and indicator panes use (display only).
+  const selectedIndicatorRows: Array<{ label: string; value: string }> = [];
+  if (selectedCandle) {
+    const values = technicalValues.get(selectedCandle.date);
+    const price = (label: string, value: number | null | undefined) => { if (numberOrNull(value) !== null) selectedIndicatorRows.push({ label, value: displayPrice(value) }); };
+    const reading = (label: string, value: number | null | undefined, unit = "") => { if (typeof value === "number" && Number.isFinite(value)) selectedIndicatorRows.push({ label, value: `${indicatorValueLabel(value)}${unit}` }); };
+    for (const key of ["ma5", "ma20", "ma60", "ma120"] as MaKey[]) if ((indicatorToggles as Record<string, boolean>)[key]) price(key.toUpperCase(), selectedCandle[key]);
+    if (showBands) { price("볼린저 상단", values?.upper); price("볼린저 하단", values?.lower); }
+    for (const kind of oscillatorKinds) {
+      if (kind === "rsi") reading(`RSI(${technicalSettings.rsi.period})`, values?.rsi);
+      if (kind === "macd") { reading("MACD", values?.macd); reading("MACD 신호", values?.signal); reading("MACD 막대", values?.histogram); }
+      if (kind === "bbw") reading("밴드 폭(BBW)", values?.bbw, "%");
+      if (kind === "adx") { reading("ADX", values?.adx); reading("+DI", values?.plusDi); reading("−DI", values?.minusDi); }
+    }
+  }
   const latestCandle = chartView?.plotted[chartView.plotted.length - 1] ?? null;
   const latestClose = numberOrNull(latestCandle?.close);
   const latestMovePct = closeMovePct(latestCandle);
@@ -1380,6 +1396,9 @@ export function StockPriceChart({
               <div><span>시가 대비</span><strong className={selectedMovePct === null ? "" : selectedMovePct >= 0 ? "is-positive" : "is-negative"}>{signedPct(selectedMovePct)}</strong></div>
               {numberOrNull(selectedCandle.volume) !== null ? <div><span>거래량</span><strong>{displayPrice(selectedCandle.volume)}</strong></div> : null}
             </div>
+            {selectedIndicatorRows.length ? <div className="chart-selected-candle-grid chart-selected-candle-indicators" role="group" aria-label="선택한 봉의 지표 값">
+              {selectedIndicatorRows.map(row => <div key={row.label}><span>{row.label}</span><strong>{row.value}</strong></div>)}
+            </div> : null}
             {onViewUntil?.allowed(selectedCandle.date) ? <button type="button" className="chart-view-until" onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}
               onClick={() => { onViewUntil.open(selectedCandle.date); setSelectedCandleDate(null); }}>▶ 여기서 재생</button> : null}
           </section>

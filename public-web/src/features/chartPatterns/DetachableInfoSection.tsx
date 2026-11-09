@@ -5,7 +5,7 @@ type Geometry = { x: number; y: number; width: number; height: number };
 type Gesture = { pointerId: number; target: Element; x: number; y: number; geometry: Geometry; resize: boolean };
 const compactQuery = "(max-width: 900px), (pointer: coarse)";
 const headerControls = "a,button,input,select,textarea,summary,label,details,iframe,object,embed,audio[controls],video[controls],"
-  + "[tabindex],[contenteditable]:not([contenteditable='false']),[draggable='true'],"
+  + "[tabindex]:not(.stock-detach-title),[contenteditable]:not([contenteditable='false']),[draggable='true'],"
   + "[role='button'],[role='link'],[role='checkbox'],[role='radio'],[role='switch'],[role='tab'],[role='menuitem'],"
   + "[role='menuitemcheckbox'],[role='menuitemradio'],[role='combobox'],[role='listbox'],[role='option'],"
   + "[role='slider'],[role='spinbutton'],[role='textbox'],[role='searchbox'],[role='treeitem'],[role='dialog'],[role='alertdialog']";
@@ -36,7 +36,7 @@ function bounded(value: Geometry): Geometry {
   const clamp = (n: number, min: number, max: number) => Math.min(Math.max(n, min), max);
   const availableWidth = Math.max(1, window.innerWidth - 16), availableHeight = Math.max(1, window.innerHeight - 16);
   const width = clamp(value.width, Math.min(360, availableWidth), availableWidth);
-  const height = clamp(value.height, Math.min(320, availableHeight), availableHeight);
+  const height = clamp(value.height, Math.min(140, availableHeight), availableHeight);
   return { width, height, x: clamp(value.x, 8, Math.max(8, window.innerWidth - width - 8)), y: clamp(value.y, 8, Math.max(8, window.innerHeight - height - 8)) };
 }
 
@@ -139,6 +139,7 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
 
   useLayoutEffect(() => {
     if (!slot.current) return;
+    const slotRect = slot.current.getBoundingClientRect();
     stopGesture();
     const focused = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) ? document.activeElement : null;
     // Close an existing bookmark through its own trigger before changing native
@@ -163,8 +164,21 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
       (active ? document.body : slot.current).appendChild(host);
       sheet.remove();
       if (active) {
-        const width = 460, height = Math.min(540, window.innerHeight - 32);
-        applyGeometry(geometry.current || savedGeometry(key) || { width, height, x: (window.innerWidth - width) / 2, y: (window.innerHeight - height) / 2 });
+        const previous = geometry.current || savedGeometry(key);
+        if (previous) applyGeometry(previous);
+        else {
+          const width = bounded({ width: 460, height: 140, x: 8, y: 8 }).width;
+          // Measure at the floating width without a fixed height stretching the body.
+          Object.assign(host.style, { width: `${width}px`, height: "auto" });
+          const bodyHeight = body.current?.getBoundingClientRect().height || 0;
+          const contentHeight = (body.current?.scrollHeight || 0) + host.getBoundingClientRect().height - bodyHeight;
+          const maxHeight = Math.max(1, Math.min(540, window.innerHeight - 32));
+          const height = Math.min(Math.max(140, Math.ceil(contentHeight)), maxHeight);
+          const besideX = slotRect.left - width - 12;
+          const fitsBeside = besideX >= 8 && besideX + width <= window.innerWidth - 8;
+          applyGeometry({ width, height, x: fitsBeside ? besideX : (window.innerWidth - width) / 2,
+            y: fitsBeside ? slotRect.top : (window.innerHeight - height) / 2 });
+        }
         raise();
       } else host.removeAttribute("style");
     }
@@ -211,7 +225,7 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
     onKeyDown={event => { if (active && !event.defaultPrevented && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDetached(false); } }}>
     <div className="stock-info-heading stock-detach-header" onPointerDown={event => startGesture(event)} onPointerMove={moveGesture}
       onPointerUp={finishGesture} onPointerCancel={finishGesture} onLostPointerCapture={finishGesture}>
-      <h2 id={titleId} className="stock-detach-title" onDoubleClick={() => { if (!compact) toggle(); }}>{title}</h2>
+      <h2 id={titleId} className="stock-detach-title" tabIndex={-1} onDoubleClick={() => { if (!compact) toggle(); }}>{title}</h2>
       {heading}
       <button ref={toggleButton} type="button" className="stock-section-detach" aria-label={`${title} ${action}`} aria-controls={id}
         aria-expanded={active} aria-describedby={active && !compact ? keyboardId : undefined} title={action} onClick={toggle} onKeyDown={event => adjustWithKeyboard(event)}>

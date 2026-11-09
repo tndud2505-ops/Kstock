@@ -176,6 +176,12 @@
   color: var(--chart-down-color);
 }
 
+.chart-selected-candle-indicators {
+  margin-top: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--line);
+}
+
 @media (max-width: 720px) {
   .chart-selected-candle {
     position: fixed;

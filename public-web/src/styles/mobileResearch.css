@@ -191,12 +191,20 @@
   .public-shell .anomaly-mobile-list,
   .public-shell .daily-lead-lag-mobile { gap: 0; border: 0; padding: 0; }
   .public-shell .mobile-research-row { border: 0; border-bottom: 1px solid #edf0f3; border-radius: 0; background: #fff; box-shadow: none; margin: 0; padding: 0; }
-  .public-shell .mobile-research-row > summary {
+  .public-shell .mobile-research-row > summary,
+  .public-shell .mobile-research-row > .mobile-research-toggle {
     list-style: none; display: grid; grid-template-columns: minmax(0,1fr) auto 12px;
     align-items: center; gap: 8px; min-height: 64px; padding: 10px 0; cursor: pointer;
   }
   .public-shell .mobile-research-row > summary::-webkit-details-marker { display: none; }
   .public-shell .mobile-research-row > summary:focus-visible { outline: 2px solid #90bdfb; outline-offset: 2px; }
+  .public-shell .mobile-research-row.has-chart-link { display: grid; grid-template-columns: minmax(0,1fr) 40px; column-gap: 4px; align-items: center; }
+  .public-shell .mobile-research-toggle { width: 100%; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+  .public-shell .mobile-research-toggle:focus-visible,
+  .public-shell .mobile-research-chart-link:focus-visible { outline: 2px solid #90bdfb; outline-offset: -2px; }
+  .public-shell .mobile-research-chart-link { display: flex; align-items: center; justify-content: center; width: 40px; min-height: 40px; color: #2877df; text-decoration: none; }
+  .public-shell .mobile-research-chart-link svg { width: 20px; height: 20px; }
+  .public-shell .mobile-research-row.has-chart-link > .mobile-research-body { grid-column: 1 / -1; }
   .public-shell .mobile-research-identity { min-width: 0; display: grid; gap: 5px; }
   .public-shell .mobile-research-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
   .public-shell .mobile-research-name > strong { font-size: 16px; line-height: 1.35; color: #191f28; font-weight: 700; overflow-wrap: anywhere; }
@@ -210,6 +218,7 @@
   .public-shell .mobile-research-value { color: #191f28; font-size: 20px; line-height: 1.4; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
   .public-shell .mobile-research-chevron { color: #9aa4b0; font-size: 22px; }
   .public-shell .mobile-research-row[open] > summary .mobile-research-chevron { transform: rotate(90deg); }
+  .public-shell .mobile-research-row[data-open] > .mobile-research-toggle .mobile-research-chevron { transform: rotate(90deg); }
   .public-shell .mobile-research-body { padding: 0 0 16px; font-size: 13px; }
   .public-shell .mobile-research-body .scanner-score-detail { margin-top: 14px; }
   .public-shell .mobile-research-body :is(.scanner-score-detail-title, .scanner-score-detail dd, .scanner-score-detail-footer) { color: #191f28; }
@@ -292,8 +301,8 @@
   .public-shell .mobile-research-body .mobile-result-score-boundary { margin: 6px 0; }
   .public-shell .mobile-research-body .scanner-score-detail dl > div { grid-template-columns: minmax(96px,1fr) minmax(0,2fr); gap: 8px; font-size: 12px; }
   .public-shell .mobile-research-body .scanner-score-detail-title { font-size: 12px; }
-  .public-shell .daily-lead-lag-mobile .mobile-research-row[open] :is(.mobile-research-secondary,.mobile-research-status),
-  .public-shell .anomaly-mobile-list .mobile-research-row[open] .mobile-research-secondary { display: none; }
+  .public-shell .daily-lead-lag-mobile .mobile-research-row:is([open],[data-open]) :is(.mobile-research-secondary,.mobile-research-status),
+  .public-shell .anomaly-mobile-list .mobile-research-row:is([open],[data-open]) .mobile-research-secondary { display: none; }
   .public-shell .mobile-research-value-label { display: block; margin-top: 2px; font-size: 10px; font-weight: 400; color: var(--muted); text-align: right; }
   .public-shell .mobile-list-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-height: 40px; }
   .public-shell .mobile-list-toolbar :is(.anomaly-mobile-sort-controls.is-public,.daily-lead-lag-mobile-sort,.scanner-mobile-sort-controls) { display: contents; }

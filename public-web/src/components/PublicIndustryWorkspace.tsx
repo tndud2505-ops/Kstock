@@ -329,6 +329,21 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
     if (listRef.current && listRef.current.getClientRects().length) listRef.current.scrollTop = Number(readSession(LIST_SCROLL_KEY)) || 0;
   }, [Boolean(selectedKey), rows.length]);
 
+  useLayoutEffect(() => {
+    const container = tableRef.current;
+    if (!candidates.length || !container || container.scrollWidth <= container.clientWidth) return;
+    const sorted = container.querySelector<HTMLElement>("thead th[aria-sort]");
+    const sticky = container.querySelector<HTMLElement>("thead tr:first-child th:first-child");
+    if (!sorted || !sticky || sorted === sticky) return;
+    // Reveal the active values beside the sticky company column, without moving the page.
+    const left = container.getBoundingClientRect().left + container.clientLeft;
+    const visibleLeft = left + sticky.getBoundingClientRect().width;
+    const visibleRight = left + container.clientWidth;
+    const bounds = sorted.getBoundingClientRect();
+    if (bounds.right > visibleRight) container.scrollLeft += Math.ceil(bounds.right - visibleRight);
+    else if (bounds.left < visibleLeft) container.scrollLeft += Math.floor(bounds.left - visibleLeft);
+  }, [selectedKey, controls.sort, returnMode, Boolean(candidates.length)]);
+
   useEffect(() => {
     if (previousIndustry.current !== selectedIndustry) {
       previousIndustry.current = selectedIndustry;

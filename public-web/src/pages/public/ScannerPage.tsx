@@ -709,6 +709,18 @@ export function ScannerPage() {
   // Disclosure state is independent of the filter URL: restoring a selection
   // must not reopen long option lists and push the results below the fold.
   const [conditionDialogOpen, setConditionDialogOpen] = useState(false);
+  // Shift+F opens the existing condition editor, as in common screeners; ignored while typing.
+  useEffect(() => {
+    const openOnShortcut = (event: KeyboardEvent) => {
+      if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.key.toLowerCase() !== "f") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], dialog[open]")) return;
+      event.preventDefault();
+      setConditionDialogOpen(true);
+    };
+    window.addEventListener("keydown", openOnShortcut);
+    return () => window.removeEventListener("keydown", openOnShortcut);
+  }, []);
   const [currentPage, setCurrentPage] = useState(initialRouteState.currentPage);
   const [metricRules, setMetricRules] = useState<NumericRule[]>(initialRouteState.metricRules);
   const [comparisonRules, setComparisonRules] = useState<ComparisonRule[]>(initialRouteState.comparisonRules);
@@ -1384,6 +1396,8 @@ export function ScannerPage() {
                       className="scanner-condition-open"
                       aria-haspopup="dialog"
                       aria-expanded={conditionDialogOpen}
+                      aria-keyshortcuts="Shift+F"
+                      title="검색 필터 (Shift+F)"
                       onClick={() => setConditionDialogOpen(true)}
                     >
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

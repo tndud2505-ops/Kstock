@@ -273,6 +273,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
       </div>
       <div className="daily-lead-lag-mobile" data-screen="lead-lag-mobile">
         {visibleRows.map((row) => <MobileResearchRow key={row.code} name={row.name || row.code}
+          chartLink={<a href={`/stocks/${row.code}`} />}
           value={<>{scoreFor(row)?.toFixed(1) ?? "미관측"}{sortKey !== "score" ? <small className="mobile-research-value-label">관계점수</small> : null}</>} valueLabel="관계점수"
           secondary={<>{leaderLabel(row)} {isLeader(row) ? "기준주" : `선행 · ${lagLabel(row)}`}</>}
           status={statusLabel(row)} action={<a href={`/stocks/${row.code}`}>상세 차트 <span aria-hidden="true">→</span></a>}>

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { PublicStockDetail, PublicStockCandle, PublicStockIndustryPerformance, PublicStockDisclosurePayload } from "@shared/types/publicStocks";
 import { PublicScoreExplanation } from "@shared/components/PublicScoreExplanation";
 import { StockIndustryReturnChart, industryReturnLabels, industryReturnValues } from "@shared/components/StockIndustryPerformance";
@@ -48,6 +48,20 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   risk: Risk; disclosures?: PublicStockDisclosurePayload | null; mobile: boolean;
 }) {
   const display = usePanelDisplayOptions("info");
+  const [displayOpen, setDisplayOpen] = useState(false);
+  const displayRow = useRef<HTMLDivElement>(null);
+  const displayButton = useRef<HTMLButtonElement>(null);
+  const displayMenu = useRef<HTMLDivElement>(null);
+  const displayMenuId = useId();
+  useEffect(() => {
+    if (!displayOpen) return;
+    displayMenu.current?.querySelector("input")?.focus({ preventScroll: true });
+    const close = (event: globalThis.PointerEvent) => {
+      if (!displayRow.current?.contains(event.target as Node)) setDisplayOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [displayOpen]);
   const [industryMode, setIndustryMode] = useState<"absolute" | "relative">("absolute");
   const industryPeriods = Object.entries(INDUSTRY_PERIOD_LABELS).flatMap(([key, label]) => {
     const period = industry?.periods.find(item => item.key === key);
@@ -56,6 +70,22 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   // Keep the existing preference identities so earlier choices survive the redesign.
   const options = [{ id: "score", label: "사용자 점수" }, { id: "industry", label: "산업군" }, { id: "chart", label: "차트 상태" }, { id: "risk", label: "공매도" }, { id: "disclosures", label: "공시" }];
   const sections: Record<string, string> = { score: "score", industry: "industry", chart: "chart", risk: "short", disclosures: "filing" };
+  function jumpToSection(id: string) {
+    const section = document.getElementById(`c2-section-${sections[id]}`);
+    if (!section) return;
+    const heading = section.querySelector<HTMLElement>(".stock-detach-title");
+    // Focusing a floating heading raises its existing window through onFocusCapture.
+    if (!section.closest(".is-detached")) {
+      let scroller = section.parentElement;
+      while (scroller && !(/auto|scroll/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
+      if (scroller) {
+        const railHeader = section.closest(".stock-full-chart-rail")?.querySelector<HTMLElement>(".stock-full-chart-rail-header");
+        const headerHeight = railHeader && scroller.contains(railHeader) && getComputedStyle(railHeader).position === "sticky" ? railHeader.getBoundingClientRect().height : 0;
+        scroller.scrollTo({ top: scroller.scrollTop + section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - headerHeight - 8, behavior: "smooth" });
+      }
+    }
+    heading?.focus({ preventScroll: true });
+  }
   const fundamentals = useQuery({ queryKey: ["public", "company-fundamentals"], queryFn: ({ signal }) => fetchCompanyFundamentals({ signal }), staleTime: 5 * 60 * 1000, retry: false });
   const financials = useQuery({ queryKey: ["public", "company-financials"], queryFn: ({ signal }) => fetchCompanyFinancials({ signal }), staleTime: 5 * 60 * 1000, retry: false });
   const financial = getCompanyFinancialValues(code, financials.data);
@@ -70,7 +100,18 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   const score = scores?.totalScore ?? null;
   const filingRows = [...(disclosures?.disclosures || [])].filter(item => item.title?.trim()).sort((a, b) => disclosureDateKey(b.received_at).localeCompare(disclosureDateKey(a.received_at))).slice(0, 8);
   return <div className="stock-info-panel">
-    <div className="stock-info-display-row"><div role="group" aria-label="정보 항목 표시">{options.map(option => <button key={option.id} type="button" aria-pressed={!display.hidden.includes(option.id)} aria-controls={`c2-section-${sections[option.id]}`} onClick={() => display.toggle(option.id)}>{option.label}</button>)}</div></div>
+    <div ref={displayRow} className="stock-info-display-row" onKeyDown={event => {
+      if (displayOpen && event.key === "Escape") {
+        event.preventDefault(); event.stopPropagation(); setDisplayOpen(false);
+        displayButton.current?.focus({ preventScroll: true });
+      }
+    }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDisplayOpen(false); }}>
+      <div className="stock-info-jumps" role="group" aria-label="정보 항목 이동">{options.filter(option => !display.hidden.includes(option.id)).map(option => <button key={option.id} type="button" aria-controls={`c2-section-${sections[option.id]}`} onClick={() => jumpToSection(option.id)}>{option.label}</button>)}</div>
+      <button ref={displayButton} type="button" className="stock-info-display-trigger" aria-expanded={displayOpen} aria-controls={displayMenuId} onClick={() => setDisplayOpen(value => !value)}>표시 항목</button>
+      {displayOpen && <div ref={displayMenu} id={displayMenuId} className="stock-info-display-menu" role="group" aria-label="표시 항목">
+        {options.map(option => <label key={option.id}><span>{option.label}</span><input type="checkbox" checked={!display.hidden.includes(option.id)} onChange={() => display.toggle(option.id)} /></label>)}
+      </div>}
+    </div>
     {mobile && <div className="stock-mobile-info-source"><strong>{name}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div>}
     <DetachableInfoSection id="c2-section-score" hidden={display.hidden.includes("score")} className="stock-full-chart-section-score" title="사용자 점수"
       heading={<><strong className="stock-info-total-score">{measurement(score, 1)}<small>점</small></strong><DetailHelp title="사용자 점수"><MetricHelpEntries entries={PUBLIC_SCORE_HELP_ENTRIES} /></DetailHelp></>}>
