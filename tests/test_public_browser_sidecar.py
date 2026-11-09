@@ -29,8 +29,8 @@ def test_sidecar_runs_outside_the_pool_with_its_own_ceiling():
     args = sidecar.run_arguments(API["id"], PIPELINE["image"])
     assert "--cgroup-parent" not in args
     assert args[args.index("--network") + 1] == f"container:{API['id']}"
-    assert args[args.index("--memory") + 1] == args[args.index("--memory-swap") + 1] == "2g"
-    assert f"{sidecar.LABEL}.memory=2g" in args
+    assert args[args.index("--memory") + 1] == args[args.index("--memory-swap") + 1] == "1536m"
+    assert f"{sidecar.LABEL}.memory=1536m" in args
     assert args[args.index("--oom-score-adj") + 1] == "1000"
     assert args[-4:] == ["--port", "3311", "--host", "127.0.0.1"]
 

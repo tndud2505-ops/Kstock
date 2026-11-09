@@ -25,11 +25,11 @@ LABEL = "kstock.public-browser"
 PROJECT = "kstock"
 DEFAULT_MARKER = Path("/home/ubuntu/Kstock/tmp/public_browser_sidecar.json")
 LOCK_PATH = Path("/run/kstock-public-browser.lock")
-# October 28: the full sealed smoke reached the1g ceiling (chrome anon RSS ~890MB
-# when killed). The host has ~7.8GB and the trading pool is capped at ~3.4GB, so
-# 2g stays well inside host memory; oom-score-adj 1000 still makes Chromium the
-# first host-level victim before any KSTOCK service.
-MEMORY = "2g"
+# November 9: approved 1.5GiB browser ceiling alongside the 5GiB KSTOCK pool.
+# The observed browser peak was 1.13GiB; this is a bounded rebalance on the
+# 7.63GiB host, not a guarantee against simultaneous peak loads. OOM score
+# 1000 keeps Chromium the first host-level victim before any KSTOCK service.
+MEMORY = "1536m"
 
 Docker = Callable[..., subprocess.CompletedProcess]
 
