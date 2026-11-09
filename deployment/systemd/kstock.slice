@@ -4,9 +4,9 @@ Description=Kstock shared memory budget
 
 [Slice]
 MemoryAccounting=true
-# Approved Kstock pool: 4096 MiB on the shared 8 GiB AWS host.
+# Approved Kstock pool: 5120 MiB on the shared 8 GiB AWS host (raised 2026-11-09; public browser sidecar lowered to 1.5 GiB).
 # Match the resolved Compose pool and preserve at least 1024 MiB for the OS.
-MemoryMax=4096M
+MemoryMax=5120M
 MemoryHigh=infinity
 MemorySwapMax=0
 
