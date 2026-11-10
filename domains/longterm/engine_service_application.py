@@ -106,6 +106,21 @@ def _matches_order_key(row: dict, key: str) -> bool:
                for field in ("metadata", "sync_metadata", "cancel_metadata"))
 
 
+def _never_submitted_order_row(row: dict) -> bool:
+    """A local row written only because a pre-submission check blocked the order."""
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    status = str(row.get("normalized_status") or row.get("status") or "").strip().upper()
+    broker_ids = [row.get(key) for key in ("order_no", "ord_no", "original_order_no")]
+    broker_ids += [metadata.get(key) for key in ("order_no", "ord_no")]
+    return bool(
+        status in {"PREVIEW_BLOCKED", "REJECTED", "ERROR", "FAILED"}
+        and not any(str(value or "").strip().strip("0") for value in broker_ids)
+        and not (_order_evidence_qty(row.get("filled_qty")) or 0)
+        and row.get("fill_pending") is not True
+        and metadata.get("submitted") is not True
+    )
+
+
 def _order_evidence_qty(value: Any) -> int | None:
     try:
         number = float(value) if value is not None and not isinstance(value, bool) else float("nan")
@@ -217,6 +232,9 @@ def _unresolved_symbol_order(code: str, ledger: dict, orders: list[dict], positi
             if status in {"PREVIEW_BLOCKED", "REJECTED", "ERROR", "FAILED"} and not matches and (
                     entry.get("result") or {}).get("submitted") is not True:
                 continue
+            if (status == "PREVIEW_BLOCKED" and (entry.get("result") or {}).get("submitted") is False
+                    and matches and all(_never_submitted_order_row(row) for row in matches)):
+                continue  # The order never reached the broker, so nothing remains to reconcile.
         if status != "FILLED" and (not matches or any(_has_outstanding_order(row) for row in matches)):
             return True
         terminal = {"FILLED", "CANCELLED", "CANCELED", "REJECTED", "EXPIRED", "DONE", "체결", "취소", "거부"}

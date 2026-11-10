@@ -343,3 +343,19 @@ def test_real_scenario_producer_caps_unselected_waitlist_next_session_buy(contra
     service._now_provider = lambda: datetime.fromisoformat("2026-07-02T09:01:00+09:00")
     assert service.run_next_session_orders()["submitted_count"] == 1
     assert sent[0]["code"] == "005930" and sent[0]["qty"] == sent[0]["target_qty"] == 1400
+
+
+@pytest.mark.parametrize("order_no,blocked", [(None, False), ("0105876", True)])
+def test_pre_submission_block_does_not_hold_protective_sell(order_no, blocked):
+    # 2026-09-16: a long-term BUY was blocked before reaching Kiwoom, yet a local
+    # order row remained and stopped the 168330 loss exit on 11/09 and 11/10.
+    from domains.longterm.engine_service_application import _unresolved_symbol_order
+    ledger = {"lta_old": {"code": "168330", "action": "BUY", "qty": 139, "status": "PREVIEW_BLOCKED",
+        "updated_at": "2026-09-16T09:02:19+09:00",
+        "result": {"ok": False, "status": "PREVIEW_BLOCKED", "reason": "", "code": "168330",
+                   "qty": 139, "strategy_scope": "longterm", "submitted": False}}}
+    orders = [{"code": "168330", "action": "BUY", "qty": 139, "status": "PREVIEW_BLOCKED",
+               "order_no": order_no, "strategy_scope": "longterm",
+               "metadata": {"idempotency_key": "lta_old"}}]
+    position = {"code": "168330", "strategy_scope": "longterm", "qty": 111, "avg_price": 2450.0}
+    assert _unresolved_symbol_order("168330", ledger, orders, position, action="SELL") is blocked
