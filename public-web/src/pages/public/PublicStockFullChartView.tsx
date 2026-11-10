@@ -2,8 +2,6 @@ import { readPeriodPattern, matchingPeriodPattern, periodFilterLabel } from "../
 import { SplitChartPane } from "../../features/chartPatterns/SplitChartPane";
 import { aggregateChart, dateInPeriod, INTERVAL_LABELS, type ChartInterval, type PeriodCandle } from "@shared/components/chartTimeframe";
 import { analyzeTimeframePatterns } from "../../features/chartPatterns/timeframePatterns";
-import { useMarketSession } from "../../features/chartPatterns/useMarketSession";
-import { dailyFreshnessLabel } from "../../features/chartPatterns/marketSession";
 import { useQuery } from "@tanstack/react-query";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { factsMatchRow } from "../../features/chartPatterns/publishedAnalysis";
@@ -162,7 +160,6 @@ export function PublicStockFullChartView({
     () => readPublicParameterSettings(defaultParameterSettings, profileFingerprint),
   );
   const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart, parameterSettings.scoreBasis === "comparison", Boolean(periodSearch && !displayChart && !historyStatus));
-  const expectedSession = useMarketSession(publishedPattern.marketCalendar);
   // Past-date view: every chart calculation below uses only closes up to asOf.
   const [asOf, setAsOf] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -213,7 +210,6 @@ export function PublicStockFullChartView({
   const availableMatches = useMemo(() => availablePatternMatches(dayAnalysis, { ...DEFAULT_PATTERN_OPTIONS, lookback: patternOptions.lookback, recent: parameterSettings.scoreBasis === "comparison" ? 20 : 10 }), [dayAnalysis, patternOptions.lookback, parameterSettings.scoreBasis]);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
-  const dailyFreshness = dailyFreshnessLabel(latest?.date ? candleDateKey(latest.date) : null, expectedSession, publishedPattern.marketCalendar);
   const quoteClose = numberValue(quoteCandle?.close);
   const movePct = closeMovePct(candles);
   const foreignAverage = pickForeignAverage(chart);
@@ -485,7 +481,6 @@ export function PublicStockFullChartView({
                     <strong>{quoteClose === null ? "종가 미관측" : `${formatNumber(quoteClose, 0)}원`}</strong>
                     {quoteMovePct !== null ? <span title={interval === "day" ? "전일 종가 대비" : "이전 봉 종가 대비"} className={quoteMovePct >= 0 ? "is-positive" : "is-negative"}>{quoteMovePct > 0 ? "+" : ""}{formatNumber(quoteMovePct, 2)}%</span> : null}
                     <span className="chart-stock-date">{displayPatternDate(quoteCandle?.date)} 종가</span>
-                    {!asOf && !publishedPattern.loading && dailyFreshness ? <span className="chart-data-delay" role="status" title={expectedSession ? `최신 완료 거래일 ${displayPatternDate(expectedSession)}` : "거래일 달력을 확인할 수 없습니다"}>{dailyFreshness}</span> : null}
                   </div>
                   {asOf ? <ChartReplayControls playing={playing} speed={replaySpeed} bars={replayBars} onPlayingChange={setPlaying} onSpeedChange={setReplaySpeed} onBarsChange={setReplayBars}
                     onExit={() => setAsOf(null)} /> : null}

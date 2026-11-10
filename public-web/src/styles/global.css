@@ -17187,7 +17187,6 @@ a.anomaly-hub-stock-link:hover strong {
 .public-score-explanation dt { flex: 0 0 34%; color: var(--text-secondary); }
 .public-score-explanation dd { margin: 0; text-align: right; white-space: pre-line; overflow-wrap: anywhere; }
 
-.chart-stock-legend .chart-data-delay { color: var(--warning); font-size: 11px; font-weight: 600; }
 
 /* Opt-in click help: an anchored non-modal panel, or a compact mobile sheet. */
 .public-info-tooltip.public-info-click-panel {
