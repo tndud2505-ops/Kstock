@@ -7,6 +7,7 @@ import { PublicPageSummaryTarget } from "@shared/components/PublicPageSummary";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitInlineBanner, useDesktopAdFitVisibility } from "./KakaoAdFitInlineBanner";
+import { TrainGalleryPromotion } from "./TrainGalleryPromotion";
 import { fetchPublicDataManifest, formatPublicDataDate, formatPublicDataDateTime, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
 import { fetchAnomalySummary } from "../api/anomalyApi";
 import { fetchLongTermBoard } from "../api/longtermApi";
@@ -364,6 +365,7 @@ export function AppLayout() {
             </Suspense>
             </RouteErrorBoundary>
           </PublicPageSummaryTarget.Provider>
+          {showAd ? <TrainGalleryPromotion /> : null}
         </main>
         {showDesktopAd ? (
           <KakaoAdFitInlineBanner key={`rail:${location.pathname}`} pageKey={location.pathname} placement="rail" />
