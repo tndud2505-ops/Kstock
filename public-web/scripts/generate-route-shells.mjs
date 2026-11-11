@@ -176,6 +176,7 @@ function addRouteMeta(html, route, robots, metadata = {}) {
       ? [`    <meta property="og:description" content="${escapeHtml(metadata.description)}" />`]
       : []),
     "    <!-- route-meta:start -->",
+    '    <meta name="naver-site-verification" content="b4496d9de55768c73b581fcbbf3365c4975407aa" />',
     `    <link rel="canonical" href="${canonical}" />`,
     `    <meta name="robots" content="${robots}" />`,
     "    <!-- route-meta:end -->",
