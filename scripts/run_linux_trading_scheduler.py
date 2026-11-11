@@ -3989,7 +3989,52 @@ class LinuxTradingScheduler:
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 # A completed-day marker cannot authorize an unsealed source.
                 return
-        if not self._retry_due("longterm_close", now):
+        self._request_longterm_close_cycle(now, event="longterm_close", status_key="last_longterm_close")
+
+    def _longterm_plan_matches_latest_session(self, now: datetime) -> bool:
+        """True when the stored plan is sealed for this source, profile and latest completed session."""
+        try:
+            expected = self._current_deployment_runtime_profile(now)
+            plan = (base._json_load(self.root / "cache/longterm_engine_state.json") or {}).get("last_rebalance_plan") or {}
+            expected_lane = expected["lanes"]["longterm"]["profile_id"]
+            latest = latest_completed_session_date(now)
+            expected_session = f"{latest[:4]}-{latest[4:6]}-{latest[6:8]}"
+            return bool(
+                plan.get("plan_id")
+                and str(plan.get("source_session_date") or "")[:10] == expected_session
+                and plan.get("runtime_commit") == current_source_commit()
+                and (plan.get("runtime_parameter_profile") or {}).get("profile_id") == expected_lane
+            )
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            # Unverifiable source/profile evidence must not trigger a replan.
+            return True
+
+    def _longterm_morning_catchup_tick(self, now: datetime) -> None:
+        """Rebuild a missed close plan from the latest completed session before the open.
+
+        The evening close window can pass before that session's research exists
+        (skipped post-close collection) or a deployment can retire the evening
+        plan. Morning collection still produces the same completed-session
+        evidence, so the unchanged close cycle runs once more before 09:01.
+        """
+        if not base._truthy(os.environ.get("KIWOM_LONGTERM_SCHEDULER_ENABLED", "1")):
+            return
+        if now.astimezone(base.KST).weekday() >= 5:
+            return
+        current_minute = _minutes_now(now)
+        if not (
+            _clock_minutes(self.args.longterm_catchup_at)
+            <= current_minute
+            < _clock_minutes(self.args.longterm_open_at)
+        ):
+            return
+        if self._longterm_plan_matches_latest_session(now):
+            return
+        self._request_longterm_close_cycle(now, event="longterm_catchup", status_key="last_longterm_catchup")
+
+    def _request_longterm_close_cycle(self, now: datetime, *, event: str, status_key: str) -> None:
+        marker = self._marker(event, now)
+        if not self._retry_due(event, now):
             return
         try:
             state = base._response_data(
@@ -4033,12 +4078,12 @@ class LinuxTradingScheduler:
                     "last_longterm_review_capture"
                 ),
             }
-            self.runtime_status["last_longterm_close"] = result
+            self.runtime_status[status_key] = result
             if ok:
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
         except Exception as exc:
-            self.runtime_status["last_longterm_close"] = {
+            self.runtime_status[status_key] = {
                 "ok": False,
                 "at": now.isoformat(timespec="seconds"),
                 "status": "failed",
@@ -4302,6 +4347,7 @@ class LinuxTradingScheduler:
                 # alone must not leave deployment reading the prior pause.
                 self._write_status(self._status_payload(current))
             self._premarket_weights_tick(current)
+            self._longterm_morning_catchup_tick(current)
             self._longterm_open_tick(current)
             if (
                 _clock_minutes(self.args.preclose_prepare_at)
@@ -4441,6 +4487,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--autotrade-start-window-end", default=os.environ.get("KIWOM_LINUX_AUTOTRADE_START_WINDOW_END", "15:45"))
     parser.add_argument("--longterm-open-at", default=os.environ.get("KIWOM_LONGTERM_OPEN_AT", "09:01"))
     parser.add_argument("--longterm-open-window-end", default=os.environ.get("KIWOM_LONGTERM_OPEN_WINDOW_END", "09:10"))
+    parser.add_argument("--longterm-catchup-at", default=os.environ.get("KIWOM_LONGTERM_CATCHUP_AT", "07:30"))
     parser.add_argument("--preclose-prepare-at", default=os.environ.get("KIWOM_LINUX_PRECLOSE_PREPARE_AT", "13:50"))
     parser.add_argument("--preclose-rerank-at", default=os.environ.get("KIWOM_LINUX_PRECLOSE_RERANK_AT", "14:40"))
     parser.add_argument("--preclose-submit-deadline", default=os.environ.get("KIWOM_LINUX_PRECLOSE_SUBMIT_DEADLINE", "15:15"))
@@ -4485,6 +4532,7 @@ def main(argv: list[str] | None = None) -> int:
         args.premarket_weights_at,
         args.autotrade_start_at,
         args.autotrade_start_window_end,
+        args.longterm_catchup_at,
         args.longterm_open_at,
         args.longterm_open_window_end,
         args.preclose_prepare_at,

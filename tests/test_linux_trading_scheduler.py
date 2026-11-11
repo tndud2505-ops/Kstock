@@ -2627,6 +2627,41 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 self.assertEqual(calls, ["GET", "POST"])
             self.assertTrue(scheduler._marker("longterm_close", now).exists())
 
+    def test_morning_catchup_rebuilds_only_a_missed_latest_session_plan(self) -> None:
+        # 2026-11-11: the 11/10 close window passed before that session's research
+        # existed, so 09:01 had no plan although morning collection had the data.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            state_path = scheduler.root / "cache/longterm_engine_state.json"
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            plan = {"identity_version": 4, "plan_id": "old", "source_session_date": "2026-11-09",
+                    "runtime_commit": "src", "runtime_parameter_profile": {"profile_id": "lt"}}
+            state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
+            calls = []
+
+            def http(method, url, **_kwargs):
+                calls.append(f"{method} {url.rsplit('/api/', 1)[-1]}")
+                if method == "GET":
+                    return {"data": {"is_active": True}}
+                plan.update(plan_id="new", source_session_date="2026-11-10")
+                state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
+                return {"data": {"ran": True, "engine_state": "READY_FOR_NEXT_SESSION"}}
+
+            morning = datetime(2026, 11, 11, 7, 40, tzinfo=KST)
+            with mock.patch.object(scheduler, "_current_deployment_runtime_profile",
+                                   return_value={"lanes": {"longterm": {"profile_id": "lt"}}}), \
+                    mock.patch.object(scheduler_module, "current_source_commit", return_value="src"), \
+                    mock.patch.object(scheduler_module, "latest_completed_session_date", return_value="20261110"), \
+                    mock.patch.object(scheduler_module.base, "_http_json", side_effect=http):
+                scheduler._longterm_morning_catchup_tick(datetime(2026, 11, 11, 7, 20, tzinfo=KST))
+                scheduler._longterm_morning_catchup_tick(datetime(2026, 11, 11, 9, 1, tzinfo=KST))
+                self.assertEqual(calls, [])
+                scheduler._longterm_morning_catchup_tick(morning)
+                self.assertEqual(calls, ["GET longterm/state", "POST longterm/run-close-cycle"])
+                self.assertTrue(scheduler.runtime_status["last_longterm_catchup"]["ok"])
+                scheduler._longterm_morning_catchup_tick(morning + timedelta(minutes=30))
+                self.assertEqual(len(calls), 2)  # The plan now matches the latest session.
+
     def test_longterm_close_deferred_cadence_still_captures_daily_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
