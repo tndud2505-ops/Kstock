@@ -17,7 +17,7 @@ export function TrainGalleryPromotion() {
             src={wideBanner}
             width={1440}
             height={420}
-            alt="운동 영상을 브이로그로 남기는 Train Gallery와 실제 앱 화면"
+            alt="아령 든 모아곰과 실제 운동 달력·브이로그 편집 화면"
             loading="lazy"
             decoding="async"
           />
