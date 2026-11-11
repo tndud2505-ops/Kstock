@@ -47,6 +47,14 @@ needed. If the session or source changes, prepare again. Deployment failures
 retain the existing rollback evidence/BUY fences; never erase order journals.
 Source-ready flags and successful preparation do not establish runtime success.
 
+A full deployment cannot pass between the regular close (15:30) and the end of that
+day's post-close collection: the latest completed session advances while the
+premarket receipt still names the prior session, so `verify-anomaly-v2` fails
+(`premarket data receipt mismatch: expected_as_of_date`) and rolls back with brakes
+retained (2026-11-11 15:32). Deploy before 15:30 or after the post-close receipt is
+`ok`. A deployment after the evening plan retires it; the scheduler's 18:05–23:00
+close tick and the 07:30–09:01 morning catch-up rebuild it from the same session.
+
 Last updated: 2026-10-14 KST
 
 Public-only source promotion requires healthy public services and all four
