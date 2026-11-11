@@ -4,6 +4,9 @@ import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HE
 import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
 import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays, formatChartSearchCondition } from "../../features/chartPatterns/recommendationDefinitions";
 import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
+import { SavedSearchMenu } from "../../features/savedResearch/SavedSearchMenu";
+import { WatchlistButton } from "../../features/savedResearch/WatchlistButton";
+import { useBrowserResearch } from "../../features/savedResearch/useBrowserResearch";
 import { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText } from "../../features/publicIndustry";
 import { scannerIndustryLabel, scannerIndustryOptions, matchesScannerIndustries } from "../../features/publicComparisonIndustry";
 import { mergeRecommendationRules, recommendationKeys, removeRuleSource, ruleSources, withSources, MANUAL_SOURCE, type ConditionSources } from "../../features/chartPatterns/recommendationSelection";
@@ -94,6 +97,7 @@ type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty" | 
 type SortDirection = "asc" | "desc";
 type ScannerRouteState = {
   query: string;
+  watchOnly: boolean;
   groupKeys: string[];
   patternName: string;
   classicPattern: PatternOptions;
@@ -424,6 +428,7 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
   }
   return {
     query: searchParams.get("q") || "",
+    watchOnly: searchParams.get("watch") === "1",
     groupKeys: uniqueValues(searchParams.getAll("industry").filter(Boolean)),
     patternName: CHART_TYPE_VALUES.includes(routePattern) ? routePattern : "",
     classicPattern: readPatternOptions(searchParams),
@@ -444,6 +449,7 @@ function writeScannerRouteState(state: ScannerRouteState) {
   const nextParams = new URLSearchParams();
   const query = state.query.trim();
   if (query) nextParams.set("q", query);
+  if (state.watchOnly) nextParams.set("watch", "1");
   state.groupKeys.forEach(key => nextParams.append("industry", key));
   if (state.patternName) nextParams.set("pattern", state.patternName);
   state.quickPatternRules.forEach((rule) => nextParams.append("quick_pattern", `${rule.sourceKey}:${rule.patternName}`));
@@ -696,6 +702,9 @@ export function ScannerPage() {
   const lastSyncedSearchRef = useRef(searchParams.toString());
   const applyingRouteStateRef = useRef(false);
   const [query, setQuery] = useState(initialRouteState.query);
+  const [watchOnly, setWatchOnly] = useState(initialRouteState.watchOnly);
+  const { watchlist } = useBrowserResearch();
+  const watchedCodes = useMemo(() => new Set(watchlist), [watchlist]);
   const [groupKeys, setGroupKeys] = useState(initialRouteState.groupKeys);
   const [patternName, setPatternName] = useState(initialRouteState.patternName);
   const [classicPattern, setClassicPattern] = useState(initialRouteState.classicPattern);
@@ -916,6 +925,7 @@ export function ScannerPage() {
     lastSyncedSearchRef.current = currentSearch;
     const routeState = readScannerRouteState(searchParams);
     setQuery(routeState.query);
+    setWatchOnly(routeState.watchOnly);
     setGroupKeys(routeState.groupKeys);
     setPatternName(routeState.patternName);
     setClassicPattern(routeState.classicPattern); setPeriodPattern(routeState.periodPattern);
@@ -937,6 +947,7 @@ export function ScannerPage() {
 
     const nextParams = writeScannerRouteState({
       query,
+      watchOnly,
       groupKeys,
       patternName,
       classicPattern, periodPattern,
@@ -958,6 +969,7 @@ export function ScannerPage() {
     setSearchParams(nextParams, { replace: true });
   }, [
     currentPage,
+    watchOnly,
     classicPattern, periodPattern,
     comparisonRules,
     eventRules,
@@ -991,6 +1003,7 @@ export function ScannerPage() {
   const baseFilteredRows = useMemo(() => {
     return [...searchRows]
       .filter((row) => {
+        if (watchOnly && !watchedCodes.has(row.code)) return false;
         if (!matchesScannerIndustries(row, groupKeys)) return false;
         if (patternName && primaryChartState(row) !== patternName) return false;
         if (!quickPatternRules.every((rule) => primaryChartState(row) === rule.patternName)) return false;
@@ -1044,7 +1057,7 @@ export function ScannerPage() {
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(left);
         return compareScannerNumbers(leftValue, rightValue, sortDirection) || tieBreak();
       });
-  }, [metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, searchRows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [watchOnly, watchedCodes, metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, searchRows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const periodUnavailable = periodPattern?.kind && patternScan.ready ? rows.filter(row => {
     const saved = patternScan.publishedRows.get(row.code)?.period_patterns?.[periodPattern.interval];
@@ -1157,7 +1170,7 @@ export function ScannerPage() {
     })),
   ].filter((chip): chip is ActiveFilterChip => Boolean(chip));
   const hasResettableState = Boolean(
-    query.trim() ||
+    watchOnly || query.trim() ||
       chartSelectionActive ||
       groupKeys.length ||
       patternName ||
@@ -1183,7 +1196,9 @@ export function ScannerPage() {
   const showResultCounts = !snapshotQuery.isLoading && !hasDataConnectionIssue && !((chartSelectionActive || historySearchActive) && (patternScan.running || !patternScan.ready));
 
   const resolvedScannerEmptyDescription =
-    isKnownEmptyIndustry && matchedIndustryLabel
+    watchOnly && !watchlist.length && !snapshotQuery.isLoading && !hasDataConnectionIssue
+      ? "종목명 옆 별표를 눌러 관심종목을 추가하세요."
+      : isKnownEmptyIndustry && matchedIndustryLabel
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
@@ -1286,6 +1301,7 @@ export function ScannerPage() {
   };
   const clearAllFilters = () => {
     setQuery("");
+    setWatchOnly(false);
     setGroupKeys([]);
     setPatternName("");
     setClassicPattern({ ...DEFAULT_PATTERN_OPTIONS }); setPeriodPattern(null);
@@ -1391,6 +1407,8 @@ export function ScannerPage() {
                       aria-label="종목명·코드·테마 검색"
                       autoComplete="off"
                     />
+                    <div className="scanner-research-actions">
+                    <label className="scanner-watch-filter"><input type="checkbox" checked={watchOnly} onChange={event => { setWatchOnly(event.target.checked); setCurrentPage(1); }} />관심종목</label>
                     <button
                       type="button"
                       className="scanner-condition-open"
@@ -1405,11 +1423,14 @@ export function ScannerPage() {
                       </svg>
                       <span>검색 필터</span>
                     </button>
+                    <SavedSearchMenu query={writeScannerRouteState({ query, watchOnly, groupKeys, patternName, classicPattern, periodPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules, sortBy, sortDirection, currentPage: 1 }).toString()}
+                      onApply={saved => { setConditionDialogOpen(false); setSearchParams(writeScannerRouteState({ ...readScannerRouteState(new URLSearchParams(saved)), currentPage: 1 })); }} />
                     {hasResettableState ? (
                       <button type="button" onClick={clearAllFilters}>
                         초기화
                       </button>
                     ) : null}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1471,6 +1492,11 @@ export function ScannerPage() {
           }} />}
         </PublicControlShell>
 
+        {watchOnly && !snapshotQuery.isLoading && !snapshotQuery.isError && watchlist.some(code => !rows.some(row => row.code === code)) && <details className="scanner-missing-watchlist">
+          <summary>현재 자료가 없는 관심종목</summary>
+          <ul>{watchlist.filter(code => !rows.some(row => row.code === code)).map(code => <li key={code}><WatchlistButton code={code} name={code} /><span>{code} · 자료 없음</span></li>)}</ul>
+        </details>}
+
         <ScannerPublicOverview
           rows={visibleRows}
           summaryRows={filteredRows}
@@ -1494,10 +1520,10 @@ export function ScannerPage() {
           renderPatternHeader={<span>차트 특징</span>}
           renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>{row.code}</Link>}
           renderNameCell={(row) => (
-            <div className="cell-stack">
+            <div className="scanner-watched-name"><WatchlistButton code={row.code} name={row.name || row.code} /><div className="cell-stack">
               <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>{row.name || row.code}</Link>
               <span className="cell-subtle">{formatRowCategoryLabel(row)}</span>
-            </div>
+            </div></div>
           )}
           renderTotalCell={(row) => {
             const finalScore = userScore.customActive
@@ -1635,6 +1661,7 @@ export function ScannerPage() {
           mobilePrimaryLabel={activeResultMetric ? resultMetricLabel(activeResultMetric) : currentPrimaryScoreLabel}
           mobileSecondaryLabel="구성 점수"
           renderMobileDetailHref={(row) => stockFullChartPath(row.code)}
+          renderMobileLeadingAction={row => <WatchlistButton code={row.code} name={row.name || row.code} />}
           renderMobileTitleLink={(href, row, _normalized, children) => (
             <Link className="mobile-result-title-link" to={href} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>
               {children}

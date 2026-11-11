@@ -199,6 +199,9 @@
   .public-shell .mobile-research-row > summary::-webkit-details-marker { display: none; }
   .public-shell .mobile-research-row > summary:focus-visible { outline: 2px solid #90bdfb; outline-offset: 2px; }
   .public-shell .mobile-research-row.has-chart-link { display: grid; grid-template-columns: minmax(0,1fr) 40px; column-gap: 4px; align-items: center; }
+  .public-shell .mobile-research-row.has-leading-action { display: grid; grid-template-columns: 36px minmax(0,1fr); align-items: center; }
+  .public-shell .mobile-research-row.has-leading-action > .mobile-research-body { grid-column: 1 / -1; }
+  .public-shell .mobile-research-leading-action { display: flex; align-items: center; justify-content: center; }
   .public-shell .mobile-research-toggle { width: 100%; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
   .public-shell .mobile-research-toggle:focus-visible,
   .public-shell .mobile-research-chart-link:focus-visible { outline: 2px solid #90bdfb; outline-offset: -2px; }
@@ -250,8 +253,10 @@
 }
 
 @media (max-width: 760px) {
-  .public-shell .scanner-public-control-shell .scanner-search-input-row { display: flex; flex-wrap: nowrap; gap: 8px; }
-  .public-shell .scanner-public-control-shell .scanner-search-input-row input { flex: 1; min-width: 0; width: auto; height: 44px; border: 0; border-radius: 8px; background: #f3f5f7; font-size: 14px; }
+  .public-shell .scanner-public-control-shell .scanner-search-input-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .public-shell .scanner-public-control-shell .scanner-search-input-row > input { flex: 1 1 100%; min-width: 0; width: 100%; height: 44px; border: 0; border-radius: 4px; background: #f3f5f7; font-size: 14px; }
+  .public-shell .scanner-public-control-shell .scanner-research-actions { justify-content: space-between; gap: 4px; }
+  .public-shell .scanner-public-control-shell .scanner-watch-filter input { flex: none; width: 16px; height: 16px; min-height: 0; }
   .public-shell .scanner-public-control-shell .scanner-search-input-row .scanner-condition-open { flex: 0 0 auto; min-height: 44px; height: 44px; padding: 0 10px; border: 0; background: #eef5ff; color: #2877df; font-size: 12px; }
   .public-shell .public-mobile-list-meta { line-height: 1.5; }
   .public-shell .longterm-mobile-meta { display: flex; justify-content: space-between; padding: 0 0 10px; }

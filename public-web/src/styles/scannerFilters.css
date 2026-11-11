@@ -1,4 +1,19 @@
 /* Scanner presentation only. Market colours, scoring and other routes are unchanged. */
+.scanner-watched-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.scanner-watched-name .cell-stack { min-width: 0; }
+.scanner-research-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.public-shell .scanner-public-control-shell .scanner-research-actions > button,
+.public-shell .scanner-public-control-shell .scanner-research-actions .saved-search-trigger { border: 0; background: transparent; border-radius: 3px; padding: 0 5px; }
+.public-shell .scanner-public-control-shell .scanner-watch-filter { display: flex; flex-direction: row; align-items: center; gap: 5px; margin: 0; white-space: nowrap; font-size: 13px; }
+.public-shell .scanner-public-control-shell .scanner-watch-filter input { min-height: 0; width: 16px; height: 16px; margin: 0; }
+.scanner-missing-watchlist { margin: 4px 0 10px; font-size: 13px; color: var(--muted); }
+.scanner-missing-watchlist ul { list-style: none; padding: 0; }
+.scanner-missing-watchlist li { display: flex; align-items: center; gap: 4px; }
+@media (max-width: 720px) {
+  .public-shell .scanner-public-control-shell .scanner-search-input-row { flex-wrap: wrap; }
+  .public-shell .scanner-public-control-shell .scanner-search-input-row > input { flex-basis: 100%; width: 100%; }
+  .scanner-research-actions { width: 100%; gap: 10px; flex-wrap: wrap; }
+}
 .public-shell .scanner-public-control-shell {
   --filter-accent: #2563eb;
   --filter-tint: #eff5ff;
@@ -12,7 +27,7 @@
 }
 
 .public-shell .scanner-public-control-shell .public-control-header {
-  grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 46rem) minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   padding: 6px 0;

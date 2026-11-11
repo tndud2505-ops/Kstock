@@ -1,4 +1,5 @@
 import { readPeriodPattern, matchingPeriodPattern, periodFilterLabel } from "../../features/chartPatterns/timeframeSearch";
+import { WatchlistButton } from "../../features/savedResearch/WatchlistButton";
 import { SplitChartPane } from "../../features/chartPatterns/SplitChartPane";
 import { aggregateChart, dateInPeriod, INTERVAL_LABELS, type ChartInterval, type PeriodCandle } from "@shared/components/chartTimeframe";
 import { analyzeTimeframePatterns } from "../../features/chartPatterns/timeframePatterns";
@@ -475,7 +476,7 @@ export function PublicStockFullChartView({
                   </button>
                 </>}
                 plotLegend={<>
-                  <div className="chart-stock-heading"><strong>{detail?.name || chart?.name || code}</strong><span aria-label="종목 코드">{detail?.code || chart?.code || code}</span></div>
+                  <div className="chart-stock-heading"><WatchlistButton code={code} name={detail?.name || chart?.name || code} /><strong>{detail?.name || chart?.name || code}</strong><span aria-label="종목 코드">{detail?.code || chart?.code || code}</span></div>
                   {interval !== "day" && intervalLast ? <span className="chart-period-help"><span className="chart-period-status" role="status">{displayPatternDate(intervalLast.periodStart)}~{displayPatternDate(intervalLast.periodEnd)} · {intervalLast.complete ? "마감" : "마감 전 · 수록 자료 기준"}</span><PublicInfoHint label="봉 간격" detail="주봉은 한 주, 월봉은 한 달의 첫 시가·최고가·최저가·마지막 종가와 거래량 합계입니다. 이동평균과 보조지표의 기간은 선택한 봉 수입니다. 패턴은 마감된 봉으로 다시 찾으며 진행 중인 봉은 제외합니다. 주·월봉 패턴도 검색할 수 있으며, 지표 검색·점수·매매 판단은 일봉 기준입니다. 자료가 짧으면 지표나 패턴이 나오지 않을 수 있습니다.">ⓘ</PublicInfoHint></span> : null}
                   <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
                     <strong>{quoteClose === null ? "종가 미관측" : `${formatNumber(quoteClose, 0)}원`}</strong>

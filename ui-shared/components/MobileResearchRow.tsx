@@ -2,7 +2,7 @@ import { cloneElement, isValidElement, useId, useState, type ReactNode } from "r
 
 /** Shared disclosure rhythm for public mobile research lists. */
 export function MobileResearchRow({
-  name, code, value, valueLabel, secondary, status, children, action, chartLink, className = "",
+  name, code, value, valueLabel, secondary, status, children, action, chartLink, leadingAction, className = "",
 }: {
   name: string;
   code?: string;
@@ -13,6 +13,7 @@ export function MobileResearchRow({
   children: ReactNode;
   action?: ReactNode;
   chartLink?: ReactNode;
+  leadingAction?: ReactNode;
   className?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -30,6 +31,14 @@ export function MobileResearchRow({
     {children}
     {action ? <div className="mobile-research-action">{action}</div> : null}
   </>;
+
+  if (leadingAction) {
+    return <div className={`mobile-research-row has-leading-action ${className}`} data-open={expanded || undefined}>
+      <div className="mobile-research-leading-action">{leadingAction}</div>
+      <button type="button" className="mobile-research-toggle" aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded(open => !open)}>{summary}</button>
+      <div className="mobile-research-body" id={bodyId} hidden={!expanded}>{body}</div>
+    </div>;
+  }
 
   // The caller can return a div when this stock has no public detail page.
   if (isValidElement<{ className?: string; "aria-label"?: string; children?: ReactNode }>(chartLink) && chartLink.type !== "div") {

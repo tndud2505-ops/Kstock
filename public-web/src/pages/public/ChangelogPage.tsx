@@ -29,6 +29,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
+    date: "2026-11-11",
+    changes: [
+      { title: "관심종목과 검색조건을 브라우저에 저장", image: "", alt: "", description: "종목명 옆 별표로 관심종목을 모으고, 검색줄에서 관심종목만 볼 수 있습니다. 저장한 검색에서는 현재 조건과 정렬을 이름으로 저장·적용·변경·삭제합니다. 로그인 없이 같은 브라우저에 남으며, 사이트 데이터를 지우면 삭제됩니다." },
+    ],
+  },
+  {
     date: "2026-11-07",
     changes: [
       { title: "정보창 이동과 좁은 폭의 줄바꿈 개선", image: "", alt: "", description: "떼어 놓은 정보창은 제목과 상단 빈 공간을 잡아 이동합니다. 정보창 폭에 따라 수치를 한 열 또는 두 열로 정렬하고, 다시 붙여도 같은 간격과 줄바꿈을 유지합니다. 관측값·기준 표는 긴 문장이 글자 단위로 끊기지 않도록 열 너비를 조정했습니다." },
