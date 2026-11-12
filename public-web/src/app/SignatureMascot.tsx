@@ -9,13 +9,16 @@ const poses = {
   lost: mascotLostUrl,
 } as const;
 
+/** Mascot name: 봉봉이 ("봉" is the Korean word for a chart candle). */
+export const SIGNATURE_MASCOT_NAME = "봉봉이";
+
 type SignatureMascotProps = {
   pose: keyof typeof poses;
   size: number;
   className?: string;
 };
 
-/** K Stock signature character. Decorative only, so it stays out of the accessibility tree. */
+/** K Stock signature character 봉봉이. Decorative, so it stays out of the accessibility tree; the name shows as a hover tooltip. */
 export function SignatureMascot({ pose, size, className }: SignatureMascotProps) {
   return (
     <img
@@ -24,6 +27,7 @@ export function SignatureMascot({ pose, size, className }: SignatureMascotProps)
       width={size}
       height={size}
       alt=""
+      title={SIGNATURE_MASCOT_NAME}
       aria-hidden="true"
       loading="lazy"
       decoding="async"

@@ -1,27 +1,36 @@
-# 캔디 / Candi
+# 봉봉이 / Bongbong
 
-KSTOCK의 시그니처 마스코트 **캔디 / Candi**는 살아 움직이는 차트 캔들입니다.
+KSTOCK의 시그니처 마스코트 **봉봉이 / Bongbong**은 살아 움직이는 차트 캔들입니다.
 
 - Generation date: **2026-11-12**
 - **AI-generated** with the built-in `image_gen` tool, one call per pose (plus one rejected first contact attempt).
-- The user chose Candi (concept #2) over the earlier mascot Padong (파동이), which it replaces.
-  The asset file names are unchanged so Candi can replace Padong directly.
+- The user chose Bongbong (concept #2) over the earlier mascot Padong (파동이), which it replaces.
+  The asset file names are unchanged so Bongbong can replace Padong directly.
 - Saved outside the repository at `C:\DeVelop\KIWOM_Data\brand\kstock-mascot-candi\` for the owner to copy into
   `public-web/src/assets/mascot/`. No repository, Git or deployment action was taken.
 
 ## Concept
 
-캔디는 차트의 캔들 하나가 캐릭터가 된 모습입니다. 통통하고 둥근 캔들 몸통이 곧 몸이고,
+봉봉이는 차트의 캔들 하나가 캐릭터가 된 모습입니다. 통통하고 둥근 캔들 몸통이 곧 몸이고,
 캔들의 **윗꼬리(심지)** 가 Y자로 갈라진 두 가닥 더듬이가 되며, **아랫꼬리** 는 두 발 사이에
 짧게 튀어나와 있습니다. Y자 심지 더듬이와 둥근 사각 몸통이 작은 크기에서도 남는 실루엣입니다.
 
 The drawing feel comes from Korean stock-meme messenger stickers the user supplied: thin wobbly
 doodle lines, a mostly white face, tiny dot eyes, pink cheeks and the deadpan humour of a retail
-investor (개미) watching charts. Those stickers informed style and mood only; Candi's
+investor (개미) watching charts. Those stickers informed style and mood only; Bongbong's
 candlestick body, wick antennae and lower wick are its own design, and no sticker text was copied.
 
-Blue is the brand's calm, trusting colour. Candi stays cheerful or comically puzzled, never sad.
+Blue is the brand's calm, trusting colour. Bongbong stays cheerful or comically puzzled, never sad.
 The red-up / blue-down arrow eyes appear only in the 404 pose as a meme expression.
+
+## Name
+
+The user named the mascot on 2026-11-12: **봉봉이 / Bongbong**. Korean traders call a
+candlestick "봉" (양봉 = rising candle, 음봉 = falling candle), so the name says
+"little candle" to anyone who reads charts. "Candi" was the working name during
+generation and still appears in the prompts below; it refers to the same character.
+On the site the name appears only as a hover tooltip on the images.
+
 They do not represent a market view or advice.
 
 ## Poses
