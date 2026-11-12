@@ -1,6 +1,7 @@
 .kstock-saved-research-manager {
   box-sizing: border-box;
-  max-width: 560px;
+  width: 100%;
+  min-width: 0;
   color: var(--text, #24344b);
   font-family: inherit;
   font-size: 13px;
@@ -33,23 +34,25 @@
   gap: 8px;
 }
 
-.kstock-saved-research-note { margin: 0 0 8px; color: var(--muted, #64748b); font-size: 12px; }
+.kstock-saved-research-save-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 6px; }
+.kstock-saved-research-save-heading > label { font-weight: 600; }
+.kstock-saved-research-note { color: var(--muted, #64748b); font-size: 12px; }
+.kstock-saved-research-search { margin: 16px 0 8px; }
 .kstock-saved-research-empty { margin: 12px 0 16px; color: var(--muted, #64748b); }
 .kstock-saved-research-list { margin: 0; padding: 0; list-style: none; }
 .kstock-saved-research-list > li { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--border, #e4e9ef); padding: 5px 0; }
 .kstock-saved-research-manager .kstock-saved-research-apply { flex: 1; min-width: 0; padding-left: 0; text-align: left; overflow-wrap: anywhere; }
 .kstock-saved-research-row-actions { flex: 0 0 auto; gap: 2px; color: var(--muted, #64748b); font-size: 12px; }
 .kstock-saved-research-row-actions button { white-space: nowrap; }
-.kstock-saved-research-save { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border, #e4e9ef); }
-.kstock-saved-research-save > label { display: block; margin-bottom: 6px; font-weight: 600; }
+.kstock-saved-research-save { margin: 0; }
 .kstock-saved-research-manager input {
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
   min-height: 36px;
-  padding: 6px 8px;
-  border: 1px solid var(--border, #cbd5e1);
-  border-radius: 4px;
+  padding: 6px 10px;
+  border: 1px solid #d8e1ed;
+  border-radius: 5px;
   background: var(--surface, #fff);
   color: inherit;
   font: inherit;
@@ -59,7 +62,7 @@
 .kstock-saved-research-manager button:disabled { opacity: .5; cursor: not-allowed; }
 .kstock-saved-research-rename { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 .kstock-saved-research-undo { justify-content: space-between; margin-top: 8px; font-size: 12px; }
-.kstock-saved-research-undo button { color: #244e88; text-decoration: underline; text-underline-offset: 3px; }
+.kstock-saved-research-undo button { flex: 0 0 auto; color: #244e88; text-decoration: underline; text-underline-offset: 3px; }
 .kstock-saved-research-error { margin: 10px 0 0; color: #a2352e; overflow-wrap: anywhere; }
 
 .kstock-watchlist-button,

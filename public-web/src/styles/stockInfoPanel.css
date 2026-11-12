@@ -128,6 +128,7 @@
 .stock-info-return-chart path { fill:none; stroke:currentColor; stroke-width:1.5; }
 .stock-info-return-chart circle { fill:currentColor; }
 .stock-info-return-chart .is-market path { stroke-dasharray:3 3; }
+.stock-info-return-chart figcaption i.is-market { border-top-style:dashed; }
 .stock-info-return-chart text { fill:var(--info-muted); font-size:9px; }
 .stock-info-return-chart .return-zero { stroke:var(--info-section-line); stroke-dasharray:3 3; }
 .stock-info-score-evidence { position:relative; }

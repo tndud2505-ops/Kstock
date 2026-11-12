@@ -1,7 +1,11 @@
 import { PeriodPatternControls } from "./PeriodPatternControls";
 import { periodFilterLabel, type PeriodPatternFilter } from "./timeframeSearch";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { SavedSearchMenu } from "../savedResearch/SavedSearchMenu";
+import { readBrowserResearch } from "../savedResearch/browserResearchStorage";
+import { useBrowserResearch } from "../savedResearch/useBrowserResearch";
 import { scannerIndustryLabel } from "../publicComparisonIndustry";
 import { RECOMMENDATION_SUMMARIES, formatChartSearchCondition as formatPublicChartCondition } from "./recommendationDefinitions";
 import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, PresetCrossRuleBuilder, selectEventItem, RuleHelp } from "./SearchConditionBuilders";
@@ -100,13 +104,59 @@ function conditionHelp(entry: Entry, comparison = false) {
   return `${meaning} ${rule.recentDays ? "선택한 과거 기간의 조건 충족 여부를 확인합니다. 현재가는 해당 거래일의 종가입니다." : isScoreField(rule.field) ? "최신 공개 점수 기준입니다." : "최신 확정 일봉 기준입니다."}${rule.operator === "between" ? " 범위는 양 끝값을 포함합니다." : ""}`;
 }
 
+function WatchlistSettings({ only, onOnlyChange }: { only: boolean; onOnlyChange: (only: boolean) => void }) {
+  const { watchlist, error, toggleWatchlist } = useBrowserResearch();
+  // Observe names already loaded by the scanner; opening settings never fetches another snapshot.
+  const { data: snapshot } = useQuery({ queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY, queryFn: fetchScannerSnapshot, enabled: false });
+  const names = useMemo(() => new Map(snapshot?.rows.map(row => [row.code, row.name]) ?? []), [snapshot]);
+  const [query, setQuery] = useState("");
+  const [undo, setUndo] = useState<{ code: string; name: string } | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const searchTerm = query.trim().normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  const visibleCodes = watchlist.filter(code => `${code}${names.get(code) ?? ""}`.normalize("NFKC").toLowerCase().replace(/\s+/g, "").includes(searchTerm));
+  return <div className="condition-watchlist-manager">
+    <div className="condition-watchlist-search">
+      <label htmlFor={`${id}-search`}>관심종목 검색</label>
+      <input ref={searchRef} id={`${id}-search`} className="condition-settings-search-input" type="search" value={query}
+        placeholder="종목명·코드 검색" autoComplete="off" onChange={event => setQuery(event.target.value)} />
+    </div>
+    <label className="condition-watchlist-filter"><input type="checkbox" checked={only} onChange={event => onOnlyChange(event.target.checked)} />
+      <span>관심종목만 보기</span><span className="condition-watchlist-count">{watchlist.length.toLocaleString("ko-KR")}개</span>
+    </label>
+    {error && <p className="kstock-saved-research-error" role="alert">{error}</p>}
+    {visibleCodes.length > 0 ? <ul className="condition-watchlist-list" aria-label="저장된 관심종목">
+      {visibleCodes.map(code => <li key={code}>
+        <button type="button" className="kstock-watchlist-button" aria-label={`${names.get(code) || code} 관심종목 해제`} aria-pressed="true"
+          onClick={() => {
+            if (readBrowserResearch().watchlist.includes(code) && toggleWatchlist(code)) setUndo({ code, name: names.get(code) || code });
+            searchRef.current?.focus();
+          }}>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="m12 3 2.78 5.63L21 9.54l-4.5 4.39 1.06 6.2L12 17.2l-5.56 2.93 1.06-6.2L3 9.54l6.22-.91L12 3Z" />
+          </svg>
+        </button>
+        <strong>{names.get(code) || code}</strong><span>{names.get(code) ? code : "종목명 미확인"}</span>
+      </li>)}
+    </ul> : <p className="condition-watchlist-empty" role="status">{watchlist.length ? "일치하는 관심종목이 없습니다." : "종목명 옆 별표를 눌러 관심종목을 추가하세요."}</p>}
+    {undo && <div className="kstock-saved-research-undo" role="status">
+      <span>{undo.name} 관심종목을 해제했습니다.</span>
+      <button type="button" onClick={() => {
+        if (readBrowserResearch().watchlist.includes(undo.code) || toggleWatchlist(undo.code)) {
+          setUndo(null); setQuery(""); searchRef.current?.focus();
+        }
+      }}>실행 취소</button>
+    </div>}
+  </div>;
+}
+
 export function ConditionSearchDialog({ initial, presets, quickConditions, themes, industries, onApply, onClose, comparison = false,
-  savedSearchQuery, onLoadSavedSearch, watchlistCount, watchlistContent, hasCustomSort }: {
+  savedSearchQuery, onLoadSavedSearch, hasCustomSort }: {
   initial: ConditionSelection; presets: SearchPreset[]; quickConditions: { key: string; label: string; detail: string }[];
   themes: { query: string; label: string }[]; industries: { value: string; label: string; count: number; children?: { value: string; label: string; count: number }[] }[];
   onApply: (value: ConditionSelection, resetSort: boolean) => void; onClose: () => void; comparison?: boolean;
   savedSearchQuery: (value: ConditionSelection, resetSort: boolean) => string; onLoadSavedSearch: (query: string) => void;
-  watchlistCount: number; watchlistContent?: ReactNode; hasCustomSort: boolean;
+  hasCustomSort: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("filters");
@@ -418,12 +468,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
       <SavedSearchMenu query={savedSearchQuery(currentSelection(), resetSort)} onApply={onLoadSavedSearch} canSave={!invalid} />
     </div>
     <div className="condition-settings-content" id="condition-settings-panel-watchlist" role="tabpanel" aria-labelledby="condition-settings-watchlist" tabIndex={0} hidden={settingsTab !== "watchlist"}>
-      <label className="condition-watchlist-filter"><input type="checkbox" checked={selection.watchOnly}
-        onChange={event => setSelection(prev => ({ ...prev, watchOnly: event.target.checked }))} />
-        <span>관심종목만 보기</span><span className="condition-watchlist-count">{watchlistCount.toLocaleString("ko-KR")}개</span>
-      </label>
-      {watchlistCount === 0 && <p className="condition-watchlist-empty">종목명 옆 별표를 눌러 관심종목을 추가하세요.</p>}
-      {selection.watchOnly && watchlistContent}
+      <WatchlistSettings only={selection.watchOnly} onOnlyChange={watchOnly => setSelection(prev => ({ ...prev, watchOnly }))} />
     </div>
     <footer className="condition-dialog-footer">
       <button type="button" className="condition-reset" disabled={!count && !selection.watchOnly && !(hasCustomSort && !resetSort)} onClick={clearSelection}>초기화</button>

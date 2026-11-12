@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import "../styles/trainGalleryPromotion.css";
 import slimBanner from "../assets/promotions/train-gallery/slim.webp";
-import moa from "../assets/promotions/train-gallery/moa.webp";
+import moaLift from "../assets/promotions/train-gallery/moa-lift.svg?raw";
 import calendar from "../assets/promotions/train-gallery/calendar.webp";
 import vlog from "../assets/promotions/train-gallery/vlog.webp";
 import exerciseMotion from "../assets/promotions/train-gallery/exercise.mp4";
@@ -11,6 +11,7 @@ export function TrainGalleryPromotion() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const manuallyPaused = useRef(false);
   const [playing, setPlaying] = useState(false);
+  const [motionRun, setMotionRun] = useState(0);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -42,7 +43,7 @@ export function TrainGalleryPromotion() {
   }, []);
 
   return (
-    <aside className="train-gallery-promotion" aria-label="Train Gallery 앱 소개">
+    <aside className={`train-gallery-promotion${playing ? " is-playing" : ""}`} aria-label="Train Gallery 앱 소개">
       <a
         href="https://play.google.com/store/apps/details?id=com.trainingapp.traingallery"
         target="_blank"
@@ -60,7 +61,7 @@ export function TrainGalleryPromotion() {
           decoding="async"
         />
         <div className="train-gallery-desktop-art" aria-hidden="true">
-          <img className="train-gallery-moa" src={moa} alt="" width={1254} height={1254} loading="lazy" />
+          <span key={motionRun} className="train-gallery-moa" dangerouslySetInnerHTML={{ __html: moaLift }} />
           <div className="train-gallery-copy">
             <strong>트레인갤러리</strong>
             <span>운동을 기록하고 영상으로 남겨요.</span>
@@ -84,14 +85,14 @@ export function TrainGalleryPromotion() {
           </figure>
         </div>
       </a>
-      <button type="button" className="train-gallery-motion-toggle" aria-label={playing ? "운동 장면 일시정지" : "운동 장면 재생"}
+      <button type="button" className="train-gallery-motion-toggle" aria-label={playing ? "배너 동작 일시정지" : "배너 동작 재생"}
         onClick={() => {
           const video = videoRef.current;
           if (!video) return;
           if (playing) { manuallyPaused.current = true; video.pause(); return; }
           manuallyPaused.current = false;
           if (!video.getAttribute("src")) video.src = exerciseMotion;
-          if (video.ended) video.currentTime = 0;
+          if (video.ended) { video.currentTime = 0; setMotionRun(run => run + 1); }
           void video.play().catch(() => {});
         }}>{playing ? "Ⅱ" : "▶"}</button>
     </aside>

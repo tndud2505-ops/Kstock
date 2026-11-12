@@ -1457,11 +1457,6 @@ export function ScannerPage() {
             sortDirection: resetSort ? "desc" : sortDirection, currentPage: 1 }).toString()}
           onLoadSavedSearch={saved => { setConditionDialogOpen(false); setSearchParams(writeScannerRouteState({ ...readScannerRouteState(new URLSearchParams(saved)), currentPage: 1 })); }}
           hasCustomSort={hasCustomSort}
-          watchlistCount={watchlist.length}
-          watchlistContent={!snapshotQuery.isLoading && !snapshotQuery.isError && watchlist.some(code => !rows.some(row => row.code === code)) && <details className="scanner-missing-watchlist">
-            <summary>현재 자료가 없는 관심종목</summary>
-            <ul>{watchlist.filter(code => !rows.some(row => row.code === code)).map(code => <li key={code}><WatchlistButton code={code} name={code} /><span>{code} · 자료 없음</span></li>)}</ul>
-          </details>}
           onClose={() => setConditionDialogOpen(false)}
           onApply={(value, resetSort) => {
             setQuery(value.query); setWatchOnly(value.watchOnly); setGroupKeys(value.groupKeys);
