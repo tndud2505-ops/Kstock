@@ -71,8 +71,8 @@ PRESENTATION_FILES = {
 def assert_ui_paths(paths: list[str]) -> None:
     rejected = [p for p in paths if _is_sensitive(p) or not (
         p.startswith(("public-web/src/", "ui-shared/components/", "docs/", "project-communication/"))
-        # Agent skill notes are documentation; nothing under .agents is built into the site.
-        or (p.startswith(".agents/skills/") and p.endswith(".md"))
+        # Skill notes and wiki Markdown are documentation, not static-site executables.
+        or (p.startswith((".agents/skills/", "wiki/")) and p.endswith(".md"))
         or p in HARNESS_FILES | PRESENTATION_FILES | PUBLISHER_ONLY_FILES | {"AGENTS.md", "CLAUDE.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css", "ui-shared/styles/stockDetailV2.css"}
     )]
     if rejected:
