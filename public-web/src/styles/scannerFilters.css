@@ -1,19 +1,19 @@
 /* Scanner presentation only. Market colours, scoring and other routes are unchanged. */
 .scanner-watched-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .scanner-watched-name .cell-stack { min-width: 0; }
-.scanner-research-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.public-shell .scanner-public-control-shell .scanner-research-actions > button,
-.public-shell .scanner-public-control-shell .scanner-research-actions .saved-search-trigger { border: 0; background: transparent; border-radius: 3px; padding: 0 5px; }
-.public-shell .scanner-public-control-shell .scanner-watch-filter { display: flex; flex-direction: row; align-items: center; gap: 5px; margin: 0; white-space: nowrap; font-size: 13px; }
-.public-shell .scanner-public-control-shell .scanner-watch-filter input { min-height: 0; width: 16px; height: 16px; margin: 0; }
 .scanner-missing-watchlist { margin: 4px 0 10px; font-size: 13px; color: var(--muted); }
 .scanner-missing-watchlist ul { list-style: none; padding: 0; }
 .scanner-missing-watchlist li { display: flex; align-items: center; gap: 4px; }
-@media (max-width: 720px) {
-  .public-shell .scanner-public-control-shell .scanner-search-input-row { flex-wrap: wrap; }
-  .public-shell .scanner-public-control-shell .scanner-search-input-row > input { flex-basis: 100%; width: 100%; }
-  .scanner-research-actions { width: 100%; gap: 10px; flex-wrap: wrap; }
-}
+.public-shell .scanner-public-control-shell .scanner-search-input-row.scanner-settings-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.public-shell .scanner-public-control-shell .scanner-settings-toolbar > input { min-width: 0; width: 100%; box-sizing: border-box; }
+.public-shell .scanner-public-control-shell .scanner-applied-filters { min-width: 0; margin: 0; padding: 0 0 6px; }
+.public-shell .scanner-public-control-shell .scanner-applied-filters > summary { display: flex; align-items: center; gap: 4px; width: fit-content; min-height: 32px; padding: 0; color: var(--muted); font-size: 12px; cursor: pointer; list-style: none; }
+.public-shell .scanner-public-control-shell .scanner-applied-filters > summary::-webkit-details-marker { display: none; }
+.public-shell .scanner-public-control-shell .scanner-applied-filters > summary::after { content: ""; width: 6px; height: 6px; margin: -3px 4px 0 6px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); }
+.public-shell .scanner-public-control-shell .scanner-applied-filters[open] > summary::after { margin-top: 3px; transform: rotate(225deg); }
+.public-shell .scanner-public-control-shell .scanner-applied-filters > summary strong { font-variant-numeric: tabular-nums; font-weight: 600; }
+.public-shell .scanner-public-control-shell .scanner-applied-filters .scanner-chip-row { display: flex; flex-wrap: wrap; overflow: visible; margin-top: 6px; }
+.public-shell .scanner-public-control-shell .scanner-applied-filters .scanner-chip-row > button { display: inline-flex; flex-shrink: 1; max-width: 100%; }
 .public-shell .scanner-public-control-shell {
   --filter-accent: #2563eb;
   --filter-tint: #eff5ff;

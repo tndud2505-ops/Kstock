@@ -1,40 +1,14 @@
-.saved-search-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 36px;
-  padding: 6px 10px;
-  border: 1px solid var(--border, #dfe6ef);
-  border-radius: 5px;
-  background: var(--surface, #fff);
-  color: var(--text, #24344b);
-  font: inherit;
-  font-size: 13px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.saved-search-trigger svg { width: 14px; height: 14px; flex: 0 0 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-
-.kstock-saved-research-dialog {
-  position: fixed;
-  z-index: 1200;
+.kstock-saved-research-manager {
   box-sizing: border-box;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 14px;
-  border: 1px solid var(--border, #dfe6ef);
-  border-radius: 6px;
-  background: var(--surface, #fff);
+  max-width: 560px;
   color: var(--text, #24344b);
-  box-shadow: 0 8px 28px rgb(24 39 60 / 14%);
   font-family: inherit;
   font-size: 13px;
   text-align: left;
   line-height: 1.5;
 }
 
-.kstock-saved-research-dialog button,
+.kstock-saved-research-manager button,
 .kstock-watchlist-error button {
   min-height: 32px;
   padding: 4px 6px;
@@ -46,12 +20,11 @@
   cursor: pointer;
 }
 
-.kstock-saved-research-dialog button:hover,
+.kstock-saved-research-manager button:not(:disabled):hover,
 .kstock-watchlist-error button:hover {
   background: #f0f4f9;
 }
 
-.kstock-saved-research-header,
 .kstock-saved-research-input-row,
 .kstock-saved-research-row-actions,
 .kstock-saved-research-undo {
@@ -60,18 +33,16 @@
   gap: 8px;
 }
 
-.kstock-saved-research-header { justify-content: space-between; }
-.kstock-saved-research-header h3 { margin: 0; font-size: 15px; font-weight: 650; }
 .kstock-saved-research-note { margin: 0 0 8px; color: var(--muted, #64748b); font-size: 12px; }
 .kstock-saved-research-empty { margin: 12px 0 16px; color: var(--muted, #64748b); }
 .kstock-saved-research-list { margin: 0; padding: 0; list-style: none; }
 .kstock-saved-research-list > li { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--border, #e4e9ef); padding: 5px 0; }
-.kstock-saved-research-dialog .kstock-saved-research-apply { flex: 1; min-width: 0; padding-left: 0; text-align: left; overflow-wrap: anywhere; }
+.kstock-saved-research-manager .kstock-saved-research-apply { flex: 1; min-width: 0; padding-left: 0; text-align: left; overflow-wrap: anywhere; }
 .kstock-saved-research-row-actions { flex: 0 0 auto; gap: 2px; color: var(--muted, #64748b); font-size: 12px; }
 .kstock-saved-research-row-actions button { white-space: nowrap; }
 .kstock-saved-research-save { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border, #e4e9ef); }
 .kstock-saved-research-save > label { display: block; margin-bottom: 6px; font-weight: 600; }
-.kstock-saved-research-dialog input {
+.kstock-saved-research-manager input {
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
@@ -85,6 +56,7 @@
 }
 .kstock-saved-research-input-row input { flex: 1; }
 .kstock-saved-research-input-row > button { flex: 0 0 auto; min-height: 36px; padding-inline: 10px; background: #edf3fc; color: #244e88; }
+.kstock-saved-research-manager button:disabled { opacity: .5; cursor: not-allowed; }
 .kstock-saved-research-rename { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 .kstock-saved-research-undo { justify-content: space-between; margin-top: 8px; font-size: 12px; }
 .kstock-saved-research-undo button { color: #244e88; text-decoration: underline; text-underline-offset: 3px; }
@@ -140,10 +112,9 @@
   text-align: left;
 }
 .kstock-watchlist-error > button { flex: 0 0 auto; }
-.saved-search-trigger:focus-visible,
 .kstock-watchlist-button:focus-visible,
 .kstock-watchlist-error button:focus-visible,
-.kstock-saved-research-dialog :is(button, input):focus-visible {
+.kstock-saved-research-manager :is(button, input):focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
@@ -151,6 +122,6 @@
 
 @media (pointer: coarse) {
   .kstock-watchlist-button::after { content: ""; position: absolute; inset: -6px; }
-  .kstock-saved-research-dialog button { min-height: 40px; }
-  .kstock-saved-research-dialog input { min-height: 40px; font-size: 16px; }
+  .kstock-saved-research-manager button { min-height: 40px; }
+  .kstock-saved-research-manager input { min-height: 40px; font-size: 16px; }
 }

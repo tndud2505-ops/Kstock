@@ -482,7 +482,7 @@ export function PublicIndustryWorkspace({ board, taxonomy, selectedIndustry, onS
               const name = candidate.name || candidate.code;
               const selectStock = () => setComparisonSelection({ industry: row.groupKey, code: candidate.code });
               return <tr key={candidate.code} className={`public-industry-stock-row${selected ? " is-selected" : ""}`} onClick={event => { if (!(event.target as HTMLElement).closest("a, button, input, select")) selectStock(); }}>
-                <th scope="row"><button type="button" className="public-industry-stock-name" aria-label={`${name} 기업 선택`} aria-pressed={selected} onClick={selectStock}>{name}</button></th>
+                <th scope="row"><button type="button" className="public-industry-stock-name" title={name} aria-label={`${name} 기업 선택`} aria-pressed={selected} onClick={selectStock}>{name}</button></th>
                 {HORIZONS.map(period => { const value = candidateReturn(candidate, returnMode === "absolute" ? period.stock : period.relative, isUnclassified); return <td className={`public-industry-return-value is-${value === null ? "empty" : value > 0 ? "positive" : value < 0 ? "negative" : "flat"}`} key={period.label}>{value === null ? "–" : signed(value)}</td>; })}
               </tr>;
             })}</tbody>

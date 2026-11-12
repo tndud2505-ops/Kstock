@@ -263,7 +263,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
           </tr></thead><tbody>{visibleRows.map((row) => <tr key={row.code}>
             <td className="ranking-code"><a href={`/stocks/${row.code}`}>{row.code}</a></td>
             <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a></div></td>
-            <td>{industryLabel(row)}</td>
+            <td><span className="ranking-industry-label" title={industryLabel(row)}>{industryLabel(row)}</span></td>
             <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
             <td className="is-numeric">{lagLabel(row)}</td>
             <td>{statusLabel(row)}</td>

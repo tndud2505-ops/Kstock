@@ -1,6 +1,7 @@
 import { PeriodPatternControls } from "./PeriodPatternControls";
 import { periodFilterLabel, type PeriodPatternFilter } from "./timeframeSearch";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { SavedSearchMenu } from "../savedResearch/SavedSearchMenu";
 import { scannerIndustryLabel } from "../publicComparisonIndustry";
 import { RECOMMENDATION_SUMMARIES, formatChartSearchCondition as formatPublicChartCondition } from "./recommendationDefinitions";
 import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, PresetCrossRuleBuilder, selectEventItem, RuleHelp } from "./SearchConditionBuilders";
@@ -15,7 +16,7 @@ import "./conditionSearchDialog.css";
 import { mergeRecommendationRules, ruleIdentity, ruleSources, withSources, recommendationKeys, conflictingRuleIds, MANUAL_SOURCE, type ConditionSources } from "./recommendationSelection";
 
 export type ConditionSelection = {
-  query: string; groupKeys: string[];
+  query: string; groupKeys: string[]; watchOnly: boolean;
   patternName: string; classicPattern: PatternOptions; periodPattern?: PeriodPatternFilter | null;
   quickPatternRules: { sourceKey: string; patternName: string }[];
   selectedChartConditions: string[]; metricRules: StoredNumericRule[];
@@ -27,6 +28,19 @@ export type SearchPreset = {
   chartConditions?: string[]; metricRules: StoredNumericRule[]; comparisonRules: StoredLineRule[];
 };
 type Section = "quick" | "general" | "events" | "chart" | "score" | "category";
+type SettingsTab = "filters" | "saved" | "watchlist";
+const SETTINGS_TABS: { key: SettingsTab; label: string }[] = [
+  { key: "filters", label: "필터" }, { key: "saved", label: "저장 필터" }, { key: "watchlist", label: "관심종목" },
+];
+function navigateTabs(event: KeyboardEvent<HTMLDivElement>) {
+  if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  if (index < 0) return;
+  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+    : (index + (["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : -1) + buttons.length) % buttons.length;
+  event.preventDefault(); buttons[next].focus(); buttons[next].click();
+}
 type Entry = { id: number } & (
   { kind: "metric"; value: StoredNumericRule } | { kind: "line"; value: StoredLineRule } | { kind: "event"; value: SearchEventRule }
 );
@@ -86,12 +100,17 @@ function conditionHelp(entry: Entry, comparison = false) {
   return `${meaning} ${rule.recentDays ? "선택한 과거 기간의 조건 충족 여부를 확인합니다. 현재가는 해당 거래일의 종가입니다." : isScoreField(rule.field) ? "최신 공개 점수 기준입니다." : "최신 확정 일봉 기준입니다."}${rule.operator === "between" ? " 범위는 양 끝값을 포함합니다." : ""}`;
 }
 
-export function ConditionSearchDialog({ initial, presets, quickConditions, themes, industries, onApply, onClose, comparison = false }: {
+export function ConditionSearchDialog({ initial, presets, quickConditions, themes, industries, onApply, onClose, comparison = false,
+  savedSearchQuery, onLoadSavedSearch, watchlistCount, watchlistContent, hasCustomSort }: {
   initial: ConditionSelection; presets: SearchPreset[]; quickConditions: { key: string; label: string; detail: string }[];
   themes: { query: string; label: string }[]; industries: { value: string; label: string; count: number; children?: { value: string; label: string; count: number }[] }[];
-  onApply: (value: ConditionSelection) => void; onClose: () => void; comparison?: boolean;
+  onApply: (value: ConditionSelection, resetSort: boolean) => void; onClose: () => void; comparison?: boolean;
+  savedSearchQuery: (value: ConditionSelection, resetSort: boolean) => string; onLoadSavedSearch: (query: string) => void;
+  watchlistCount: number; watchlistContent?: ReactNode; hasCustomSort: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("filters");
+  const [resetSort, setResetSort] = useState(false);
   const nextId = useRef(0);
   const [saved, setSaved] = useState(readConditionDrafts);
   const [section, setSection] = useState<Section>(() => {
@@ -210,14 +229,20 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
   const selectedTheme = themes.find(theme => theme.query === selection.query);
   const count = mergeRecommendationRules(entries.filter(e => e.kind !== "event").map(e => e.value as StoredNumericRule | StoredLineRule)).length + entries.filter(e => e.kind === "event").length + selection.selectedChartConditions.length + patternRows.length + primaryTypes.length + Number(Boolean(selection.query.trim())) + selection.groupKeys.length;
   const invalid = entries.some(entry => !validEntry(entry));
+  const currentSelection = (): ConditionSelection => ({ ...selection,
+    metricRules: mergeRecommendationRules(entries.flatMap(e => e.kind === "metric" ? [e.value] : [])),
+    comparisonRules: mergeRecommendationRules(entries.flatMap(e => e.kind === "line" ? [e.value] : [])),
+    eventRules: entries.flatMap(e => e.kind === "event" ? [e.value] : []),
+  });
+  const clearSelection = () => {
+    setEntries([]); setActiveId(null); setResetSort(true);
+    setSelection({ query: "", groupKeys: [], watchOnly: false, patternName: "", classicPattern: { ...DEFAULT_PATTERN_OPTIONS },
+      quickPatternRules: [], selectedChartConditions: [], conditionSources: {}, metricRules: [], comparisonRules: [], eventRules: [] });
+  };
   const apply = () => {
     if (invalid) return;
     try { localStorage.setItem(CONDITION_DRAFTS_KEY, encodeConditionDrafts({ ...saved, legacy })); } catch { /* Optional storage. */ }
-    onApply({ ...selection,
-      metricRules: mergeRecommendationRules(entries.flatMap(e => e.kind === "metric" ? [e.value] : [])),
-      comparisonRules: mergeRecommendationRules(entries.flatMap(e => e.kind === "line" ? [e.value] : [])),
-      eventRules: entries.flatMap(e => e.kind === "event" ? [e.value] : []),
-    });
+    onApply(currentSelection(), resetSort);
   };
   const activeHelp = active ? conditionHelp(active, comparison) : "";
   const items = section === "general" || section === "events" || section === "score" ? CONDITION_ITEMS[section] : [];
@@ -239,16 +264,15 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
   const otherOptions = recommendationOptions.filter(option => !groupedIds.has(option.id));
   return <dialog ref={dialog} className="condition-search-dialog" aria-labelledby="condition-dialog-title"
     onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <header className="condition-dialog-header"><h2 id="condition-dialog-title">검색 필터</h2><button type="button" aria-label="검색 필터 닫기" onClick={onClose}>×</button></header>
-    <div className="condition-dialog-body">
+    <header className="condition-dialog-header"><h2 id="condition-dialog-title">검색 설정</h2><button type="button" aria-label="검색 설정 닫기" onClick={onClose}>×</button></header>
+    <div className="condition-settings-tabs" role="tablist" aria-label="검색 설정" onKeyDown={navigateTabs}>
+      {SETTINGS_TABS.map(item => <button key={item.key} type="button" role="tab" id={`condition-settings-${item.key}`}
+        aria-selected={settingsTab === item.key} aria-controls={`condition-settings-panel-${item.key}`}
+        tabIndex={settingsTab === item.key ? 0 : -1} onClick={() => setSettingsTab(item.key)}>{item.label}</button>)}
+    </div>
+    <div className="condition-dialog-body" id="condition-settings-panel-filters" role="tabpanel" aria-labelledby="condition-settings-filters" hidden={settingsTab !== "filters"}>
       <div className="condition-dialog-nav" role="tablist" aria-label="검색 조건 종류" aria-orientation="vertical"
-        onKeyDown={event => {
-          if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-          const index = buttons.indexOf(document.activeElement as HTMLButtonElement); if (index < 0) return;
-          const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : -1) + buttons.length) % buttons.length;
-          event.preventDefault(); buttons[next].focus(); buttons[next].click();
-        }}>
+        onKeyDown={navigateTabs}>
         {SECTIONS.map(item => <button key={item.key} type="button" role="tab" id={`condition-nav-${item.key}`} aria-selected={section === item.key}
           aria-controls="condition-dialog-content" tabIndex={section === item.key ? 0 : -1} onClick={() => changeSection(item.key)}>{item.label}</button>)}
       </div>
@@ -360,9 +384,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
           {!selection.periodPattern && <PatternFilterPanel embedded comparison={comparison} options={pattern} onChange={classicPattern => setSelection(prev => ({ ...prev, classicPattern }))}
           legacyName={selection.patternName || undefined} onClearLegacy={() => setSelection(prev => ({ ...prev, patternName: "" }))} />}</>}
         {count > 0 && <section className="condition-selected" aria-label="선택한 조건">
-          <div className="condition-selected-heading"><span>선택한 조건</span><button type="button" onClick={() => {
-            setEntries([]); setActiveId(null); setSelection({ query: "", groupKeys: [], patternName: "", classicPattern: { ...DEFAULT_PATTERN_OPTIONS }, quickPatternRules: [], selectedChartConditions: [], conditionSources: {}, metricRules: [], comparisonRules: [], eventRules: [] });
-          }}>전체 해제</button></div>
+          <div className="condition-selected-heading"><span>선택한 조건</span></div>
           {(patternConflict || volatilityConflict || conflicts.size > 0) && <p className="condition-conflict" role="status">함께 충족할 수 없는 조건이 있습니다. 선택은 유지되며 검색 결과가 없을 수 있습니다.</p>}
           {selection.query.trim() && <div className="condition-selected-row"><span className="condition-selected-type">{selectedTheme ? "테마" : "검색어"}</span><span>{selectedTheme?.label || selection.query}</span><button type="button" aria-label={selectedTheme ? "테마 해제" : "검색어 해제"} onClick={() => setSelection(prev => ({ ...prev, query: "" }))}>×</button></div>}
           {selection.groupKeys.map(key => <div key={key} className="condition-selected-row"><span className="condition-selected-type">산업군</span><span>{industryLabel(key)}</span><button type="button" aria-label={`${industryLabel(key)} 해제`} onClick={() => toggleIndustry(key)}>×</button></div>)}
@@ -392,7 +414,20 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
         }}>{entry.kind === "metric" ? "이전 수치 조건 선택" : "이전 선 관계 선택"}</button>)}</details>}
       </div>
     </div>
-    <footer className="condition-dialog-footer"><span aria-live="polite">구성 검색 기준 <strong>{count}</strong>개{invalid && <span className="condition-input-error"> · 기준값 확인 필요</span>}</span>
+    <div className="condition-settings-content" id="condition-settings-panel-saved" role="tabpanel" aria-labelledby="condition-settings-saved" tabIndex={0} hidden={settingsTab !== "saved"}>
+      <SavedSearchMenu query={savedSearchQuery(currentSelection(), resetSort)} onApply={onLoadSavedSearch} canSave={!invalid} />
+    </div>
+    <div className="condition-settings-content" id="condition-settings-panel-watchlist" role="tabpanel" aria-labelledby="condition-settings-watchlist" tabIndex={0} hidden={settingsTab !== "watchlist"}>
+      <label className="condition-watchlist-filter"><input type="checkbox" checked={selection.watchOnly}
+        onChange={event => setSelection(prev => ({ ...prev, watchOnly: event.target.checked }))} />
+        <span>관심종목만 보기</span><span className="condition-watchlist-count">{watchlistCount.toLocaleString("ko-KR")}개</span>
+      </label>
+      {watchlistCount === 0 && <p className="condition-watchlist-empty">종목명 옆 별표를 눌러 관심종목을 추가하세요.</p>}
+      {selection.watchOnly && watchlistContent}
+    </div>
+    <footer className="condition-dialog-footer">
+      <button type="button" className="condition-reset" disabled={!count && !selection.watchOnly && !(hasCustomSort && !resetSort)} onClick={clearSelection}>초기화</button>
+      <span aria-live="polite">{count + Number(selection.watchOnly) > 0 && <>선택 <strong>{count + Number(selection.watchOnly)}</strong>개</>}{invalid && <span className="condition-input-error"> · 기준값 확인 필요</span>}</span>
       <button type="button" onClick={onClose}>취소</button><button type="button" className="condition-apply" disabled={invalid} onClick={apply}>검색에 적용</button>
     </footer>
   </dialog>;

@@ -4,7 +4,6 @@ import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HE
 import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
 import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays, formatChartSearchCondition } from "../../features/chartPatterns/recommendationDefinitions";
 import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
-import { SavedSearchMenu } from "../../features/savedResearch/SavedSearchMenu";
 import { WatchlistButton } from "../../features/savedResearch/WatchlistButton";
 import { useBrowserResearch } from "../../features/savedResearch/useBrowserResearch";
 import { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText } from "../../features/publicIndustry";
@@ -718,6 +717,7 @@ export function ScannerPage() {
   // Disclosure state is independent of the filter URL: restoring a selection
   // must not reopen long option lists and push the results below the fold.
   const [conditionDialogOpen, setConditionDialogOpen] = useState(false);
+  const conditionTriggerRef = useRef<HTMLButtonElement>(null);
   // Shift+F opens the existing condition editor, as in common screeners; ignored while typing.
   useEffect(() => {
     const openOnShortcut = (event: KeyboardEvent) => {
@@ -1131,6 +1131,7 @@ export function ScannerPage() {
     setSelectedChartConditions(prev => prev.filter(condition => nextSources[condition].length));
   };
   const activeChips = [
+    watchOnly ? { key: "watchlist", label: "관심종목만 보기", sourceLabel: "종목", tone: "stock" as const, clear: () => setWatchOnly(false) } : null,
     periodPattern?.kind ? { key: "period-pattern", label: periodFilterLabel(periodPattern), sourceLabel: "패턴", tone: "chart" as const, clear: () => setPeriodPattern(null) } : null,
     ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "추천 조합", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, setups: prev.setups.filter((value) => value !== setup) })) })),
@@ -1169,19 +1170,7 @@ export function ScannerPage() {
       clear: () => setEventRules((prev) => prev.filter((candidate) => candidate !== rule)),
     })),
   ].filter((chip): chip is ActiveFilterChip => Boolean(chip));
-  const hasResettableState = Boolean(
-    watchOnly || query.trim() ||
-      chartSelectionActive ||
-      groupKeys.length ||
-      patternName ||
-      quickPatternRules.length ||
-      selectedChartConditions.length ||
-      metricRules.length ||
-      comparisonRules.length ||
-      eventRules.length ||
-      sortBy !== (userScore.customActive ? "user_score" : "total_score") ||
-      sortDirection !== "desc",
-  );
+  const hasCustomSort = sortBy !== (userScore.customActive ? "user_score" : "total_score") || sortDirection !== "desc";
   const scannerEmptyDescription = snapshotQuery.isLoading
     ? "데이터를 불러오는 중입니다."
     : (chartSelectionActive || historySearchActive) && patternScan.running
@@ -1299,22 +1288,6 @@ export function ScannerPage() {
       </button>
     </PublicInfoHint>;
   };
-  const clearAllFilters = () => {
-    setQuery("");
-    setWatchOnly(false);
-    setGroupKeys([]);
-    setPatternName("");
-    setClassicPattern({ ...DEFAULT_PATTERN_OPTIONS }); setPeriodPattern(null);
-    setQuickPatternRules([]);
-    setSelectedChartConditions([]);
-    setConditionSources({});
-    setSortBy("total_score");
-    setSortDirection("desc");
-    setMetricRules([]);
-    setComparisonRules([]);
-    setEventRules([]);
-  };
-
   const renderSortHeader = (field: SortKey, label: string) => {
     const active = sortBy === field;
     const nextDirection: SortDirection = active && sortDirection === "desc" ? "asc" : "desc";
@@ -1398,7 +1371,7 @@ export function ScannerPage() {
                   <div className="scanner-search-heading">
                     <label htmlFor="scanner-search-input">종목명·코드·키워드</label>
                   </div>
-                  <div className="scanner-search-input-row">
+                  <div className="scanner-search-input-row scanner-settings-toolbar">
                     <input
                       id="scanner-search-input"
                       value={query}
@@ -1407,30 +1380,21 @@ export function ScannerPage() {
                       aria-label="종목명·코드·테마 검색"
                       autoComplete="off"
                     />
-                    <div className="scanner-research-actions">
-                    <label className="scanner-watch-filter"><input type="checkbox" checked={watchOnly} onChange={event => { setWatchOnly(event.target.checked); setCurrentPage(1); }} />관심종목</label>
                     <button
+                      ref={conditionTriggerRef}
                       type="button"
                       className="scanner-condition-open"
                       aria-haspopup="dialog"
                       aria-expanded={conditionDialogOpen}
                       aria-keyshortcuts="Shift+F"
-                      title="검색 필터 (Shift+F)"
+                      title="검색 설정 (Shift+F)"
                       onClick={() => setConditionDialogOpen(true)}
                     >
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
                         <path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z" />
                       </svg>
-                      <span>검색 필터</span>
+                      <span>검색 설정</span>
                     </button>
-                    <SavedSearchMenu query={writeScannerRouteState({ query, watchOnly, groupKeys, patternName, classicPattern, periodPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules, sortBy, sortDirection, currentPage: 1 }).toString()}
-                      onApply={saved => { setConditionDialogOpen(false); setSearchParams(writeScannerRouteState({ ...readScannerRouteState(new URLSearchParams(saved)), currentPage: 1 })); }} />
-                    {hasResettableState ? (
-                      <button type="button" onClick={clearAllFilters}>
-                        초기화
-                      </button>
-                    ) : null}
-                    </div>
                   </div>
                 </div>
               </div>
@@ -1451,8 +1415,8 @@ export function ScannerPage() {
           headerChildren={(
             <>
               {activeChips.length ? (
-                <div className="scanner-selection-summary">
-                  <span className="scanner-selection-count">요약 항목 <strong>{activeChips.length}</strong></span>
+                <details className="scanner-applied-filters">
+                  <summary>적용 필터 <strong>{activeChips.length}</strong>개</summary>
                   <div className="scanner-chip-row" aria-label="적용된 검색 조건">
                     {activeChips.map((chip) => (
                       <button
@@ -1460,14 +1424,20 @@ export function ScannerPage() {
                         type="button"
                         data-tone={chip.tone}
                         aria-label={`${chip.sourceLabel} · ${chip.label} 해제`}
-                        onClick={chip.clear}
+                        onClick={event => {
+                          const next = event.currentTarget.nextElementSibling ?? event.currentTarget.previousElementSibling;
+                          const summary = event.currentTarget.closest("details")?.querySelector("summary");
+                          chip.clear();
+                          if (activeChips.length === 1) conditionTriggerRef.current?.focus();
+                          else (next instanceof HTMLButtonElement ? next : summary)?.focus();
+                        }}
                       >
                         <span className="scanner-chip-label">{chip.label}</span>
                         <span className="scanner-chip-remove" aria-hidden="true">×</span>
                       </button>
                     ))}
                   </div>
-                </div>
+                </details>
               ) : null}
 
             </>
@@ -1477,25 +1447,31 @@ export function ScannerPage() {
 
         {conditionDialogOpen && <ConditionSearchDialog
           comparison={scoreBasis === "comparison"}
-          initial={{ query, groupKeys, patternName, classicPattern, periodPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
+          initial={{ query, watchOnly, groupKeys, patternName, classicPattern, periodPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
           themes={TOPIC_QUICK_SEARCHES}
           industries={groupCounts.map(item => ({ ...item, label: formatCategoryLabel(item.value) }))}
           presets={CHART_FILTER_PRESETS}
           quickConditions={chartConditionOptions.map(key => ({ key, label: formatChartSearchCondition(key), detail: CHART_CONDITION_HELP[key] || "차트 유형과 함께 확인하는 보조 조건입니다." }))}
+          savedSearchQuery={(value, resetSort) => writeScannerRouteState({ ...value, periodPattern: value.periodPattern ?? null,
+            conditionSources: value.conditionSources ?? {}, sortBy: resetSort ? (userScore.customActive ? "user_score" : "total_score") : sortBy,
+            sortDirection: resetSort ? "desc" : sortDirection, currentPage: 1 }).toString()}
+          onLoadSavedSearch={saved => { setConditionDialogOpen(false); setSearchParams(writeScannerRouteState({ ...readScannerRouteState(new URLSearchParams(saved)), currentPage: 1 })); }}
+          hasCustomSort={hasCustomSort}
+          watchlistCount={watchlist.length}
+          watchlistContent={!snapshotQuery.isLoading && !snapshotQuery.isError && watchlist.some(code => !rows.some(row => row.code === code)) && <details className="scanner-missing-watchlist">
+            <summary>현재 자료가 없는 관심종목</summary>
+            <ul>{watchlist.filter(code => !rows.some(row => row.code === code)).map(code => <li key={code}><WatchlistButton code={code} name={code} /><span>{code} · 자료 없음</span></li>)}</ul>
+          </details>}
           onClose={() => setConditionDialogOpen(false)}
-          onApply={value => {
-            setQuery(value.query); setGroupKeys(value.groupKeys);
+          onApply={(value, resetSort) => {
+            setQuery(value.query); setWatchOnly(value.watchOnly); setGroupKeys(value.groupKeys);
             setPatternName(value.patternName); setClassicPattern(value.classicPattern); setPeriodPattern(value.periodPattern ?? null);
             setQuickPatternRules(value.quickPatternRules); setSelectedChartConditions(value.selectedChartConditions); setConditionSources(value.conditionSources ?? {});
             setMetricRules(value.metricRules); setComparisonRules(value.comparisonRules); setEventRules(value.eventRules);
+            if (resetSort) { setSortBy(userScore.customActive ? "user_score" : "total_score"); setSortDirection("desc"); }
             setCurrentPage(1); setConditionDialogOpen(false);
           }} />}
         </PublicControlShell>
-
-        {watchOnly && !snapshotQuery.isLoading && !snapshotQuery.isError && watchlist.some(code => !rows.some(row => row.code === code)) && <details className="scanner-missing-watchlist">
-          <summary>현재 자료가 없는 관심종목</summary>
-          <ul>{watchlist.filter(code => !rows.some(row => row.code === code)).map(code => <li key={code}><WatchlistButton code={code} name={code} /><span>{code} · 자료 없음</span></li>)}</ul>
-        </details>}
 
         <ScannerPublicOverview
           rows={visibleRows}
@@ -1513,7 +1489,7 @@ export function ScannerPage() {
             total: TOTAL_SCORE_HELP,
             pattern: "패턴 구조 → 추세·위치 → 검색 조합 순으로 하나를 표시합니다. 항목을 누르면 모든 특징을 볼 수 있습니다. 이벤트 검색 중에는 선택한 이벤트 개수와 가장 최근 발생일을 함께 표시하며, 누르면 각 조건의 전체 날짜·당시 수치·현재 상태를 확인할 수 있습니다.",
           }}
-          columnWidths={{ code: 60, name: 104, total: 80, pattern: 104 }}
+          columnWidths={{ code: 60, name: 188, total: 80, pattern: 104 }}
           mobileVariant="decision"
           mobileRankOffset={pageStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
@@ -1521,8 +1497,8 @@ export function ScannerPage() {
           renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="scanner-watched-name"><WatchlistButton code={row.code} name={row.name || row.code} /><div className="cell-stack">
-              <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>{row.name || row.code}</Link>
-              <span className="cell-subtle">{formatRowCategoryLabel(row)}</span>
+              <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)} title={row.name || row.code} {...stockSelectionHandlers(row)}>{row.name || row.code}</Link>
+              <span className="cell-subtle" title={formatRowCategoryLabel(row)}>{formatRowCategoryLabel(row)}</span>
             </div></div>
           )}
           renderTotalCell={(row) => {
