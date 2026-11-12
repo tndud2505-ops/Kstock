@@ -1438,6 +1438,38 @@ an operational trial, not a claim that the learned profile is profitable.
   the conservative 40 bps floor retained. The staged runtime remained stopped
   with zero deployment orders and both BUY brakes engaged.
 
+## Cloudflare bot control and server-side site checks (November 12)
+
+The operator enabled Cloudflare bot control on the `kstockclock.com` zone
+(`www`, apex and `data.kstockclock.com`). Dashboard settings are owned in
+Cloudflare and are not mirrored in this repository. Observed behavior on
+2026-11-12 10:40 KST:
+
+| Request from | User-Agent | Result |
+|---|---|---|
+| AWS host (13.125.31.116) | none / Python `urllib` default | 403, body `error code: 1010` |
+| AWS host | `HeadlessChrome` | 403 managed challenge (`Just a moment`) |
+| AWS host | named harness agents, desktop browser, `python-requests` | 200 |
+| Operator home PC | every tested agent, including GPTBot, CCBot, curl and empty | 200 |
+
+`robots.txt` is unchanged (`Allow: /`). Real Googlebot/Yeti verification was not tested.
+
+Harness rules:
+
+- Every server-side request to the production domains sets an explicit
+  `User-Agent`. Existing owners already do: `KSTOCK-sealed-release-check/1`
+  (morning/post-close `public_deploy_verification` through
+  `verify_sealed_public_preview._fetch`), `kstock-runtime-audit/1`,
+  `KSTOCK-ui-release/1` and `KSTOCK-local-bundle-sync/1`. A new fetcher
+  without one fails with 1010 from AWS while passing on the operator PC.
+- Server browser checks stay on the sealed `127.0.0.1` preview
+  (`public_smoke`) or the immutable `*.pages.dev` deployment URL. Do not point
+  headless Chrome on AWS at the production domain.
+- A 403 with `error code: 1010` or a `Just a moment` page is bot control, not
+  an upload or data mismatch. Do not retry publication or relax a gate; fix the
+  caller's `User-Agent` or the Cloudflare rule. After any bot-rule change, repeat
+  the AWS probe above with the named harness agents before the next 16:20 run.
+
 ## Fail-Closed Gates
 
 - stale or missing `trading-scheduler` heartbeat

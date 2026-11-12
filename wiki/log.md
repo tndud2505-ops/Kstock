@@ -2,6 +2,17 @@
 
 Newest entries first.
 
+## 2026-11-12
+
+### type: cloudflare-bot-control
+
+Operator-enabled Cloudflare bot control now covers the public zone. From AWS,
+unnamed Python requests get 403 (1010) and HeadlessChrome gets a managed
+challenge; named harness agents pass, so 11/11 post-close and 11/12 morning
+publication verification succeeded. Server fetchers must send a User-Agent and
+server browser checks stay on the sealed local preview. See
+[the operating rule](../docs/process/aws-operations-strategy.md#cloudflare-bot-control-and-server-side-site-checks-november-12).
+
 ## 2026-10-31
 
 ### type: verified-entry-evidence-release
