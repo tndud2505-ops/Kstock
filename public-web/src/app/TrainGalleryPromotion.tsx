@@ -1,6 +1,5 @@
 import "../styles/trainGalleryPromotion.css";
-import wideBanner from "../assets/promotions/train-gallery/wide.webp";
-import compactBanner from "../assets/promotions/train-gallery/compact.webp";
+import slimBanner from "../assets/promotions/train-gallery/slim.webp";
 
 export function TrainGalleryPromotion() {
   return (
@@ -11,17 +10,14 @@ export function TrainGalleryPromotion() {
         rel="noopener noreferrer"
         aria-label="Train Gallery Android 앱을 Google Play에서 보기 (새 창)"
       >
-        <picture>
-          <source media="(max-width: 640px)" srcSet={compactBanner} width={960} height={800} />
-          <img
-            src={wideBanner}
-            width={1440}
-            height={420}
-            alt="아령 든 모아곰과 실제 운동 달력·브이로그 편집 화면"
-            loading="lazy"
-            decoding="async"
-          />
-        </picture>
+        <img
+          src={slimBanner}
+          width={2172}
+          height={724}
+          alt="트레인갤러리 · 운동 달력 · 브이로그 편집"
+          loading="lazy"
+          decoding="async"
+        />
       </a>
     </aside>
   );

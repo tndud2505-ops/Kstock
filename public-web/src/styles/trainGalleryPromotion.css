@@ -1,10 +1,9 @@
 .train-gallery-promotion {
-  width: min(100%, 960px);
+  width: min(100%, 420px);
   margin: 0.5rem auto 0;
 }
 
 .train-gallery-promotion a,
-.train-gallery-promotion picture,
 .train-gallery-promotion img {
   display: block;
 }
@@ -16,7 +15,7 @@
 
 @media (max-width: 640px) {
   .train-gallery-promotion {
-    max-width: 420px;
+    max-width: 360px;
     margin-top: 0.25rem;
   }
 }

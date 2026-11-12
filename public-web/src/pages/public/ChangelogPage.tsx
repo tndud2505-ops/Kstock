@@ -29,6 +29,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
+    date: "2026-11-12",
+    changes: [
+      { title: "본문 아래 홍보 배너를 작게 정리", image: "", alt: "", description: "PC·모바일 배너 높이를 줄이고, 모아곰과 앱 이름·주요 기능만 남겨 검색 결과를 읽는 공간을 넓혔습니다." },
+    ],
+  },
+  {
     date: "2026-11-11",
     changes: [
       { title: "관심종목과 검색조건을 브라우저에 저장", image: "", alt: "", description: "종목명 옆 별표로 관심종목을 모으고, 검색줄에서 관심종목만 볼 수 있습니다. 저장한 검색에서는 현재 조건과 정렬을 이름으로 저장·적용·변경·삭제합니다. 로그인 없이 같은 브라우저에 남으며, 사이트 데이터를 지우면 삭제됩니다." },
