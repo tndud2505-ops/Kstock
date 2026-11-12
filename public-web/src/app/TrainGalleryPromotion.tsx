@@ -1,31 +1,49 @@
 import { useEffect, useRef, useState } from "react";
 import "../styles/trainGalleryPromotion.css";
 import slimBanner from "../assets/promotions/train-gallery/slim.webp";
-import moaLift from "../assets/promotions/train-gallery/moa-lift.svg?raw";
+import moaMotion from "../assets/promotions/train-gallery/moa-lift.mp4";
+import moaPoster from "../assets/promotions/train-gallery/moa-poster.png";
 import calendar from "../assets/promotions/train-gallery/calendar.webp";
 import vlog from "../assets/promotions/train-gallery/vlog.webp";
 import exerciseMotion from "../assets/promotions/train-gallery/exercise.mp4";
 import exercisePoster from "../assets/promotions/train-gallery/exercise-poster.jpg";
 
+function pauseMotion(mascot: HTMLVideoElement, exercise: HTMLVideoElement | null) {
+  mascot.pause();
+  exercise?.pause();
+}
+
+function playMotion(mascot: HTMLVideoElement, exercise: HTMLVideoElement | null) {
+  if (!mascot.getAttribute("src")) mascot.src = moaMotion;
+  if (exercise && !exercise.getAttribute("src")) exercise.src = exerciseMotion;
+  if (mascot.ended) {
+    mascot.currentTime = 0;
+    if (exercise) exercise.currentTime = 0;
+  }
+  void mascot.play().then(() => {
+    if (!mascot.paused) void exercise?.play().catch(() => {});
+  }).catch(() => exercise?.pause());
+}
+
 export function TrainGalleryPromotion() {
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const mascotRef = useRef<HTMLVideoElement>(null);
+  const exerciseRef = useRef<HTMLVideoElement>(null);
   const manuallyPaused = useRef(false);
   const [playing, setPlaying] = useState(false);
-  const [motionRun, setMotionRun] = useState(0);
 
   useEffect(() => {
-    const video = videoRef.current;
+    const video = mascotRef.current;
+    const exercise = exerciseRef.current;
     if (!video || typeof IntersectionObserver === "undefined") return;
     const motion = window.matchMedia("(min-width: 861px) and (prefers-reduced-motion: no-preference)");
     let visible = false;
     const update = () => {
       if (!visible || !motion.matches || document.hidden || manuallyPaused.current) {
-        video.pause();
+        pauseMotion(video, exercise);
         return;
       }
       if (video.ended) return;
-      if (!video.getAttribute("src")) video.src = exerciseMotion;
-      void video.play().catch(() => { /* The poster remains when playback is unavailable. */ });
+      playMotion(video, exercise);
     };
     const observer = new IntersectionObserver(entries => {
       visible = entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.5);
@@ -38,12 +56,12 @@ export function TrainGalleryPromotion() {
       observer.disconnect();
       motion.removeEventListener("change", update);
       document.removeEventListener("visibilitychange", update);
-      video.pause();
+      pauseMotion(video, exercise);
     };
   }, []);
 
   return (
-    <aside className={`train-gallery-promotion${playing ? " is-playing" : ""}`} aria-label="Train Gallery 앱 소개">
+    <aside className="train-gallery-promotion" aria-label="Train Gallery 앱 소개">
       <a
         href="https://play.google.com/store/apps/details?id=com.trainingapp.traingallery"
         target="_blank"
@@ -61,7 +79,9 @@ export function TrainGalleryPromotion() {
           decoding="async"
         />
         <div className="train-gallery-desktop-art" aria-hidden="true">
-          <span key={motionRun} className="train-gallery-moa" dangerouslySetInnerHTML={{ __html: moaLift }} />
+          <video ref={mascotRef} className="train-gallery-moa" muted playsInline preload="none" poster={moaPoster} tabIndex={-1}
+            onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); exerciseRef.current?.pause(); }}
+            onEnded={() => { setPlaying(false); exerciseRef.current?.pause(); }} />
           <div className="train-gallery-copy">
             <strong>트레인갤러리</strong>
             <span>운동을 기록하고 영상으로 남겨요.</span>
@@ -76,8 +96,7 @@ export function TrainGalleryPromotion() {
           <figure className="train-gallery-editor">
             <figcaption>브이로그 편집</figcaption>
             <div className="train-gallery-editor-window">
-              <video ref={videoRef} muted playsInline preload="none" poster={exercisePoster} tabIndex={-1}
-                onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
+              <video ref={exerciseRef} muted playsInline preload="none" poster={exercisePoster} tabIndex={-1} />
               <div className="train-gallery-timeline-window">
                 <img src={vlog} alt="" width={1080} height={2400} loading="lazy" />
               </div>
@@ -87,13 +106,11 @@ export function TrainGalleryPromotion() {
       </a>
       <button type="button" className="train-gallery-motion-toggle" aria-label={playing ? "배너 동작 일시정지" : "배너 동작 재생"}
         onClick={() => {
-          const video = videoRef.current;
+          const video = mascotRef.current;
           if (!video) return;
-          if (playing) { manuallyPaused.current = true; video.pause(); return; }
+          if (playing) { manuallyPaused.current = true; pauseMotion(video, exerciseRef.current); return; }
           manuallyPaused.current = false;
-          if (!video.getAttribute("src")) video.src = exerciseMotion;
-          if (video.ended) { video.currentTime = 0; setMotionRun(run => run + 1); }
-          void video.play().catch(() => {});
+          playMotion(video, exerciseRef.current);
         }}>{playing ? "Ⅱ" : "▶"}</button>
     </aside>
   );

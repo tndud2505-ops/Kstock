@@ -12,10 +12,7 @@
   overflow: hidden;
   background: #fbf8f2;
 }
-.train-gallery-moa { display: block; width: 96px; height: 116px; object-fit: contain; }
-.train-gallery-moa > svg { display: block; width: 100%; height: 100%; }
-.train-gallery-promotion { --moa-motion-state: paused; }
-.train-gallery-promotion.is-playing { --moa-motion-state: running; }
+.train-gallery-moa { display: block; width: 96px; height: 116px; object-fit: cover; }
 .train-gallery-copy { display: grid; gap: 7px; min-width: 0; }
 .train-gallery-copy > strong { font-size: 23px; line-height: 1.2; color: #285e4c; }
 .train-gallery-copy > span { font-size: 13px; line-height: 1.5; }
@@ -36,7 +33,7 @@
 
 @container (max-width: 760px) {
   .train-gallery-desktop-art { grid-template-columns: 60px minmax(120px, 1fr) 120px 180px; gap: 8px; padding-inline: 10px; }
-  .train-gallery-moa { width: 60px; }
+  .train-gallery-moa { width: 60px; object-fit: contain; }
   .train-gallery-copy > strong { font-size: 19px; }
   .train-gallery-copy > span { font-size: 12px; }
 }
