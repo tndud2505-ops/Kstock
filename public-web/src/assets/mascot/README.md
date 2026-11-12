@@ -6,8 +6,9 @@ KSTOCK의 시그니처 마스코트 **봉봉이 / Bongbong**은 살아 움직이
 - **AI-generated** with the built-in `image_gen` tool, one call per pose (plus one rejected first contact attempt).
 - The user chose Bongbong (concept #2) over the earlier mascot Padong (파동이), which it replaces.
   The asset file names are unchanged so Bongbong can replace Padong directly.
-- Saved outside the repository at `C:\DeVelop\KIWOM_Data\brand\kstock-mascot-candi\` for the owner to copy into
-  `public-web/src/assets/mascot/`. No repository, Git or deployment action was taken.
+- Initial generation outputs are preserved at `C:\DeVelop\KIWOM_Data\brand\kstock-mascot-candi\`.
+  Website assets and PNG originals live here. Publication receipts are recorded in
+  `docs/daily_history/2026-11-12.md` and `docs/daily_history/2026-11-13.md`.
 
 ## Concept
 
@@ -40,6 +41,12 @@ They do not represent a market view or advice.
 | contact | Cheerful open smile, offering a small envelope with a red heart seal | 문의 / contact page |
 | footer | Upright idle stance, hands on belly, small smile; bolder Y wick for small display | Next to the brand name, down to 26px |
 | lost | Holding a phone, red up-arrow and blue down-arrow eyes, small "o" mouth, bent antennae | 404 page |
+| about | Cheerful wave with one raised hand | 소개 page title |
+| changelog | Holding a wrench, bandage patch on the body | 패치 내역 page title |
+| support | Offering a small gold coin with a red heart | 후원 page title |
+| privacy | Hugging a small navy padlock | 개인정보처리방침 page title |
+| terms | Reading a plain paper scroll | 이용약관 page title |
+| disclaimer | Holding a small yellow caution sign | 투자 유의사항 page title |
 
 Identity invariants: plump rounded candlestick body about 1.2× taller than wide; large white face
 patch; Y-shaped upper-wick antenna with round dot tips; short lower-wick line between two tiny feet;
@@ -66,12 +73,18 @@ The generated raster keeps slight tonal variation, so these are target values ra
 | kstock-mascot-contact.webp | 240 × 240 | 10,772 bytes |
 | kstock-mascot-footer.webp | 96 × 96 | 3,050 bytes |
 | kstock-mascot-lost.webp | 240 × 240 | 10,172 bytes |
+| kstock-mascot-{about,changelog,support,privacy,terms,disclaimer}.webp | 240 × 240 | 7.8–9.2 KB each |
 
 | Unmodified original | Canvas | File size |
 | --- | --- | --- |
 | source/kstock-mascot-contact.png | 1254 × 1254 RGBA | 755,110 bytes |
 | source/kstock-mascot-footer.png | 1254 × 1254 RGBA | 652,041 bytes |
 | source/kstock-mascot-lost.png | 1254 × 1254 RGBA | 705,068 bytes |
+| source/kstock-mascot-{about,changelog,support,privacy,terms,disclaimer}.png | Original per-page PNGs | Preserved alongside the three initial poses |
+
+The six page-title poses use the existing `SignatureMascot` component and a
+shared title row. Their 72px decorative images retain the Bongbong tooltip and
+stay outside the accessibility tree; reduced-motion preferences disable the nod.
 
 ## Export process
 
@@ -147,4 +160,3 @@ STYLE: same simple hand-drawn Korean messenger-emoticon line doodle as the refer
 COMPOSITION: exactly one complete character with phone, antenna tips, lower wick and feet fully visible, centered on a square true-alpha transparent canvas, about 85% occupancy, clear padding.
 EXCLUSIONS: no text, letters, numbers, question marks, punctuation, speech bubble, watermark, backdrop, ground line, shadow, white sticker border, chart line, extra arrows besides the two eyes, tears, sweat drops, flame.
 ```
-
