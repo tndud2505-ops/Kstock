@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+import { PageTitleWithMascot } from "../../app/SignatureMascot";
 const detachableInfoImage = new URL("../../assets/changelog/2026-11-07-detachable-info.png", import.meta.url).href;
 const metricHelpImage = new URL("../../assets/changelog/2026-11-07-metric-help.png", import.meta.url).href;
 const chartLabelOrderImage = new URL("../../assets/changelog/2026-11-06-chart-label-order.png", import.meta.url).href;
@@ -28,6 +29,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-11-13",
+    changes: [
+      { title: "페이지마다 다른 봉봉이", image: "", alt: "", description: "후원·소개·패치 내역과 안내 페이지 제목에 각 페이지에 맞는 봉봉이를 더했습니다." },
+    ],
+  },
   {
     date: "2026-11-12",
     changes: [
@@ -152,7 +159,7 @@ export function ChangelogPage() {
   return (
     <article className="document-page changelog-page">
       <PageMeta title="패치 내역 | K Stock" description="K Stock에 추가되거나 개선된 기능을 날짜별로 확인하세요." />
-      <h1>패치 내역</h1>
+      <PageTitleWithMascot title="패치 내역" pose="changelog" />
       <p className="changelog-intro">항목을 누르면 화면과 설명을 볼 수 있습니다.</p>
       {releases.map((release) => (
         <section key={release.date} aria-labelledby={`release-${release.date}`}>
