@@ -1,5 +1,17 @@
 # KIWOM AI Context
 
+## November 13 — page-specific Bongbong poses deployed
+
+Support, about, changelog, privacy, terms and disclaimer titles now show their
+prepared Bongbong poses. All six routes were checked in production at PC1440
+and mobile390, including decoded images, title spacing and the new changelog
+disclosure. Existing contact/footer/404 poses and policy text are preserved.
+Approved main78d4399d4d3a is live on Pages8aea8bdb with unchanged production data.
+Public publisher88b2af1baa65 is installed/healthy; the three private services
+remain17b9943fd with unchanged identities and configuration. UI52472 and source
+apply66604 exited0 and are consumed; do not repeat them for this documentation
+advance. See [November13 receipts, screenshots and rollback](docs/daily_history/2026-11-13.md).
+
 ## November 12 — original PNG mascot correction deployed
 
 The compact promotion now uses the original Moa PNG face and texture, with
