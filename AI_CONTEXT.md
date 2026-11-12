@@ -1,5 +1,19 @@
 # KIWOM AI Context
 
+## November 12 — original PNG mascot correction deployed
+
+The compact promotion now uses the original Moa PNG face and texture, with
+only its paw/dumbbell animated offline in Remotion. KSTOCK and USED PICK serve
+the same finished MP4/PNG; no Remotion runtime was added to either website.
+Desktop height140 and the small mobile still are preserved. Production PC/mobile
+checks and matching media hashes passed on both sites; changelogs are updated.
+KSTOCK Pages9183879f serves approved main ba70e9c81b52 with unchanged data.
+Public publisher4fe3ef4982e3 is installed/healthy, and its installed-source check
+passed. The three private services remain17b9943fd with unchanged IDs/images.
+UI session38831 and source apply42357 both exited0 and are consumed. Do not
+repeat either command for this documentation-only advance. Source, receipts,
+evidence paths and rollback are in [November12 history](docs/daily_history/2026-11-12.md).
+
 ## November 12 — saved lists, industry comparison and Moa motion released
 
 The saved-filter and watchlist tabs now show searchable stored entries at the
