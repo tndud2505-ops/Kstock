@@ -1,164 +1,141 @@
-# 파동이 / Padong
+# 캔디 / Candi
 
-KSTOCK의 시그니처 마스코트 **파동이 / Padong**.
-A living radar-shell sea spirit that notices unusual signals across the market.
+KSTOCK의 시그니처 마스코트 **캔디 / Candi**는 살아 움직이는 차트 캔들입니다.
 
 - Generation date: **2026-11-12**
-- **AI-generated** using the built-in `image_gen` tool, one call per pose (three calls total).
-- The contact pose is the accepted identity reference. Footer and lost were generated from that same contact PNG, not from each other.
-- Assets only: no site integration, code changes, Git staging/commit/push or deployment is included in this task.
+- **AI-generated** with the built-in `image_gen` tool, one call per pose (plus one rejected first contact attempt).
+- The user chose Candi (concept #2) over the earlier mascot Padong (파동이), which it replaces.
+  The asset file names are unchanged so Candi can replace Padong directly.
+- Saved outside the repository at `C:\DeVelop\KIWOM_Data\brand\kstock-mascot-candi\` for the owner to copy into
+  `public-web/src/assets/mascot/`. No repository, Git or deployment action was taken.
 
-## Concept and brand relationship
+## Concept
 
-파동이는 시장이라는 바다에서 특이한 움직임을 살피는 레이더 소라 정령입니다.
-머리 자체가 탐지 기관이며, 얼굴을 감싼 코발트색 C자 테두리가 오른쪽 위의
-넓고 둥근 지느러미로 이어집니다. 큰 원형 머리와 한쪽으로 이어지는 지느러미가
-소품 없이도 남는 고유 실루엣입니다. 이름은 신호의 '파동'에서 가져왔습니다.
+캔디는 차트의 캔들 하나가 캐릭터가 된 모습입니다. 통통하고 둥근 캔들 몸통이 곧 몸이고,
+캔들의 **윗꼬리(심지)** 가 Y자로 갈라진 두 가닥 더듬이가 되며, **아랫꼬리** 는 두 발 사이에
+짧게 튀어나와 있습니다. Y자 심지 더듬이와 둥근 사각 몸통이 작은 크기에서도 남는 실루엣입니다.
 
-The oversized round face, thick smooth outline, tiny limbs and sparse facial features
-share Moa Bear's sticker drawing language. Moa Bear's
-`C:/DeVelop/Training_App/assets/stickers-moa/wave.png` and adjacent README were
-visually/read-only references for drawing quality and proportions. The mascot's
-species, anatomy, silhouette and blue palette are its own. The first generation used
-a text prompt; no bear image was passed as an identity reference.
+The drawing feel comes from Korean stock-meme messenger stickers the user supplied: thin wobbly
+doodle lines, a mostly white face, tiny dot eyes, pink cheeks and the deadpan humour of a retail
+investor (개미) watching charts. Those stickers informed style and mood only; Candi's
+candlestick body, wick antennae and lower wick are its own design, and no sticker text was copied.
 
-This character represents observing evidence, detecting anomalies and exploring patterns.
-It does not represent buy/sell advice, predicted returns or market direction.
-Blue means calmness and trust; no downward arrow, falling chart or sad expression is used.
+Blue is the brand's calm, trusting colour. Candi stays cheerful or comically puzzled, never sad.
+The red-up / blue-down arrow eyes appear only in the 404 pose as a meme expression.
+They do not represent a market view or advice.
 
-Why selected: the radar-shell anatomy directly expresses scanning, while the asymmetric
-crest is recognizable at 26px without a prop or intricate chart marks.
+## Poses
 
-Other concepts considered:
-- **캔디 / Candi — candlestick sprite:** direct stock-market association, but a blue body can suggest a bearish candle or an ordinary wax candle.
-- **접이 / Jeobi — folded-pattern ray:** converging triangular wings express pattern search, but leave less face area and lose detail at 26px.
-
-## Pose guide
-
-| Pose | Character action | Intended use |
+| Pose | Action | Use |
 | --- | --- | --- |
-| contact | Friendly face, small envelope held in both flippers | 문의 / contact page |
-| footer | Compact seated idle pose, relaxed hands and open eyes | Beside the brand name, including 26px display |
-| lost | Curious tilted head, hand at cheek, two sonar strokes from its own fin | 404 page |
+| contact | Cheerful open smile, offering a small envelope with a red heart seal | 문의 / contact page |
+| footer | Upright idle stance, hands on belly, small smile; bolder Y wick for small display | Next to the brand name, down to 26px |
+| lost | Holding a phone, red up-arrow and blue down-arrow eyes, small "o" mouth, bent antennae | 404 page |
 
-Identity invariants: circular sky-blue face; broad cobalt band around the left side and
-crown; exactly one broad upper-right scanning fin; navy oval eyes and outline;
-small pink cheeks; tiny body and limbs. No animal ears, beak, wings or tail.
+Identity invariants: plump rounded candlestick body about 1.2× taller than wide; large white face
+patch; Y-shaped upper-wick antenna with round dot tips; short lower-wick line between two tiny feet;
+thin dark navy doodle line; pink cheeks; no ears, hair, flame or text.
 
-## Palette
+## Palette (prompt targets)
 
-These are the **prompt palette targets**, not a claim that every generated pixel equals
-an exact hex value. The raster sources retain subtle generated tonal variation.
+The generated raster keeps slight tonal variation, so these are target values rather than exact pixel values.
 
 | Role | Hex |
 | --- | --- |
-| Navy outline and facial features | `#183657` |
-| Sky-blue face and body | `#75C8F4` |
-| Cobalt radar-shell band and sonar strokes | `#3578CF` |
-| Optional pale-blue accent | `#D9F2FF` |
-| Pink cheeks | `#F7A8B8` |
-| Envelope ivory | `#FFF9EF` |
-| Tiny envelope seal / KSTOCK accent | `#EF4B5F` |
+| Doodle line, dot eyes, antenna tips | `#1E2433` |
+| Candle body | `#8CC6F2` |
+| Face patch, hands | `#FFFFFF` |
+| Cheeks | `#F6A6B5` |
+| Red accent (envelope seal, up-arrow eye) / KSTOCK accent | `#EF4B5F` |
+| Blue down-arrow eye (404 only) | `#2F6FD6` |
+| Phone (404 only) | `#2B3140` |
 
 ## Files
 
 | Web asset | Canvas | File size |
 | --- | --- | --- |
-| kstock-mascot-contact.webp | 240 × 240 | 10,706 bytes |
-| kstock-mascot-footer.webp | 96 × 96 | 3,576 bytes |
-| kstock-mascot-lost.webp | 240 × 240 | 11,166 bytes |
+| kstock-mascot-contact.webp | 240 × 240 | 10,772 bytes |
+| kstock-mascot-footer.webp | 96 × 96 | 3,050 bytes |
+| kstock-mascot-lost.webp | 240 × 240 | 10,172 bytes |
 
-| Unmodified full original | Canvas | File size |
+| Unmodified original | Canvas | File size |
 | --- | --- | --- |
-| source/kstock-mascot-contact.png | 1254 × 1254 RGBA | 943,070 bytes |
-| source/kstock-mascot-footer.png | 1254 × 1254 RGBA | 919,181 bytes |
-| source/kstock-mascot-lost.png | 1254 × 1254 RGBA | 882,106 bytes |
+| source/kstock-mascot-contact.png | 1254 × 1254 RGBA | 755,110 bytes |
+| source/kstock-mascot-footer.png | 1254 × 1254 RGBA | 652,041 bytes |
+| source/kstock-mascot-lost.png | 1254 × 1254 RGBA | 705,068 bytes |
 
-The original full PNGs are copied byte-for-byte from the built-in generator output.
-They retain true alpha and are the sources for future variations.
+## Export process
 
-## Web export and verification
+- Pillow 12.2.0, RGBA throughout, LANCZOS resize.
+- Trim to the alpha bounding box (alpha > 1, ignoring invisible alpha=1 specks), keep aspect ratio,
+  centre on a square transparent canvas with ~4% padding on the long side (10px at 240, 4px at 96).
+- WEBP quality 88, method 6, alpha quality 100, exact transparent RGB.
+- Each WEBP was decoded and checked for size, RGBA mode and a full 0–255 alpha range.
+- Previewed on white and dark navy, and the footer at a real 26px beside a brand label.
 
-- Pillow **12.2.0**, LANCZOS resizing, RGBA throughout.
-- Crop bounds use alpha greater than 1 to disregard practically invisible alpha=1
-  speckles in the generated transparent margins. Original alpha samples inside the
-  crop are retained; the source PNGs are not modified.
-- Preserve aspect ratio and center on a square transparent canvas.
-- Approximately 4% transparent padding on the limiting dimension: 10px at 240px,
-  4px at 96px. The narrower dimension naturally has extra centering space.
-- WEBP quality **88**, method **6**, alpha quality **100**, exact transparent RGB handling.
-- Decoded all three WEBPs and verified dimensions, RGBA mode, alpha range 0–255
-  and fully transparent corners.
-- Visually inspected each full generation and exported sizes on white and dark backgrounds.
-  The footer was additionally inspected at its actual 26px display size. Its head and
-  single crest remain distinguishable; small facial and limb details naturally simplify.
-- No text, letters, numbers, watermark, backdrop, ground shadow or white sticker border
-  is present in any delivered mascot asset.
-- Mild generated tonal variation remains in the sources; these are flat-style raster
-  illustrations, not mathematically uniform vector artwork.
-- Only the three explicitly rejected files `owl-letter.webp`, `owl-sit.webp` and
-  `owl-search.webp` were selected for deletion.
+## Caveats
+
+- On white (the KSTOCK site background) all poses and the 26px footer read clearly, including the Y wick.
+  On a **dark background** the dark navy line and antenna nearly disappear. A dark-mode variant would need a light outline.
+- The 404 phone is angled partly toward the viewer, so the "staring at the phone" action is lighter
+  than intended; the arrow eyes carry the expression.
+- The first contact attempt (taller body) was rejected because it read as a phone or remote. The accepted
+  contact image is the identity reference for footer and lost.
 
 ## Exact generation prompts
 
-The following blocks reproduce the exact prompt strings submitted to the built-in tool.
+### Contact — accepted identity reference
 
-### Contact — accepted identity source
-
-Tool settings: `transparent_background: true`; no image-reference argument.
+Settings: `transparent_background: true`, no reference image.
 
 ```text
-Use case: logo-brand / original flat 2D character illustration.
-Asset: CONTACT pose of Padong (파동이), a distinctive signature mascot for KSTOCK, a Korean public stock evidence and anomaly-scanning website. Generate exactly ONE full-body character, centered on a square TRANSPARENT canvas.
+Use case: illustration-story / original Korean meme-style doodle sticker character.
+Asset: CONTACT pose of Candi (캔디), the signature mascot of KSTOCK, a Korean stock chart research website. Exactly ONE full-body character centered on a square TRANSPARENT canvas.
 
-CHARACTER CONCEPT AND SILHOUETTE: A living radar-shell sea spirit, not an ordinary animal wearing equipment. Its oversized head IS a puffy, almost circular radar shell, about 75 percent of its total height. The shell's thick outer rim curls in a SINGLE broad asymmetric crest over the crown and sweeps toward the upper right, ending in one soft blunt fin tip. This substantial integrated curled fin is part of the head anatomy, not a hat, antenna, floating ring, ear, or accessory. A simple cobalt C-shaped inner band follows the upper and left rim of the round sky-blue face and visually connects to the crest: one broad radar sweep, not a complicated spiral. The large sky-blue face is unobstructed. Tiny rounded blue torso, two stubby flipper arms and two short rounded feet. Silhouette signature: round head + one broad curled scanning crest + tiny limbs. No animal ears, beak, horns, wings or tail.
+CHARACTER DESIGN (original, not copied from any existing sticker): Candi is a living chart candlestick, drawn as a chubby, squishy blob. Its body is ONE short, plump candlestick body: a soft rounded rectangle only about 1.2 times taller than wide, with very round corners and slightly bulging sides, like a marshmallow. The body is soft sky blue, with a big plain white rounded face patch covering most of the upper front. From the exact top centre grows the candle's upper wick: one short thin line that splits into TWO little antenna sprouts in a small Y shape, each ending in a tiny round dot. From the exact bottom centre a matching short thin lower-wick line pokes down between two tiny round stubby feet. Two short thin noodle arms with little round hands. No ears, hair, hat, screen, buttons or animal features. It must not look like a phone, remote, bottle or wax candle.
 
-FACE: two small widely spaced navy vertical oval eyes, tiny gentle curved smile, two small soft pink cheek dots. Warm, quietly curious, approachable. Not sad, triumphant or manic.
-POSE: friendly contact-page greeting, holding forward a small ivory envelope with BOTH little flipper hands at the lower chest. Envelope has a simple navy folded-flap line and one tiny coral circular seal, no text. Keep the envelope small enough that the head and blue body remain the focal point. Feet comfortably planted, face toward viewer.
+FACE: deadpan-cute Korean retail-investor (개미) meme feel: two tiny solid black dot eyes set wide apart, small simple happy open mouth, two soft pink cheek blush ovals. Cheerful, friendly, slightly goofy.
+POSE: cheerfully holding out a small white envelope toward the viewer with both little hands at belly height, body leaning slightly forward, one tiny foot lifted. Envelope: simple line flap and one tiny red heart seal, no writing.
 
-DRAWING LANGUAGE: polished flat 2D Korean character sticker illustration, sibling-brand quality to a very simple round-headed bear sticker: oversized rounded head, exceptionally thick smooth dark outline with rounded joins, tiny limbs, sparse facial marks, generous clear shapes, no fine detail. Truly flat solid fills. Readable at small size; avoid an ornate logo or mechanical robot.
-PALETTE: deep navy outline and eyes #183657; sky-blue face and body #75C8F4; cobalt radar-shell band #3578CF; pale blue small accent #D9F2FF; subtle pink cheeks #F7A8B8; envelope ivory #FFF9EF and tiny seal #EF4B5F.
-COMPOSITION: one complete uncut character occupying roughly 85% of the square, clear transparent padding on every side, clean alpha edges.
-STRICT EXCLUSIONS: no text, letters, numbers, watermark, branding, backdrop, ground plane, ground shadow, cast shadow, white sticker border, gradients, glossy 3D highlights, textures, stock-chart prop, upward or downward arrows, price-falling imagery, sadness, magnifying glass, owl, bear, bull, ant. Blue means calm trust, not a falling price.
+STYLE: very simple hand-drawn line doodle sticker, like popular Korean messenger emoticons: thin uniform dark navy/black ink line (#1E2433) with a slightly wobbly marker feel, minimal flat colour, mostly white and soft blue, generous empty space, personality from pose and expression rather than detail. NOT glossy, NOT a thick-outline mascot, no shading, no gradients, no 3D.
+PALETTE: line #1E2433; candle body soft blue #8CC6F2; face white #FFFFFF; cheeks pink #F6A6B5; tiny red accent #EF4B5F only on the envelope seal.
+COMPOSITION: whole character including both wick sprouts and the lower wick and feet fully visible, about 85% of the canvas, clear transparent padding on all sides.
+EXCLUSIONS: no text, letters, Korean characters, numbers, speech bubbles, watermark, backdrop, ground line, shadow, white sticker border, chart line, arrows, sad expression, flame on top.
 ```
 
-### Footer — derived from contact identity
+### Footer
 
-Tool settings: `transparent_background: true`;
-`referenced_image_paths: ["C:\\DeVelop\\Kstock\\public-web\\src\\assets\\mascot\\source\\kstock-mascot-contact.png"]`.
+Settings: `transparent_background: true`, `referenced_image_paths: ["C:\\DeVelop\\KIWOM_Data\\brand\\kstock-mascot-candi\\source\\kstock-mascot-contact.png"]`.
 
 ```text
-Use case: identity-preserve / flat 2D mascot pose variant.
-Asset: FOOTER / compact calm idle pose of Padong (파동이) for KSTOCK.
-Input image 1 is the ACCEPTED CONTACT POSE and the authoritative character identity reference. Redraw this exact individual in one new pose. Do not design another mascot.
+Use case: identity-preserve / doodle sticker pose variant.
+Asset: FOOTER idle pose of Candi (캔디), KSTOCK's living-candlestick mascot.
+Input image 1 is the ACCEPTED reference and defines the character. Redraw this exact character; change only the pose and remove the envelope.
 
-PRESERVE EXACT IDENTITY: the oversized circular sky-blue face; the broad cobalt C-shaped radar-shell band wrapping up the left side and across the crown; the single large smooth integrated scanning fin sweeping toward upper right; the same thick rounded deep-navy outline; two spaced small navy vertical-oval eyes; pink circular cheeks; tiny curved smile; tiny blue body and flipper limbs. Preserve the head-to-fin relationship, face spacing, outline weight and palette of the reference. The fin grows from the head rim, not a hat, ear, hair accessory or separate object. This creature's head anatomy is a living radar shell.
+KEEP IDENTICAL: the short plump soft-blue rounded candlestick body (about 1.2x taller than wide, marshmallow-like); the big white rounded face patch on the upper front; the thin upper wick line at top centre splitting into TWO antenna sprouts in a small Y with round black dot tips; the thin lower wick line at bottom centre between two tiny round feet; tiny black dot eyes set wide apart; pink cheek ovals; thin wobbly dark navy doodle line; minimal flat colour.
 
-CHANGE ONLY POSE AND REMOVE ENVELOPE: comfortable, calm seated/idle front-facing pose. Tiny torso tucked immediately under its oversized head; two short rounded feet at the base, little flipper hands resting quietly against its belly. Eyes gently open, small content smile. No envelope, seal or other prop. Compact unified silhouette. The entire creature must read clearly when rendered only 26 pixels high beside a brand name: large simple shapes, no small markings, no floating elements.
+POSE: compact, calm, cosy idle stance facing the viewer, standing still with both feet planted. Both little arms tucked against the sides of the body, hands resting on the belly. Content small closed smile (a simple short curved line), eyes as tiny dots. Body straight and upright so the outline is a simple rounded rectangle topped by the Y-shaped wick antenna. Make the two antenna sprouts and their dot tips slightly bolder and a bit longer than in the reference so the Y silhouette stays readable when the image is shown only 26 pixels tall. No prop.
 
-STYLE: premium simple Korean flat 2D character sticker, Moa Bear sibling-brand proportions, very smooth bold navy contours and broad solid blue color areas. Prefer fully flat fills with no shading or texture.
-PALETTE: outline/eyes #183657; sky blue #75C8F4; cobalt #3578CF; pale blue #D9F2FF only if needed; cheeks #F7A8B8. Match the reference's perceived colors.
-COMPOSITION: exactly one complete full-body character, centered on a square true-alpha transparent canvas, roughly 85% occupancy, clear padding on every side, no clipped fin or feet.
-EXCLUDE: text, letters, numbers, watermark, backdrop, ground, shadows, white sticker border, gradients, glossy highlights, texture, extra antennae, animal ears, beak, tail, wings, props, motion marks, arrows, stock chart, sadness. Blue is calm trust, not a falling price.
+STYLE: same simple hand-drawn Korean messenger-emoticon line doodle as the reference; thin uniform ink line #1E2433, flat soft blue #8CC6F2 body, white face, pink cheeks #F6A6B5; no shading, gradients, gloss or 3D.
+COMPOSITION: exactly one complete character including antenna tips, lower wick and feet, centered on a square true-alpha transparent canvas, about 85% height occupancy, clear padding.
+EXCLUSIONS: no text, letters, numbers, speech bubble, watermark, backdrop, ground line, shadow, white sticker border, arrows, chart line, envelope, sad face, flame.
 ```
 
-### Lost — derived from contact identity
+### Lost (404)
 
-Tool settings: `transparent_background: true`;
-`referenced_image_paths: ["C:\\DeVelop\\Kstock\\public-web\\src\\assets\\mascot\\source\\kstock-mascot-contact.png"]`.
+Settings: `transparent_background: true`, `referenced_image_paths: ["C:\\DeVelop\\KIWOM_Data\\brand\\kstock-mascot-candi\\source\\kstock-mascot-contact.png"]`.
 
 ```text
-Use case: identity-preserve / flat 2D mascot pose variant.
-Asset: LOST / searching 404-page pose of Padong (파동이), the KSTOCK living radar-shell spirit.
-Input image 1 is the ACCEPTED CONTACT POSE and authoritative identity reference. Keep exactly this character; change only pose, expression and envelope removal.
+Use case: identity-preserve / doodle sticker pose variant.
+Asset: LOST (404 page) pose of Candi (캔디), KSTOCK's living-candlestick mascot.
+Input image 1 is the ACCEPTED reference and defines the character. Redraw this exact character; change only pose, expression and prop.
 
-LOCK THE CHARACTER: oversized circular sky-blue face; one broad cobalt C-shaped radar-shell band from the lower left around the left edge and crown, flowing into a single broad blunt scanning fin on the upper right; thick smooth deep-navy outline; widely spaced tiny navy oval eyes; small pink round cheeks; tiny blue torso, two flipper arms and two rounded feet. Preserve the reference's facial placement, body proportions, head contour and distinctive fin. The asymmetric curl is biological radar anatomy, not a hat, hair, animal ear or separate equipment.
+KEEP IDENTICAL: the short plump soft-blue rounded candlestick body (about 1.2x taller than wide, marshmallow-like); the big white rounded face patch on the upper front; the thin upper wick line at top centre splitting into TWO antenna sprouts in a small Y with round black dot tips; the thin lower wick line at bottom centre between two tiny round feet; pink cheek ovals; thin wobbly dark navy doodle line; minimal flat colour.
 
-POSE / EXPRESSION: curious and mildly puzzled, actively listening for a missing signal. Head tilted subtly toward its own upper-right scanning fin, eyes looking in that same direction. One little flipper rests against the cheek in a thoughtful listening gesture; the other hangs relaxed beside the small torso. Feet close together. Mouth a very small neutral round 'o' drawn only as a facial feature, never a written letter. Not sad or worried. The integrated fin is the search organ: add EXACTLY TWO short simple curved cobalt sonar strokes just beyond the fin tip, with clear separation from the character and no surrounding rings. Keep the full fin silhouette intact and recognizably identical to the reference. No envelope or other prop, no magnifying glass, no question marks.
+POSE / EXPRESSION: deadpan, comically bewildered — like a Korean retail investor (개미) staring at a phone screen and not finding what it was looking for. Candi holds a small plain dark phone in one little hand at the side of its body, the screen facing Candi, and turns its face toward the viewer. Its eyes are drawn as meme symbols: the LEFT eye is a small solid red upward arrow and the RIGHT eye is a small solid blue downward arrow, both with thin navy outline, the same size as each other. Mouth is a tiny small round "o" shape (a little open mouth). The two antenna sprouts are bent and tilted in different directions, as if searching for signal. Body tilted slightly. The expression must read as funny, curious and puzzled, never sad, crying or angry. The phone screen is blank dark with no symbols.
 
-STYLE: polished minimal flat 2D Korean character sticker, very thick rounded outlines, broad clean blue shapes, tiny limbs, readable small; same family as the contact reference. Solid-color fills, minimize texture and shading.
-PALETTE: navy #183657, sky blue #75C8F4, cobalt #3578CF, pale blue #D9F2FF if needed, pink cheeks #F7A8B8. Match reference perceived colors.
-COMPOSITION: exactly one complete uncut full-body character and two compact sonar strokes, centered together on square true-alpha transparent canvas, roughly 85% occupancy, clear padding around all extremities. Keep sonar strokes close so they do not shrink the character unnecessarily.
-STRICT EXCLUSIONS: text, letters, numbers, punctuation symbols, watermark, backdrop, ground plane, ground shadow, cast shadow, white sticker border, gradients, glossy 3D highlights, texture, extra antennas, animal ears, wings, beak, tail, chart props, arrows, falling-price imagery, sadness, tears. Blue represents calm trust.
+STYLE: same simple hand-drawn Korean messenger-emoticon line doodle as the reference; thin uniform ink line #1E2433, flat soft blue #8CC6F2 body, white face, pink cheeks #F6A6B5, red arrow eye #EF4B5F, blue arrow eye #2F6FD6, phone dark #2B3140; no shading, gradients, gloss or 3D.
+COMPOSITION: exactly one complete character with phone, antenna tips, lower wick and feet fully visible, centered on a square true-alpha transparent canvas, about 85% occupancy, clear padding.
+EXCLUSIONS: no text, letters, numbers, question marks, punctuation, speech bubble, watermark, backdrop, ground line, shadow, white sticker border, chart line, extra arrows besides the two eyes, tears, sweat drops, flame.
 ```
 
