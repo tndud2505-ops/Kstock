@@ -7,6 +7,7 @@ import { PublicPageSummaryTarget } from "@shared/components/PublicPageSummary";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitInlineBanner, useDesktopAdFitVisibility } from "./KakaoAdFitInlineBanner";
+import { SignatureMascot } from "./SignatureMascot";
 import { TrainGalleryPromotion } from "./TrainGalleryPromotion";
 import { fetchPublicDataManifest, formatPublicDataDate, formatPublicDataDateTime, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
 import { fetchAnomalySummary } from "../api/anomalyApi";
@@ -373,7 +374,10 @@ export function AppLayout() {
       </div>
       <footer className="public-footer">
         <div className="public-footer-brand">
-          <strong>K Stock</strong>
+          <div className="public-footer-brand-row">
+            <SignatureMascot pose="footer" size={26} />
+            <strong>K Stock</strong>
+          </div>
         </div>
         <div className="public-footer-links" aria-label="Footer links">
           {footerLinks.map((group) => (

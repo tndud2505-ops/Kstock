@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+import { SignatureMascot } from "../../app/SignatureMascot";
 
 export function ContactPage() {
   return (
@@ -8,9 +9,12 @@ export function ContactPage() {
       <p>
         기능 추가 요청은 언제든 환영합니다. 필요한 기능이나 사용 중 불편한 점이 있다면 편하게 보내주세요.
       </p>
-      <p>
-        문의 이메일: <a href="mailto:support@allrightsoftware.com">support@allrightsoftware.com</a>
-      </p>
+      <div className="signature-mascot-contact">
+        <SignatureMascot pose="contact" size={84} />
+        <p>
+          문의 이메일: <a href="mailto:support@allrightsoftware.com">support@allrightsoftware.com</a>
+        </p>
+      </div>
     </article>
   );
 }
