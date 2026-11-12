@@ -1,5 +1,17 @@
 # KIWOM AI Context
 
+## November 12 — saved lists, industry comparison and Moa motion released
+
+The saved-filter and watchlist tabs now show searchable stored entries at the
+top. Browser storage and filter draft/apply behavior are preserved. Industry and
+stock detail share the same three-series return projection using unrounded
+observations; explicit stock URLs retain the requested company. Moa dumbbell
+motion is verified on KSTOCK and USED PICK. KSTOCK Pages6569696f serves approved
+source fac049b15d44 with unchanged production data; public publisher50666952e4
+is installed and healthy. The three private services remain17b9943fd unchanged.
+Both one-shot invocations are consumed; do not rerun publication from a docs-only
+advance. See [November12 receipts, screenshots and rollback](docs/daily_history/2026-11-12.md).
+
 ## November 6 — industry graph preferences and publisher release completed
 
 The later user request keeps graph series and absolute/relative mode across
