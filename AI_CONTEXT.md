@@ -7,8 +7,15 @@ Other repeated manual filter types also share a heading; named combinations
 keep their separate collapsed groups. Individual edit/remove and type-group
 removal reuse the existing source-preserving handlers. Duplicate buttons and
 their unused handlers/styles are removed. Query/storage/scoring are unchanged.
-TypeScript and the existing17 focused checks passed; release/browser receipts
-will be recorded in today's history when verified.
+TypeScript and the existing17 focused checks passed. Production PC1440/mobile390
+show one score heading, five criteria and no duplicate actions. UI0d0b16c26617
+is live on Pagesa1482197 with unchanged data. Publisher408024e00a0f is the
+public projection of approved main526274aa5577; the three changed private
+evaluator/scheduler paths retain their17b baseline blobs or absence. All private
+services and protected configuration retain17b. UI1175 and source84466 exited0
+and are consumed; do not repeat them for this documentation-only advance.
+Earlier attempts stopped on concurrent main changes; today's history preserves
+their failure/rollback evidence and the final receipts/screenshots.
 
 ## November 13 — selected-combination grouping refinement
 
