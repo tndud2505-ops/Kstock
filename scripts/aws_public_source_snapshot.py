@@ -5,7 +5,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
+import sys
 import tarfile
 
 PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/', 'wiki/')
@@ -97,6 +99,46 @@ def is_public_path(path: str) -> bool:
             or (path.startswith('.agents/skills/') and path.endswith('.md')))
 
 
+def verify_runtime_projection(project_root: Path, revision: str, target: str) -> None:
+    """Read projection objects without merging/fetching them into production main."""
+    if any(not re.fullmatch(r'[0-9a-f]{40}', value) for value in (revision, target)):
+        raise RuntimeError('Exact runtime and target commits are required')
+    stores = [None, *sorted((project_root / 'tmp').glob('*/import.git')),
+              *sorted((project_root / 'tmp').glob('*/*/import.git'))]
+    for store in stores:
+        git = ['git', '--no-replace-objects', '-C', str(project_root)]
+        if store is not None:
+            if store.is_symlink() or not store.is_dir():
+                continue
+            git += [f'--git-dir={store.resolve()}']
+        available = subprocess.run(git + ['cat-file', '-e', f'{revision}^{{commit}}'],
+                                   capture_output=True, timeout=15)
+        if available.returncode:
+            continue
+        message = run(git + ['show', '-s', '--format=%B', revision])
+        match = re.fullmatch(r'Public projection of ([0-9a-f]{40}); private runtime retained at ([0-9a-f]{40})', message)
+        if not match:
+            raise RuntimeError('Unknown runtime projection')
+        approved, baseline = match.groups()
+        for ancestor in (approved, baseline):
+            if run(git + ['rev-parse', '--verify', f'{ancestor}^{{commit}}']) != ancestor:
+                raise RuntimeError('Missing projection authority commit')
+            run(git + ['merge-base', '--is-ancestor', ancestor, target])
+        if run(git + ['show', '-s', '--format=%P', revision]) != baseline:
+            raise RuntimeError('Projection parent differs from retained private source')
+        # Compare all public paths, including additions, deletions and modes.
+        # Check the private half as well: a message alone is never authority.
+        for source, public in ((approved, True), (baseline, False)):
+            result = subprocess.run(git + ['diff', '--no-ext-diff', '--no-textconv',
+                '--no-renames', '--name-only', '-z', source, revision, '--'],
+                capture_output=True, check=True, timeout=30)
+            if any(is_public_path(os.fsdecode(path)) == public
+                   for path in result.stdout.split(b'\0') if path):
+                raise RuntimeError('Runtime projection source paths differ from recorded authority')
+        return
+    raise RuntimeError('Runtime projection commit is unavailable')
+
+
 def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, baseline: str, directory: Path, *, public_projection: bool = False) -> dict:
     """Read baseline objects through an isolated repo; do not fetch into live .git."""
     store = directory / 'import.git'
@@ -182,3 +224,12 @@ def prepare_identity(git_dir: Path, source: Path, target: str, baseline: str, di
                'private_source_unchanged':True, 'changed_paths':paths}
     (identity/'public-source.json').write_text(json.dumps(payload,indent=2)+'\n',encoding='utf-8')
     return identity
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 4 or sys.argv[1] != '--verify-runtime-projection':
+        raise SystemExit('Usage: aws_public_source_snapshot.py --verify-runtime-projection REVISION TARGET')
+    try:
+        verify_runtime_projection(Path.cwd(), sys.argv[2], sys.argv[3])
+    except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
+        raise SystemExit('Runtime projection refused: ' + str(exc)) from None

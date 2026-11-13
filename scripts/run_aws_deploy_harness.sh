@@ -599,9 +599,12 @@ stopped_private_prebuild_recovery_is_acceptable() {
 }
 
 source_handoff_runtime_revision_is_acceptable() {
-  local runtime_revision="$1"
+  local runtime_revision="$1" service="$2"
   [[ "$source_handoff_marker_owned" -eq 1 ]] || return 1
-  git merge-base --is-ancestor "$runtime_revision" "$deployed_commit"
+  git merge-base --is-ancestor "$runtime_revision" "$deployed_commit" 2>/dev/null \
+    || { [[ "$service" == "morning-pipeline" ]] \
+      && python3 scripts/aws_public_source_snapshot.py --verify-runtime-projection \
+        "$runtime_revision" "$deployed_commit"; }
 }
 
 read_prebuild_embedded_revision() {
@@ -744,7 +747,7 @@ verify_prebuild_runtime_coherence() {
       return 1
     fi
     if [[ "$source_handoff_marker_owned" -eq 1 ]] \
-      && ! source_handoff_runtime_revision_is_acceptable "$runtime_revision"; then
+      && ! source_handoff_runtime_revision_is_acceptable "$runtime_revision" "$service"; then
       echo "Deploy refused: $service runtime revision is not an ancestor of the source-handoff target." >&2
       return 1
     fi
