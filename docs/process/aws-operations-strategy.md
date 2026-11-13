@@ -228,14 +228,15 @@ projection from the server import store and admits it only if both recorded
 commits (approved main, retained private runtime) are ancestors of the target,
 its parent is the retained runtime, its public paths equal approved main and its
 private paths equal the retained runtime. Any missing object or difference still
-refuses. The handoff also probes broker reads read-only before taking brakes,
-and retries transient account reads (timeouts, 408/429/5xx, rate-limit codes)
-three times within one minute. Real reconciliation mismatches still fail at once.
+refuses. Transient account reads (timeouts, 408/429/5xx, rate-limit codes) are
+retried three times within one minute. Real reconciliation mismatches still fail
+at once.
 
-The UI-only lane (`run_public_ui_release.py`) still refuses while main holds
-private changes newer than the production marker's approved main; those changes
-reach the public site only through a full deploy followed by the next scheduled
-publication, which refreshes the marker.
+The UI-only lane (`run_public_ui_release.py`) reuses production data
+byte-for-byte, so since November 14 it blocks only paths that build the static
+site or compute public data (the existing sensitive list, public paths and
+`ui-shared/`). Private runtime paths such as `domains/execution/`, deploy
+scripts and `tests/` no longer block a UI release.
 
 An ad-hoc `--reuse-current-cache` republish must use its own `--status-path`
 under the operation's evidence directory. Do not use `linux_pipeline_morning.last.json`

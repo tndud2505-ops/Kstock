@@ -220,6 +220,7 @@ read_first:
 do_not_touch:
 expected_output:
 verification:
+guardrail_budget: essential-guardrails-only "변경 직전 점검" verbatim; narrow an existing gate before adding one; at most 3 tests per fix; report added/removed checks and tests
 report_format:
 ```
 
