@@ -6,14 +6,14 @@ and is a warning metric only: no deployment or order depends on it. The cost is
 linear in recorded decisions (about 0.2 s per session), not a historical
 re-scoring of the universe like the retired public weight simulation.
 
-Variants share one rule set and differ only in the recorded short-term gate:
-- baseline: score >= 55, first-target risk/reward >= 1.5, not chase_forbidden,
-  opening price inside the planned entry range
-- chase_relaxed: the same score and risk/reward, chase_forbidden ignored and the
-  entry taken at the open even above the planned range
+Each variant removes one or more recorded rejections and asks what buying those
+candidates would have produced since then. "baseline" keeps today's gates and
+only checks agreement with reality. The decision moment's live price is not
+recorded, so every variant is priced twice: at the session open (favourable)
+and at the session high (unfavourable). A 0.3 % round-trip cost is deducted.
 Long-term "hard_stop_15" replays actual long-term holdings with a stop that
 ignores the research decision: first close at or below -15 % exits at the next
-open.
+open. See docs/strategy_memory/paper-50m-evaluation.md for adoption rules.
 """
 from __future__ import annotations
 
@@ -37,9 +37,18 @@ MAX_DAILY_NEW_POSITIONS = 5
 MAX_OPEN_POSITIONS = 24
 MIN_SCORE = 55.0
 MIN_RR1 = 1.5
+ROUND_TRIP_COST_RATIO = 0.003
+ENTRY_MODES = ("open", "high")
 LONGTERM_HARD_STOP_PCT = -15.0
 DEFAULT_START = "2026-10-30"  # first session with complete decision facts
-SCHEMA = "paper-50m-evaluation-v1"
+SCHEMA = "paper-50m-evaluation-v2"
+LIMITATIONS = (
+    "entry_price_bounded_by_session_open_and_high_because_decision_time_price_is_not_recorded",
+    "only_candidates_that_reached_the_entry_gate_are_covered",
+    "live_only_gates_quote_cycle_cap_and_budget_are_not_replayed",
+    "same_day_stop_and_target_order_unknown_stop_assumed_first",
+    "results_describe_the_observed_market_regime_only",
+)
 
 
 def _num(value: Any) -> float | None:
@@ -109,9 +118,19 @@ def load_shortterm_decisions(db_path: Path, start: str, end: str) -> dict[str, l
 
 
 Gate = Callable[[dict[str, Any]], bool]
+
+
+def _gate(min_score: float, min_rr1: float, allow_chase: bool) -> Gate:
+    return lambda d: (d["score"] or 0) >= min_score and (d["rr1"] or 0) >= min_rr1 and (allow_chase or not d["chase"])
+
+
+# name -> (gate, require planned entry range at the open)
 VARIANTS: dict[str, tuple[Gate, bool]] = {
-    "baseline": (lambda d: (d["score"] or 0) >= MIN_SCORE and (d["rr1"] or 0) >= MIN_RR1 and not d["chase"], True),
-    "chase_relaxed": (lambda d: (d["score"] or 0) >= MIN_SCORE and (d["rr1"] or 0) >= MIN_RR1, False),
+    "baseline": (_gate(55.0, 1.5, False), True),
+    "chase_off": (_gate(55.0, 1.5, True), False),
+    "rr_1_0": (_gate(55.0, 1.0, False), True),
+    "chase_off_rr_1_0": (_gate(55.0, 1.0, True), False),
+    "all_relaxed_score_50": (_gate(50.0, 1.0, True), False),
 }
 
 
@@ -124,7 +143,8 @@ def _order_notional(entry: float, stop: float, cash: float) -> float:
 
 
 def simulate_variant(days: list[str], decisions: dict[str, list[dict[str, Any]]], bars: DailyBars,
-                     gate: Gate, require_range: bool, executable_cash_krw: float | None) -> dict[str, Any]:
+                     gate: Gate, require_range: bool, executable_cash_krw: float | None,
+                     entry_mode: str = "open") -> dict[str, Any]:
     cash = PLANNING_CAPITAL_KRW
     open_positions: dict[str, dict[str, Any]] = {}
     closed: list[dict[str, Any]] = []
@@ -147,12 +167,15 @@ def simulate_variant(days: list[str], decisions: dict[str, list[dict[str, Any]]]
             if not bar or not stop or not t1:
                 skipped["price_missing"] += 1
                 continue
-            entry = bar["open"]
+            entry = bar[entry_mode]
             if require_range and decision["entry_max"] and entry > decision["entry_max"]:
                 skipped["opened_above_entry_range"] += 1
                 continue
             if entry <= stop:
                 skipped["opened_below_stop"] += 1
+                continue
+            if entry >= t1:
+                skipped["entry_at_or_above_target_1"] += 1
                 continue
             qty = int(_order_notional(entry, stop, cash) // entry)
             if qty * entry < MINIMUM_ORDER_KRW:
@@ -162,20 +185,23 @@ def simulate_variant(days: list[str], decisions: dict[str, list[dict[str, Any]]]
             new_today += 1
             open_positions[code] = {"code": code, "entry_date": day, "entry": entry, "qty": qty, "remaining": qty,
                                     "stop": stop, "target_1": t1, "target_2": decision["target_2"] or t1,
-                                    "partial": False, "realized": 0.0, "setup": decision["setup"]}
+                                    "partial": False, "realized": 0.0, "setup": decision["setup"], "mark": entry}
         for code, pos in list(open_positions.items()):
             bar = (bars.get(code) or {}).get(day)
             if not bar:
                 continue
+            pos["mark"] = bar["close"]
             exit_price, reason = None, ""
-            if day != pos["entry_date"] and bar["open"] <= pos["stop"]:
+            entry_day = day == pos["entry_date"]
+            if not entry_day and bar["open"] <= pos["stop"]:
                 exit_price, reason = bar["open"], "stop_gap"
             elif bar["low"] <= pos["stop"]:
                 exit_price, reason = pos["stop"], ("break_even" if pos["partial"] else "stop")
-            else:
+            elif not (entry_day and entry_mode == "high"):
+                # Bought at the high: no later same-day target can be assumed.
                 if not pos["partial"] and bar["high"] >= pos["target_1"]:
                     sold = pos["remaining"] // 2 if pos["remaining"] > 1 else pos["remaining"]
-                    pos["realized"] += sold * (pos["target_1"] - pos["entry"])
+                    pos["realized"] += sold * (pos["target_1"] - pos["entry"] * (1 + ROUND_TRIP_COST_RATIO))
                     cash += sold * pos["target_1"]
                     pos["remaining"] -= sold
                     pos["partial"] = True
@@ -183,7 +209,7 @@ def simulate_variant(days: list[str], decisions: dict[str, list[dict[str, Any]]]
                 if pos["remaining"] and bar["high"] >= pos["target_2"]:
                     exit_price, reason = pos["target_2"], "target_2"
             if exit_price is not None and pos["remaining"]:
-                pos["realized"] += pos["remaining"] * (exit_price - pos["entry"])
+                pos["realized"] += pos["remaining"] * (exit_price - pos["entry"] * (1 + ROUND_TRIP_COST_RATIO))
                 cash += pos["remaining"] * exit_price
                 pos["remaining"] = 0
             if not pos["remaining"]:
@@ -193,8 +219,8 @@ def simulate_variant(days: list[str], decisions: dict[str, list[dict[str, Any]]]
                                "return_pct": round(pos["realized"] / (pos["qty"] * pos["entry"]) * 100, 2)})
                 del open_positions[code]
         holdings_cost = sum(p["remaining"] * p["entry"] for p in open_positions.values())
-        holdings_value = sum(p["remaining"] * ((bars.get(c) or {}).get(day) or {"close": p["entry"]})["close"]
-                             for c, p in open_positions.items())
+        # Days whose bar is not collected yet keep the last observed close.
+        holdings_value = sum(p["remaining"] * p["mark"] for p in open_positions.values())
         if executable_cash_krw is not None and holdings_cost > executable_cash_krw and cash_cap_first_date is None:
             cash_cap_first_date = day
         daily.append({"date": day, "new_positions": new_today, "open_positions": len(open_positions),
@@ -204,10 +230,12 @@ def simulate_variant(days: list[str], decisions: dict[str, list[dict[str, Any]]]
     last = daily[-1] if daily else {}
     wins = sum(1 for t in closed if t["realized_krw"] > 0)
     return {
+        "entry_mode": entry_mode,
         "entries": len(closed) + len(open_positions), "closed": len(closed), "open": len(open_positions),
         "win_rate": round(wins / len(closed), 4) if closed else None,
         "realized_krw": round(realized),
         "unrealized_krw": round(last.get("holdings_value_krw", 0) - last.get("holdings_cost_krw", 0)),
+        "worst_trade_krw": min((t["realized_krw"] for t in closed), default=None),
         "deployed_ratio_latest": last.get("deployed_ratio", 0.0),
         "deployed_ratio_max": max((d["deployed_ratio"] for d in daily), default=0.0),
         "executable_cash_cap_first_date": cash_cap_first_date,
@@ -294,7 +322,9 @@ def run_evaluation(project_root: Path, *, as_of: str, journal_db: Path | None = 
         "live_target_investment_ratio": _num(regime.get("target_investment_ratio")),
         "live_deployed_capital_krw": _num(capital.get("strategy_deployed_capital_krw")),
         "advisory_only": True, "orders_authorized": False, "blocks_deployment": False,
-        "variants": {name: simulate_variant(days, decisions, bars, gate, require_range, executable)
+        "round_trip_cost_ratio": ROUND_TRIP_COST_RATIO, "limitations": list(LIMITATIONS),
+        "variants": {name: {mode: simulate_variant(days, decisions, bars, gate, require_range, executable, mode)
+                            for mode in ENTRY_MODES}
                      for name, (gate, require_range) in VARIANTS.items()},
         "gate_rejections": gate_rejections(days, decisions),
         "longterm_hard_stop": longterm_hard_stop(orders, bars),
@@ -308,10 +338,10 @@ def run_evaluation(project_root: Path, *, as_of: str, journal_db: Path | None = 
 
 
 def summary(report: dict[str, Any]) -> dict[str, Any]:
-    fields = ("entries", "closed", "open", "realized_krw", "unrealized_krw", "deployed_ratio_latest",
-              "executable_cash_cap_first_date")
+    fields = ("entries", "closed", "open", "win_rate", "realized_krw", "unrealized_krw", "worst_trade_krw",
+              "deployed_ratio_latest", "executable_cash_cap_first_date")
     return {"as_of": report["as_of"], "sessions": len(report["sessions"]),
-            "variants": {k: {f: v[f] for f in fields} for k, v in report["variants"].items()},
+            "variants": {k: {mode: {f: v[mode][f] for f in fields} for mode in v} for k, v in report["variants"].items()},
             "longterm_hard_stop_minus_actual_krw": report["longterm_hard_stop"]["shadow_minus_actual_krw_total"]}
 
 

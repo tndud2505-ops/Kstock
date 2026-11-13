@@ -39,11 +39,18 @@ def test_variants_differ_only_by_recorded_gate_and_follow_stop_target_rules(tmp_
     _bars(daily, "AAA", [("20261102", 100, 111, 99, 108), ("20261103", 108, 121, 107, 118)])
     _bars(daily, "BBB", [("20261102", 104, 105, 103, 104), ("20261103", 90, 92, 88, 89)])
     report = paper.run_evaluation(tmp_path, as_of="20261103", journal_db=db, start="2026-11-01")
-    base, relaxed = report["variants"]["baseline"], report["variants"]["chase_relaxed"]
+    base, relaxed = report["variants"]["baseline"]["open"], report["variants"]["chase_off"]["open"]
     assert base["entries"] == 1 and base["trades"][0]["exit_reason"] == "target_2"
+    # Half at target 1 and half at target 2, each net of the 0.3 % round trip.
+    assert base["trades"][0]["realized_krw"] == round(5000 * (110 - 100.3) + 5000 * (120 - 100.3))
     assert {t["code"] for t in relaxed["trades"]} == {"AAA", "BBB"}
     bbb = next(t for t in relaxed["trades"] if t["code"] == "BBB")
     assert bbb["exit_reason"] == "stop_gap" and bbb["return_pct"] < -10
+    # Unfavourable pricing buys at the session high; AAA's high is already past target 1.
+    pessimistic = report["variants"]["baseline"]["high"]
+    assert pessimistic["entries"] == 0
+    assert pessimistic["daily"][0]["skipped"] == {"opened_above_entry_range": 1}
+    assert set(report["variants"]) == {"baseline", "chase_off", "rr_1_0", "chase_off_rr_1_0", "all_relaxed_score_50"}
     assert report["orders_authorized"] is False and report["blocks_deployment"] is False
     assert report["gate_rejections"][0]["first_reason"]["execution status blocked"] == 1
 
