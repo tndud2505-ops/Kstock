@@ -10,11 +10,16 @@ stay in this window's React state, with no new persisted preference. Mobile stoc
 selection closes the list. PageMeta keeps `관심종목 | K Stock` as the window title.
 Collapsed lists do not subscribe to quote queries. Local PC1440/mobile390,
 actual drag, keyboard bounds, stock switching, undo and window reuse passed;
-TypeScript and 11 existing storage/window checks passed. Production publication
-is pending: post-close PID3230278 owns the current collection/publication, and
-newer main includes private evaluator changes outside the UI-only lane. Preserve
-that job and the real production baseline; see today's history and the
-watchlist-workspace evidence before attempting release.
+TypeScript and 11 existing storage/window checks passed. The requested 22:00
+one-time publication was deferred: the canonical post-close receipt is still
+running from20:21, with no matching process or genuine successful receipt for
+the planned completed-collection reuse. Another owner's full deployment has
+already advanced the shared checkout and all four healthy Compose services to
+397304f85. Do not apply the prepared17b-baseline source handoff to that runtime.
+Live www/apex still serve public source408024e0/approved526274aa, with new data
+fe8061e2 and the old UI assetsf38597bd. No watchlist PLAN/APPLY/publication was
+started. Its one-time reservation was removed; no repeated monitor was created.
+See today's history and watchlist-workspace evidence for the pending UI scope.
 
 ## November 13 — score grouping and duplicate-control removal
 
