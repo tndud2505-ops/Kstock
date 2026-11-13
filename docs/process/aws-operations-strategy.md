@@ -1470,6 +1470,19 @@ Harness rules:
   caller's `User-Agent` or the Cloudflare rule. After any bot-rule change, repeat
   the AWS probe above with the named harness agents before the next 16:20 run.
 
+## KRW50m paper evaluation (November 13)
+
+The trading scheduler runs `domains/execution/paper_50m_evaluation.py` once per
+evening (20:50–23:30, marker `paper_50m`). It recomputes a KRW50m paper ledger
+from the entry-evidence journal (read-only) and `cache/daily` bars, writes
+`cache/paper_50m/report.json` and `last_paper_50m` in scheduler status. It has
+no broker, order, risk, allocation or deployment authority and never blocks a
+release. It complements `deployment-holdings-goal-check-v2`, whose synthetic
+flat-price capacity replay cannot see an absence of real BUY intents. Runtime is
+linear in recorded decisions (1.6 s for nine sessions on production data); do not
+replace it with a historical universe re-score. Manual run:
+`python scripts/run_paper_50m_evaluation.py --output /tmp/report.json`.
+
 ## Fail-Closed Gates
 
 - stale or missing `trading-scheduler` heartbeat
