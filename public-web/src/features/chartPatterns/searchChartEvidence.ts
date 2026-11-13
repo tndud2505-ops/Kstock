@@ -1,7 +1,7 @@
 import type { PublicStockChart, PublicStockCandle } from "@shared/types/publicStocks";
 import type { StockChartOverlay } from "@shared/components/StockPriceChart";
 import { observedPatternOverlay, patternEvidence } from "./patternOverlay";
-import { PATTERN_LABELS, SETUP_LABELS, matchingPattern, patternStageLabel, displayPatternDate, candleDateKey,
+import { EXPLANATION_COLORS, EXPLAIN_PRIMARY, EXPLAIN_ACCENT, EXPLAIN_ALT, EXPLAIN_MUTED, PATTERN_LABELS, SETUP_LABELS, matchingPattern, patternStageLabel, displayPatternDate, candleDateKey,
   type PatternAnalysis, type PatternOptions } from "./patternPresentation";
 import type { ChartFacts } from "./publishedAnalysis";
 import { NUMERIC_FIELD_CONFIG, metricParameters, metricChipLabel, numericRuleValueLabel, comparisonChipLabel, COMPARISON_OPERATOR_HELP, HISTORICAL_PRICE_HELP, type NumericField, type RuleOperator, type ComparisonField, type ComparisonOperator } from "./searchConditionDefinitions";
@@ -67,7 +67,7 @@ function numericComparisons(rule: NumericSearchRule, observed: unknown): NonNull
     criterion: rule.operator === "between" ? `${value(rule.value)}~${number(rule.upper) ? value(rule.upper) : "미관측"} (양끝 포함)`
       : `${value(rule.value)} ${operators[rule.operator]}` }];
 }
-const colors = ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"];
+const colors = EXPLANATION_COLORS;
 const lineColors: Record<string, string> = { current_price: "#334155", ma5: "#b45309", ma20: "#047857", ma60: "#7c3aed", ma120: "#be185d" };
 const signedPct = (value: number) => `${value > 0 ? "+" : ""}${pct(value)}`;
 function metricLegend(field: NumericField) {
@@ -139,7 +139,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       const extreme = bars.reduce((best, bar) => (high ? bar.close! >= best.close! : bar.close! <= best.close!) ? bar : best);
       actual = (high ? extreme.close! - close : close - extreme.close!) / extreme.close! * 100;
       explanation = `${displayPatternDate(bars[0].date)}~${displayPatternDate(date)} · ${displayPatternDate(extreme.date)} ${high ? "최고" : "최저"} 종가 ${price(extreme.close!)}원 → 종가 ${price(close)}원 · ${high ? "조정" : "반등"} ${pct(actual)} (${high ? "최고" : "최저"} 종가 기준)`;
-      const color = high ? "#b45309" : "#2563eb";
+      const color = high ? EXPLAIN_ACCENT : EXPLAIN_PRIMARY;
       const reference = `${period}일 ${high ? "최고" : "최저"} 종가`;
       const referenceLabel = `${reference} ${price(extreme.close!)}원`;
       paths = [{ label: reference, endLabel: referenceLabel, labelMark: { date: extreme.date, price: extreme.close! }, color, boundary: true, points: [point(bars[0], extreme.close!, ""), current(extreme.close!, "")] }];
@@ -163,15 +163,15 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       const lowest = bars.reduce((best, bar) => bar.close! <= best.close! ? bar : best);
       actual = (highest.close! - lowest.close!) / highest.close! * 100;
       explanation = `${period}거래일 최고 종가 ${price(highest.close!)}원 · 최저 종가 ${price(lowest.close!)}원 · 차이 ${pct(actual)} (최고 종가 기준)`;
-      paths = ([{ bar: highest, name: "최고", color: "#be123c" }, { bar: lowest, name: "최저", color: "#1d4ed8" }]).map(({bar, name, color}) => ({
+      paths = ([{ bar: highest, name: "최고", color: EXPLAIN_ACCENT }, { bar: lowest, name: "최저", color: EXPLAIN_PRIMARY }]).map(({bar, name, color}) => ({
         label: `${period}일 ${name} 종가`, endLabel: `${period}일 ${name} 종가`, labelMark: { date: bar.date, price: bar.close! }, color,
         points: [point(bars[0], bar.close!, ""), current(bar.close!, "")],
       }));
       marks = [
-        { ...point(highest, highest.close!, `${displayPatternDate(highest.date)} ${period}일 최고 종가 ${price(highest.close!)}원`), color: "#be123c" },
-        { ...point(lowest, lowest.close!, `${displayPatternDate(lowest.date)} ${period}일 최저 종가 ${price(lowest.close!)}원`), color: "#1d4ed8" },
+        { ...point(highest, highest.close!, `${displayPatternDate(highest.date)} ${period}일 최고 종가 ${price(highest.close!)}원`), color: EXPLAIN_ACCENT },
+        { ...point(lowest, lowest.close!, `${displayPatternDate(lowest.date)} ${period}일 최저 종가 ${price(lowest.close!)}원`), color: EXPLAIN_PRIMARY },
       ];
-      measurements = [{ from: current(lowest.close!, ""), to: current(highest.close!, ""), label: `${period}일 최고·최저 종가 차이 ${pct(actual)} (최고 종가 기준)`, color: "#475569" }];
+      measurements = [{ from: current(lowest.close!, ""), to: current(highest.close!, ""), label: `${period}일 최고·최저 종가 차이 ${pct(actual)} (최고 종가 기준)`, color: EXPLAIN_MUTED }];
     } else if (field === "atr") {
       const observed = source.atr ?? context.values?.atr;
       if (!number(observed) || observed < 0 || (source.atr_definition ?? context.values?.atr_definition) !== "wilder_true_range_14_v1") return null;
@@ -194,7 +194,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       actual = slope / Math.abs(yMean) * 100;
       const start = yMean - slope * xMean, end = yMean + slope * xMean;
       const slopePercent = `${actual > 0 ? "+" : ""}${actual.toLocaleString("ko-KR", Math.abs(actual) > 0 && Math.abs(actual) < .005 ? { maximumSignificantDigits: 3 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%/일`;
-      const label = `${period}일 종가 회귀선 기울기 ${slopePercent}`, color = period === 20 ? "#b45309" : "#7c3aed";
+      const label = `${period}일 종가 회귀선 기울기 ${slopePercent}`, color = period === 20 ? EXPLAIN_ALT : EXPLAIN_PRIMARY;
       paths = [{ points: [point(bars[0], start, ""), current(end, "")], color, label }];
       slopeGraphic = { period, mean: yMean, perDay: slope, percent: actual, color, from: point(bars[0], start, ""), to: current(end, "") };
       marks = [];
@@ -371,7 +371,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
           const currentLabel = positive(a) && positive(b) ? `현재 ${maLabels[left]} ${a > b ? ">" : a < b ? "<" : "="} ${maLabels[right]}` : "";
           value = { actual: age, explanation: `${eventLabel}${currentLabel ? ` · ${currentLabel}` : ""}`,
             paths: [line(left, candles.slice(Math.max(0, Math.min(index - 5, candles.length - 60)))), line(right, candles.slice(Math.max(0, Math.min(index - 5, candles.length - 60))))],
-            marks: [{ date: event.date, price: crossingPrice, barOffset: fraction - 1, label: eventLabel, kind: "crossing", color: up ? "#be123c" : "#1d4ed8" }],
+            marks: [{ date: event.date, price: crossingPrice, barOffset: fraction - 1, label: eventLabel, kind: "crossing", color: up ? EXPLAIN_ACCENT : EXPLAIN_PRIMARY }],
             measurements: positive(a) && positive(b) && a !== b ? [{ from: current(b, ""), to: current(a, ""), label: currentLabel, color: lineColors[left], lineKey: maKey(left) }] : [] };
         }
       } else if (!aligned) reason = "검색 기준과 일봉이 일치하는 자료가 필요합니다.";

@@ -1,7 +1,7 @@
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import type { PublicStockChart } from "@shared/types/publicStocks";
 import { CHART_FILTER_PRESETS, RECOMMENDATION_SUMMARIES, chartConditionsForRow, matchesRecommendation, formatChartSearchCondition as formatPublicChartCondition } from "./recommendationDefinitions";
-import { DEFAULT_PATTERN_OPTIONS, SETUP_LABELS, candleDateKey, type PatternAnalysis } from "./patternPresentation";
+import { DEFAULT_PATTERN_OPTIONS, EXPLAIN_ACCENT, EXPLAIN_PRIMARY, SETUP_LABELS, candleDateKey, type PatternAnalysis } from "./patternPresentation";
 import { factsMatchRow, type ChartFacts } from "./publishedAnalysis";
 import { buildSearchChartEvidence, type SearchChartEvidence } from "./searchChartEvidence";
 import { numericRuleToken, lineRuleToken, type NumericSearchRule } from "./searchRuleHistory";
@@ -79,7 +79,7 @@ export function buildRecommendationEvidence(chart: PublicStockChart | null | und
     const unique = <T,>(values: T[]) => [...new Map(values.map(value => [JSON.stringify(value), value])).values()];
     const summary = RECOMMENDATION_SUMMARIES[`preset:${key}`] ?? RECOMMENDATION_SUMMARIES[`setup:${key}`] ?? RECOMMENDATION_SUMMARIES[`condition:${key}`];
     items.push({ id, label, help: summary ?? help, caution, components: parts, explanation: "조건 충족",
-      overlay: overlays.length ? { id, label, search: true, color: caution ? "#a16207" : "#2563eb",
+      overlay: overlays.length ? { id, label, search: true, color: caution ? EXPLAIN_ACCENT : EXPLAIN_PRIMARY,
         // The components retain their full geometry for detailed explanations.
         // The parent draws price references/events, not every regression or
         // same-session distance arrow superimposed on the current candle.

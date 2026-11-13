@@ -2,7 +2,7 @@ import type { StockChartOverlay } from "@shared/components/StockPriceChart";
 import type { PublicStockChart, PublicStockCandle } from "@shared/types/publicStocks";
 import type { SearchChartEvidence, SearchEvidenceContext } from "./searchChartEvidence";
 import { COMPARISON_FIELD_LABELS, metricParameters, type NumericField } from "./searchConditionDefinitions";
-import { candleDateKey, displayPatternDate } from "./patternPresentation";
+import { EXPLAIN_ALT, EXPLAIN_PRIMARY, candleDateKey, displayPatternDate } from "./patternPresentation";
 import { evaluateEventHistory, parseEventRule, eventRuleHelp, eventRuleLabel, eventValueLabel, eventCurrentLabel, type SearchEventRule } from "./searchEvents";
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -26,7 +26,7 @@ export function priceRangeBand(chart: PublicStockChart | null | undefined, field
     const b = field === "current_price" ? upper : base * (1 + upper / 100);
     if (a > 0 && b > 0) segments[segments.length - 1].push({ date: bar.date, lower: a, upper: b });
   }
-  return segments.filter((segment) => segment.length > 1).map((points) => ({ points, color: "#2563eb", label: "검색 범위 (양끝 포함)" }));
+  return segments.filter((segment) => segment.length > 1).map((points) => ({ points, color: EXPLAIN_PRIMARY, label: "검색 범위 (양끝 포함)" }));
 }
 
 export function buildEventEvidence(chart: PublicStockChart | null | undefined, params: URLSearchParams, context: SearchEvidenceContext,
@@ -70,7 +70,7 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
         const samePoint = (mark: StockChartOverlay["marks"][number]) => candleDateKey(mark.date) === selected.date && mark.price === eventBar.close;
         const existing = overlay.marks.filter(samePoint);
         const roles = [...new Set(existing.map(mark => mark.label.replace(`${dateLabel} `, "")))];
-        const eventMark = { date: eventBar.date, price: eventBar.close, label: [dateLabel, ...roles, transition].join(" · "), color: existing[0]?.color || "#2563eb" };
+        const eventMark = { date: eventBar.date, price: eventBar.close, label: [dateLabel, ...roles, transition].join(" · "), color: existing[0]?.color || EXPLAIN_PRIMARY };
         overlay.marks = [...overlay.marks.filter(mark => !samePoint(mark)), eventMark];
         if (rule.operator === "between") overlay.bands = priceRangeBand(chart, rule.field, rule.value, rule.upper!, selected.date);
       }
@@ -89,7 +89,7 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
         const path = (key: string): StockChartOverlay["paths"][number] => ({ label: COMPARISON_FIELD_LABELS[key as keyof typeof COMPARISON_FIELD_LABELS], endLabel: key === "current_price" ? "당시 종가" : COMPARISON_FIELD_LABELS[key as keyof typeof COMPARISON_FIELD_LABELS], color: colors[key], lineKey: maKey(key),
           points: bars.flatMap((bar) => { const p = readPrice(bar, key); return positive(p) ? [{ date: bar.date, price: p }] : []; }) });
         overlay = { id, label, paths: [path(field), ...(right ? [path(right)] : [])],
-          marks: selected.stages.map((p, index) => ({ date: byDate.get(p.date)!.date, price: p.value, label: `${displayPatternDate(p.date)} ${p.label}`, color: index === 0 ? "#047857" : "#2563eb" })), measurements: [] };
+          marks: selected.stages.map((p, index) => ({ date: byDate.get(p.date)!.date, price: p.value, label: `${displayPatternDate(p.date)} ${p.label}`, color: index === 0 ? EXPLAIN_ALT : EXPLAIN_PRIMARY })), measurements: [] };
         if (right) {
           overlay.measurements = selected.stages.map((p) => ({ from: { date: byDate.get(p.date)!.date, price: p.right! }, to: { date: byDate.get(p.date)!.date, price: p.value },
             label: `${COMPARISON_FIELD_LABELS[right]} 대비 ${p.value > p.right! ? "+" : ""}${((p.value - p.right!) / p.right! * 100).toFixed(2)}%`, color: colors[right], lineKey: maKey(right), labelAtMark: true }));
@@ -110,7 +110,7 @@ export function buildEventEvidence(chart: PublicStockChart | null | undefined, p
           const drop = (peak.value - low.value) / peak.value * 100, gain = (rebound.value - low.value) / low.value * 100;
           overlay.measurements = [
             { from: { date: byDate.get(peak.date)!.date, price: peak.value }, to: { date: byDate.get(low.date)!.date, price: low.value }, label: `선행 하락 ${drop.toFixed(2)}%`, color: "#047857" },
-            { from: { date: byDate.get(low.date)!.date, price: low.value }, to: { date: byDate.get(rebound.date)!.date, price: rebound.value }, label: `후속 반등 ${gain.toFixed(2)}%`, color: "#2563eb" },
+            { from: { date: byDate.get(low.date)!.date, price: low.value }, to: { date: byDate.get(rebound.date)!.date, price: rebound.value }, label: `후속 반등 ${gain.toFixed(2)}%`, color: EXPLAIN_PRIMARY },
           ];
           details = `선행 고점 대비 하락 ${drop.toFixed(2)}% · 이후 저점 대비 반등 ${gain.toFixed(2)}%`;
         } else if (rule.kind === "breakout") {

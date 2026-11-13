@@ -23,8 +23,12 @@ export function patternChipLabel(kind: PatternKind, options: PatternOptions, sha
     : `${PATTERN_LABELS[kind]} · ${options.lookback}봉`;
 }
 
+/** Explanation geometry avoids the price line, candle, moving-average and box-line palettes. */
+export const EXPLANATION_COLORS = ["#343a40", "#d6336c", "#5c940d", "#868e96"] as const;
+export const [EXPLAIN_PRIMARY, EXPLAIN_ACCENT, EXPLAIN_ALT, EXPLAIN_MUTED] = EXPLANATION_COLORS;
+
 export function patternColor(kind: PatternKind) {
-  return ["#2563eb", "#a16207", "#7c3aed", "#0f766e", "#be185d", "#475569"][Object.keys(PATTERN_LABELS).indexOf(kind) % 6];
+  return EXPLANATION_COLORS[Object.keys(PATTERN_LABELS).indexOf(kind) % EXPLANATION_COLORS.length];
 }
 
 /** Only choices supported by the verified window and the current scanner conditions. */
