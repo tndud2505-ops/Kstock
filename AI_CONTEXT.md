@@ -1,5 +1,92 @@
 # KIWOM AI Context
 
+## November 13 — score grouping and duplicate-control removal
+
+Directly selected scores share one expanded `점수` group in Search Settings.
+Other repeated manual filter types also share a heading; named combinations
+keep their separate collapsed groups. Individual edit/remove and type-group
+removal reuse the existing source-preserving handlers. Duplicate buttons and
+their unused handlers/styles are removed. Query/storage/scoring are unchanged.
+TypeScript and the existing17 focused checks passed; release/browser receipts
+will be recorded in today's history when verified.
+
+## November 13 — selected-combination grouping refinement
+
+Search Settings now renders each chosen default/custom combination as a collapsed
+name in the left panel; expanding it exposes its actual criteria for editing or
+removal. Group removal releases only its own rule/flag sources, keeping criteria
+still required by another combination or a manual choice. Individual removal
+marks the group modified, and an empty/deleted group loses its selected identity.
+The catalog exposes custom rename/delete actions with undo. Combination, item
+and industry search share one toolbar input. Browser v1 storage, query matching
+and stock-detail evidence are preserved. Focused17 checks and production
+PC1440/mobile390 interactions passed. Approved main046668ff781f is live on
+Pages00ecd80e with the existing production data preserved. Publisher4558e91888b1
+is installed/healthy; the three private services keep17b9943fd and their
+process/image/configuration identities. UI78869 and source apply36146 exited0
+and are consumed. Do not repeat them for this documentation-only advance.
+See today's history for receipts, screenshots and rollback.
+
+## November 13 — saved combinations and separate watchlist deployed
+
+The current UI change moves watchlists to `/watchlist`, opened from navigation
+in a separate window. It reuses v1 browser storage and the existing stock detail
+view; opening or editing the watchlist does not change the scanner query.
+Search Settings has one default/custom saved-combination catalog and a
+collapsible leftmost selected-filter panel. Named combinations group outer
+scanner chips; individual criteria remain in detail evidence, and edited
+criteria show a modified label. Legacy saved watch queries remain readable.
+MA-change headings now use the same published observation as the list, and
+zero rebound has a field-specific error. Parsing, scoring and trading behavior
+are unchanged. Focused58 checks, PC1440/mobile390 interactions and the actual
+019770 list/heading/observation at−9.4432% passed. Shared preset/manual rule
+owners survive removing a saved combination. Approved main4b4518518a3b is live
+on Pagesae50998f with the November13 production data preserved. Publisher
+a5ccc7f8c9dd is installed/healthy; all three private services keep17b9943fd
+and their original process/image/configuration identities. The earlier account
+readiness health warning recovered before activation and remains recorded as
+an observation, not a UI repair. UI78242 and source apply96395 both exited0
+and are consumed. Do not repeat them for this docs-only advance. See today's
+history for markers, screenshots, source receipts and rollback.
+
+## November 13 — page-specific Bongbong poses deployed
+
+Support, about, changelog, privacy, terms and disclaimer titles now show their
+prepared Bongbong poses. All six routes were checked in production at PC1440
+and mobile390, including decoded images, title spacing and the new changelog
+disclosure. Existing contact/footer/404 poses and policy text are preserved.
+Approved main78d4399d4d3a is live on Pages8aea8bdb with unchanged production data.
+Public publisher88b2af1baa65 is installed/healthy; the three private services
+remain17b9943fd with unchanged identities and configuration. UI52472 and source
+apply66604 exited0 and are consumed; do not repeat them for this documentation
+advance. See [November13 receipts, screenshots and rollback](docs/daily_history/2026-11-13.md).
+
+## November 12 — original PNG mascot correction deployed
+
+The compact promotion now uses the original Moa PNG face and texture, with
+only its paw/dumbbell animated offline in Remotion. KSTOCK and USED PICK serve
+the same finished MP4/PNG; no Remotion runtime was added to either website.
+Desktop height140 and the small mobile still are preserved. Production PC/mobile
+checks and matching media hashes passed on both sites; changelogs are updated.
+KSTOCK Pages9183879f serves approved main ba70e9c81b52 with unchanged data.
+Public publisher4fe3ef4982e3 is installed/healthy, and its installed-source check
+passed. The three private services remain17b9943fd with unchanged IDs/images.
+UI session38831 and source apply42357 both exited0 and are consumed. Do not
+repeat either command for this documentation-only advance. Source, receipts,
+evidence paths and rollback are in [November12 history](docs/daily_history/2026-11-12.md).
+
+## November 12 — saved lists, industry comparison and Moa motion released
+
+The saved-filter and watchlist tabs now show searchable stored entries at the
+top. Browser storage and filter draft/apply behavior are preserved. Industry and
+stock detail share the same three-series return projection using unrounded
+observations; explicit stock URLs retain the requested company. Moa dumbbell
+motion is verified on KSTOCK and USED PICK. KSTOCK Pages6569696f serves approved
+source fac049b15d44 with unchanged production data; public publisher50666952e4
+is installed and healthy. The three private services remain17b9943fd unchanged.
+Both one-shot invocations are consumed; do not rerun publication from a docs-only
+advance. See [November12 receipts, screenshots and rollback](docs/daily_history/2026-11-12.md).
+
 ## November 6 — industry graph preferences and publisher release completed
 
 The later user request keeps graph series and absolute/relative mode across

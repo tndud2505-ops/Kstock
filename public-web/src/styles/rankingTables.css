@@ -16,7 +16,7 @@
 }
 
 .public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) :is(th, td) {
-  padding: 10px 12px;
+  padding: 6px 12px;
   vertical-align: middle;
   line-height: 1.45;
   text-align: left;
@@ -24,8 +24,8 @@
 }
 
 .public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) thead th {
-  height: 44px;
-  padding-block: 8px;
+  height: 40px;
+  padding-block: 6px;
   background: var(--ranking-header-bg);
   color: var(--ranking-muted);
   font-size: var(--ranking-header);
@@ -33,9 +33,19 @@
 }
 
 .public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table) tbody td {
-  height: 58px;
+  height: 52px;
   font-size: var(--ranking-body);
 }
+
+.public-shell .public-control-header { padding-block: 0.2rem; }
+
+/* Industry rows are already compact; retain a 40px floor and trim surrounding space. */
+.public-shell .public-industry-state-group h2 button { height: 44px; }
+.public-shell .public-industry-state-group ul { margin-bottom: 4px; }
+.public-shell .public-industry-stock-row > :is(th, td) { height: 40px; padding-block: 4px; }
+.public-shell .public-industry-upper-head { padding-top: 4px; }
+.public-shell .public-industry-tab-panel:not(.company-info-panel) { padding-block: 4px; }
+.public-shell .public-industry-stock-name { display: block; width: 100%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Keep the scanner's score columns and detail action in the same desktop view. */
 .public-shell .scanner-data-table :is(th, td) { padding-inline: 8px; }
@@ -128,7 +138,7 @@
 .public-shell :is(.scanner-data-table, .anomaly-hub-table, .industry-selection-table) tbody td {
   vertical-align: baseline;
 }
-.public-shell :is(.scanner-data-table, .industry-selection-table) tbody td { padding-block: 8px; }
+.public-shell :is(.scanner-data-table, .industry-selection-table) tbody td { padding-block: 6px; }
 .public-shell .scanner-data-table .table-action-link {
   min-height: 28px;
   padding: 3px 8px;
@@ -216,6 +226,59 @@
   color: var(--ranking-muted);
   font-size: var(--ranking-secondary);
   font-weight: 400;
+}
+
+/* Text may shorten visually, while numeric cells and detail/help controls stay intact. */
+.public-shell .public-industry-state-group li button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 761px) {
+  .public-shell :is(.scanner-data-table, .rs-table, .anomaly-hub-table, .industry-selection-table, .public-industry-stock-table) tbody :is(th, td) {
+    white-space: nowrap;
+  }
+
+  .public-shell :is(.ranking-industry-label, .rs-table-stock a, .daily-lead-lag-table td:nth-child(4) a, .anomaly-hub-stock-link strong, .industry-selection-name strong, .industry-selection-name small, .public-industry-stock-name) {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .public-shell .daily-lead-lag-table td:nth-child(6) { overflow: hidden; text-overflow: ellipsis; }
+
+  .public-shell .scanner-data-table td:nth-child(2) .cell-stack {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .public-shell .scanner-data-table .scanner-watched-name > button { flex-shrink: 0; }
+  .public-shell .scanner-data-table td:nth-child(2) .cell-stack > :is(a, .cell-subtle) {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .public-shell .scanner-data-table td:nth-child(2) .cell-stack > a { flex: 1 1 0; }
+  .public-shell .scanner-data-table td:nth-child(2) .cell-stack > .cell-subtle { flex: 0 1 45%; }
+
+  .public-shell .anomaly-hub-stock-link { flex-wrap: nowrap; align-items: baseline; }
+  .public-shell .anomaly-hub-stock-link > span { flex-shrink: 0; }
+
+  .public-shell .scanner-data-table .scanner-chart-summary { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .public-shell .scanner-data-table .chart-characteristics-value { flex: 1 1 auto; min-width: 0; }
+  .public-shell .scanner-data-table .chart-characteristics-value > strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .public-shell .scanner-data-table .scanner-chart-summary > .public-info-hint { flex: 0 1 auto; min-width: 0; }
+  .public-shell .scanner-data-table .scanner-event-summary { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 @media (max-width: 720px) {

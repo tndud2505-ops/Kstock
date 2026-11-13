@@ -88,6 +88,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderMobileDetailHref,
   renderMobileDetailLink,
   renderMobileTitleLink,
+  renderMobileLeadingAction,
   mobileVariant = "standard",
   mobileRankOffset = 0,
   trailingColumns = [],
@@ -121,6 +122,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderMobileDetailHref?: (row: T, normalized: PublicSignalRow) => string;
   renderMobileDetailLink?: (href: string, row: T, normalized: PublicSignalRow) => ReactNode;
   renderMobileTitleLink?: (href: string, row: T, normalized: PublicSignalRow, children: ReactNode) => ReactNode;
+  renderMobileLeadingAction?: (row: T, normalized: PublicSignalRow) => ReactNode;
   mobileVariant?: "standard" | "decision";
   mobileRankOffset?: number;
   trailingColumns?: Array<TrailingColumn<T>>;
@@ -196,6 +198,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
               ? renderMobileTitleLink(detailHref, row, normalized, <>상세 차트 <span aria-hidden="true">→</span></>)
               : <a href={detailHref}>상세 차트 <span aria-hidden="true">→</span></a>) : null;
             return <MobileResearchRow key={`mobile-${normalized.code}`} name={normalized.name || normalized.code}
+              leadingAction={renderMobileLeadingAction?.(row, normalized)}
               code={normalized.code} valueLabel={typeof mobilePrimaryLabel === "string" ? mobilePrimaryLabel : labels.total}
               value={renderMobilePrimaryMetric ? renderMobilePrimaryMetric(row, normalized) : formatNumber(normalized.total_score, 1)}
               secondary={renderMobileSummary ? renderMobileSummary(row, normalized) : normalized.pattern_name}

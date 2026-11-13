@@ -210,6 +210,16 @@ assert.ok(crossingEvidence.comparisons.some(item => item.criterion.includes("0~1
 const { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText, matchesPublicIndustry } = load(resolve(root, "public-web/src/features/publicIndustry.ts"));
 const { projectPublicLongTermIndustries } = load(resolve(root, "public-web/src/features/publicLongTermIndustries.ts"));
 const { buildPublicStockIndustryPerformance } = load(resolve(root, "ui-shared/utils/stockIndustryPerformance.ts"));
+const { industryComparisonValues } = load(resolve(root, "ui-shared/components/StockIndustryPerformance.tsx"));
+// Both graph surfaces keep one relative reference and the original missing observations.
+const industryObservation = { stock_return_pct: 10, industry_return_pct: 4, market_return_pct: 6, excess_return_pct: 5.9 };
+assert.deepEqual(industryComparisonValues(industryObservation, "absolute"), [10, 4, 6]);
+assert.deepEqual(industryComparisonValues(industryObservation, "relative"), [5.9, 0, 2]);
+assert.deepEqual(industryComparisonValues(industryObservation, "relative", "baseline", -1.9), [4, -1.9, 0]);
+assert.deepEqual(industryComparisonValues({ ...industryObservation, market_return_pct: null }, "relative"), [5.9, 0, null]);
+assert.deepEqual(industryComparisonValues({ ...industryObservation, industry_return_pct: null }, "relative"), [null, null, null]);
+assert.deepEqual(industryComparisonValues({ ...industryObservation, stock_return_pct: null }, "relative"), [null, 0, 2]);
+assert.deepEqual(industryComparisonValues({ ...industryObservation, excess_return_pct: null }, "relative"), [null, 0, 2]);
 const originalBoard = { candidates: [
   { code: "001450", name: "현대해상", group_key: "auto", industry: "auto", longterm_score: 64, industry_turnaround_score: 50,
     return_3m_pct: 28, return_6m_pct: 57.17, industry_excess_return_6m_pct: 70.36, linked_themes: ["ev", "vehicle"] },

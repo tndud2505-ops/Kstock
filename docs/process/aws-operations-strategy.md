@@ -47,6 +47,14 @@ needed. If the session or source changes, prepare again. Deployment failures
 retain the existing rollback evidence/BUY fences; never erase order journals.
 Source-ready flags and successful preparation do not establish runtime success.
 
+A full deployment cannot pass between the regular close (15:30) and the end of that
+day's post-close collection: the latest completed session advances while the
+premarket receipt still names the prior session, so `verify-anomaly-v2` fails
+(`premarket data receipt mismatch: expected_as_of_date`) and rolls back with brakes
+retained (2026-11-11 15:32). Deploy before 15:30 or after the post-close receipt is
+`ok`. A deployment after the evening plan retires it; the scheduler's 18:05–23:00
+close tick and the 07:30–09:01 morning catch-up rebuild it from the same session.
+
 Last updated: 2026-10-14 KST
 
 Public-only source promotion requires healthy public services and all four
@@ -1429,6 +1437,51 @@ an operational trial, not a claim that the learned profile is profitable.
   absent, orders authorized `false`, and 107 eligible historical fill rows with
   the conservative 40 bps floor retained. The staged runtime remained stopped
   with zero deployment orders and both BUY brakes engaged.
+
+## Cloudflare bot control and server-side site checks (November 12)
+
+The operator enabled Cloudflare bot control on the `kstockclock.com` zone
+(`www`, apex and `data.kstockclock.com`). Dashboard settings are owned in
+Cloudflare and are not mirrored in this repository. Observed behavior on
+2026-11-12 10:40 KST:
+
+| Request from | User-Agent | Result |
+|---|---|---|
+| AWS host (13.125.31.116) | none / Python `urllib` default | 403, body `error code: 1010` |
+| AWS host | `HeadlessChrome` | 403 managed challenge (`Just a moment`) |
+| AWS host | named harness agents, desktop browser, `python-requests` | 200 |
+| Operator home PC | every tested agent, including GPTBot, CCBot, curl and empty | 200 |
+
+`robots.txt` is unchanged (`Allow: /`). Real Googlebot/Yeti verification was not tested.
+
+Harness rules:
+
+- Every server-side request to the production domains sets an explicit
+  `User-Agent`. Existing owners already do: `KSTOCK-sealed-release-check/1`
+  (morning/post-close `public_deploy_verification` through
+  `verify_sealed_public_preview._fetch`), `kstock-runtime-audit/1`,
+  `KSTOCK-ui-release/1` and `KSTOCK-local-bundle-sync/1`. A new fetcher
+  without one fails with 1010 from AWS while passing on the operator PC.
+- Server browser checks stay on the sealed `127.0.0.1` preview
+  (`public_smoke`) or the immutable `*.pages.dev` deployment URL. Do not point
+  headless Chrome on AWS at the production domain.
+- A 403 with `error code: 1010` or a `Just a moment` page is bot control, not
+  an upload or data mismatch. Do not retry publication or relax a gate; fix the
+  caller's `User-Agent` or the Cloudflare rule. After any bot-rule change, repeat
+  the AWS probe above with the named harness agents before the next 16:20 run.
+
+## KRW50m paper evaluation (November 13)
+
+The trading scheduler runs `domains/execution/paper_50m_evaluation.py` once per
+evening (20:50–23:30, marker `paper_50m`). It recomputes a KRW50m paper ledger
+from the entry-evidence journal (read-only) and `cache/daily` bars, writes
+`cache/paper_50m/report.json` and `last_paper_50m` in scheduler status. It has
+no broker, order, risk, allocation or deployment authority and never blocks a
+release. It complements `deployment-holdings-goal-check-v2`, whose synthetic
+flat-price capacity replay cannot see an absence of real BUY intents. Runtime is
+linear in recorded decisions (1.6 s for nine sessions on production data); do not
+replace it with a historical universe re-score. Manual run:
+`python scripts/run_paper_50m_evaluation.py --output /tmp/report.json`.
 
 ## Fail-Closed Gates
 

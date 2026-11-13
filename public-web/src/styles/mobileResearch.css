@@ -194,21 +194,30 @@
   .public-shell .mobile-research-row > summary,
   .public-shell .mobile-research-row > .mobile-research-toggle {
     list-style: none; display: grid; grid-template-columns: minmax(0,1fr) auto 12px;
-    align-items: center; gap: 8px; min-height: 64px; padding: 10px 0; cursor: pointer;
+    align-items: center; gap: 8px; min-height: 56px; padding: 6px 0; cursor: pointer;
   }
   .public-shell .mobile-research-row > summary::-webkit-details-marker { display: none; }
   .public-shell .mobile-research-row > summary:focus-visible { outline: 2px solid #90bdfb; outline-offset: 2px; }
   .public-shell .mobile-research-row.has-chart-link { display: grid; grid-template-columns: minmax(0,1fr) 40px; column-gap: 4px; align-items: center; }
+  .public-shell .mobile-research-row.has-leading-action { display: grid; grid-template-columns: 36px minmax(0,1fr); align-items: center; }
+  .public-shell .mobile-research-row.has-leading-action > .mobile-research-body { grid-column: 1 / -1; }
+  .public-shell .mobile-research-leading-action { display: flex; align-items: center; justify-content: center; }
   .public-shell .mobile-research-toggle { width: 100%; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
   .public-shell .mobile-research-toggle:focus-visible,
   .public-shell .mobile-research-chart-link:focus-visible { outline: 2px solid #90bdfb; outline-offset: -2px; }
   .public-shell .mobile-research-chart-link { display: flex; align-items: center; justify-content: center; width: 40px; min-height: 40px; color: #2877df; text-decoration: none; }
   .public-shell .mobile-research-chart-link svg { width: 20px; height: 20px; }
   .public-shell .mobile-research-row.has-chart-link > .mobile-research-body { grid-column: 1 / -1; }
-  .public-shell .mobile-research-identity { min-width: 0; display: grid; gap: 5px; }
+  .public-shell .mobile-research-identity { min-width: 0; display: grid; gap: 4px; }
   .public-shell .mobile-research-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
   .public-shell .mobile-research-name > strong { font-size: 16px; line-height: 1.35; color: #191f28; font-weight: 700; overflow-wrap: anywhere; }
   .public-shell .mobile-research-name > small { font-size: 11px; color: var(--muted); font-weight: 400; }
+  .public-shell .mobile-research-row:not([open]):not([data-open]) .mobile-research-name { flex-wrap: nowrap; }
+  .public-shell .mobile-research-row:not([open]):not([data-open]) .mobile-research-name > strong,
+  .public-shell .mobile-research-row:not([open]):not([data-open]) .mobile-research-secondary {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .public-shell .mobile-research-row:not([open]):not([data-open]) .mobile-research-name > small { flex-shrink: 0; }
   .public-shell .mobile-research-secondary { font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
   .public-shell .mobile-research-secondary small { font-size: inherit; }
   .public-shell .mobile-research-secondary:empty,
@@ -250,8 +259,10 @@
 }
 
 @media (max-width: 760px) {
-  .public-shell .scanner-public-control-shell .scanner-search-input-row { display: flex; flex-wrap: nowrap; gap: 8px; }
-  .public-shell .scanner-public-control-shell .scanner-search-input-row input { flex: 1; min-width: 0; width: auto; height: 44px; border: 0; border-radius: 8px; background: #f3f5f7; font-size: 14px; }
+  .public-shell .scanner-public-control-shell .scanner-search-input-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .public-shell .scanner-public-control-shell .scanner-search-input-row > input { flex: 1 1 100%; min-width: 0; width: 100%; height: 44px; border: 0; border-radius: 4px; background: #f3f5f7; font-size: 14px; }
+  .public-shell .scanner-public-control-shell .scanner-research-actions { justify-content: space-between; gap: 4px; }
+  .public-shell .scanner-public-control-shell .scanner-watch-filter input { flex: none; width: 16px; height: 16px; min-height: 0; }
   .public-shell .scanner-public-control-shell .scanner-search-input-row .scanner-condition-open { flex: 0 0 auto; min-height: 44px; height: 44px; padding: 0 10px; border: 0; background: #eef5ff; color: #2877df; font-size: 12px; }
   .public-shell .public-mobile-list-meta { line-height: 1.5; }
   .public-shell .longterm-mobile-meta { display: flex; justify-content: space-between; padding: 0 0 10px; }

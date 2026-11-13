@@ -1,8 +1,9 @@
 {
   "agent_name": "KIWOM Autonomous Strategy Review Agent",
-  "last_completed_review_date": "2026-10-26",
-  "last_run_status": "oct26_instances_deployed_profiles_and_longterm_verified_review_gaps_recorded",
-  "review_run_count": 54,
+  "last_completed_review_date": "2026-11-13",
+  "last_run_status": "nov13_longterm_exit_late_and_50m_capital_underused_review_recorded_no_runtime_change",
+  "last_review": "docs/strategy_reviews/2026-11-13-longterm-exit-and-capital-utilization-review.md",
+  "review_run_count": 55,
   "current_contract": {
     "entry_evidence_20261030": {
       "status": "repairs_recovered_released_independently_verified_live_fill_unobserved",

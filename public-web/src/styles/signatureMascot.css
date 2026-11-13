@@ -1,0 +1,64 @@
+.signature-mascot {
+  display: block;
+  flex: none;
+  user-select: none;
+}
+
+.signature-mascot-contact {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+}
+
+.signature-mascot-contact .signature-mascot {
+  transform-origin: 50% 90%;
+  animation: signature-mascot-nod 6s ease-in-out 1.2s infinite;
+}
+
+.document-title-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 1rem;
+}
+
+.document-title-row .signature-mascot-title {
+  margin-bottom: -0.15rem;
+  transform-origin: 50% 90%;
+  animation: signature-mascot-nod 6s ease-in-out 1.2s infinite;
+}
+
+.signature-mascot-lost {
+  margin-bottom: -0.2rem;
+}
+
+.public-footer-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.public-footer-brand-row .signature-mascot {
+  opacity: 0.9;
+  transition: transform 180ms ease, opacity 180ms ease;
+}
+
+.public-footer-brand-row:hover .signature-mascot {
+  opacity: 1;
+  transform: rotate(-8deg);
+}
+
+@keyframes signature-mascot-nod {
+  0%, 86%, 100% { transform: rotate(0deg); }
+  90% { transform: rotate(-6deg); }
+  94% { transform: rotate(4deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signature-mascot-contact .signature-mascot,
+  .document-title-row .signature-mascot-title,
+  .public-footer-brand-row .signature-mascot {
+    animation: none;
+    transition: none;
+  }
+}

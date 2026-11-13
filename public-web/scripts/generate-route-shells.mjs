@@ -176,6 +176,7 @@ function addRouteMeta(html, route, robots, metadata = {}) {
       ? [`    <meta property="og:description" content="${escapeHtml(metadata.description)}" />`]
       : []),
     "    <!-- route-meta:start -->",
+    '    <meta name="naver-site-verification" content="b4496d9de55768c73b581fcbbf3365c4975407aa" />',
     `    <link rel="canonical" href="${canonical}" />`,
     `    <meta name="robots" content="${robots}" />`,
     "    <!-- route-meta:end -->",
@@ -371,6 +372,7 @@ async function main() {
   const longtermLastmod = normalizeLastmod(manifest.data_as_of?.longterm) || scannerLastmod;
   await writeFile(indexPath, addRouteMeta(baseShell, "/", "index,follow", FIXED_ROUTE_METADATA["/"]), "utf8");
   const routeShells = [
+    { route: "/watchlist", robots: "noindex,nofollow", metadata: { title: "관심종목 | K Stock", description: "저장한 관심종목의 차트와 종목 정보를 확인하세요." } },
     ...FIXED_ROUTES.map((route) => ({ route, robots: "index,follow", metadata: FIXED_ROUTE_METADATA[route] })),
     ...industryKeys.map((industry) => {
       const label = industryLabels.get(industry) || formatIndustryLabel(industry);

@@ -79,22 +79,37 @@ function pathFor(
   return segments.join(" ");
 }
 
-/** Column labels for each mode. Relative columns name their own reference. */
-export function industryReturnLabels(mode: "absolute" | "relative") {
-  return mode === "relative" ? ["종목 − 산업", "산업 − 전체 후보"] : ["종목", "산업 평균", "전체 후보 평균"];
+/** Display the same observations against one common reference; missing values stay missing. */
+export function industryComparisonValues(
+  period: Pick<PublicStockIndustryPerformancePeriod, "stock_return_pct" | "industry_return_pct" | "market_return_pct" | "excess_return_pct">,
+  mode: "absolute" | "relative",
+  reference: "industry" | "baseline" = "industry",
+  industryExcess?: number | null,
+): Array<number | null> {
+  const values = [period.stock_return_pct, period.industry_return_pct, period.market_return_pct].map(numberValue);
+  if (mode === "absolute") return values;
+  const referenceIndex = reference === "industry" ? 1 : 2;
+  const base = values[referenceIndex];
+  return values.map((value, index) => {
+    if (value === null || base === null) return null;
+    if (index === referenceIndex) return 0;
+    if (reference === "industry" && index === 0 && period.excess_return_pct !== undefined) return numberValue(period.excess_return_pct);
+    if (reference === "baseline" && index === 1) return numberValue(industryExcess) ?? value - base;
+    return value - base;
+  });
+}
+
+/** Both modes retain the same three series, as on the industry page. */
+export function industryReturnLabels(_mode: "absolute" | "relative") {
+  return ["종목", "산업 평균", "전체 후보 평균"];
 }
 
 /**
  * Absolute: stock, industry and candidate-average returns (%).
- * Relative: stock minus industry, and industry minus all candidates (%p). The second keeps the
- * direction used by the industry state labels instead of mirroring it as candidates minus industry.
+ * Relative: every series minus the same industry reference (%p), including the zero industry line.
  */
 export function industryReturnValues(period: PublicStockIndustryPerformancePeriod, mode: "absolute" | "relative") {
-  const industry = numberValue(period.industry_return_pct);
-  const market = numberValue(period.market_return_pct);
-  return mode === "relative"
-    ? [numberValue(period.excess_return_pct), industry === null || market === null ? null : industry - market]
-    : [numberValue(period.stock_return_pct), industry, market];
+  return industryComparisonValues(period, mode);
 }
 
 /** The chart and adjacent table share the same period values and units. */
@@ -121,7 +136,7 @@ export function StockIndustryReturnChart({ periods, mode }: { periods: PublicSto
   const series = industryReturnLabels(mode).map((label, index) => ({ field: fields[index], label, tone: tones[index] }));
   return <figure className="stock-info-return-chart">
     <figcaption>{series.map(item => <span key={item.field}><i className={`is-${item.tone}`} />{item.label}</span>)}</figcaption>
-    <svg viewBox="0 0 320 136" role="img" aria-label={`기간별 ${mode === "relative" ? "산업 대비" : "등락률"} 그래프 (${unit})`}>
+    <svg viewBox="0 0 320 136" role="img" aria-label={`기간별 ${mode === "relative" ? "산업 대비, 산업 평균 기준 0" : "등락률"} 그래프 (${unit})`}>
       {ticks.map(value => <g key={value}>
         <line className={Math.abs(value) < step / 100 ? "return-zero" : "return-grid"} x1="64" x2="310" y1={yAt(value)} y2={yAt(value)} />
         <text x="58" y={yAt(value) + 3} textAnchor="end">{Number(value.toFixed(Math.max(0, -Math.floor(Math.log10(step)) + 1)))}{unit}</text>
@@ -196,9 +211,9 @@ export function StockIndustryPerformance({
         <div className="stock-full-chart-industry-legend" aria-label="수익률 그래프 범례">
           <span><i className="is-stock" />종목 절대 수익률</span>
           <span><i className="is-industry" />산업군 평균</span>
-          <span title="장기 연구 대상 전체 후보 평균이며 KOSPI·KOSDAQ 지수 수익률은 아닙니다."><i className="is-market" />시장 평균(전체 후보)</span>
+          <span><i className="is-market" />전체 후보 평균</span>
         </div>
-        <svg viewBox="0 0 280 104" role="img" aria-label={`${industryLabel} 산업군, 시장 평균과 종목의 기간별 가격 수익률`}>
+        <svg viewBox="0 0 280 104" role="img" aria-label={`${industryLabel} 산업군, 전체 후보 평균과 종목의 기간별 가격 수익률`}>
           <line className="stock-full-chart-industry-zero" x1="14" y1={yAt(0)} x2="266" y2={yAt(0)} />
           <path className="stock-full-chart-industry-market-line" d={pathFor(periods, "market_return_pct", xAt, yAt)} />
           <path className="stock-full-chart-industry-stock-line" d={pathFor(periods, "stock_return_pct", xAt, yAt)} />
@@ -225,7 +240,7 @@ export function StockIndustryPerformance({
           {renderHeader("period", "기간")}
           {renderHeader("stock", "종목")}
           {renderHeader("industry", "산업군")}
-          {renderHeader("market", "시장")}
+          {renderHeader("market", "전체 후보")}
           {renderHeader("excess", "대비")}
         </div>
         {periods.map((period) => (

@@ -7,12 +7,15 @@ import { PublicPageSummaryTarget } from "@shared/components/PublicPageSummary";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
 import { KakaoAdFitInlineBanner, useDesktopAdFitVisibility } from "./KakaoAdFitInlineBanner";
+import { SignatureMascot } from "./SignatureMascot";
+import { TrainGalleryPromotion } from "./TrainGalleryPromotion";
 import { fetchPublicDataManifest, formatPublicDataDate, formatPublicDataDateTime, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
 import { fetchAnomalySummary } from "../api/anomalyApi";
 import { fetchLongTermBoard } from "../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../api/signalsApi";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
 import { rememberListLocation } from "./listReturnLocation";
+import { WatchlistLink } from "../features/savedResearch/WatchlistLink";
 
 const scrollPositionsByLocationKey = new Map<string, number>();
 const MAX_SAVED_SCROLL_POSITIONS = 50;
@@ -327,6 +330,7 @@ export function AppLayout() {
         {isMobileMoreOpen ? (
           <nav id="public-mobile-more-menu" className="public-mobile-more-menu" aria-label="추가 메뉴">
             <PublicParameterSettings defaults={deployedParameterSettings} profileFingerprint={parameterProfileFingerprint} />
+            <WatchlistLink onOpened={() => setIsMobileMoreOpen(false)}>관심종목 ↗</WatchlistLink>
             {mobileMoreItems.map((item) => (
               <NavLink key={item.to} to={item.to} onClick={() => setIsMobileMoreOpen(false)}>
                 {item.label}
@@ -348,6 +352,7 @@ export function AppLayout() {
               <strong>{item.label}</strong>
             </NavLink>
           ))}
+          <WatchlistLink />
         </aside>
         <main id="main-content" className="public-content">
           <PublicPageSummaryTarget.Provider value={summaryTarget}>
@@ -364,6 +369,7 @@ export function AppLayout() {
             </Suspense>
             </RouteErrorBoundary>
           </PublicPageSummaryTarget.Provider>
+          {showAd ? <TrainGalleryPromotion /> : null}
         </main>
         {showDesktopAd ? (
           <KakaoAdFitInlineBanner key={`rail:${location.pathname}`} pageKey={location.pathname} placement="rail" />
@@ -371,7 +377,10 @@ export function AppLayout() {
       </div>
       <footer className="public-footer">
         <div className="public-footer-brand">
-          <strong>K Stock</strong>
+          <div className="public-footer-brand-row">
+            <SignatureMascot pose="footer" size={26} />
+            <strong>K Stock</strong>
+          </div>
         </div>
         <div className="public-footer-links" aria-label="Footer links">
           {footerLinks.map((group) => (

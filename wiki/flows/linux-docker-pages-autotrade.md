@@ -113,6 +113,11 @@ GitHub 소스 반영           ── 자료·가중치 갱신과 별도 설정
   가중치 설정이나 별도 연구 보고서는 실전 설정을 덮어쓰지 않는다.
 - 배포는 장중이라는 이유만으로 금지하지 않는다. BUY 차단·엔진 안정 상태·
   미체결 대조·전후 확인을 갖춘 기존 배포 절차가 판단한다.
+- 공개 도메인(`kstockclock.com`)에는 클라우드플레어 봇 통제가 켜져 있다
+  (11/12). AWS 서버에서 이름 없는 파이썬 요청과 헤드리스 크롬은 403으로 막히고,
+  이름을 붙인 하네스 요청은 통과한다. 서버 스크립트가 사이트를 읽을 때는
+  반드시 User-Agent를 붙이고, 403 `error code: 1010`이나 "Just a moment"는
+  게시 실패가 아니라 봇 통제로 해석한다. 상세: [AWS 운영 문서](../../docs/process/aws-operations-strategy.md#cloudflare-bot-control-and-server-side-site-checks-november-12).
 
 ## 현재 상태를 읽는 법
 

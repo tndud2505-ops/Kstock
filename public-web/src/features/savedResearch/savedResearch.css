@@ -1,0 +1,143 @@
+.kstock-saved-research-manager {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  color: var(--text, #24344b);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.5;
+}
+
+.kstock-saved-research-manager button,
+.kstock-watchlist-error button {
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.kstock-saved-research-manager button:not(:disabled):hover,
+.kstock-watchlist-error button:hover {
+  background: #f0f4f9;
+}
+
+.kstock-saved-research-input-row,
+.kstock-saved-research-row-actions,
+.kstock-saved-research-undo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kstock-saved-research-save-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 6px; }
+.kstock-saved-research-save-heading > label { font-weight: 600; }
+.kstock-saved-research-note { color: var(--muted, #64748b); font-size: 12px; }
+.kstock-saved-research-search { margin: 16px 0 8px; }
+.kstock-saved-research-empty { margin: 12px 0 16px; color: var(--muted, #64748b); }
+.kstock-saved-research-list { margin: 0; padding: 0; list-style: none; }
+.kstock-saved-research-list > li { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--border, #e4e9ef); padding: 5px 0; }
+.kstock-saved-research-manager .kstock-saved-research-apply { flex: 1; min-width: 0; padding-left: 0; text-align: left; overflow-wrap: anywhere; }
+.kstock-saved-research-row-actions { flex: 0 0 auto; gap: 2px; color: var(--muted, #64748b); font-size: 12px; }
+.kstock-saved-research-row-actions button { white-space: nowrap; }
+.kstock-saved-research-save { margin: 0; }
+.kstock-saved-research-manager input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #d8e1ed;
+  border-radius: 5px;
+  background: var(--surface, #fff);
+  color: inherit;
+  font: inherit;
+}
+.kstock-saved-research-input-row input { flex: 1; }
+.kstock-saved-research-input-row > button { flex: 0 0 auto; min-height: 36px; padding-inline: 10px; background: #edf3fc; color: #244e88; }
+.kstock-saved-research-manager button:disabled { opacity: .5; cursor: not-allowed; }
+.kstock-saved-research-rename { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.kstock-saved-research-undo { justify-content: space-between; margin-top: 8px; font-size: 12px; }
+.kstock-saved-research-undo button { flex: 0 0 auto; color: #244e88; text-decoration: underline; text-underline-offset: 3px; }
+.kstock-saved-research-error { margin: 10px 0 0; color: #a2352e; overflow-wrap: anywhere; }
+
+.kstock-watchlist-button,
+.public-shell .kstock-watchlist-button {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted, #64748b);
+  vertical-align: middle;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.kstock-watchlist-button svg { width: 20px; height: 20px; flex: 0 0 20px; overflow: visible; }
+.kstock-watchlist-button path { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.kstock-watchlist-button[aria-pressed="true"] { color: #2563eb; }
+.kstock-watchlist-button[aria-pressed="true"] path { fill: #2563eb; }
+.kstock-watchlist-button:hover { background: #f1f4f8; }
+.kstock-watchlist-button:disabled { cursor: default; opacity: .45; }
+.kstock-watchlist-error {
+  pointer-events: auto;
+  position: fixed;
+  z-index: 1300;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid #e5bbb6;
+  border-radius: 5px;
+  background: #fff;
+  color: #91382f;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+  text-align: left;
+}
+.kstock-watchlist-error > button { flex: 0 0 auto; }
+.kstock-watchlist-button:focus-visible,
+.kstock-watchlist-error button:focus-visible,
+.kstock-saved-research-manager :is(button, input):focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.kstock-saved-research-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+@media (pointer: coarse) {
+  .kstock-watchlist-button::after { content: ""; position: absolute; inset: -6px; }
+  .kstock-saved-research-manager button { min-height: 40px; }
+  .kstock-saved-research-manager input { min-height: 40px; font-size: 16px; }
+}
+
+/* One explicit save action beside the draft/apply actions. */
+.kstock-combination-save { display: grid; grid-template-columns: auto minmax(80px, 1fr) auto; align-items: center; gap: 8px; flex: 1; max-width: 500px; min-width: 0; margin-right: auto; }
+.kstock-combination-save label { white-space: nowrap; }
+.kstock-combination-save input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 6px 10px; border: 1px solid #d8e1ed; border-radius: 5px; background: #fff; color: inherit; font: inherit; }
+.kstock-combination-save > :is(.kstock-saved-research-error, .kstock-combination-save-status) { grid-column: 1 / -1; margin: 0; font-size: 12px; }
+.kstock-combination-save-status { color: #35567b; }
+.kstock-combination-actions { justify-content: flex-end; flex-wrap: wrap; gap: 2px 4px; padding: 0 6px 6px; color: #627790; font-size: 11px; }
+.condition-combination-catalog .kstock-saved-research-rename { flex-direction: column; align-items: stretch; box-sizing: border-box; padding: 10px; }
+.kstock-saved-research-manager .condition-recommendation-toggle:hover { background: transparent; }
+@media (max-width: 700px) {
+  .kstock-combination-save input { min-height: 40px; font-size: 16px; }
+}

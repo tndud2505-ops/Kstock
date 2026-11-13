@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+import { PageTitleWithMascot } from "../../app/SignatureMascot";
 const detachableInfoImage = new URL("../../assets/changelog/2026-11-07-detachable-info.png", import.meta.url).href;
 const metricHelpImage = new URL("../../assets/changelog/2026-11-07-metric-help.png", import.meta.url).href;
 const chartLabelOrderImage = new URL("../../assets/changelog/2026-11-06-chart-label-order.png", import.meta.url).href;
@@ -28,6 +29,32 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-11-13",
+    changes: [
+      { title: "선택한 필터를 묶어 보기", image: "", alt: "", description: "왼쪽에서 조합과 점수·조건을 묶어 펼치고 개별 조건을 수정·해제합니다. 복제 버튼은 없앴습니다. 저장한 조합의 이름 변경·삭제를 바로 표시하고 조합 검색과 항목 검색의 위치·크기를 맞췄습니다." },
+      { title: "관심종목을 별도 창에서 확인", image: "", alt: "", description: "왼쪽 관심종목에서 저장한 목록과 차트·종목정보를 함께 엽니다. 검색 화면의 조건은 유지되며 별표 변경은 두 창에 반영됩니다." },
+      { title: "기본 조합과 내 조합을 한 목록으로", image: "", alt: "", description: "검색 설정의 저장된 조합에서 기본 조합과 직접 저장한 조합을 고릅니다. 선택한 필터는 왼쪽에서 접고 펼치며, 검색 결과에는 조합 이름을 표시하고 상세창에서 개별 근거를 확인합니다." },
+      { title: "변화율 표시와 반등률 입력 안내 수정", image: "", alt: "", description: "이동평균선 변화율 제목도 목록·관측값과 같은 수치를 표시합니다. 하락 후 반등의 반등률이 0이면 해당 입력값의 오류를 안내합니다." },
+      { title: "페이지마다 다른 봉봉이", image: "", alt: "", description: "후원·소개·패치 내역과 안내 페이지 제목에 각 페이지에 맞는 봉봉이를 더했습니다." },
+    ],
+  },
+  {
+    date: "2026-11-12",
+    changes: [
+      { title: "저장 목록에서 바로 찾기", image: "", alt: "", description: "저장 필터는 상단에서 이름을 정해 저장하고 검색할 수 있습니다. 관심종목 탭에는 저장한 종목과 검색창이 표시되며 별표로 해제하고 되돌릴 수 있습니다." },
+      { title: "산업군과 상세창의 그래프 기준 통일", image: "", alt: "", description: "상세창의 산업 대비 그래프와 표도 종목·산업 평균·전체 후보 평균을 같은 산업 기준으로 비교합니다. 산업군 전체 보기로 이동할 때 선택한 종목을 이어서 보여 줍니다." },
+      { title: "검색 설정에 필터·저장 필터·관심종목 모으기", image: "", alt: "", description: "검색창 옆 검색 설정에서 조건을 조정하고 저장한 필터를 불러오거나 관심종목만 볼 수 있습니다. 적용된 필터는 개수로 접어 두고 필요할 때 펼칩니다." },
+      { title: "표와 목록에서 더 많은 종목 보기", image: "", alt: "", description: "종목검색·선행후행·공매도·산업군의 행 여백을 줄였습니다. 긴 업종명과 차트 특징은 한 줄에서 줄여 표시하고, 검색 표의 종목명 폭을 넓혔습니다." },
+      { title: "낮은 가로형 홍보 배너", image: "", alt: "", description: "원본 PNG의 얼굴과 질감을 살린 모아곰이 아령을 들고 내립니다. PC에서는 실제 운동 달력·브이로그 편집 화면과 함께 보여 주며 재생·정지할 수 있습니다. 모바일은 작은 정지 이미지로 표시합니다." },
+    ],
+  },
+  {
+    date: "2026-11-11",
+    changes: [
+      { title: "관심종목과 검색조건을 브라우저에 저장", image: "", alt: "", description: "종목명 옆 별표로 관심종목을 모으고, 검색줄에서 관심종목만 볼 수 있습니다. 저장한 검색에서는 현재 조건과 정렬을 이름으로 저장·적용·변경·삭제합니다. 로그인 없이 같은 브라우저에 남으며, 사이트 데이터를 지우면 삭제됩니다." },
+    ],
+  },
   {
     date: "2026-11-07",
     changes: [
@@ -136,7 +163,7 @@ export function ChangelogPage() {
   return (
     <article className="document-page changelog-page">
       <PageMeta title="패치 내역 | K Stock" description="K Stock에 추가되거나 개선된 기능을 날짜별로 확인하세요." />
-      <h1>패치 내역</h1>
+      <PageTitleWithMascot title="패치 내역" pose="changelog" />
       <p className="changelog-intro">항목을 누르면 화면과 설명을 볼 수 있습니다.</p>
       {releases.map((release) => (
         <section key={release.date} aria-labelledby={`release-${release.date}`}>
