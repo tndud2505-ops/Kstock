@@ -583,3 +583,5 @@
     transition: none;
   }
 }
+
+.public-shell .scanner-public-control-shell .scanner-applied-filters > .scanner-chip-row { margin-top: 0; }

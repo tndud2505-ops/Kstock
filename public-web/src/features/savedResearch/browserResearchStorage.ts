@@ -123,6 +123,21 @@ export function toggleBrowserWatchlist(code: string): BrowserResearchMutation {
   });
 }
 
+/** Add/remove express the user's intent even when another window changed the list. */
+export function addBrowserWatchlist(code: string): BrowserResearchMutation {
+  return mutate(current => {
+    if (!isStockCode(code)) return "관심종목에는 6자리 종목 코드만 저장할 수 있습니다.";
+    if (!current.watchlist.includes(code)) current.watchlist.push(code);
+  });
+}
+
+export function removeBrowserWatchlist(code: string): BrowserResearchMutation {
+  return mutate(current => {
+    if (!isStockCode(code)) return "관심종목에는 6자리 종목 코드만 저장할 수 있습니다.";
+    current.watchlist = current.watchlist.filter(item => item !== code);
+  });
+}
+
 export function saveBrowserSearch(nameInput: string, queryInput: string): BrowserResearchMutation {
   return mutate(current => {
     const name = searchName(nameInput), query = normalizeSavedSearchQuery(queryInput);

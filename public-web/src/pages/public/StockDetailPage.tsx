@@ -21,11 +21,13 @@ import { readPatternOptions } from "../../features/chartPatterns/patternPresenta
 import { fetchChartHistory, fetchHistoryManifest } from "../../api/chartHistory";
 import { isInternalPath, listLocationLabel, readListLocation } from "../../app/listReturnLocation";
 
-export function StockDetailPage() {
-  const { code = "" } = useParams();
+export function StockDetailPage({ code: suppliedCode, embedded = false, onExit }: { code?: string; embedded?: boolean; onExit?: () => void } = {}) {
+  const { code: routeCode = "" } = useParams();
+  const code = suppliedCode ?? routeCode;
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [routeSearchParams] = useSearchParams();
+  const searchParams = useMemo(() => embedded ? new URLSearchParams() : routeSearchParams, [embedded, routeSearchParams]);
   const patternOptions = useMemo(() => readPatternOptions(searchParams), [searchParams]);
   const [period, setPeriod] = useState<number>(() => patternOptions.lookback);
   // Keep the same calculation history across the supported 60/120/240-bar views.
@@ -103,14 +105,15 @@ export function StockDetailPage() {
   const industryState = useMemo(() => buildIndustryRows(industryComparison.board, industryComparison.taxonomy, true)
     .find(row => row.groupKey === industryPerformance?.group_key)?.trendLabel, [industryComparison, industryPerformance?.group_key]);
   const routeState = location.state as { from?: unknown; scannerMatch?: unknown } | null;
-  const storedMatch = useMemo(() => restoreScannerMatchContext(code, location.search), [code, location.key, location.search]);
-  const routedMatch = readScannerMatchContext(routeState?.scannerMatch, code);
+  const storedMatch = useMemo(() => embedded ? null : restoreScannerMatchContext(code, location.search), [code, embedded, location.key, location.search]);
+  const routedMatch = embedded ? null : readScannerMatchContext(routeState?.scannerMatch, code);
   const scannerMatch = routedMatch && new URLSearchParams(routedMatch.query || "").toString() === searchParams.toString() ? routedMatch : storedMatch?.context ?? null;
   // Router state wins; then this tab's last list screen; a stored scanner match covers new tabs.
   const returnTo = isInternalPath(routeState?.from) ? routeState.from : readListLocation() || storedMatch?.from || `/${location.search}`;
   const exitLabel = listLocationLabel(returnTo) || "종목검색";
 
   const exitFullChart = () => {
+    if (embedded) { onExit?.(); return; }
     navigate(returnTo, { replace: true });
   };
 
@@ -120,16 +123,17 @@ export function StockDetailPage() {
 
   return (
     <>
-      <PageMeta
+      {!embedded && <PageMeta
         title={`${detail?.name || code} (${code}) 상세차트 | K Stock`}
         description={`${detail?.name || code}(${code})의 장 마감 일봉과 사용자 점수, 객관 지표를 한 화면에서 확인합니다.`}
         canonicalPath={`/stocks/${code}`}
         robots={detailQuery.isError ? "noindex,nofollow" : "noindex,follow"}
-      />
+      />}
       <PublicStockFullChartView
         key={`${code}:${location.search}`}
         code={code}
-        searchQuery={scannerMatch?.query ?? location.search}
+        embedded={embedded}
+        searchQuery={embedded ? "" : scannerMatch?.query ?? location.search}
         patternOptions={patternOptions}
         scannerMatch={scannerMatch}
         detailData={detailQuery.data}
@@ -151,7 +155,7 @@ export function StockDetailPage() {
         activePeriod={period}
         onPeriodChange={setPeriod}
         onExit={exitFullChart}
-        exitLabel={exitLabel}
+        exitLabel={embedded ? "관심종목" : exitLabel}
       />
     </>
   );

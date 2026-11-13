@@ -8,9 +8,10 @@ import {
 import type { NumericSearchRule, LineSearchRule } from "./searchRuleHistory";
 import "./searchResults.css";
 import {
-  DEFAULT_EVENT_RULE, EVENT_WINDOWS, eventRuleHelp, eventRuleToken, parseEventRule,
+  DEFAULT_EVENT_RULE, EVENT_WINDOWS, eventRuleHelp,
   type SearchEventRule, type NumericEventRule, type EventWindow,
 } from "./searchEvents";
+import { eventRuleValidationMessage } from "./searchConditionValidation";
 
 export function RuleHelp({ detail, label = "계산 방법 도움말" }: { detail: ReactNode; label?: string }) {
   return <PublicInfoHint label={label} detail={detail}>
@@ -80,11 +81,11 @@ function LinePairInputs({ left, right, onChange, relation }: {
   </>;
 }
 
-function SubmitRule({ invalid, onAdd, latest }: { invalid: boolean; onAdd?: () => void; latest?: string }) {
+function SubmitRule({ invalid, onAdd, latest, errorMessage }: { invalid: boolean; onAdd?: () => void; latest?: string; errorMessage?: string | null }) {
   if (!onAdd) return null;
   return <div className="search-rule-submit">
     {latest && <span className="search-fixed-period">{latest}</span>}
-    {invalid && <span className="search-rule-error" role="status">유효한 기준값을 입력하세요. 하한은 상한 이하여야 합니다.</span>}
+    {invalid && <span className="search-rule-error" role="status">{errorMessage || "유효한 기준값을 입력하세요. 하한은 상한 이하여야 합니다."}</span>}
     <button type="button" disabled={invalid} className="scanner-rule-apply" onClick={onAdd}>조건 추가</button>
   </div>;
 }
@@ -152,6 +153,7 @@ export function selectEventItem(value: SearchEventRule, selected: string): Searc
 
 export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEventRule; onChange: (next: SearchEventRule) => void; onAdd?: () => void }) {
   const hasParameters = value.kind !== "numeric" || metricParameters(value.field).family !== "price";
+  const validationMessage = eventRuleValidationMessage(value);
   const patchNumeric = (patch: Partial<NumericEventRule>) => { if (value.kind === "numeric") onChange({ ...value, ...patch }); };
   return <>
     {onAdd && hasParameters && <div className="search-rule-heading"><strong>계산 설정</strong><RuleHelp detail={eventRuleHelp(value)} label="이벤트 계산 방법 도움말" /></div>}
@@ -177,6 +179,6 @@ export function EventRuleBuilder({ value, onChange, onAdd }: { value: SearchEven
       {(value.kind === "cross" || value.kind === "recross") && <label className="field-block"><span>{value.kind === "recross" ? "첫 교차 방향" : "변화"}</span><select aria-label="교차 방향" value={value.direction} onChange={(e) => onChange({ ...value, direction: e.target.value as "up" | "down" })}><option value="up">{value.kind === "recross" ? "상향 교차 후 하향 재교차" : "상향 교차"}</option><option value="down">{value.kind === "recross" ? "하향 교차 후 상향 재교차" : "하향 교차"}</option></select></label>}
       <label className="field-block search-event-window"><span>발생 기간</span><select aria-label="이벤트 발생 기간" value={value.window} onChange={(e) => onChange({ ...value, window: Number(e.target.value) as EventWindow })}>{EVENT_WINDOWS.map(n => <option key={n} value={n}>최근 {n}거래일</option>)}</select></label>
     </div>
-    <SubmitRule invalid={!parseEventRule(eventRuleToken(value))} onAdd={onAdd} />
+    <SubmitRule invalid={validationMessage !== null} errorMessage={validationMessage} onAdd={onAdd} />
   </>;
 }

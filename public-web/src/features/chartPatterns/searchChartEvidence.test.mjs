@@ -8,10 +8,50 @@ const compiled = buildSync({ entryPoints: [resolve(here, "searchChartEvidence.ts
 const { buildSearchChartEvidence: build, groupCurrentPriceEvidence } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`);
 const summaryCompiled = buildSync({ entryPoints: [resolve(here, "searchConditionSummary.ts")], bundle: true, write: false, platform: "node", format: "esm", alias: { "@shared": resolve(here, "../../../../ui-shared") } });
 const { remainingSearchConditions } = await import(`data:text/javascript;base64,${Buffer.from(summaryCompiled.outputFiles[0].text).toString("base64")}`);
+const definitionsCompiled = buildSync({ entryPoints: [resolve(here, "searchConditionDefinitions.ts")], bundle: true, write: false, platform: "node", format: "esm" });
+const { numericResultValueLabel } = await import(`data:text/javascript;base64,${Buffer.from(definitionsCompiled.outputFiles[0].text).toString("base64")}`);
 const candles = Array.from({length: 20}, (_, i) => ({ date: `202609${String(i + 1).padStart(2, "0")}`, close: 100 + i, open: 100+i, high: 102+i, low: 99+i, volume: 100, ma20: 100, ma60: 90 }));
 const facts = { status: "ok", setups: [], source: { current_price: 119, ma20: 100, ma60: 90, rebound20: 19, pullback20: 0, gap20: 19, box_upper: 125, box_lower: 80 } };
 const analysis = { status: "ok", asOf: "20260920", matches: [] };
 const options = { kind: "", facts: [], setups: [], lookback: 120, recent: 10, stage: "active", volume: false };
+
+test("MA-change headings and evidence use the list observation across chart rounding and selected dates", () => {
+  // Synthetic boundary fixture: chart MA coordinates lose precision independently
+  // of the published search column. These are not claimed as a live stock case.
+  const bars = Array.from({ length: 7 }, (_, i) => ({ date: `202609${14 + i}`, close: 100, ma120: i === 5 ? 90.55688 : i === 6 ? 109.44312 : 100 }));
+  const field = "ma120_change_5";
+  const history = { dates: bars.slice(-2).map(bar => bar.date), columns: { current_price: [100, 100], ma120: [90.55688, 109.44312], [field]: [-9.4432, 9.4432] } };
+  const source = { current_price: 100, ma120: 109.44312, [field]: 9.4432 };
+  const raw = `${field}:>=:-20:metric:::5::2`, params = new URLSearchParams({ rule: raw });
+  const before = JSON.stringify({ bars, source, history });
+  for (const [i, date] of history.dates.entries()) {
+    const result = build({ candles: bars }, { ...facts, source }, analysis, options, params,
+      { history, selectedDates: { [`metric:${raw}`]: date } }).items[0];
+    const listValue = numericResultValueLabel(field, history.columns[field][i]);
+    assert.equal(result.compactSummary, listValue);
+    assert.equal(result.comparisons[0].value, listValue);
+    assert.equal(result.observations.at(-1).value, listValue);
+    assert.equal(result.overlay.measurements[0].to.date, date);
+    assert.equal(result.overlay.measurements[0].to.price, history.columns.ma120[i]);
+    assert.deepEqual(result.matchedDates.map(match => match.value), [9.4432, -9.4432]);
+  }
+  // Latest/legacy evidence must also use the published observation in its heading.
+  const latest = build({ candles: bars }, { ...facts, source }, { ...analysis, asOf: bars.at(-1).date }, options,
+    new URLSearchParams({ rule: `${field}:>=:-20` })).items[0];
+  assert.equal(latest.compactSummary, numericResultValueLabel(field, source[field]));
+  assert.equal(latest.compactSummary, latest.comparisons[0].value);
+  assert.equal(JSON.stringify({ bars, source, history }), before);
+  assert.equal(params.get("rule"), raw);
+
+  // A published match stays accepted even when rounded chart coordinates fall
+  // on the other side of the threshold. The chart discrepancy remains explicit.
+  const boundary = build({ candles: bars.slice(0, -1) }, { ...facts, source }, analysis, options,
+    new URLSearchParams({ rule: `${field}:<:-9.44315:metric:::::2` }),
+    { history: { dates: [history.dates[0]], columns: Object.fromEntries(Object.entries(history.columns).map(([key, values]) => [key, [values[0]]])) } }).items[0];
+  assert.equal(boundary.selectedDate, history.dates[0]);
+  assert.equal(boundary.compactSummary, "-9.4432%");
+  assert.ok(boundary.observations.some(row => row.label === "비교 기준" && row.value.includes("차트 재계산")));
+});
 
 test("250-session evidence keeps the published highest close/date and requires complete history", () => {
   const bars = Array.from({ length: 250 }, (_, i) => ({ date: new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10).replaceAll("-", ""), close: i === 10 ? 200 : 100 }));

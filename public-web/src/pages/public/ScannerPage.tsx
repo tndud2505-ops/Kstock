@@ -3,7 +3,8 @@ import { leadLagExplanation, qualityExplanation, penaltyExplanation, weightedSco
 import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HELP, QUALITY_SCORE_HELP, SHORT_LOAN_PENALTY_HELP } from "@shared/utils/publicChartScoreHelp";
 import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
 import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays, formatChartSearchCondition } from "../../features/chartPatterns/recommendationDefinitions";
-import { ConditionSearchDialog } from "../../features/chartPatterns/ConditionSearchDialog";
+import { ConditionSearchDialog, type ConditionSelection } from "../../features/chartPatterns/ConditionSearchDialog";
+import { combinationLabel, combinationOwnsChip, presetModified, removeCombinationCriteria } from "../../features/savedResearch/savedCombinations";
 import { WatchlistButton } from "../../features/savedResearch/WatchlistButton";
 import { useBrowserResearch } from "../../features/savedResearch/useBrowserResearch";
 import { publicIndustryKey, publicIndustryLabel, publicIndustrySearchText } from "../../features/publicIndustry";
@@ -95,6 +96,7 @@ type QuickPatternRule = {
 type SortKey = NumericField | "scanned_at" | "user_score" | "anomaly_penalty" | `metric:${string}`;
 type SortDirection = "asc" | "desc";
 type ScannerRouteState = {
+  savedCombinationId?: string;
   query: string;
   watchOnly: boolean;
   groupKeys: string[];
@@ -426,6 +428,7 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
     conditionSources[key] = owners.length ? owners : [MANUAL_SOURCE];
   }
   return {
+    savedCombinationId: searchParams.get("combination") || undefined,
     query: searchParams.get("q") || "",
     watchOnly: searchParams.get("watch") === "1",
     groupKeys: uniqueValues(searchParams.getAll("industry").filter(Boolean)),
@@ -446,6 +449,7 @@ function readScannerRouteState(searchParams: URLSearchParams): ScannerRouteState
 
 function writeScannerRouteState(state: ScannerRouteState) {
   const nextParams = new URLSearchParams();
+  if (state.savedCombinationId) nextParams.set("combination", state.savedCombinationId);
   const query = state.query.trim();
   if (query) nextParams.set("q", query);
   if (state.watchOnly) nextParams.set("watch", "1");
@@ -702,7 +706,8 @@ export function ScannerPage() {
   const applyingRouteStateRef = useRef(false);
   const [query, setQuery] = useState(initialRouteState.query);
   const [watchOnly, setWatchOnly] = useState(initialRouteState.watchOnly);
-  const { watchlist } = useBrowserResearch();
+  const { watchlist, searches } = useBrowserResearch();
+  const [savedCombinationId, setSavedCombinationId] = useState(initialRouteState.savedCombinationId);
   const watchedCodes = useMemo(() => new Set(watchlist), [watchlist]);
   const [groupKeys, setGroupKeys] = useState(initialRouteState.groupKeys);
   const [patternName, setPatternName] = useState(initialRouteState.patternName);
@@ -924,6 +929,7 @@ export function ScannerPage() {
     applyingRouteStateRef.current = true;
     lastSyncedSearchRef.current = currentSearch;
     const routeState = readScannerRouteState(searchParams);
+    setSavedCombinationId(routeState.savedCombinationId);
     setQuery(routeState.query);
     setWatchOnly(routeState.watchOnly);
     setGroupKeys(routeState.groupKeys);
@@ -946,6 +952,7 @@ export function ScannerPage() {
     }
 
     const nextParams = writeScannerRouteState({
+      savedCombinationId,
       query,
       watchOnly,
       groupKeys,
@@ -968,6 +975,7 @@ export function ScannerPage() {
     lastSyncedSearchRef.current = nextSearch;
     setSearchParams(nextParams, { replace: true });
   }, [
+    savedCombinationId,
     currentPage,
     watchOnly,
     classicPattern, periodPattern,
@@ -1130,7 +1138,16 @@ export function ScannerPage() {
     setConditionSources(nextSources);
     setSelectedChartConditions(prev => prev.filter(condition => nextSources[condition].length));
   };
-  const activeChips = [
+  const scannerSelection: ConditionSelection = { query, watchOnly, groupKeys, patternName, classicPattern, periodPattern,
+    quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules, savedCombinationId };
+  const applyConditionSelection = (value: ConditionSelection) => {
+    setSavedCombinationId(value.savedCombinationId);
+    setQuery(value.query); setWatchOnly(value.watchOnly); setGroupKeys(value.groupKeys);
+    setPatternName(value.patternName); setClassicPattern(value.classicPattern); setPeriodPattern(value.periodPattern ?? null);
+    setQuickPatternRules(value.quickPatternRules); setSelectedChartConditions(value.selectedChartConditions); setConditionSources(value.conditionSources ?? {});
+    setMetricRules(value.metricRules); setComparisonRules(value.comparisonRules); setEventRules(value.eventRules);
+  };
+  const allActiveChips = [
     watchOnly ? { key: "watchlist", label: "관심종목만 보기", sourceLabel: "종목", tone: "stock" as const, clear: () => setWatchOnly(false) } : null,
     periodPattern?.kind ? { key: "period-pattern", label: periodFilterLabel(periodPattern), sourceLabel: "패턴", tone: "chart" as const, clear: () => setPeriodPattern(null) } : null,
     ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "추천 조합", tone: "chart" as const,
@@ -1142,7 +1159,7 @@ export function ScannerPage() {
     deferredQuery ? { key: "query", label: selectedTheme ? `테마: ${selectedTheme.label}` : `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
     patternName ? { key: "pattern", label: `이전 검색 조건: ${formatPatternLabel(patternName)}`, sourceLabel: "호환", tone: "chart" as const, clear: () => setPatternName("") } : null,
     ...activeQuickPresets.map(preset => ({
-      key: `quick-preset-${preset.key}`, label: preset.label, sourceLabel: "추천 조합", tone: "quick" as const,
+      key: `quick-preset-${preset.key}`, label: `${preset.label}${presetModified(scannerSelection, preset) ? " · 수정됨" : ""}`, sourceLabel: "추천 조합", tone: "quick" as const,
       clear: () => clearQuickFilter(preset.key),
     })),
     ...selectedChartConditions.filter(condition => (conditionSources[condition] ?? [MANUAL_SOURCE]).includes(MANUAL_SOURCE)).map(condition => ({
@@ -1170,6 +1187,25 @@ export function ScannerPage() {
       clear: () => setEventRules((prev) => prev.filter((candidate) => candidate !== rule)),
     })),
   ].filter((chip): chip is ActiveFilterChip => Boolean(chip));
+  const namedCombination = searches.find(search => search.id === savedCombinationId);
+  const namedCriteria = namedCombination ? readScannerRouteState(new URLSearchParams(namedCombination.query)) : null;
+  const activeChips: ActiveFilterChip[] = namedCombination && namedCriteria ? [
+    { key: `saved-combination-${namedCombination.id}`, label: combinationLabel(namedCombination.name, scannerSelection, namedCriteria),
+      sourceLabel: "저장된 조합", tone: "quick", clear: () => applyConditionSelection(removeCombinationCriteria(scannerSelection, namedCriteria)) },
+    ...allActiveChips.filter(chip => !combinationOwnsChip(chip.key, scannerSelection, namedCriteria)),
+  ] : allActiveChips;
+  // Detail evidence always lists the underlying criteria, independently of grouped display chips.
+  const evidenceConditionLabels = uniqueValues([
+    ...allActiveChips.filter(chip => !chip.key.startsWith("quick-preset-")).map(chip => chip.label),
+    ...metricRules.map(metricChipLabel), ...comparisonRules.map(comparisonChipLabel),
+    ...selectedChartConditions.map(formatChartSearchCondition),
+    ...quickPatternRules.map(rule => SETUP_LABELS[rule.patternName] || formatPatternLabel(rule.patternName)),
+  ]);
+  const dialogSortState = (resetSort: boolean, savedQuery?: string) => {
+    const saved = savedQuery ? readScannerRouteState(new URLSearchParams(savedQuery)) : null;
+    return { sortBy: resetSort ? (userScore.customActive ? "user_score" as const : "total_score" as const) : saved?.sortBy ?? sortBy,
+      sortDirection: resetSort ? "desc" as const : saved?.sortDirection ?? sortDirection };
+  };
   const hasCustomSort = sortBy !== (userScore.customActive ? "user_score" : "total_score") || sortDirection !== "desc";
   const scannerEmptyDescription = snapshotQuery.isLoading
     ? "데이터를 불러오는 중입니다."
@@ -1195,6 +1231,7 @@ export function ScannerPage() {
     const params = writePeriodPattern(writePatternOptions(new URLSearchParams(), classicPattern), periodPattern);
     groupKeys.forEach(key => params.append("industry", key));
     if (deferredQuery) params.set("q", deferredQuery);
+    if (patternName) params.set("pattern", patternName);
     quickPatternRules.forEach(rule => params.append("quick_pattern", `${rule.sourceKey}:${rule.patternName}`));
     selectedChartConditions.forEach(condition => {
       params.append("condition", condition);
@@ -1244,7 +1281,7 @@ export function ScannerPage() {
     }
     return {
       from: stockDetailReturnLocation,
-      scannerMatch: { code: row.code, scannedAt: row.scanned_at ?? null, snapshotAsOf: snapshotMeta?.scanned_at ?? undefined, query: stockChartSearchParams().toString(), conditions: activeChips.map((chip) => chip.label), values,
+      scannerMatch: { code: row.code, scannedAt: row.scanned_at ?? null, snapshotAsOf: snapshotMeta?.scanned_at ?? undefined, query: stockChartSearchParams().toString(), conditions: evidenceConditionLabels, values,
         history: patternScan.publishedRows.get(row.code)?.search_history,
         metricValues: Object.fromEntries(metricRules.map((rule) => [rule.field, numericValue(row, rule.field, scoreContext)])),
       },
@@ -1415,8 +1452,7 @@ export function ScannerPage() {
           headerChildren={(
             <>
               {activeChips.length ? (
-                <details className="scanner-applied-filters">
-                  <summary>적용 필터 <strong>{activeChips.length}</strong>개</summary>
+                <section className="scanner-applied-filters" aria-label="적용 필터">
                   <div className="scanner-chip-row" aria-label="적용된 검색 조건">
                     {activeChips.map((chip) => (
                       <button
@@ -1426,10 +1462,9 @@ export function ScannerPage() {
                         aria-label={`${chip.sourceLabel} · ${chip.label} 해제`}
                         onClick={event => {
                           const next = event.currentTarget.nextElementSibling ?? event.currentTarget.previousElementSibling;
-                          const summary = event.currentTarget.closest("details")?.querySelector("summary");
                           chip.clear();
                           if (activeChips.length === 1) conditionTriggerRef.current?.focus();
-                          else (next instanceof HTMLButtonElement ? next : summary)?.focus();
+                          else (next instanceof HTMLButtonElement ? next : conditionTriggerRef.current)?.focus();
                         }}
                       >
                         <span className="scanner-chip-label">{chip.label}</span>
@@ -1437,7 +1472,7 @@ export function ScannerPage() {
                       </button>
                     ))}
                   </div>
-                </details>
+                </section>
               ) : null}
 
             </>
@@ -1447,23 +1482,20 @@ export function ScannerPage() {
 
         {conditionDialogOpen && <ConditionSearchDialog
           comparison={scoreBasis === "comparison"}
-          initial={{ query, watchOnly, groupKeys, patternName, classicPattern, periodPattern, quickPatternRules, selectedChartConditions, conditionSources, metricRules, comparisonRules, eventRules }}
+          initial={scannerSelection}
           themes={TOPIC_QUICK_SEARCHES}
           industries={groupCounts.map(item => ({ ...item, label: formatCategoryLabel(item.value) }))}
           presets={CHART_FILTER_PRESETS}
           quickConditions={chartConditionOptions.map(key => ({ key, label: formatChartSearchCondition(key), detail: CHART_CONDITION_HELP[key] || "차트 유형과 함께 확인하는 보조 조건입니다." }))}
-          savedSearchQuery={(value, resetSort) => writeScannerRouteState({ ...value, periodPattern: value.periodPattern ?? null,
-            conditionSources: value.conditionSources ?? {}, sortBy: resetSort ? (userScore.customActive ? "user_score" : "total_score") : sortBy,
-            sortDirection: resetSort ? "desc" : sortDirection, currentPage: 1 }).toString()}
-          onLoadSavedSearch={saved => { setConditionDialogOpen(false); setSearchParams(writeScannerRouteState({ ...readScannerRouteState(new URLSearchParams(saved)), currentPage: 1 })); }}
+          savedSearchQuery={(value, resetSort, savedQuery) => writeScannerRouteState({ ...value, savedCombinationId: undefined, periodPattern: value.periodPattern ?? null,
+            conditionSources: value.conditionSources ?? {}, ...dialogSortState(resetSort, savedQuery), currentPage: 1 }).toString()}
+          readSavedSearch={saved => readScannerRouteState(new URLSearchParams(saved))}
           hasCustomSort={hasCustomSort}
           onClose={() => setConditionDialogOpen(false)}
-          onApply={(value, resetSort) => {
-            setQuery(value.query); setWatchOnly(value.watchOnly); setGroupKeys(value.groupKeys);
-            setPatternName(value.patternName); setClassicPattern(value.classicPattern); setPeriodPattern(value.periodPattern ?? null);
-            setQuickPatternRules(value.quickPatternRules); setSelectedChartConditions(value.selectedChartConditions); setConditionSources(value.conditionSources ?? {});
-            setMetricRules(value.metricRules); setComparisonRules(value.comparisonRules); setEventRules(value.eventRules);
-            if (resetSort) { setSortBy(userScore.customActive ? "user_score" : "total_score"); setSortDirection("desc"); }
+          onApply={(value, resetSort, savedQuery) => {
+            applyConditionSelection(value);
+            const sort = dialogSortState(resetSort, savedQuery);
+            setSortBy(sort.sortBy); setSortDirection(sort.sortDirection);
             setCurrentPage(1); setConditionDialogOpen(false);
           }} />}
         </PublicControlShell>

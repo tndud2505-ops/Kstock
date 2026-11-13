@@ -253,6 +253,9 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
     const item = resolved.items[0];
     const valueText = numeric ? evidenceValue(rule.field, selected.value) : `${maLabels[rule.left]} ${price(selected.value)}원 · ${maLabels[rule.right]} ${price(selected.right!)}원`;
     items.push({ ...(item || { overlay: null }), id, label, help, matchedDates: evaluation.matches, selectedDate: selected.date,
+      // The heading follows the same dated observation as the list and proof,
+      // rather than inheriting a value recalculated from chart coordinates.
+      compactSummary: numeric ? valueText : item?.compactSummary,
       comparisons: numeric ? numericComparisons(rule, selected.value) : item?.comparisons,
       explanation: `${displayPatternDate(selected.date)} 기준${rule.requireCurrent ? ` · 현재 ${evaluation.current ? "충족" : "미충족"}` : ""}${evaluation.insufficient ? " · 일부 날짜 자료 부족" : ""}`,
       observations: [...(item?.observations || []), { label: rule.recentDays || !numeric && rule.operator.startsWith("cross_") ? "충족 당시 수치" : "최신 수치", value: valueText }],
@@ -319,7 +322,7 @@ export function buildSearchChartEvidence(chart: PublicStockChart | null | undefi
       const compared = hasScannerValue ? scannerValue : criterionValue, shown = evidenceValue(rule.field, value.actual);
       const roundedBasis = number(compared) && !satisfies(value.actual, rule) ? evidenceValue(rule.field, compared) : "";
       Object.assign(items[items.length - 1], { comparisons: numericComparisons(rule, compared),
-        compactSummary: roundedBasis ? `${roundedBasis} (반올림 전 ${shown})` : shown,
+        compactSummary: evidenceValue(rule.field, compared),
         ...(roundedBasis ? { observations: [...(value.observations || []), { label: "비교 기준", value: `반올림 저장값 ${roundedBasis}로 판정 · 차트 재계산 ${shown}` }] } : {}),
         help: definition.detail, presentation: field === "vol_ratio" ? "거래량 비교" : field === "atr" ? "변동폭 비교" : "가격 차트" });
     } else {

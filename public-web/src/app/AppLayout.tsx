@@ -15,6 +15,7 @@ import { fetchLongTermBoard } from "../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../api/signalsApi";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
 import { rememberListLocation } from "./listReturnLocation";
+import { WatchlistLink } from "../features/savedResearch/WatchlistLink";
 
 const scrollPositionsByLocationKey = new Map<string, number>();
 const MAX_SAVED_SCROLL_POSITIONS = 50;
@@ -329,6 +330,7 @@ export function AppLayout() {
         {isMobileMoreOpen ? (
           <nav id="public-mobile-more-menu" className="public-mobile-more-menu" aria-label="추가 메뉴">
             <PublicParameterSettings defaults={deployedParameterSettings} profileFingerprint={parameterProfileFingerprint} />
+            <WatchlistLink onOpened={() => setIsMobileMoreOpen(false)}>관심종목 ↗</WatchlistLink>
             {mobileMoreItems.map((item) => (
               <NavLink key={item.to} to={item.to} onClick={() => setIsMobileMoreOpen(false)}>
                 {item.label}
@@ -350,6 +352,7 @@ export function AppLayout() {
               <strong>{item.label}</strong>
             </NavLink>
           ))}
+          <WatchlistLink />
         </aside>
         <main id="main-content" className="public-content">
           <PublicPageSummaryTarget.Provider value={summaryTarget}>

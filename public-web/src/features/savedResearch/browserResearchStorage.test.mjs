@@ -98,6 +98,23 @@ test("toggle, save, rename and delete persist only codes and named query strings
   assert.deepEqual([...browser.values.keys()], [KEY]);
 });
 
+test("explicit watchlist add and remove preserve intent after changes from another window", () => {
+  const browser = browserWith(JSON.stringify(data(["005930"], [search()]))), storage = load(browser);
+  assert.equal(storage.addBrowserWatchlist("005930").success, true);
+  assert.deepEqual(storage.readBrowserResearch().watchlist, ["005930"]);
+  // Another window has already added the stock before this window's Add action.
+  browser.values.set(KEY, JSON.stringify(data(["005930", "000660"], [search()])));
+  assert.equal(storage.addBrowserWatchlist("000660").success, true);
+  assert.deepEqual(storage.readBrowserResearch().watchlist, ["005930", "000660"]);
+  assert.equal(storage.removeBrowserWatchlist("005930").success, true);
+  assert.equal(storage.removeBrowserWatchlist("005930").success, true);
+  assert.deepEqual(storage.readBrowserResearch(), { watchlist: ["000660"], searches: [search()], error: null });
+  const before = browser.values.get(KEY);
+  assert.equal(storage.addBrowserWatchlist("5930").success, false);
+  assert.equal(storage.removeBrowserWatchlist("5930").success, false);
+  assert.equal(browser.values.get(KEY), before);
+});
+
 test("invalid codes, blank names, duplicate names and missing identities never overwrite data", () => {
   const browser = browserWith(JSON.stringify(data(["000001"], [search()]))), storage = load(browser);
   const initial = browser.values.get(KEY);

@@ -91,6 +91,7 @@ function foreignAverageLabel(key: string) {
 
 export function PublicStockFullChartView({
   code,
+  embedded = false,
   searchQuery = "",
   patternOptions,
   scannerMatch,
@@ -114,6 +115,7 @@ export function PublicStockFullChartView({
   exitLabel = "종목검색",
 }: {
   code: string;
+  embedded?: boolean;
   searchQuery?: string;
   patternOptions: PatternOptions;
   scannerMatch?: ScannerMatchContext | null;
@@ -401,12 +403,13 @@ export function PublicStockFullChartView({
   }, [defaultParameterSettings, profileFingerprint]);
 
   useEffect(() => {
+    if (embedded) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, []);
+  }, [embedded]);
 
   const focusCondition = (id: string, target: ChartInterval) => {
     const key = overlayKey(id);
