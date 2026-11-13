@@ -1,5 +1,21 @@
 # KIWOM AI Context
 
+## November 13 — compact, resizable watchlist workspace
+
+WatchlistPage removes its visible title/header and new-stock add form. New items
+come from scanner stars; list removal and undo preserve the existing v1 data.
+The list starts collapsed, with its search inside the expanded sidebar. A desktop
+divider supports pointer capture and Arrow/Home/End resizing; width and selection
+stay in this window's React state, with no new persisted preference. Mobile stock
+selection closes the list. PageMeta keeps `관심종목 | K Stock` as the window title.
+Collapsed lists do not subscribe to quote queries. Local PC1440/mobile390,
+actual drag, keyboard bounds, stock switching, undo and window reuse passed;
+TypeScript and 11 existing storage/window checks passed. Production publication
+is pending: post-close PID3230278 owns the current collection/publication, and
+newer main includes private evaluator changes outside the UI-only lane. Preserve
+that job and the real production baseline; see today's history and the
+watchlist-workspace evidence before attempting release.
+
 ## November 13 — score grouping and duplicate-control removal
 
 Directly selected scores share one expanded `점수` group in Search Settings.
