@@ -75,6 +75,9 @@ def assert_ui_paths(paths: list[str]) -> None:
         or (p.startswith((".agents/skills/", "wiki/")) and p.endswith(".md"))
         or p in HARNESS_FILES | PRESENTATION_FILES | PUBLISHER_ONLY_FILES | {"AGENTS.md", "CLAUDE.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css", "ui-shared/styles/stockDetailV2.css"}
     )]
+    # The release reuses production data byte-for-byte. Trading execution code
+    # and test files are never built into or used by the static site.
+    rejected = [p for p in rejected if not p.startswith(("domains/execution/", "tests/"))]
     if rejected:
         raise RuntimeError(f"Not a UI-only release; use the owning release workflow: {rejected}")
 

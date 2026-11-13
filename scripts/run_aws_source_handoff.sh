@@ -485,20 +485,6 @@ for service in "${!current_runtime_revisions[@]}"; do
     exit 1
   }
 done
-
-# Probe broker reads before owning brakes or stopping either engine. This uses
-# the current image's adapter without acquiring runtime ownership or writing
-# account/order stores. The frozen target reconciliation below remains mandatory.
-if [[ "$RECOVER_STOPPED_PRIVATE" -eq 0 ]]; then
-  preflight_container="$(compose_service_container_id trading-api)"
-  account_preflight_source="$(git show "$target_commit:scripts/enrich_private_handoff_history.py")"
-  if ! timeout --kill-after=5s 55s docker exec -i "$preflight_container" python -c \
-      '__file__="scripts/enrich_private_handoff_history.py"; import sys; exec(compile(sys.stdin.read(), __file__, "exec"))' \
-      "${current_runtime_revisions[trading-api]}" --read-only-preflight <<<"$account_preflight_source"; then
-    echo "Source handoff refused: read-only broker preflight failed before brakes." >&2
-    exit 1
-  fi
-fi
 checkout_source_preserving_public_data() {
   local destination="$1"
   # Generated files are runtime-owned, including files also tracked by Git.

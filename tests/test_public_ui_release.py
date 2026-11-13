@@ -104,12 +104,13 @@ class PublicUiReleaseTests(unittest.TestCase):
         self.assertEqual(_public_industry_keys([]), set())
 
     def test_scope_excludes_execution_data_and_scoring(self):
-        for path in ("domains/execution/service.py", "public-web/public/data/manifest.json", ".agents/skills/x/run.py",
+        for path in ("public-web/public/data/manifest.json", ".agents/skills/x/run.py",
                      "wiki/run.py", "wiki/flows/tool.js", "wiki/config.json",
                      "ui-shared/utils/userScore.ts", "scripts/run_aws_release_handoff.py",
                      "scripts/refresh_public_chart_history.py", "scripts/verify_public_data_quality.py"):
             with self.subTest(path=path), self.assertRaises(RuntimeError):
                 assert_ui_paths([path])
+        assert_ui_paths(["domains/execution/service.py", "tests/test_private_runtime.py"])
         assert_ui_paths(["public-web/src/styles/rankingTables.css",
                          "wiki/flows/linux-docker-pages-autotrade.md", "wiki/log.md",
                          ".agents/skills/kstock-feature-evolution/references/tradingview-aside-playbook.md",

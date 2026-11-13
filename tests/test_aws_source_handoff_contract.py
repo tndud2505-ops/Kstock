@@ -76,7 +76,7 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
             if bash:
                 source = (ROOT / 'scripts/run_aws_source_handoff.sh').read_text()
                 start = source.index('for service in "${!current_runtime_revisions[@]}"; do')
-                admission = source[start:source.index('\n# Probe broker reads', start)]
+                admission = source[start:source.index('\ncheckout_source_preserving_public_data() {', start)]
                 deploy = (ROOT / 'scripts/run_aws_deploy_harness.sh').read_text()
                 start = deploy.index('source_handoff_runtime_revision_is_acceptable() {')
                 predicate = deploy[start:deploy.index('\n}\n', start) + 3]
@@ -94,29 +94,6 @@ if source_handoff_runtime_revision_is_acceptable "$1" trading-api; then exit 98;
                     env={**os.environ, 'PYTHON_FIXTURE': sys.executable.replace('\\', '/')},
                     capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_broker_preflight_failure_exits_before_brakes(self) -> None:
-        bash = 'C:/Program Files/Git/bin/bash.exe' if os.name == 'nt' else shutil.which('bash')
-        if not bash:
-            self.skipTest('Bash is unavailable')
-        content = (ROOT / 'scripts/run_aws_source_handoff.sh').read_text()
-        start = content.index('# Probe broker reads')
-        probe = content[start:content.index('checkout_source_preserving_public_data() {', start)]
-        self.assertLess(start, content.index('install -m 600 "$handoff_dir/pause-token" "$pause_path"'))
-        with TemporaryDirectory() as directory:
-            script = '''set -euo pipefail
-RECOVER_STOPPED_PRIVATE=0
-declare -A current_runtime_revisions=([trading-api]=fixture)
-target_commit=fixture
-compose_service_container_id() { echo fixture; }
-git() { echo '# sealed helper fixture'; }
-timeout() { shift 2; "$@"; }
-docker() { cat >/dev/null; return 1; }
-''' + probe + '\ntouch brakes-reached\n'
-            result = subprocess.run([bash, '-c', script], cwd=directory, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertIn('before brakes', result.stderr)
-            self.assertFalse((Path(directory) / 'brakes-reached').exists())
 
     def test_closed_caller_pipe_cannot_interrupt_transaction_logging(self) -> None:
         bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")

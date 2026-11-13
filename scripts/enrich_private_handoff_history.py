@@ -95,13 +95,12 @@ def target_account_checks(target, service_factory) -> list[dict]:
 
 def _prepare_main() -> dict:
     expected_commit = sys.argv[1]
-    read_only = sys.argv[2:] == ['--read-only-preflight']
     actual_commit = Path("/opt/kstock/source-commit").read_text(encoding="utf-8").strip()
     if len(expected_commit) != 40 or actual_commit != expected_commit:
         raise ValueError("sealed target image identity mismatch")
     # The old client cannot interpret this endpoint. Reconcile using target
     # code, then obtain actual target account readiness behind both fences.
-    if not read_only and not all((ROOT / "tmp" / name).is_file() for name in
+    if not all((ROOT / "tmp" / name).is_file() for name in
                ("live_new_buys.paused", "linux_autotrade.paused")):
         raise ValueError("handoff BUY fences are required")
     env = dict(os.environ)
@@ -125,20 +124,6 @@ def _prepare_main() -> dict:
     account_no = str(env.get("KIWOOM_REST_TRADING_ACCOUNT_NO") or "").strip()
     if not account_no.isdigit() or reader.get_account_numbers() != [account_no]:
         raise ValueError("fresh broker credential account identity mismatch")
-    if read_only:
-        # A preliminary availability/identity check while the current API owns
-        # the stores. No client factory, OrderStore write or runtime lock here.
-        # Live state can still change; only the later frozen receipts authorize
-        # the handoff and compare exact positions/pending orders.
-        overview = reader.get_account_overview(account_no=account_no)
-        if overview.get('orderable_cash') is None:
-            raise ValueError('broker financial snapshot is incomplete')
-        reader.get_account_holdings(account_no=account_no)
-        reader.get_open_orders(account_no=account_no)
-        reader.get_recent_order_history(account_no=account_no)
-        reader.get_order_history_details(account_no=account_no,
-            order_date=datetime.now(KST).strftime('%Y%m%d'))
-        return {'ok': True, 'read_only': True, 'orders_submitted': 0}
     store = OrderStore(ROOT / "cache/orders.json")
     session_date = datetime.now(KST).strftime("%Y%m%d")
     if any(str(row.get("broker_mode")).lower() == "real" and row.get("account_no") == account_no
@@ -163,22 +148,15 @@ def _prepare_main() -> dict:
 
 def main() -> None:
     # No second API may share runtime ownership during canonical reconciliation.
-    read_only = sys.argv[2:] == ['--read-only-preflight']
-    lock = None if read_only else _ProcessFileLock(ROOT / "cache/rest_live_runtime.lock")
+    lock = _ProcessFileLock(ROOT / "cache/rest_live_runtime.lock")
     try:
         # Optional Windows/OpenAPI imports can print warnings on Linux even
         # when the explicitly supplied REST client is valid. Keep them off the
         # machine-readable report channel, including import-time diagnostics.
         with contextlib.redirect_stdout(sys.stderr):
             report = _prepare_main()
-    except Exception as exc:
-        if read_only:
-            # Provider messages can contain private account/credential values.
-            raise SystemExit('Read-only broker preflight failed: ' + type(exc).__name__) from None
-        raise
     finally:
-        if lock is not None:
-            lock.release()
+        lock.release()
     print(json.dumps(report, ensure_ascii=True))
 
 
