@@ -1,5 +1,17 @@
 # KIWOM AI Context
 
+## November 13 — selected-combination grouping refinement
+
+Search Settings now renders each chosen default/custom combination as a collapsed
+name in the left panel; expanding it exposes its actual criteria for editing or
+removal. Group removal releases only its own rule/flag sources, keeping criteria
+still required by another combination or a manual choice. Individual removal
+marks the group modified, and an empty/deleted group loses its selected identity.
+The catalog exposes custom rename/delete actions with undo. Combination, item
+and industry search share one toolbar input. Browser v1 storage, query matching
+and stock-detail evidence are preserved. This refinement is being verified;
+deployment receipts belong in today's history before claiming it live.
+
 ## November 13 — saved combinations and separate watchlist deployed
 
 The current UI change moves watchlists to `/watchlist`, opened from navigation
