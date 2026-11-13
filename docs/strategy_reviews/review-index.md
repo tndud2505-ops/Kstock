@@ -1,8 +1,14 @@
 # Strategy Review Index
 
-Updated at: 2026-11-05 KST
+Updated at: 2026-11-13 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
+
+November13 [long-term exit and capital utilization review](2026-11-13-longterm-exit-and-capital-utilization-review.md)
+finds long-term BUY correctly idle in a broad decline (0/1981 eligible, 19/24 industries weak),
+but loss exits late: three positions passed -15% and sold 4-15 sessions later near -20% because
+the research decision stayed watch. Only 0.5% of the KRW50m plan is deployed; the holdings goal
+check is a synthetic capacity test and cannot see the candidate-gate drought.
 
 November5 [daily normal trading check](2026-11-05-daily-normal-trading-check.md)
 finds trading running by rule: no orders on 11/04, one filled short-term rebound BUY
