@@ -13,7 +13,7 @@ const compiled = buildSync({
     resolveDir: new URL(".", import.meta.url).pathname.replace(/^\/(\w:)/, "$1"), loader: "ts" },
   bundle: true, write: false, platform: "node", format: "esm", logLevel: "silent",
 });
-const { sameCombinationCriteria: same, combinationLabel: label, combinationOwnsChip: owns, removeCombinationCriteria: remove,
+const { sameCombinationCriteria: same, combinationLabel: label, combinationOwnsChip: owns, combinationOwnedKeys: ownedKeys, removeCombinationCriteria: remove,
   presetModified, DEFAULT_PATTERN_OPTIONS, CHART_FILTER_PRESETS, withSources, mergeRecommendationRules, removeRuleSource,
   parseBrowserResearch, normalizeSavedSearchQuery, parseNumericToken, parseLineToken, ruleIdentity, ruleSources } =
   await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`);
@@ -92,6 +92,38 @@ test("clearing a saved combination preserves criteria shared with a later preset
   assert.equal(ruleIdentity(kept.comparisonRules[0]), ruleIdentity(line));
   assert.deepEqual(kept.selectedChartConditions, [flag]);
   assert.deepEqual(kept.conditionSources[flag], [second.key, "manual"]);
+});
+
+test("removing one nested rule releases only that combination's ownership and marks its name modified", () => {
+  const saved = { ...empty(), savedCombinationId: "named", metricRules: [withSources(metric, ["first"])],
+    comparisonRules: [withSources(line, ["first"])], eventRules: [event] };
+  const current = { ...saved, metricRules: [withSources(metric, ["first", "second", "manual"])] };
+  const key = `metric:${ruleIdentity(metric)}`;
+  assert.equal(label("내 조합", current, saved), "내 조합");
+  const edited = remove(current, saved, key);
+  assert.equal(edited.savedCombinationId, "named");
+  assert.deepEqual(ruleSources(edited.metricRules[0]), ["second", "manual"]);
+  assert.equal(ownedKeys(edited, saved).has(key), false);
+  assert.equal(ownedKeys(edited, saved).has(`compare:${ruleIdentity(line)}`), true);
+  assert.equal(label("내 조합", edited, saved), "내 조합 · 수정됨");
+  assert.deepEqual(edited.comparisonRules, current.comparisonRules);
+  assert.deepEqual(edited.eventRules, [event]);
+  const cleared = remove(edited, saved);
+  assert.deepEqual(cleared.metricRules, edited.metricRules);
+  assert.deepEqual(cleared.comparisonRules, []);
+  assert.deepEqual(cleared.eventRules, []);
+});
+
+test("nested flag removal preserves another selected combination without retaining the removed membership", () => {
+  const flag = "VOLUME_EXPANSION", key = `condition-${flag}`;
+  const saved = { ...empty(), savedCombinationId: "named", selectedChartConditions: [flag], conditionSources: { [flag]: ["first"] } };
+  const current = { ...saved, conditionSources: { [flag]: ["first", "second"] } };
+  const edited = remove(current, saved, key);
+  assert.deepEqual(edited.selectedChartConditions, [flag]);
+  assert.deepEqual(edited.conditionSources[flag], ["second"]);
+  assert.equal(ownedKeys(edited, saved).size, 0);
+  assert.equal(label("내 조합", edited, saved), "내 조합 · 수정됨");
+  assert.deepEqual(remove(edited, saved).conditionSources[flag], ["second"]);
 });
 
 test("all current builtins keep their definitions and detect partial edits, including shared manual rules", () => {

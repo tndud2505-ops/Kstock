@@ -135,8 +135,7 @@
 .kstock-combination-save input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 6px 10px; border: 1px solid #d8e1ed; border-radius: 5px; background: #fff; color: inherit; font: inherit; }
 .kstock-combination-save > :is(.kstock-saved-research-error, .kstock-combination-save-status) { grid-column: 1 / -1; margin: 0; font-size: 12px; }
 .kstock-combination-save-status { color: #35567b; }
-.kstock-combination-actions { padding: 0 12px 8px; color: #627790; font-size: 11px; }
-.kstock-combination-actions summary { width: fit-content; cursor: pointer; }
+.kstock-combination-actions { justify-content: flex-end; flex-wrap: wrap; gap: 2px 4px; padding: 0 6px 6px; color: #627790; font-size: 11px; }
 .condition-combination-catalog .kstock-saved-research-rename { flex-direction: column; align-items: stretch; box-sizing: border-box; padding: 10px; }
 .kstock-saved-research-manager .condition-recommendation-toggle:hover { background: transparent; }
 @media (max-width: 700px) {

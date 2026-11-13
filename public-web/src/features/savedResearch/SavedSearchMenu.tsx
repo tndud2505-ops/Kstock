@@ -64,14 +64,12 @@ export function SavedSearchMenu({ onApply, searchTerm = "", selectedId, modified
             <span><strong>{search.name}{selectedId === search.id && modified ? " · 수정됨" : ""}</strong><small>내 조합</small></span>
             <span className="condition-recommendation-mark" aria-hidden="true">{selectedId === search.id ? "✓" : "+"}</span>
           </button>
-          <details className="kstock-combination-actions"><summary aria-label={`${search.name} 관리`}>관리</summary>
-            <div className="kstock-saved-research-row-actions">
-              <button type="button" aria-label={`${search.name} 이름 변경`} onClick={() => setEditing({ id: search.id, name: search.name })}>이름 변경</button>
-              <button type="button" aria-label={`${search.name} 삭제`} onClick={() => {
-                if (removeSearch(search.id)) { setUndo(search); focusCatalog(); }
-              }}>삭제</button>
-            </div>
-          </details>
+          <div className="kstock-combination-actions kstock-saved-research-row-actions">
+            <button type="button" aria-label={`${search.name} 이름 변경`} onClick={() => setEditing({ id: search.id, name: search.name })}>이름 변경</button>
+            <button type="button" aria-label={`${search.name} 삭제`} onClick={() => {
+              if (removeSearch(search.id)) { setUndo(search); focusCatalog(); }
+            }}>삭제</button>
+          </div>
         </>}
       </div>)}
     </div>

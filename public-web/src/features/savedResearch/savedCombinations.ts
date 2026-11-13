@@ -33,7 +33,8 @@ export function sameCombinationCriteria(a: ConditionSelection, b: ConditionSelec
 }
 
 export function combinationLabel(name: string, current: ConditionSelection, saved: ConditionSelection): string {
-  return `${name}${sameCombinationCriteria(current, saved) ? "" : " · 수정됨"}`;
+  const unchanged = sameCombinationCriteria(current, saved) && ownedCriteria(current, saved).size === combinationCriteria(saved).size;
+  return `${name}${unchanged ? "" : " · 수정됨"}`;
 }
 
 /** Prefer unchanged criteria, then pair edited rules by their selected field.
@@ -41,14 +42,30 @@ export function combinationLabel(name: string, current: ConditionSelection, save
  * additional rules visible; ownership is bounded by the original rule count. */
 function ownedCriteria(current: ConditionSelection, saved: ConditionSelection): Map<string, string> {
   const criteria = combinationCriteria(current), baseline = combinationCriteria(saved);
-  const owned = new Map([...criteria.keys()].filter(key => baseline.get(key) === criteria.get(key)).map(key => [key, key]));
+  type Rule = ConditionSelection["metricRules"][number] | ConditionSelection["comparisonRules"][number];
+  const rules = (selection: ConditionSelection) => new Map<string, Rule>([
+    ...selection.metricRules.map(rule => [`metric:${ruleIdentity(rule)}`, rule] as const),
+    ...selection.comparisonRules.map(rule => [`compare:${ruleIdentity(rule)}`, rule] as const),
+  ]);
+  const currentRules = rules(current), savedRules = rules(saved);
+  const belongs = (key: string, originalKey = key) => {
+    const actual = currentRules.get(key), original = savedRules.get(originalKey);
+    if (actual && original) return ruleSources(actual).some(owner => ruleSources(original).includes(owner));
+    if (key.startsWith("condition-")) {
+      const condition = key.slice(10);
+      return (current.conditionSources?.[condition] ?? [MANUAL_SOURCE])
+        .some(owner => (saved.conditionSources?.[condition] ?? [MANUAL_SOURCE]).includes(owner));
+    }
+    return true;
+  };
+  const owned = new Map([...criteria.keys()].filter(key => baseline.get(key) === criteria.get(key) && belongs(key)).map(key => [key, key]));
   for (const key of ["query", "group", "pattern", "classic-pattern", "period-pattern", ...current.classicPattern.facts.map(key => `fact-${key}`)]) {
     if (criteria.has(key) && baseline.has(key)) owned.set(key, key);
   }
   function pair<T>(currentRules: T[], savedRules: T[], key: (rule: T) => string, field: (rule: T) => string) {
     const unpaired = savedRules.filter(rule => !owned.has(key(rule)));
     for (const original of unpaired) {
-      const edited = currentRules.find(rule => !owned.has(key(rule)) && field(rule) === field(original));
+      const edited = currentRules.find(rule => !owned.has(key(rule)) && field(rule) === field(original) && belongs(key(rule), key(original)));
       if (edited) owned.set(key(edited), key(original));
     }
   }
@@ -59,8 +76,13 @@ function ownedCriteria(current: ConditionSelection, saved: ConditionSelection): 
   return owned;
 }
 
-export function removeCombinationCriteria(current: ConditionSelection, saved: ConditionSelection): ConditionSelection {
-  const owned = ownedCriteria(current, saved);
+export function combinationOwnedKeys(current: ConditionSelection, saved: ConditionSelection): Set<string> {
+  return new Set(ownedCriteria(current, saved).keys());
+}
+
+/** A single criterion edits the loaded combination; its name can then show modified. */
+export function removeCombinationCriteria(current: ConditionSelection, saved: ConditionSelection, criterionKey?: string): ConditionSelection {
+  const owned = new Map([...ownedCriteria(current, saved)].filter(([key]) => criterionKey === undefined || key === criterionKey));
   const owns = (key: string) => owned.has(key);
   function keepOtherOwners<T extends ConditionSelection["metricRules"][number] | ConditionSelection["comparisonRules"][number]>(rules: T[], originals: T[], prefix: string): T[] {
     return rules.flatMap(rule => {
@@ -77,7 +99,7 @@ export function removeCombinationCriteria(current: ConditionSelection, saved: Co
     const removedOwners = owns(`condition-${key}`) ? saved.conditionSources?.[key] ?? [MANUAL_SOURCE] : [];
     return [key, owners.filter(owner => !removedOwners.includes(owner))];
   }).filter(([, owners]) => owners.length));
-  return { ...current, savedCombinationId: undefined,
+  return { ...current, savedCombinationId: criterionKey === undefined ? undefined : current.savedCombinationId,
     query: owns("query") ? "" : current.query,
     watchOnly: owns("watchlist") ? false : current.watchOnly,
     groupKeys: owns("group") ? [] : current.groupKeys,
