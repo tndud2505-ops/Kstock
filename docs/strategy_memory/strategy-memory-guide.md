@@ -33,6 +33,7 @@ of the strategy. Use the existing owner and follow its links.
 | When does it run and what can submit an order? | [Trading operations](trading-operations-strategy.md) and the private scheduler |
 | How is code deployed, checked and restored? | [AWS operations](../process/aws-operations-strategy.md) and its existing harness |
 | What actually completed on a particular day? | [Daily history](../daily_history/) with source and deployment/runtime receipts |
+| Would relaxing a gate or exit rule have helped, at the KRW50m plan? | [KRW50m paper evaluation](paper-50m-evaluation.md): recorded rejections replayed on daily bars, adoption rules fixed in advance |
 
 Follow the [Git-managed truth workflow](../process/operating-system.md#git-managed-strategy-and-operational-truth).
 No new status registry or manually synchronized rule copy is required.

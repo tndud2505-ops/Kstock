@@ -54,6 +54,9 @@ are not relabelled. Normal close regeneration supplies the current source plan.
 
 [Entry evidence and performance contract](entry-evidence-and-performance.md)
 owns immutable records, order links, outcome calculations and review commands.
+[KRW50m paper evaluation](paper-50m-evaluation.md) replays recorded rejections
+(chase, RR1, score) and a long-term decision-independent -15% stop on daily bars,
+with predeclared adoption rules. It is advisory only and changes no live gate.
 [Corrected October 29 review](../strategy_reviews/2026-10-29-strategy-performance-and-score-alignment-review.md)
 owns the historical evidence and its unresolved ledger differences.
 

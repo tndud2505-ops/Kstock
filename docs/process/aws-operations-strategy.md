@@ -1479,8 +1479,10 @@ from the entry-evidence journal (read-only) and `cache/daily` bars, writes
 no broker, order, risk, allocation or deployment authority and never blocks a
 release. It complements `deployment-holdings-goal-check-v2`, whose synthetic
 flat-price capacity replay cannot see an absence of real BUY intents. Runtime is
-linear in recorded decisions (1.6 s for nine sessions on production data); do not
-replace it with a historical universe re-score. Manual run:
+linear in recorded decisions (about 10 s for eleven sessions, five variants priced
+at both session open and high, on production data); do not replace it with a
+historical universe re-score. Concept, variants and adoption rules:
+[KRW50m paper evaluation](../strategy_memory/paper-50m-evaluation.md). Manual run:
 `python scripts/run_paper_50m_evaluation.py --output /tmp/report.json`.
 
 ## Fail-Closed Gates

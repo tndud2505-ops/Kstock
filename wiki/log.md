@@ -2,6 +2,19 @@
 
 Newest entries first.
 
+## 2026-11-13
+
+### type: paper-50m-evaluation
+
+Approved advisory harness: each evening the scheduler replays recorded short-term
+rejections (chase, RR1, score) and a long-term decision-independent -15% stop on
+daily bars at the KRW50m plan, priced at session open and high with costs. The
+first eleven sessions show every relaxation losing in this decline; adoption needs
+30 closed trades and four weeks. See
+[the evaluation](../docs/strategy_memory/paper-50m-evaluation.md). The long-term
+market strength reads 100 because risk inputs default to 0 without actionable
+candidates; its fix awaits approval.
+
 ## 2026-11-12
 
 ### type: cloudflare-bot-control

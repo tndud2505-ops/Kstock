@@ -118,6 +118,9 @@ GitHub 소스 반영           ── 자료·가중치 갱신과 별도 설정
   이름을 붙인 하네스 요청은 통과한다. 서버 스크립트가 사이트를 읽을 때는
   반드시 User-Agent를 붙이고, 403 `error code: 1010`이나 "Just a moment"는
   게시 실패가 아니라 봇 통제로 해석한다. 상세: [AWS 운영 문서](../../docs/process/aws-operations-strategy.md#cloudflare-bot-control-and-server-side-site-checks-november-12).
+- 매수 기준을 풀지 판단할 때는 [5천만원 모의 평가](../../docs/strategy_memory/paper-50m-evaluation.md)를
+  먼저 본다. 엔진이 걸러낸 후보를 샀다면 어땠을지를 매일 저녁 시가·고가 두 가격과
+  비용 차감으로 계산하는 경고 지표이며, 실주문을 바꾸지 않는다.
 
 ## 현재 상태를 읽는 법
 

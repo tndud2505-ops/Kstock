@@ -407,6 +407,10 @@ Runup / waiting-candidate / conditional loss-exit changes use
 `tests/test_longterm_entry_risk.py`. Read
 `docs/strategy_memory/entry-evidence-and-performance.md` and the approved policy
 section in `docs/strategy_memory/strategy-catalog.md` before editing those paths.
+Gate-relaxation evidence at the KRW50m plan lives in
+`docs/strategy_memory/paper-50m-evaluation.md` (code
+`domains/execution/paper_50m_evaluation.py`, evening scheduler tick); read it
+before proposing a change to the chase, RR1, score or long-term loss-exit rules.
 
 Read first:
 
