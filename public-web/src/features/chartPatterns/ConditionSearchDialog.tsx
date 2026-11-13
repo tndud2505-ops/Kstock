@@ -45,7 +45,7 @@ type Entry = { id: number } & (
 );
 type SelectedRow = {
   key: string; criterionKey: string; label: string; type: string; owners: string[];
-  remove: () => void; removeOwner?: (owner: string) => void; edit?: () => void; copy?: () => void;
+  remove: () => void; removeOwner?: (owner: string) => void; edit?: () => void;
   detail?: string; invalid?: boolean; conflict?: boolean;
 };
 const entryCriterionKey = (entry: Entry) => entry.kind === "event" ? `event:${eventRuleToken(entry.value)}`
@@ -56,7 +56,6 @@ function SelectedFilterRow({ row, nested = false, onRemove = row.remove }: { row
     {row.edit ? <button type="button" className="condition-selected-edit" onClick={row.edit}>{row.invalid ? "기준값 확인 필요" : row.label}</button>
       : row.detail ? <details className="condition-composition"><summary>{row.label}</summary><p>{row.detail}</p></details> : <span className="condition-selected-label">{row.label}</span>}
     {row.conflict && <span className="condition-conflict">조건 충돌</span>}
-    {row.copy && <button type="button" className="condition-copy" aria-label={`${row.label} 복제`} onClick={row.copy}>복제</button>}
     <button type="button" aria-label={`${row.label} 해제`} onClick={onRemove}>×</button>
   </div>;
 }
@@ -316,8 +315,6 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
       type: SECTIONS.find(item => item.key === sectionOf(entry))!.label, owners: entry.kind === "event" ? [] : ruleSources(entry.value),
       invalid: !validEntry(entry), conflict: entry.kind !== "event" && conflicts.has(ruleIdentity(entry.value)),
       edit: () => { setSection(sectionOf(entry)); setActiveId(entry.id); setQuery(""); },
-      copy: () => { const copy = { ...entry, id: nextId.current++, value: entry.kind === "event" ? { ...entry.value } : withSources(entry.value, [MANUAL_SOURCE]) } as Entry;
-        setEntries(prev => [...prev, copy]); setSection(sectionOf(copy)); setActiveId(copy.id); setQuery(""); },
       remove: () => entry.kind === "event" ? removeEntry(entry.id) : removeEntryOwner(entry.id, MANUAL_SOURCE),
       removeOwner: (owner: string) => removeEntryOwner(entry.id, owner),
     })),
@@ -329,6 +326,8 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
   const visiblePresetKeys = new Set(selectedPresets.map(preset => preset.key));
   const separateRows = rows.filter(row => !loadedKeys.has(row.criterionKey)
     && (row.owners.length === 0 || row.owners.includes(MANUAL_SOURCE) || !row.owners.some(owner => visiblePresetKeys.has(owner))));
+  const separateGroups = new Map<string, SelectedRow[]>();
+  for (const row of separateRows) separateGroups.set(row.type, [...(separateGroups.get(row.type) ?? []), row]);
   const displayCount = Number(loadedRows.length > 0) + selectedPresets.length + separateRows.length;
   const removeSeparateRow = (row: SelectedRow) => {
     if (row.removeOwner && row.owners.length && !row.owners.includes(MANUAL_SOURCE)) row.owners.forEach(row.removeOwner);
@@ -341,9 +340,9 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
     if (!combinationOwnedKeys(value, loadedCriteria).size) value.savedCombinationId = undefined;
     replaceDraft(value);
   };
-  const group = (key: string, label: string, children: SelectedRow[], remove: () => void, removeChild: (row: SelectedRow) => void) =>
-    <section key={key} className="condition-selected-group" aria-label={`${label} 선택 조합`}>
-      <details><summary>{label}</summary><div className="condition-selected-group-body">
+  const group = (key: string, label: string, children: SelectedRow[], remove: () => void, removeChild: (row: SelectedRow) => void, kind: "combination" | "type" = "combination") =>
+    <section key={key} className="condition-selected-group" aria-label={`${label} 선택 ${kind === "type" ? "필터" : "조합"}`}>
+      <details open={kind === "type" || undefined}><summary>{label}</summary><div className="condition-selected-group-body">
         {children.map(row => <SelectedFilterRow key={row.key} row={row} nested onRemove={() => removeChild(row)} />)}
       </div></details>
       <button type="button" className="condition-group-remove" aria-label={`${label} 선택 해제`} onClick={remove}>×</button>
@@ -366,7 +365,9 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
           {selectedPresets.map(preset => group(`preset-${preset.key}`, `${preset.label}${presetModified(draft, preset) ? " · 수정됨" : ""}`,
             rows.filter(row => row.owners.includes(preset.key)), () => removePreset(preset.key),
             row => row.removeOwner ? row.removeOwner(preset.key) : row.remove()))}
-          {separateRows.map(row => <SelectedFilterRow key={row.key} row={row} onRemove={() => removeSeparateRow(row)} />)}
+          {[...separateGroups].map(([type, children]) => type === "점수" || children.length > 1
+            ? group(`type-${type}`, type, children, () => children.forEach(removeSeparateRow), removeSeparateRow, "type")
+            : <SelectedFilterRow key={children[0].key} row={children[0]} onRemove={() => removeSeparateRow(children[0])} />)}
         </section>
       <div className="condition-dialog-nav" role="tablist" aria-label="검색 조건 종류" aria-orientation="vertical"
         onKeyDown={navigateTabs}>

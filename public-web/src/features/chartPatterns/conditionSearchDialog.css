@@ -62,7 +62,6 @@
 .condition-selected-group-body { padding: 0 0 8px 10px; }
 .condition-selected-group-body .condition-selected-row { flex-wrap: nowrap; padding: 8px 0; gap: 5px; font-size: 11px; }
 .condition-selected-group-body .condition-selected-edit,.condition-selected-label { flex: 1; min-width: 0; }
-.condition-selected-group-body .condition-copy { font-size: 10px; }
 .condition-selected .condition-group-remove { position: absolute; top: 8px; right: 0; width: 26px; min-height: 28px; padding: 0; border: 0; background: none; color: #69809d; font-size: 18px; }
 .condition-selected-group-body .condition-composition p { margin: 7px 0; font-size: 11px; color: #627790; line-height: 1.6; }
 .condition-selected-row { flex-wrap: wrap; overflow-wrap: anywhere; }
@@ -79,7 +78,6 @@
 .condition-selected-row button { border: 0; background: none; color: inherit; }
 .condition-selected-row .condition-selected-edit { padding: 0; text-align: left; }
 .condition-selected-row > button:last-child { color: #69809d; font-size: 18px; padding: 0 6px; }
-.condition-selected-row .condition-copy { font-size: 11px; color: #69809d; }
 .condition-input-error, .condition-selected-row.is-invalid { color: #b33140; font-size: 12px; }
 .condition-composition { flex: 1; min-width: 0; }
 .condition-composition summary { cursor: pointer; }
