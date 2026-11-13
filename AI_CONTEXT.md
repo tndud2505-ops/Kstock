@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-## November 13 — saved combinations and separate watchlist
+## November 13 — saved combinations and separate watchlist deployed
 
 The current UI change moves watchlists to `/watchlist`, opened from navigation
 in a separate window. It reuses v1 browser storage and the existing stock detail
@@ -13,8 +13,14 @@ MA-change headings now use the same published observation as the list, and
 zero rebound has a field-specific error. Parsing, scoring and trading behavior
 are unchanged. Focused58 checks, PC1440/mobile390 interactions and the actual
 019770 list/heading/observation at−9.4432% passed. Shared preset/manual rule
-owners survive removing a saved combination. Actual publication receipts are
-recorded in today's history separately from implementation verification.
+owners survive removing a saved combination. Approved main4b4518518a3b is live
+on Pagesae50998f with the November13 production data preserved. Publisher
+a5ccc7f8c9dd is installed/healthy; all three private services keep17b9943fd
+and their original process/image/configuration identities. The earlier account
+readiness health warning recovered before activation and remains recorded as
+an observation, not a UI repair. UI78242 and source apply96395 both exited0
+and are consumed. Do not repeat them for this docs-only advance. See today's
+history for markers, screenshots, source receipts and rollback.
 
 ## November 13 — page-specific Bongbong poses deployed
 
