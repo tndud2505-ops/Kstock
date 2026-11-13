@@ -1,5 +1,21 @@
 # KIWOM AI Context
 
+## November 13 — saved combinations and separate watchlist
+
+The current UI change moves watchlists to `/watchlist`, opened from navigation
+in a separate window. It reuses v1 browser storage and the existing stock detail
+view; opening or editing the watchlist does not change the scanner query.
+Search Settings has one default/custom saved-combination catalog and a
+collapsible leftmost selected-filter panel. Named combinations group outer
+scanner chips; individual criteria remain in detail evidence, and edited
+criteria show a modified label. Legacy saved watch queries remain readable.
+MA-change headings now use the same published observation as the list, and
+zero rebound has a field-specific error. Parsing, scoring and trading behavior
+are unchanged. Focused58 checks, PC1440/mobile390 interactions and the actual
+019770 list/heading/observation at−9.4432% passed. Shared preset/manual rule
+owners survive removing a saved combination. Actual publication receipts are
+recorded in today's history separately from implementation verification.
+
 ## November 13 — page-specific Bongbong poses deployed
 
 Support, about, changelog, privacy, terms and disclaimer titles now show their

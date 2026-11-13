@@ -129,6 +129,12 @@ and intent/implementation/deployment evidence distinction are defined once in
   They run one sealed release build, apply the selected browser profile, and
   serve the undeployed preview at
   `127.0.0.1:4275/` without publishing to Cloudflare.
+- `public-web/src/features/savedResearch/` owns account-free v1 watchlist and
+  saved-combination storage, combination display identity and the separate
+  watchlist-window link. `pages/public/WatchlistPage.tsx` reuses
+  `StockDetailPage` in embedded mode; `/watchlist` stays outside `AppLayout`.
+  `ConditionSearchDialog` owns the draft and collapsible selected-filter column;
+  `ScannerPage` retains applied criteria and full stock-detail evidence.
 - `start_public_pages_login.bat`: root BAT for the Cloudflare Wrangler login
   flow used by the public Pages deploy path.
 - `start_public_pages_deploy.bat`: root BAT for the env-driven public Pages
