@@ -106,6 +106,7 @@ _PRIMARY_SUITE_STEMS = {
     },
     "strategy": {
         "test_entry_performance",
+        "test_paper_50m_evaluation",
         "test_anomaly_scoring_policy",
         "test_autotrade_context_contract",
         "test_autotrade_operator_metrics",

@@ -4150,6 +4150,33 @@ class LinuxTradingScheduler:
                 "reason": str(exc)[:500],
             }
 
+    def _paper_50m_tick(self, now: datetime) -> None:
+        """Once per evening: read-only KRW50m paper evaluation (warning metric only)."""
+        if not (
+            _clock_minutes(self.args.paper_50m_at)
+            <= _minutes_now(now)
+            < _clock_minutes(self.args.paper_50m_window_end)
+        ):
+            return
+        marker = self._marker("paper_50m", now)
+        if marker.is_file() or not self._retry_due("paper_50m", now):
+            return
+        try:
+            from domains.execution.paper_50m_evaluation import run_evaluation, summary
+            report = run_evaluation(
+                self.root,
+                as_of=latest_completed_session_date(now),
+                journal_db=self.research_journal_root / "entry_evidence.sqlite3",
+                output_path=self.root / "cache/paper_50m/report.json",
+            )
+            self.runtime_status["last_paper_50m"] = {
+                "ok": True, "at": now.isoformat(timespec="seconds"), "summary": summary(report)}
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
+        except Exception as exc:
+            self.runtime_status["last_paper_50m"] = {
+                "ok": False, "at": now.isoformat(timespec="seconds"), "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
+
     def _preclose_outcome_tick(self, now: datetime) -> None:
         current_minute = _minutes_now(now)
         if not (
@@ -4369,6 +4396,7 @@ class LinuxTradingScheduler:
             ):
                 self._research_journal_tick(phase="close", now=current)
             self._preclose_outcome_tick(current)
+            self._paper_50m_tick(current)
             self._execution_cost_learning_tick(current)
         if not autotrade_ticked:
             self.delegate._autotrade_tick(current)
@@ -4495,6 +4523,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--longterm-close-window-end", default=os.environ.get("KIWOM_LONGTERM_CLOSE_WINDOW_END", "23:00"))
     parser.add_argument("--preclose-outcome-at", default=os.environ.get("KIWOM_PRECLOSE_OUTCOME_AT", "20:30"))
     parser.add_argument("--preclose-outcome-window-end", default=os.environ.get("KIWOM_PRECLOSE_OUTCOME_WINDOW_END", "23:30"))
+    parser.add_argument("--paper-50m-at", default=os.environ.get("KIWOM_PAPER_50M_AT", "20:50"))
+    parser.add_argument("--paper-50m-window-end", default=os.environ.get("KIWOM_PAPER_50M_WINDOW_END", "23:30"))
     parser.add_argument("--execution-cost-learning-at", default=os.environ.get("KIWOM_EXECUTION_COST_LEARNING_AT", "20:45"))
     parser.add_argument("--retry-seconds", type=int, default=int(os.environ.get("KIWOM_LINUX_TRADING_RETRY_SECONDS", "120")))
     parser.add_argument("--weights-timeout-seconds", type=float, default=float(os.environ.get("KIWOM_LINUX_PREMARKET_WEIGHTS_TIMEOUT_SECONDS", "2400")))
@@ -4543,6 +4573,8 @@ def main(argv: list[str] | None = None) -> int:
         args.research_journal_close_window_end,
         args.longterm_close_window_end,
         args.preclose_outcome_at,
+        args.paper_50m_at,
+        args.paper_50m_window_end,
         args.preclose_outcome_window_end,
         args.execution_cost_learning_at,
     ):
