@@ -1,5 +1,15 @@
 # KIWOM AI Context
 
+## November 13 — score grouping and duplicate-control removal
+
+Directly selected scores share one expanded `점수` group in Search Settings.
+Other repeated manual filter types also share a heading; named combinations
+keep their separate collapsed groups. Individual edit/remove and type-group
+removal reuse the existing source-preserving handlers. Duplicate buttons and
+their unused handlers/styles are removed. Query/storage/scoring are unchanged.
+TypeScript and the existing17 focused checks passed; release/browser receipts
+will be recorded in today's history when verified.
+
 ## November 13 — selected-combination grouping refinement
 
 Search Settings now renders each chosen default/custom combination as a collapsed
