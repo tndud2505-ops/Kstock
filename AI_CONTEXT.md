@@ -9,8 +9,13 @@ still required by another combination or a manual choice. Individual removal
 marks the group modified, and an empty/deleted group loses its selected identity.
 The catalog exposes custom rename/delete actions with undo. Combination, item
 and industry search share one toolbar input. Browser v1 storage, query matching
-and stock-detail evidence are preserved. This refinement is being verified;
-deployment receipts belong in today's history before claiming it live.
+and stock-detail evidence are preserved. Focused17 checks and production
+PC1440/mobile390 interactions passed. Approved main046668ff781f is live on
+Pages00ecd80e with the existing production data preserved. Publisher4558e91888b1
+is installed/healthy; the three private services keep17b9943fd and their
+process/image/configuration identities. UI78869 and source apply36146 exited0
+and are consumed. Do not repeat them for this documentation-only advance.
+See today's history for receipts, screenshots and rollback.
 
 ## November 13 — saved combinations and separate watchlist deployed
 
