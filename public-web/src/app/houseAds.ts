@@ -37,11 +37,10 @@ export type HouseProduct = {
 };
 
 const PLAY_LABEL = "Android 앱을 Google Play에서 보기";
-const SITE_LABEL = "웹사이트 열기";
 
 // Launched products promoted on K Stock, in rotation order. K Stock itself is not listed.
 // The approved launch catalog excludes products still under review. Creative sources follow
-// promotion-assets/2026-11-14; app/web products use the destination that fits the visitor's device.
+// promotion-assets/2026-11-14; destinations follow the approved product-specific link rules.
 export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
   {
     id: "train-gallery",
@@ -71,10 +70,6 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
       url: "https://play.google.com/store/apps/details?id=app.dulharu.couple",
       cta: "Google Play에서 보기", shortCta: "앱 보기", label: PLAY_LABEL,
     },
-    web: {
-      url: "https://dulharu-dev.tndud2503.workers.dev/about?lang=ko-KR",
-      cta: "웹에서 만나보기", shortCta: "시작하기", label: SITE_LABEL,
-    },
     shots: [
       { label: "사진 일기", src: wooriFeature, width: 1024, height: 500, crop: { x: 583, y: 145, width: 164 } },
       { label: "추억 지도", src: wooriFeature, width: 1024, height: 500, crop: { x: 791, y: 200, width: 164 } },
@@ -93,7 +88,7 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     },
     web: {
       url: "https://used-pick.com/",
-      cta: "웹에서 비교하기", shortCta: "비교하기", label: SITE_LABEL,
+      cta: "웹에서 비교하기", shortCta: "비교하기", label: "웹에서 비교하기",
     },
     shots: [
       { label: "PC 부품 검색", src: usedWeb, width: 1265, height: 712, crop: { x: 245, y: 195, width: 1010 } },
@@ -119,15 +114,11 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
   },
 ];
 
-// Android opens the official Play listing; everything else opens the product's web service,
-// and an app-only product (Train Gallery) always opens its Play listing.
-export function destinationFor(product: HouseProduct, android: boolean): HouseLink | null {
-  const link = product.app && (android || !product.web) ? product.app : product.web ?? product.app;
-  return link ?? null;
-}
-
-export function isAndroidDevice(): boolean {
-  return typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+// Train Gallery and Woori Journey always use Google Play. USED PICK's variant is
+// selected when it enters a slot; Jira Obsidian keeps its Marketplace destination.
+export function destinationFor(product: HouseProduct, usedPickApp: boolean): HouseLink | null {
+  if (product.id === "used-pick") return (usedPickApp ? product.app : product.web) ?? null;
+  return product.app ?? product.web ?? null;
 }
 
 // Phones and tablets keep the compact banners; desktops with room get the side rail.
