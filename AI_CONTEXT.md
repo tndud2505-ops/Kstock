@@ -11,12 +11,18 @@ Fix87460d301 derives checkboxes and deltas from actual overlay visibility; manua
 checkbox/legend changes retain the focused drawing state instead of reviving
 hidden drawings. The ordinary previous-display button still restores the prior
 selection. No new persisted state, gate or automated test was added. TypeScript
-passed. Actual PC1440/mobile390 verified one drawing/one checked row, previous
-display restoration, and manual checkbox/legend changes without reviving other
-drawings. Canonical preview build23595 passed ui-fast with unchanged production
-datafe8061e2; the sealed site harness verified the same artifact. Publication
-is still pending. PNG captures after settled AX observation are the final proof;
-earlier intermediate JPG frames are not used as final screenshot evidence.
+passed. Actual preview and production PC1440/mobile390 verified one drawing/one
+checked row, previous display restoration and direct checkbox changes; preview
+also verified legend changes without reviving hidden drawings. UI45218 exited0
+and deployed reviewed main65610d898 to Pages247a67ca with unchanged datafe8061e2
+and assets9a0f1473; www/apex/Pages agree. Source PLAN72815 and APPLY63435 exited0;
+publisherf25a98ef8193 is the public projection of65610d898, retaining the two
+private handoff scripts at28a950aef. Primary independently verified private3
+process/image/configuration and shared28a preservation, four healthy Compose
+services and matching/running public browser. UI/source jobs are consumed; do
+not repeat them for the final docs commit. PNG captures after settled AX
+observation are final proof; intermediate JPG frames are not used. See today's
+history and event-focus evidence for receipts, screenshots and rollback.
 
 ## November 13 — compact, resizable watchlist workspace
 
@@ -28,20 +34,12 @@ stay in this window's React state, with no new persisted preference. Mobile stoc
 selection closes the list. PageMeta keeps `관심종목 | K Stock` as the window title.
 Collapsed lists do not subscribe to quote queries. Local PC1440/mobile390,
 actual drag, keyboard bounds, stock switching, undo and window reuse passed;
-TypeScript and 11 existing storage/window checks passed. The requested 22:00
-one-time publication was deferred: the canonical post-close receipt is still
-running from20:21, with no matching process or genuine successful receipt for
-the planned completed-collection reuse. Another owner's full deployment has
-already advanced the shared checkout and all four healthy Compose services to
-397304f85. Do not apply the prepared17b-baseline source handoff to that runtime.
-Live www/apex still serve public source408024e0/approved526274aa, with new data
-fe8061e2 and the old UI assetsf38597bd. No watchlist PLAN/APPLY/publication was
-started. Its one-time reservation was removed; no repeated monitor was created.
-That watchlist UI was subsequently published by another owner on832adfd56;
-November14 live marker datafe8061e2/assets913e8f37 and the existing publication
-record confirm the later release. The current healthy runtime is28a950aef.
-The old17b-prepared handoff and removed22:00 reservation must not be repeated.
-See the November13/14 histories and watchlist-workspace evidence for chronology.
+TypeScript and 11 existing storage/window checks passed. The22:00 one-time
+attempt was deferred and its reservation removed; full evidence remains in the
+November13 history. Another owner subsequently published this UI on832adfd56;
+it remains included in the November14 release65610d898 above. The old17b bundle
+and removed22:00 reservation must not be repeated. See the November13/14
+histories and watchlist-workspace evidence for the earlier deferral and recovery.
 
 ## November 13 — score grouping and duplicate-control removal
 
