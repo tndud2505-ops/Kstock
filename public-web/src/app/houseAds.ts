@@ -7,8 +7,6 @@ import wooriFeature from "../assets/promotions/woori-journey/feature.webp";
 import usedMascot from "../assets/promotions/used-pick/picky.webp";
 import usedWeb from "../assets/promotions/used-pick/web.png";
 import usedAndroid from "../assets/promotions/used-pick/android.webp";
-import vmcuIcon from "../assets/promotions/virtual-mcu/icon.svg";
-import vmcuCircuit from "../assets/promotions/virtual-mcu/circuit.png";
 import jiraIcon from "../assets/promotions/jira-obsidian/icon.png";
 import jiraMap from "../assets/promotions/jira-obsidian/map.png";
 
@@ -42,8 +40,8 @@ const PLAY_LABEL = "Android 앱을 Google Play에서 보기";
 const SITE_LABEL = "웹사이트 열기";
 
 // Launched products promoted on K Stock, in rotation order. K Stock itself is not listed.
-// Copy, destinations and crops follow promotion-assets/2026-11-14/manifest.json; a product with
-// both an app and a web service uses the destination that fits the visitor's device.
+// The approved launch catalog excludes products still under review. Creative sources follow
+// promotion-assets/2026-11-14; app/web products use the destination that fits the visitor's device.
 export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
   {
     id: "train-gallery",
@@ -100,23 +98,6 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     shots: [
       { label: "PC 부품 검색", src: usedWeb, width: 1265, height: 712, crop: { x: 245, y: 195, width: 1010 } },
       { label: "모바일 매물 비교", src: usedAndroid, width: 1080, height: 1920, crop: { x: 58, y: 898, width: 968 } },
-    ],
-  },
-  {
-    id: "virtual-mcu",
-    name: "Virtual MCU",
-    accent: "#346457",
-    message: "코드와 회로로 모터 제어를 실습해요.",
-    shortMessage: "브라우저에서 모터 제어 실습.",
-    art: vmcuIcon,
-    icon: true,
-    web: {
-      url: "https://virtual-mcu-training-env.pages.dev/",
-      cta: "실습 시작하기", shortCta: "실습하기", label: SITE_LABEL,
-    },
-    shots: [
-      { label: "MCU·모터 제어", src: vmcuCircuit, width: 1265, height: 712, crop: { x: 47, y: 120, width: 824 } },
-      { label: "핀·입출력 관찰", src: vmcuCircuit, width: 1265, height: 712, crop: { x: 888, y: 93, width: 321 } },
     ],
   },
   {
