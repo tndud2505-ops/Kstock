@@ -1,5 +1,23 @@
 # KIWOM AI Context
 
+## November 15 — approved product ads and destination rules deployed
+
+The existing public ad placements rotate only Train Gallery, 우리여정, USED PICK
+and Jira Obsidian; K Stock itself and unlaunched/discarded projects are excluded.
+Train Gallery and 우리여정 always link to official Google Play on every device.
+USED PICK alternates Google Play/web on each return to the same slot, preserving
+its link during hover/focus/pause and ordinary rerenders. Jira keeps Marketplace.
+The shared ten-second rotation, distinct products and pause controls remain;
+the category label and old AdFit runtime are removed. Actual PC1440/Android390
+verified both USED PICK destinations, matching CTA/aria and pause-link stability.
+Approved main04a1b1511d9f is live on Pages5c705aae with unchanged datafe8061e2.
+UI43908 and source APPLY7033 exited0; installed publisher2586964bf8fe is healthy,
+and its running browser uses the same image. Primary independently verified the
+three private processes/configuration/protected files and shared28a preservation.
+Jobs are consumed; do not repeat publication for this final docs-only advance.
+See [November14/15 history](docs/daily_history/2026-11-14.md) for receipts,
+screenshots, source projection identities and rollback.
+
 ## November 14 — event focus and checkbox alignment
 
 The user reports rebound-zero validation and019770's120-day MA-change display
