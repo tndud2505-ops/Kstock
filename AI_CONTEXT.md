@@ -1,5 +1,23 @@
 # KIWOM AI Context
 
+## November 14 — event focus and checkbox alignment
+
+The user reports rebound-zero validation and019770's120-day MA-change display
+now agree; their general24/pattern21 review remains partial, with no confirmed
+overall total, complete mobile coverage or recovered missing screenshots.
+Production reproduction on192390 with three actual scanner-generated20-session
+event criteria confirmed that focusing one drawing left all three boxes checked.
+Fix87460d301 derives checkboxes and deltas from actual overlay visibility; manual
+checkbox/legend changes retain the focused drawing state instead of reviving
+hidden drawings. The ordinary previous-display button still restores the prior
+selection. No new persisted state, gate or automated test was added. TypeScript
+passed. Actual PC1440/mobile390 verified one drawing/one checked row, previous
+display restoration, and manual checkbox/legend changes without reviving other
+drawings. Canonical preview build23595 passed ui-fast with unchanged production
+datafe8061e2; the sealed site harness verified the same artifact. Publication
+is still pending. PNG captures after settled AX observation are the final proof;
+earlier intermediate JPG frames are not used as final screenshot evidence.
+
 ## November 13 — compact, resizable watchlist workspace
 
 WatchlistPage removes its visible title/header and new-stock add form. New items
@@ -19,7 +37,11 @@ already advanced the shared checkout and all four healthy Compose services to
 Live www/apex still serve public source408024e0/approved526274aa, with new data
 fe8061e2 and the old UI assetsf38597bd. No watchlist PLAN/APPLY/publication was
 started. Its one-time reservation was removed; no repeated monitor was created.
-See today's history and watchlist-workspace evidence for the pending UI scope.
+That watchlist UI was subsequently published by another owner on832adfd56;
+November14 live marker datafe8061e2/assets913e8f37 and the existing publication
+record confirm the later release. The current healthy runtime is28a950aef.
+The old17b-prepared handoff and removed22:00 reservation must not be repeated.
+See the November13/14 histories and watchlist-workspace evidence for chronology.
 
 ## November 13 — score grouping and duplicate-control removal
 
