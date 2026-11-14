@@ -275,9 +275,12 @@ export function PublicStockFullChartView({
   const isOverlaySelected = (id: string) => overlaySelection[overlayKey(id)] ?? defaultOverlaySelected(id);
   const focusedOverlayKey = focusedOverlay?.interval === interval ? focusedOverlay.key : null;
   const isOverlayVisible = (id: string) => isOverlaySelected(id) && (focusedOverlayKey ? overlayKey(id) === focusedOverlayKey : overlayVisibility[overlayKey(id)] ?? true);
-  const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter(item => !isOverlaySelected(item.id)).map(item => item.id));
+  const hiddenItems = (items: SearchChartEvidence[]) => new Set(items.filter(item => !isOverlayVisible(item.id)).map(item => item.id));
+  const visibilityAfterFocus = (previous: Record<string, boolean>) => focusedOverlayKey
+    ? { ...previous, ...Object.fromEntries(visibleEvidenceItems.map(item => [overlayKey(item.id), isOverlayVisible(item.id)])) }
+    : previous;
   const showConditions = (items: SearchChartEvidence[], hidden: Set<string>) => {
-    const changed = items.filter(item => !hidden.has(item.id) !== isOverlaySelected(item.id));
+    const changed = items.filter(item => !hidden.has(item.id) !== isOverlayVisible(item.id));
     setFocusedOverlay(null);
     setOverlaySelection(previous => {
       const next = { ...previous };
@@ -285,8 +288,8 @@ export function PublicStockFullChartView({
       return next;
     });
     setOverlayVisibility(previous => {
-      const next = { ...previous };
-      for (const item of changed) if (!hidden.has(item.id)) next[overlayKey(item.id)] = true;
+      const next = { ...visibilityAfterFocus(previous) };
+      for (const item of changed) next[overlayKey(item.id)] = !hidden.has(item.id);
       return next;
     });
   };
@@ -297,7 +300,7 @@ export function PublicStockFullChartView({
   const toggleOverlay = (id: string) => {
     const visible = isOverlayVisible(id);
     setFocusedOverlay(null);
-    setOverlayVisibility(previous => ({ ...previous, [overlayKey(id)]: !visible }));
+    setOverlayVisibility(previous => ({ ...visibilityAfterFocus(previous), [overlayKey(id)]: !visible }));
   };
   const infoRailResizeRef = useRef<InfoRailResizeSession | null>(null);
   const openRail = (tab: "info" | "analysis" | "results") => {

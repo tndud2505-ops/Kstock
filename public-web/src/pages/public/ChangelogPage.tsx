@@ -30,6 +30,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
   {
+    date: "2026-11-14",
+    changes: [
+      { title: "조건 그림과 체크 표시를 함께 전환", image: "", alt: "", description: "이 조건만 보기로 숨긴 그림은 체크도 함께 꺼집니다. 이전 표시로를 누르면 원래 상태로 돌아오며, 개별 표시를 바꿀 때 다른 그림이 함께 켜지지 않습니다." },
+    ],
+  },
+  {
     date: "2026-11-13",
     changes: [
       { title: "종목정보 항목을 눌러 접고 펴기, 차트 설명 색 구분", image: "", alt: "", description: "종목정보 상단의 사용자 점수·산업군·차트 상태·공매도·공시를 누르면 그 항목이 바로 접히고 펴집니다. 별도 표시 항목 메뉴는 없앴습니다. 차트의 패턴·조건 설명은 가격선·이동평균선·봉 색과 겹치지 않는 차콜·분홍·올리브·회색으로 표시합니다." },
