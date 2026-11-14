@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import "../styles/trainGalleryPromotion.css";
-import slimBanner from "../assets/promotions/train-gallery/slim.webp";
 import moaMotion from "../assets/promotions/train-gallery/moa-lift.mp4";
 import moaPoster from "../assets/promotions/train-gallery/moa-poster.png";
 import calendar from "../assets/promotions/train-gallery/calendar.webp";
@@ -13,75 +12,56 @@ function pauseMotion(mascot: HTMLVideoElement, exercise: HTMLVideoElement | null
   exercise?.pause();
 }
 
-function playMotion(mascot: HTMLVideoElement, exercise: HTMLVideoElement | null) {
-  if (!mascot.getAttribute("src")) mascot.src = moaMotion;
-  if (exercise && !exercise.getAttribute("src")) exercise.src = exerciseMotion;
-  if (mascot.ended) {
-    mascot.currentTime = 0;
-    if (exercise) exercise.currentTime = 0;
-  }
-  void mascot.play().then(() => {
-    if (!mascot.paused) void exercise?.play().catch(() => {});
-  }).catch(() => exercise?.pause());
-}
-
-export function TrainGalleryPromotion() {
+// Wide (960x140) Train Gallery slide of the own-product rotation: the original banner with its
+// short muted motion, kept as the reference design. HouseAdBanner owns placement and rotation.
+export function TrainGalleryWide({ href, label, running, paused }: {
+  href: string; label: string; running: boolean; paused: boolean;
+}) {
   const mascotRef = useRef<HTMLVideoElement>(null);
   const exerciseRef = useRef<HTMLVideoElement>(null);
-  const manuallyPaused = useRef(false);
-  const [playing, setPlaying] = useState(false);
+  const wasPausedRef = useRef(paused);
 
   useEffect(() => {
     const video = mascotRef.current;
     const exercise = exerciseRef.current;
-    if (!video || typeof IntersectionObserver === "undefined") return;
-    const motion = window.matchMedia("(min-width: 861px) and (prefers-reduced-motion: no-preference)");
-    let visible = false;
-    const update = () => {
-      if (!visible || !motion.matches || document.hidden || manuallyPaused.current) {
-        pauseMotion(video, exercise);
-        return;
-      }
-      if (video.ended) return;
-      playMotion(video, exercise);
-    };
-    const observer = new IntersectionObserver(entries => {
-      visible = entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.5);
-      update();
-    }, { threshold: [0, 0.5] });
-    observer.observe(video);
-    motion.addEventListener("change", update);
-    document.addEventListener("visibilitychange", update);
+    if (!video) return;
+    const resumed = wasPausedRef.current && !paused;
+    wasPausedRef.current = paused;
+    if (resumed && video.ended) {
+      video.currentTime = 0;
+      if (exercise) exercise.currentTime = 0;
+    }
+    if (!running || video.ended) {
+      pauseMotion(video, exercise);
+      return;
+    }
+    if (!video.getAttribute("src")) video.src = moaMotion;
+    if (exercise && !exercise.getAttribute("src")) exercise.src = exerciseMotion;
+    let active = true;
+    void video.play().then(() => {
+      // A pending play promise may settle after hover, blur or unmount. Only the current
+      // running effect may start the second video; stale promises cannot restart it.
+      if (active && !video.paused) void exercise?.play().catch(() => {});
+    }).catch(() => { if (active) exercise?.pause(); });
     return () => {
-      observer.disconnect();
-      motion.removeEventListener("change", update);
-      document.removeEventListener("visibilitychange", update);
+      active = false;
       pauseMotion(video, exercise);
     };
-  }, []);
+  }, [running, paused]);
 
   return (
-    <aside className="train-gallery-promotion" aria-label="Train Gallery 앱 소개">
+    <>
       <a
-        href="https://play.google.com/store/apps/details?id=com.trainingapp.traingallery"
+        href={href}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Train Gallery Android 앱을 Google Play에서 보기 (새 창)"
+        aria-label={label}
         className="train-gallery-link"
       >
-        <img
-          className="train-gallery-mobile-art"
-          src={slimBanner}
-          width={2172}
-          height={724}
-          alt="트레인갤러리 · 운동 달력 · 브이로그 편집"
-          loading="lazy"
-          decoding="async"
-        />
         <div className="train-gallery-desktop-art" aria-hidden="true">
           <video ref={mascotRef} className="train-gallery-moa" muted playsInline preload="none" poster={moaPoster} tabIndex={-1}
-            onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); exerciseRef.current?.pause(); }}
-            onEnded={() => { setPlaying(false); exerciseRef.current?.pause(); }} />
+            onPause={() => { if (mascotRef.current?.paused) exerciseRef.current?.pause(); }}
+            onEnded={() => exerciseRef.current?.pause()} />
           <div className="train-gallery-copy">
             <strong>트레인갤러리</strong>
             <span>운동을 기록하고 영상으로 남겨요.</span>
@@ -104,14 +84,6 @@ export function TrainGalleryPromotion() {
           </figure>
         </div>
       </a>
-      <button type="button" className="train-gallery-motion-toggle" aria-label={playing ? "배너 동작 일시정지" : "배너 동작 재생"}
-        onClick={() => {
-          const video = mascotRef.current;
-          if (!video) return;
-          if (playing) { manuallyPaused.current = true; pauseMotion(video, exerciseRef.current); return; }
-          manuallyPaused.current = false;
-          playMotion(video, exerciseRef.current);
-        }}>{playing ? "Ⅱ" : "▶"}</button>
-    </aside>
+    </>
   );
 }

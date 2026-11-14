@@ -6,9 +6,8 @@ import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { PublicPageSummaryTarget } from "@shared/components/PublicPageSummary";
 import { anomalySettingsProfileFingerprint } from "@shared/utils/anomalySimulationSettings";
 import { publicParameterSettingsFromDefaults } from "@shared/utils/publicParameterSettings";
-import { KakaoAdFitInlineBanner, useDesktopAdFitVisibility } from "./KakaoAdFitInlineBanner";
+import { HouseAdBanner, useDesktopHouseRail } from "./HouseAdBanner";
 import { SignatureMascot } from "./SignatureMascot";
-import { TrainGalleryPromotion } from "./TrainGalleryPromotion";
 import { fetchPublicDataManifest, formatPublicDataDate, formatPublicDataDateTime, latestPublicDataTimestamp, publicDataDateMismatch } from "../api/publicDataMeta";
 import { fetchAnomalySummary } from "../api/anomalyApi";
 import { fetchLongTermBoard } from "../api/longtermApi";
@@ -146,7 +145,7 @@ export function AppLayout() {
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const [summaryTarget, setSummaryTarget] = useState<HTMLDivElement | null>(null);
   const showAd = isAdEligibleRoute(location.pathname);
-  const desktopAdVisible = useDesktopAdFitVisibility();
+  const desktopAdVisible = useDesktopHouseRail();
   const showDesktopAd = showAd && desktopAdVisible;
   const parameterDefaultsQuery = useQuery({
     queryKey: ["public", "parameter-defaults"],
@@ -196,7 +195,7 @@ export function AppLayout() {
   const mobilePageTitle = location.pathname === "/" ? "종목검색" : location.pathname === "/rs" ? "선행·후행" : location.pathname === "/anomaly" ? "공매도" : location.pathname === "/longterm" ? "산업" : "";
   const bodyClassName = [
     "public-body",
-    showDesktopAd ? "has-adfit-rail" : "",
+    showDesktopAd ? "has-house-rail" : "",
     isScannerRoute ? "is-scanner-route" : "",
   ]
     .filter(Boolean)
@@ -288,10 +287,7 @@ export function AppLayout() {
         />
       </header>
       {showAd && !showDesktopAd ? (
-        <KakaoAdFitInlineBanner
-          key={`compact:${location.pathname}`}
-          pageKey={location.pathname}
-        />
+        <HouseAdBanner key={`top:${location.pathname}`} slot="top" />
       ) : null}
       <div className="public-mobile-nav-shell" ref={mobileMoreRef}>
         <nav className="public-mobile-nav" aria-label="주요 메뉴">
@@ -369,10 +365,10 @@ export function AppLayout() {
             </Suspense>
             </RouteErrorBoundary>
           </PublicPageSummaryTarget.Provider>
-          {showAd ? <TrainGalleryPromotion /> : null}
+          {showAd ? <HouseAdBanner key={`wide:${location.pathname}`} slot="wide" /> : null}
         </main>
         {showDesktopAd ? (
-          <KakaoAdFitInlineBanner key={`rail:${location.pathname}`} pageKey={location.pathname} placement="rail" />
+          <HouseAdBanner key={`rail:${location.pathname}`} slot="rail" />
         ) : null}
       </div>
       <footer className="public-footer">

@@ -1,5 +1,6 @@
 import { PageMeta } from "../../app/PageMeta";
 import { PageTitleWithMascot } from "../../app/SignatureMascot";
+const houseAdsImage = new URL("../../assets/changelog/2026-11-15-house-ads.png", import.meta.url).href;
 const detachableInfoImage = new URL("../../assets/changelog/2026-11-07-detachable-info.png", import.meta.url).href;
 const metricHelpImage = new URL("../../assets/changelog/2026-11-07-metric-help.png", import.meta.url).href;
 const chartLabelOrderImage = new URL("../../assets/changelog/2026-11-06-chart-label-order.png", import.meta.url).href;
@@ -29,6 +30,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-11-15",
+    changes: [
+      { title: "기존 광고 자리에서 자사 서비스를 번갈아 보기", image: houseAdsImage, alt: "우측 세로 광고와 하단 가로 광고에 서로 다른 자사 서비스를 표시한 실제 화면", description: "우측·상단·상세 하단과 기존 홍보 배너에서 출시 서비스를 약 10초마다 번갈아 소개합니다. 배너의 정지 버튼으로 전환과 동작을 멈출 수 있으며, 읽거나 선택하는 동안에는 전환하지 않습니다." },
+    ],
+  },
   {
     date: "2026-11-14",
     changes: [

@@ -202,9 +202,9 @@ def test_publication_lane_skips_features_but_full_enters_them(publication_site, 
     state, verify = publication_site
     def unexpected(*args, **kwargs):
         # Full QA begins with its desktop configuration after mobile availability.
-        assert args[0].contexts[0].pages[0].viewport_size == {"width": 1440, "height": 1000}
+        assert args[0].viewport_size == {"width": 1440, "height": 1000}
         raise RuntimeError("full feature QA entered")
-    for name in ("_verify_adfit_devices", "_verify_compact_scanner_filters", "_verify_four_factor_parity",
+    for name in ("_verify_compact_scanner_filters", "_verify_four_factor_parity",
                  "_verify_ui_fast_surfaces", "verify_feature_explanations", "verify_industry_workspace",
                  "_verify_central_anomaly_route_propagation"):
         monkeypatch.setattr(verifier, name, unexpected)
