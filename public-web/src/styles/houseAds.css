@@ -67,7 +67,6 @@
 .house-creative .shot-window.has-timeline > img { height: 72px; }
 .house-creative .train-timeline { position: relative; height: 22px; overflow: hidden; }
 .house-creative .train-timeline > img { position: static; width: 100%; height: auto; transform: translateY(-70.6%); }
-.house-creative .rail-label { color: #7a817b; font-size: 10px; line-height: 14px; letter-spacing: 0.02em; }
 .house-creative[data-product="woori-journey"] .shot-window { background: #fbf8f2; }
 .house-creative[data-product="jira-obsidian"] .shot-window { background: #0b1820; border-color: #20343d; }
 
@@ -83,7 +82,7 @@
 .house-creative.format-rail {
   position: relative;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 14px 92px auto 136px 136px;
+  grid-template-rows: 92px auto 136px 136px;
   align-content: start;
   align-items: start;
   gap: 11px;

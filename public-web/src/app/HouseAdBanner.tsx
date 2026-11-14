@@ -144,7 +144,6 @@ function Creative({ product, format, link, eager }: {
       rel="noopener noreferrer"
       aria-label={`${product.name} ${link.label} (새 창)`}
     >
-      {format === "rail" ? <span className="rail-label">자사 서비스</span> : null}
       <HouseImage className={`brand-art${product.icon ? " is-icon" : ""}`} src={product.art} alt="" loading={eager ? undefined : "lazy"} />
       <div className="creative-copy">
         <strong className="creative-name">{product.name}</strong>
@@ -210,7 +209,7 @@ function Banner({ slot, className = "" }: { slot: HouseAdSlot; className?: strin
     <aside
       ref={rootRef}
       className={classes}
-      aria-label="자사 서비스 소개"
+      aria-label="광고"
       data-house-product={product?.id}
       data-ad-device={slot === "detail" ? (format === "leaderboard" ? "desktop" : "mobile-tablet") : undefined}
       onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(true); }}
