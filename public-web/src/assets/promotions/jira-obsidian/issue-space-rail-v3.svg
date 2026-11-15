@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="264" height="564" viewBox="0 0 264 564">
+  <title>Jira 이슈의 계층과 연결 예시</title>
+  <defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#142833" stroke-width=".7"/></pattern></defs>
+  <rect width="264" height="564" fill="#0b1820"/><rect width="264" height="564" fill="url(#grid)"/>
+  <g fill="none" stroke="#607a87" stroke-width="1.4"><path d="M132 222L49 99M132 222L211 86M132 222L44 355M44 355L91 447M44 355L28 487M212 389L171 498M212 389L238 515"/></g>
+  <circle cx="132" cy="222" r="21" fill="#5183a3" stroke="#a5c5db" stroke-width="1.4"/>
+  <g fill="#6da782" stroke="#aac5b4" stroke-width="1.3"><circle cx="49" cy="99" r="15"/><circle cx="211" cy="86" r="15"/><circle cx="44" cy="355" r="15"/><circle cx="212" cy="389" r="15"/></g>
+  <g fill="#b5986e" stroke="#d0bda0" stroke-width="1.2"><circle cx="91" cy="447" r="10"/><circle cx="28" cy="487" r="10"/><circle cx="171" cy="498" r="10"/><circle cx="238" cy="515" r="10"/></g>
+  <g fill="#6da782" opacity=".6"><circle cx="104" cy="40" r="4"/><circle cx="25" cy="231" r="4"/><circle cx="237" cy="270" r="5"/><circle cx="118" cy="333" r="4"/><circle cx="139" cy="535" r="4"/></g>
+  <g font-family="Arial,sans-serif" font-size="14" fill="#cbd8df" text-anchor="middle"><text x="49" y="132">SAM1-4</text><text x="211" y="119">SAM1-5</text><text x="132" y="262">SAM1-1</text><text x="212" y="424">SAM1-7</text></g>
+  <g transform="translate(64 317)"><rect width="164" height="30" rx="3" fill="#102933" stroke="#4a8197"/><text x="11" y="20" font-family="Arial,sans-serif" font-size="14" fill="#eef6fa">TASK · SAM1-10</text></g>
+</svg>

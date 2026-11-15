@@ -33,7 +33,7 @@ const releases = [
   {
     date: "2026-11-15",
     changes: [
-      { title: "기존 광고 자리에서 출시 서비스를 번갈아 보기", image: houseAdsImage, alt: "여행 경로 그림의 우리여정 가로 광고와 우주 속 흑요석 그림의 Jira Obsidian 세로 광고", description: "우측·상단·상세 하단과 기존 홍보 배너에서 트레인갤러리·우리여정·USED PICK·Jira Obsidian을 약 10초마다 번갈아 소개합니다. 트레인갤러리와 우리여정은 PC·모바일 모두 Google Play로 연결되며, USED PICK은 같은 광고 자리에 다시 나올 때마다 앱과 웹 링크를 번갈아 제공합니다. Jira Obsidian은 Marketplace로 연결됩니다. 배너의 정지 버튼으로 전환과 동작을 멈출 수 있으며, 읽거나 선택하는 동안에는 전환하지 않습니다. 우리여정은 여행 경로·풍경, Jira Obsidian은 우주 속 흑요석 그림으로 소개합니다." },
+      { title: "기존 광고 자리에서 출시 서비스를 번갈아 보기", image: houseAdsImage, alt: "우리여정 사진 일기 UI와 Jira 이슈 연결 예시를 크게 표시한 실제 광고 화면", description: "우측·상단·상세 하단과 기존 홍보 배너에서 트레인갤러리·우리여정·USED PICK·Jira Obsidian을 약 10초마다 번갈아 소개합니다. 트레인갤러리와 우리여정은 PC·모바일 모두 Google Play로 연결되며, USED PICK은 같은 광고 자리에 다시 나올 때마다 앱과 웹 링크를 번갈아 제공합니다. Jira Obsidian은 Marketplace로 연결됩니다. 배너의 정지 버튼으로 전환과 동작을 멈출 수 있으며, 읽거나 선택하는 동안에는 전환하지 않습니다. 우리여정은 승인된 사진 일기·지도 UI를, Jira Obsidian은 이슈 연결 예시와 관계 맵을 크게 보여줍니다." },
     ],
   },
   {

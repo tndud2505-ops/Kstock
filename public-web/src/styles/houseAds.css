@@ -1,6 +1,6 @@
-/* Own-product banners (HouseAdBanner). The composition follows the Train Gallery banner and the
-   creative delivered in promotion-assets/2026-11-14: cream background, character or icon, name,
-   short copy, call to action and two real product screens. */
+/* Own-product banners (HouseAdBanner), following promotion-assets/2026-11-14:
+   cream background, product name, short copy, call to action and product screens or a
+   labeled feature example. Train Gallery and USED PICK retain their character art. */
 .house-ad { position: relative; min-width: 0; }
 .house-ad.is-wide { width: min(100%, 960px); margin: 0.5rem auto 0; container-type: inline-size; }
 .house-ad.is-strip { width: min(100%, 360px); margin: 0.25rem auto 0; }
@@ -53,9 +53,7 @@
 .house-creative:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .house-creative .brand-art { display: block; width: 96px; height: 116px; object-fit: contain; }
 .house-creative .brand-art.is-icon { width: 66px; height: 66px; justify-self: center; }
-.house-creative .brand-art.is-signature { object-fit: cover; border-radius: 4px; }
-.house-creative.format-wide.has-signature { grid-template-columns: 132px minmax(180px, 1fr) 174px 244px; }
-.house-creative.format-wide .brand-art.is-signature { width: 132px; height: 116px; }
+.house-creative.format-wide.is-product-scene { grid-template-columns: minmax(220px, 1fr) minmax(0, 310px) minmax(0, 270px); }
 .house-creative .creative-copy { display: grid; gap: 7px; min-width: 0; }
 .house-creative .creative-name { margin: 0; font-size: 23px; line-height: 1.2; font-weight: 700; color: var(--accent); letter-spacing: -0.035em; }
 .house-creative .creative-message { margin: 0; font-size: 13px; line-height: 1.5; word-break: keep-all; }
@@ -72,11 +70,15 @@
 .house-creative .train-timeline > img { position: static; width: 100%; height: auto; transform: translateY(-70.6%); }
 .house-creative[data-product="woori-journey"] .shot-window { background: #fbf8f2; }
 .house-creative[data-product="jira-obsidian"] .shot-window { background: #0b1820; border-color: #20343d; }
+.house-creative .shot-window.is-product-ui { background: #f8faf9; }
+.house-creative .shot-window.is-product-ui img { position: static; width: 100%; height: 100%; object-fit: contain; transform: none; }
+.house-creative[data-product="jira-obsidian"] .shot-window.is-product-ui { background: #0b1820; }
+.house-creative .scene-credit { position: absolute; right: 2px; bottom: 1px; padding: 1px 2px; background: #fff; color: #344b43; font: 8px/1.15 Arial, sans-serif; }
 
 /* Bottom banner narrower than the full 960px, e.g. beside the side rail. */
 @container (max-width: 760px) {
   .house-creative.format-wide { grid-template-columns: 60px minmax(120px, 1fr) 120px 180px; gap: 8px; padding-inline: 10px; }
-  .house-creative.format-wide.has-signature { grid-template-columns: 132px minmax(120px, 1fr) 120px 180px; }
+  .house-creative.format-wide.is-product-scene { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.2fr); }
   .house-creative.format-wide .brand-art { width: 60px; }
   .house-creative.format-wide .brand-art.is-icon { width: 48px; height: 48px; }
   .house-creative.format-wide .creative-name { font-size: 19px; }
@@ -96,14 +98,15 @@
 }
 .house-creative.format-rail .brand-art { justify-self: center; width: 110px; height: 92px; }
 .house-creative.format-rail .brand-art.is-icon { align-self: center; width: 62px; height: 62px; }
-.house-creative.format-rail.has-signature { grid-template-rows: 132px auto 136px 136px; }
-.house-creative.format-rail .brand-art.is-signature { width: 132px; height: 132px; }
+.house-creative.format-rail.is-product-scene { grid-template-rows: auto 300px 116px; }
 .house-creative.format-rail .creative-copy { gap: 8px; min-height: 106px; }
 .house-creative.format-rail .creative-name { font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
 .house-creative.format-rail .creative-message { font-size: 12px; line-height: 1.6; }
 .house-creative.format-rail .creative-cta { position: absolute; left: 14px; bottom: 15px; margin: 0; font-size: 11px; }
 .house-creative.format-rail .creative-figure figcaption { font-size: 10px; margin-bottom: 5px; }
 .house-creative.format-rail .shot-window { height: 116px; }
+.house-creative.format-rail.is-product-scene .creative-figure:first-of-type .shot-window { height: 282px; }
+.house-creative.format-rail.is-product-scene .creative-figure:last-of-type .shot-window { height: 98px; }
 .house-creative.format-rail[data-product="train-gallery"] .creative-figure:last-child .shot-window { height: 92px; }
 
 /* Mobile bottom banner, 320x100. */
@@ -116,13 +119,13 @@
 }
 .house-creative.format-strip .brand-art { width: 53px; height: 72px; }
 .house-creative.format-strip .brand-art.is-icon { width: 44px; height: 44px; }
-.house-creative.format-strip.has-signature { grid-template-columns: 68px minmax(0, 1fr) 60px; }
-.house-creative.format-strip .brand-art.is-signature { width: 68px; height: 72px; }
+.house-creative.format-strip.is-product-scene { grid-template-columns: minmax(0, 1fr) 132px; }
 .house-creative.format-strip .creative-copy { gap: 4px; }
 .house-creative.format-strip .creative-name { font-size: 17px; line-height: 1.15; }
 .house-creative.format-strip .creative-message { font-size: 11px; line-height: 1.45; }
 .house-creative.format-strip .creative-cta { margin-top: 0; font-size: 10px; }
 .house-creative.format-strip .creative-figure { width: 60px; }
+.house-creative.format-strip.is-product-scene .creative-figure { width: 132px; }
 .house-creative.format-strip .creative-figure figcaption { display: none; }
 .house-creative.format-strip .shot-window { height: 74px; }
 
@@ -136,8 +139,7 @@
 }
 .house-creative.format-leaderboard .brand-art { width: 58px; height: 72px; }
 .house-creative.format-leaderboard .brand-art.is-icon { width: 46px; height: 46px; }
-.house-creative.format-leaderboard.has-signature { grid-template-columns: 72px minmax(180px, 1fr) 150px 176px; }
-.house-creative.format-leaderboard .brand-art.is-signature { width: 72px; height: 72px; }
+.house-creative.format-leaderboard.is-product-scene { grid-template-columns: minmax(200px, 1fr) minmax(0, 220px) minmax(0, 230px); }
 .house-creative.format-leaderboard .creative-copy { gap: 4px; }
 .house-creative.format-leaderboard .creative-name { font-size: 19px; }
 .house-creative.format-leaderboard .creative-message { font-size: 11px; }
@@ -161,7 +163,9 @@
 .house-creative.format-mini .creative-copy { display: contents; }
 .house-creative.format-mini .brand-art { grid-row: 1 / span 2; justify-self: center; width: 30px; height: 36px; }
 .house-creative.format-mini .brand-art.is-icon { width: 32px; height: 32px; }
-.house-creative.format-mini .brand-art.is-signature { width: 30px; height: 36px; }
+.house-creative.format-mini.is-product-scene .creative-figure { grid-column: 1; grid-row: 1 / span 2; align-self: center; justify-self: center; width: 30px; }
+.house-creative.format-mini.is-product-scene .creative-figure figcaption { display: none; }
+.house-creative.format-mini.is-product-scene .shot-window { height: 36px; }
 .house-creative.format-mini .creative-name,
 .house-creative.format-mini .creative-message { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .house-creative.format-mini .creative-name { grid-row: 1; align-self: end; font-size: 13px; line-height: 1.2; letter-spacing: -0.02em; }

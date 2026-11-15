@@ -2,13 +2,16 @@ import trainMascot from "../assets/promotions/train-gallery/moa-poster.png";
 import trainCalendar from "../assets/promotions/train-gallery/calendar.webp";
 import trainExercise from "../assets/promotions/train-gallery/exercise-poster.jpg";
 import trainTimeline from "../assets/promotions/train-gallery/vlog.webp";
-import wooriSignature from "../assets/promotions/woori-journey/signature-v2.png";
-import wooriFeature from "../assets/promotions/woori-journey/feature.webp";
+import wooriDiary from "../assets/promotions/woori-journey/diary-ui-v3.png";
+import wooriMap from "../assets/promotions/woori-journey/map-ui-v3.png";
 import usedMascot from "../assets/promotions/used-pick/picky.webp";
 import usedWeb from "../assets/promotions/used-pick/web.png";
 import usedAndroid from "../assets/promotions/used-pick/android.webp";
-import jiraSignature from "../assets/promotions/jira-obsidian/signature-v2.png";
+import jiraSpace from "../assets/promotions/jira-obsidian/issue-space-v3.svg";
+import jiraSpaceRail from "../assets/promotions/jira-obsidian/issue-space-rail-v3.svg";
 import jiraMap from "../assets/promotions/jira-obsidian/map.png";
+
+type HouseCrop = { x: number; y: number; width: number };
 
 export type HouseShot = {
   label: string;
@@ -16,7 +19,12 @@ export type HouseShot = {
   width: number;
   height: number;
   // Left/top/width of the visible part, in source pixels. No crop shows the whole frame.
-  crop?: { x: number; y: number; width: number };
+  crop?: HouseCrop | null;
+  fit?: "contain";
+  railSrc?: string;
+  rail?: { crop?: HouseCrop | null; fit?: "contain" };
+  credit?: string;
+  example?: boolean;
   // Train Gallery shows its editor timeline strip under the video frame.
   timeline?: string;
 };
@@ -29,9 +37,9 @@ export type HouseProduct = {
   accent: string;
   message: string;
   shortMessage: string;
-  art: string;
+  art?: string;
   icon?: boolean;
-  signature?: boolean;
+  sceneMode?: boolean;
   app?: HouseLink;
   web?: HouseLink;
   shots: readonly HouseShot[];
@@ -65,15 +73,14 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     accent: "#214f46",
     message: "사진과 글로 우리의 하루를 남겨요.",
     shortMessage: "함께한 하루를 사진과 글로.",
-    art: wooriSignature,
-    signature: true,
+    sceneMode: true,
     app: {
       url: "https://play.google.com/store/apps/details?id=app.dulharu.couple",
       cta: "Google Play에서 보기", shortCta: "앱 보기", label: PLAY_LABEL,
     },
     shots: [
-      { label: "사진 일기", src: wooriFeature, width: 1024, height: 500, crop: { x: 583, y: 145, width: 164 } },
-      { label: "추억 지도", src: wooriFeature, width: 1024, height: 500, crop: { x: 791, y: 200, width: 164 } },
+      { label: "사진 일기", src: wooriDiary, width: 390, height: 844, crop: { x: 0, y: 230, width: 390 }, rail: { crop: null, fit: "contain" } },
+      { label: "추억 지도", src: wooriMap, width: 1080, height: 2340, crop: { x: 0, y: 700, width: 1080 }, credit: "Photon · © OpenStreetMap" },
     ],
   },
   {
@@ -102,14 +109,13 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     accent: "#334c60",
     message: "이슈의 계층과 연결을 한눈에 살펴봐요.",
     shortMessage: "Jira 업무의 계층과 연결을 한눈에.",
-    art: jiraSignature,
-    signature: true,
+    sceneMode: true,
     web: {
       url: "https://marketplace.atlassian.com/apps/1923219004/obsidian-context-map-for-jira",
       cta: "Marketplace에서 보기", shortCta: "앱 보기", label: "Atlassian Marketplace 페이지 열기",
     },
     shots: [
-      { label: "이슈 계층", src: jiraMap, width: 1536, height: 711, crop: { x: 0, y: 62, width: 371 } },
+      { label: "이슈 연결 예시", src: jiraSpace, width: 840, height: 280, railSrc: jiraSpaceRail, fit: "contain", example: true },
       { label: "관계 맵", src: jiraMap, width: 1536, height: 711, crop: { x: 371, y: 62, width: 1165 } },
     ],
   },

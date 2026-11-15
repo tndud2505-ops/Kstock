@@ -126,19 +126,25 @@ function HouseImage({ style, ...rest }: ImgHTMLAttributes<HTMLImageElement>) {
   return <img decoding="async" {...rest} style={failed ? { ...style, visibility: "hidden" } : style} onError={() => setFailed(true)} />;
 }
 
-function Shot({ shot, eager }: { shot: HouseShot; eager: boolean }) {
-  const { crop } = shot;
-  const style: CSSProperties | undefined = crop ? {
-    width: `${(shot.width / crop.width) * 100}%`,
-    transform: `translate(${(-crop.x / shot.width) * 100}%, ${(-crop.y / shot.height) * 100}%)`,
+function Shot({ shot, format, eager }: { shot: HouseShot; format: HouseAdFormat; eager: boolean }) {
+  const displayShot = format === "rail" ? { ...shot, ...shot.rail } : shot;
+  const railSrc = format === "rail" || format === "mini" ? displayShot.railSrc : undefined;
+  const src = railSrc ?? displayShot.src;
+  const productUi = displayShot.fit === "contain" || !!railSrc || format === "mini";
+  const { crop } = displayShot;
+  const style: CSSProperties | undefined = !productUi && crop ? {
+    width: `${(displayShot.width / crop.width) * 100}%`,
+    transform: `translate(${(-crop.x / displayShot.width) * 100}%, ${(-crop.y / displayShot.height) * 100}%)`,
   } : undefined;
+  const example = displayShot.example || /\.svg(?:[?#]|$)/i.test(src);
   const loading = eager ? undefined : "lazy";
   return (
     <figure className="creative-figure">
-      <figcaption>{shot.label}</figcaption>
-      <div className={`shot-window${crop ? "" : " is-video"}${shot.timeline ? " has-timeline" : ""}`}>
-        <HouseImage src={shot.src} alt={`${shot.label} 실제 화면`} style={style} loading={loading} />
-        {shot.timeline ? <div className="train-timeline"><HouseImage src={shot.timeline} alt="" loading={loading} /></div> : null}
+      <figcaption>{displayShot.label}</figcaption>
+      <div className={`shot-window${productUi ? " is-product-ui" : crop ? "" : " is-video"}${displayShot.timeline ? " has-timeline" : ""}`}>
+        <HouseImage src={src} alt={example ? displayShot.label : `${displayShot.label} 실제 화면`} style={style} loading={loading} />
+        {displayShot.credit ? <small className="scene-credit">{displayShot.credit}</small> : null}
+        {displayShot.timeline ? <div className="train-timeline"><HouseImage src={displayShot.timeline} alt="" loading={loading} /></div> : null}
       </div>
     </figure>
   );
@@ -148,10 +154,10 @@ function Creative({ product, format, link, eager }: {
   product: HouseProduct; format: HouseAdFormat; link: HouseLink; eager: boolean;
 }) {
   const compact = format === "strip" || format === "mini";
-  const shots = format === "mini" ? [] : format === "strip" ? product.shots.slice(0, 1) : product.shots;
+  const shots = format === "mini" && !product.sceneMode ? [] : compact ? product.shots.slice(0, 1) : product.shots;
   return (
     <a
-      className={`house-creative format-${format}${product.signature ? " has-signature" : ""}`}
+      className={`house-creative format-${format}${product.sceneMode ? " is-product-scene" : ""}`}
       data-product={product.id}
       style={{ "--accent": product.accent } as CSSProperties}
       href={link.url}
@@ -159,13 +165,13 @@ function Creative({ product, format, link, eager }: {
       rel="noopener noreferrer"
       aria-label={`${product.name} ${link.label} (새 창)`}
     >
-      <HouseImage className={`brand-art${product.signature ? " is-signature" : product.icon ? " is-icon" : ""}`} src={product.art} alt="" loading={eager ? undefined : "lazy"} />
+      {!product.sceneMode && product.art ? <HouseImage className={`brand-art${product.icon ? " is-icon" : ""}`} src={product.art} alt="" loading={eager ? undefined : "lazy"} /> : null}
       <div className="creative-copy">
         <strong className="creative-name">{product.name}</strong>
         <span className="creative-message">{compact ? product.shortMessage : product.message}</span>
         <span className="creative-cta">{compact ? link.shortCta : link.cta}<span>→</span></span>
       </div>
-      {shots.map((shot) => <Shot key={shot.label} shot={shot} eager={eager} />)}
+      {shots.map((shot) => <Shot key={shot.label} shot={shot} format={format} eager={eager} />)}
     </a>
   );
 }
