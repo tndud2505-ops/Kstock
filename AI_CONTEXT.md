@@ -1,5 +1,20 @@
 # KIWOM AI Context
 
+## November 15 — rejected intermediate artwork; final scenes pending
+
+The user rejected the generated signature-v2 illustrations after UI92755 had
+already started. Per the instruction to preserve active jobs, that same job
+completed exit0/deployed: source9ee1089b1101, Pages64cafb70, unchanged datafe8061e2.
+This is a rejected intermediate visual result. Wait for the parent's explicit
+final-material notice before another publication or source PLAN/APPLY. The
+9ee bundle is staged only; no source handoff was executed. Preserve its receipt
+and previous-production04a rollback evidence; do not restart the consumed job.
+The requested replacement uses real product UI/features, with the existing
+four-product/link/rotation rules. A real public stock chart/MA20/volume/analysis
+capture is ready at `C:/DeVelop/KIWOM_Data/feature-evolution/2026-11-15/house-ad-scenes/stock-analysis.png`
+with adjacent `stock-analysis.source.json`. No service code or private data was
+changed for this capture. See the November14/15 history for the exact status.
+
 ## November 15 — approved product ads and destination rules deployed
 
 The existing public ad placements rotate only Train Gallery, 우리여정, USED PICK
