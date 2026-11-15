@@ -2,12 +2,12 @@ import trainMascot from "../assets/promotions/train-gallery/moa-poster.png";
 import trainCalendar from "../assets/promotions/train-gallery/calendar.webp";
 import trainExercise from "../assets/promotions/train-gallery/exercise-poster.jpg";
 import trainTimeline from "../assets/promotions/train-gallery/vlog.webp";
-import wooriIcon from "../assets/promotions/woori-journey/icon.svg";
+import wooriSignature from "../assets/promotions/woori-journey/signature-v2.png";
 import wooriFeature from "../assets/promotions/woori-journey/feature.webp";
 import usedMascot from "../assets/promotions/used-pick/picky.webp";
 import usedWeb from "../assets/promotions/used-pick/web.png";
 import usedAndroid from "../assets/promotions/used-pick/android.webp";
-import jiraIcon from "../assets/promotions/jira-obsidian/icon.png";
+import jiraSignature from "../assets/promotions/jira-obsidian/signature-v2.png";
 import jiraMap from "../assets/promotions/jira-obsidian/map.png";
 
 export type HouseShot = {
@@ -31,6 +31,7 @@ export type HouseProduct = {
   shortMessage: string;
   art: string;
   icon?: boolean;
+  signature?: boolean;
   app?: HouseLink;
   web?: HouseLink;
   shots: readonly HouseShot[];
@@ -64,8 +65,8 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     accent: "#214f46",
     message: "사진과 글로 우리의 하루를 남겨요.",
     shortMessage: "함께한 하루를 사진과 글로.",
-    art: wooriIcon,
-    icon: true,
+    art: wooriSignature,
+    signature: true,
     app: {
       url: "https://play.google.com/store/apps/details?id=app.dulharu.couple",
       cta: "Google Play에서 보기", shortCta: "앱 보기", label: PLAY_LABEL,
@@ -101,8 +102,8 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     accent: "#334c60",
     message: "이슈의 계층과 연결을 한눈에 살펴봐요.",
     shortMessage: "Jira 업무의 계층과 연결을 한눈에.",
-    art: jiraIcon,
-    icon: true,
+    art: jiraSignature,
+    signature: true,
     web: {
       url: "https://marketplace.atlassian.com/apps/1923219004/obsidian-context-map-for-jira",
       cta: "Marketplace에서 보기", shortCta: "앱 보기", label: "Atlassian Marketplace 페이지 열기",

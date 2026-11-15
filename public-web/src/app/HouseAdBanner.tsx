@@ -151,7 +151,7 @@ function Creative({ product, format, link, eager }: {
   const shots = format === "mini" ? [] : format === "strip" ? product.shots.slice(0, 1) : product.shots;
   return (
     <a
-      className={`house-creative format-${format}`}
+      className={`house-creative format-${format}${product.signature ? " has-signature" : ""}`}
       data-product={product.id}
       style={{ "--accent": product.accent } as CSSProperties}
       href={link.url}
@@ -159,7 +159,7 @@ function Creative({ product, format, link, eager }: {
       rel="noopener noreferrer"
       aria-label={`${product.name} ${link.label} (새 창)`}
     >
-      <HouseImage className={`brand-art${product.icon ? " is-icon" : ""}`} src={product.art} alt="" loading={eager ? undefined : "lazy"} />
+      <HouseImage className={`brand-art${product.signature ? " is-signature" : product.icon ? " is-icon" : ""}`} src={product.art} alt="" loading={eager ? undefined : "lazy"} />
       <div className="creative-copy">
         <strong className="creative-name">{product.name}</strong>
         <span className="creative-message">{compact ? product.shortMessage : product.message}</span>
