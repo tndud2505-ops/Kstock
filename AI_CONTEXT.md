@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-## November 15 — final product scenes live; narrow landscape scroll follow-up
+## November 15 — final product ads and landscape chart fix deployed
 
 The accepted ads rotate only Train Gallery, 우리여정, USED PICK and Jira Obsidian;
 K Stock self-ad and review/discarded products stay excluded. Train Gallery and
@@ -10,23 +10,24 @@ UI with Photon/OpenStreetMap credit; Jira labels its code-based issue-link scene
 as an example. Rejected generated signature artwork is removed. The user selected
 Sol after Claude authentication was unavailable; do not report Claude execution.
 
-The final v3/orientation/crop follow-up is deployed: code617fe3170, approved
-maina4bffdb46ec0, Pages7860adbc. UI94214 and public source APPLY96012 exited0;
-installed projectionc6f912dbc11c887ca86ce78b262cf3c1d62ef624 is verified, healthy,
-and shared28a/private3/protected configuration are preserved. Detail ads remain
-320x50 in a separate59px row across phone/tablet orientation. Desktop ad formats,
-rotation and destinations remain. Consumed jobs must not be repeated. Historical
-rejected UI92755 and disk-failed source15554 remain evidence, not current state.
+Phone/tablet detail ads remain320x50 in a separate59px row across orientation,
+above overflowing chart paint. Short landscape/coarse-pointer chart layouts now
+scroll internally to the date axis and close; chart min-height, calculations and
+SVG gestures remain. Desktop formats, ad rotation and destinations remain.
+Actual Edge844x390/932x430 preview and production checks passed with no page errors;
+the existing sealed ui-fast build/browser checks passed. Full catalog/feature QA
+was not repeated for this CSS-only follow-up, and no new tests or monitors exist.
 
-One final CSS-only follow-up is prepared: short landscape/coarse-pointer chart
-layout gets internal vertical scrolling, without changing chart min-height,
-calculations, SVG gestures or ad row. Focused844x390/932x430 preview captures show
-the date axis and close visible, fixed320x50 ads and no page errors; portrait and
-fine-pointer desktop retain their prior overflow. Publish this new target once
-through the existing UI and public-source paths. No new tests/scanners/monitors
-or approval flow. See the [November14/15 history](docs/daily_history/2026-11-14.md)
-for receipts, exact source/rollback identities and scoped disk recovery. Final
-scroll publication/source evidence will replace this pending paragraph.
+UI99156 deployed approved mainca19beb9b73b1561f92efccd3c841c6d73c31ba5 to
+Pagesdf800247 with unchanged datafe8061e2. Public source APPLY12391 exited0;
+installed projection103b4f2764d63ffb97fddc933a24e801c2fae98c and public browser
+use the same verified image. Primary independently confirmed installed_source_verified,
+four healthy Compose services, shared28a/private3/protected configuration preservation,
+no recovery-required markers and unchanged www/apex/Pages release identities.
+UI/source jobs are consumed; do not replay them for this documentation-only advance.
+Historical rejected/failed runs and bounded retired-image recovery remain in the
+[November14/15 history](docs/daily_history/2026-11-14.md), with exact receipts,
+captures and rollback. No task monitor remains active.
 
 ## November 14 — event focus and checkbox alignment
 
