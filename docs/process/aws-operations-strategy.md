@@ -1795,3 +1795,51 @@ values across runtime.env. Keep prior selectors unchanged until readback.
 The full harness checks the pool before releasing BUY fences and again after
 the final live audit. A failed rollout restores prior limits, selectors and boot
 guard; an interrupted selector transaction fails closed at boot.
+
+## N95 Windows preparation — November 15 (not activated)
+
+The user-selected destination is NUCBOX_G3S, Intel N95/7.8 GiB RAM, Windows,
+with KSTOCK alone in scope. USED PICK and other projects remain on AWS. The
+controller SUYONG3506 reaches Windows OpenSSH through the same authenticated
+Tailscale network; the user-supplied server host key is pinned. Actual key-based
+administrator login and its automatic return after a normal reboot passed.
+WSL 3.0.5 and Ubuntu 24.04.5 (`KstockUbuntu`) are installed at
+`C:\ServerData\Kstock\Ubuntu`; Linux PID 1 is systemd and cgroup v2 is available.
+Use Linux Docker Engine in this distro, with app data and Docker storage in its
+ext4 filesystem. Windows SSH commands must explicitly enter WSL; this endpoint
+is not an Ubuntu SSH target for the existing AWS wrapper.
+
+Preparation is incomplete. The initial Docker installer (supporting-agent exec
+85927, last observed Linux Bash PID 282) lost connectivity during the first APT
+index update. No exit receipt, Docker daemon or hello-world result is verified.
+On reconnection, inspect that existing process and APT/dpkg ownership first;
+do not launch the installer again based only on a disconnected client. No
+KSTOCK container, credential, publisher or order engine was activated on N95.
+
+The default WSL MemTotal is 3,883,576 KiB. Actual source containers retain a
+5 GiB shared pool plus a separate 1.5 GiB browser ceiling. Current low RSS is
+not peak-load proof. Preserve the existing memory admission and OOM policy;
+evaluate Windows/WSL headroom before choosing an allocation. No WSL memory
+setting, pool limit or hardware change has yet been applied. Normal boot must
+also start the distro, not merely Windows Docker services; no new boot task or
+monitor has been installed.
+
+AWS remains authoritative: the private runtime/shared checkout is
+`28a950aef4da59cd90a270f5af514adb68615a55`, and the publisher/browser revision
+is `103b4f2764d63ffb97fddc933a24e801c2fae98c` at the saved readback. All four
+Compose services were healthy and the browser was running. Exact image IDs
+were exported read-only to the controller without AWS temporary archives;
+this is preparation, not an imported or running target runtime. Raw inventory,
+archive integrity receipt, readiness and the incomplete installer log are under
+`C:\DeVelop\KIWOM_Data\server-setup\2026-11-15\`. Keep those private artifacts
+out of Git and public hosting.
+
+Before activation, resolve the existing harness's fresh-host restore gap and
+use its source/account reconciliation, BUY fences and recovery receipts. Its
+current source-handoff path expects existing containers; stage-only also starts
+real services. Do not replace that gate with manual Compose up. Broker and
+publisher credentials stay out of offline staging. Host-local locks alone do
+not prevent simultaneous AWS/N95 token refresh, publication or orders; source
+ownership must end before destination ownership begins. Verify the new egress
+IP/allowlist and use the existing configurable Docker DNS resolver inputs
+rather than the AWS-only default. No source service was stopped or reconfigured.
