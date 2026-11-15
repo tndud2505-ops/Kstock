@@ -1809,28 +1809,46 @@ Use Linux Docker Engine in this distro, with app data and Docker storage in its
 ext4 filesystem. Windows SSH commands must explicitly enter WSL; this endpoint
 is not an Ubuntu SSH target for the existing AWS wrapper.
 
-Preparation is incomplete. The initial Docker installer (supporting-agent exec
-85927, last observed Linux Bash PID 282) lost connectivity during the first APT
-index update. No exit receipt, Docker daemon or hello-world result is verified.
-On reconnection, inspect that existing process and APT/dpkg ownership first;
-do not launch the installer again based only on a disconnected client. No
-KSTOCK container, credential, publisher or order engine was activated on N95.
+The initial Docker installer (supporting-agent exec85927, Linux Bash282) lost
+connectivity during its first APT index update. After the user reported power
+was on, actual SSH returned. Primary verified no remaining APT/dpkg owner and
+the installed official packages, Docker29.9.3 active/enabled, Compose5.7.1,
+systemd cgroup driver/v2 and `/var/lib/docker` on ext4. The installer was not
+restarted. Its original exit/hello-world result remains unknown; installed
+runtime verification is independent of that missing session result. No KSTOCK
+application, credential, publisher or order engine was activated on N95.
 
-The default WSL MemTotal is 3,883,576 KiB. Actual source containers retain a
-5 GiB shared pool plus a separate 1.5 GiB browser ceiling. Current low RSS is
-not peak-load proof. Preserve the existing memory admission and OOM policy;
-evaluate Windows/WSL headroom before choosing an allocation. No WSL memory
-setting, pool limit or hardware change has yet been applied. Normal boot must
-also start the distro, not merely Windows Docker services; no new boot task or
-monitor has been installed.
+Default WSL MemTotal was3,883,576KiB. Primary found AC standby900seconds and
+hibernate10,800seconds, then disabled only those two AC timeouts. Display and
+battery settings were preserved. The prior values are saved on the target in
+`C:\ServerData\Kstock\setup\runtime-settings-before.json`. A new user-profile
+`.wslconfig` sets `[wsl2] memory=6656MB`, a maximum rather than a reservation.
+After verifying this was the only distro, with no containers or package job,
+one WSL restart applied it. Linux MemTotal is now6,586,924KiB; Windows reported
+5,820MiB free at a later idle readback. To undo, restore the saved AC values and
+remove only this newly created config before a safely quiesced WSL restart.
+
+Actual source containers retain a5GiB pool plus a separate1.5GiB browser
+ceiling. Its existing OS-reserve arithmetic fits the enlarged Linux memory,
+but current low RSS and an idle Windows sample are not peak-load proof. No
+app pool/swap/OOM limit or hardware was changed. Normal Windows boot must also
+start the distro; no boot task or monitor has been installed. Preparation and
+actual collection/private-runtime activation remain separate.
 
 AWS remains authoritative: the private runtime/shared checkout is
 `28a950aef4da59cd90a270f5af514adb68615a55`, and the publisher/browser revision
 is `103b4f2764d63ffb97fddc933a24e801c2fae98c` at the saved readback. All four
 Compose services were healthy and the browser was running. Exact image IDs
 were exported read-only to the controller without AWS temporary archives;
-this is preparation, not an imported or running target runtime. Raw inventory,
-archive integrity receipt, readiness and the incomplete installer log are under
+the archive SHA-256 was checked before one Docker load on N95. Primary then
+independently matched all loaded image IDs, OCI revisions and Linux/amd64
+platforms to the source. No production application was started. The first
+helper verification rejected a readback parsing mismatch after a successful
+load; do not repeat loading to repair that read-only check. The corrected
+readback and one credential-free, network-none, read-only Python-version smoke
+passed (Python3.11.2, exit0). Primary subsequently confirmed no remaining
+containers. Raw inventory, import/verification receipts, readiness and the
+original installer log are under
 `C:\DeVelop\KIWOM_Data\server-setup\2026-11-15\`. Keep those private artifacts
 out of Git and public hosting.
 
@@ -1842,4 +1860,8 @@ publisher credentials stay out of offline staging. Host-local locks alone do
 not prevent simultaneous AWS/N95 token refresh, publication or orders; source
 ownership must end before destination ownership begins. Verify the new egress
 IP/allowlist and use the existing configurable Docker DNS resolver inputs
-rather than the AWS-only default. No source service was stopped or reconfigured.
+rather than the AWS-only default. Actual destination egress was180.228.27.174;
+the source public pipeline expects13.125.31.116. Neither broker-side registration
+nor a stable destination egress has been verified; changing an expected-IP
+string alone cannot prove broker authorization. No source service was stopped
+or reconfigured.
