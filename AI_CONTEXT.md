@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## November 15 — final v3 product-scene notice received
+
+The parent supplied the final v3 materials and explicitly authorized the next
+bounded UI publication/source handoff. This supersedes the waiting instruction
+in the historical rejected-art section below. Only Woori/Jira use sceneMode;
+K Stock self-ad remains excluded. Woori reuses approved photo-diary/map UI with
+Photon/OpenStreetMap attribution. Jira uses a code-based issue-link example plus
+the real map; its example must not be described as a real UI screenshot.
+Remove the rejected signature-v2 imports/assets/styles and keep all existing
+four-product, destination, rotation and 320x50 detail-row behavior. No new
+tests/scanners/monitor/approval paths. Publication proof will be recorded in the
+existing November14/15 history after the final v3 run completes.
+
 ## November 15 — rejected intermediate artwork; final scenes pending
 
 The user rejected the generated signature-v2 illustrations after UI92755 had
