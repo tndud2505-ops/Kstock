@@ -1,56 +1,32 @@
 # KIWOM AI Context
 
-## November 15 — final v3 product-scene notice received
+## November 15 — final product scenes live; narrow landscape scroll follow-up
 
-The parent supplied the final v3 materials and explicitly authorized the next
-bounded UI publication/source handoff. This supersedes the waiting instruction
-in the historical rejected-art section below. Only Woori/Jira use sceneMode;
-K Stock self-ad remains excluded. Woori reuses approved photo-diary/map UI with
-Photon/OpenStreetMap attribution. Jira uses a code-based issue-link example plus
-the real map; its example must not be described as a real UI screenshot.
-Remove the rejected signature-v2 imports/assets/styles and keep all existing
-four-product, destination, rotation and 320x50 detail-row behavior. No new
-tests/scanners/monitor/approval paths. Publication proof will be recorded in the
-existing November14/15 history after the final v3 run completes.
-The v3 UI is live on Pagesbec0a0a4/ed2080659a5a, but source APPLY15554 failed
-before promotion on disk exhaustion. Its receipts and protected runtime2586
-are preserved. Follow-up fixes only keep phone/tablet detail ads320x50 across
-orientation, place the ad row above overflowing chart paint, and move the
-approved Woori photo crop to115. The preview orientation check passed; use one
-follow-up UI release and the existing source path after bounded disk recovery.
+The accepted ads rotate only Train Gallery, 우리여정, USED PICK and Jira Obsidian;
+K Stock self-ad and review/discarded products stay excluded. Train Gallery and
+우리여정 always use Play, USED PICK alternates Play/web on each same-slot return
+with stable paused links, and Jira uses Marketplace. Woori uses approved diary/map
+UI with Photon/OpenStreetMap credit; Jira labels its code-based issue-link scene
+as an example. Rejected generated signature artwork is removed. The user selected
+Sol after Claude authentication was unavailable; do not report Claude execution.
 
-## November 15 — rejected intermediate artwork; final scenes pending
+The final v3/orientation/crop follow-up is deployed: code617fe3170, approved
+maina4bffdb46ec0, Pages7860adbc. UI94214 and public source APPLY96012 exited0;
+installed projectionc6f912dbc11c887ca86ce78b262cf3c1d62ef624 is verified, healthy,
+and shared28a/private3/protected configuration are preserved. Detail ads remain
+320x50 in a separate59px row across phone/tablet orientation. Desktop ad formats,
+rotation and destinations remain. Consumed jobs must not be repeated. Historical
+rejected UI92755 and disk-failed source15554 remain evidence, not current state.
 
-The user rejected the generated signature-v2 illustrations after UI92755 had
-already started. Per the instruction to preserve active jobs, that same job
-completed exit0/deployed: source9ee1089b1101, Pages64cafb70, unchanged datafe8061e2.
-This is a rejected intermediate visual result. Wait for the parent's explicit
-final-material notice before another publication or source PLAN/APPLY. The
-9ee bundle is staged only; no source handoff was executed. Preserve its receipt
-and previous-production04a rollback evidence; do not restart the consumed job.
-The requested replacement uses real product UI/features, with the existing
-four-product/link/rotation rules. A real public stock chart/MA20/volume/analysis
-capture is ready at `C:/DeVelop/KIWOM_Data/feature-evolution/2026-11-15/house-ad-scenes/stock-analysis.png`
-with adjacent `stock-analysis.source.json`. No service code or private data was
-changed for this capture. See the November14/15 history for the exact status.
-
-## November 15 — approved product ads and destination rules deployed
-
-The existing public ad placements rotate only Train Gallery, 우리여정, USED PICK
-and Jira Obsidian; K Stock itself and unlaunched/discarded projects are excluded.
-Train Gallery and 우리여정 always link to official Google Play on every device.
-USED PICK alternates Google Play/web on each return to the same slot, preserving
-its link during hover/focus/pause and ordinary rerenders. Jira keeps Marketplace.
-The shared ten-second rotation, distinct products and pause controls remain;
-the category label and old AdFit runtime are removed. Actual PC1440/Android390
-verified both USED PICK destinations, matching CTA/aria and pause-link stability.
-Approved main04a1b1511d9f is live on Pages5c705aae with unchanged datafe8061e2.
-UI43908 and source APPLY7033 exited0; installed publisher2586964bf8fe is healthy,
-and its running browser uses the same image. Primary independently verified the
-three private processes/configuration/protected files and shared28a preservation.
-Jobs are consumed; do not repeat publication for this final docs-only advance.
-See [November14/15 history](docs/daily_history/2026-11-14.md) for receipts,
-screenshots, source projection identities and rollback.
+One final CSS-only follow-up is prepared: short landscape/coarse-pointer chart
+layout gets internal vertical scrolling, without changing chart min-height,
+calculations, SVG gestures or ad row. Focused844x390/932x430 preview captures show
+the date axis and close visible, fixed320x50 ads and no page errors; portrait and
+fine-pointer desktop retain their prior overflow. Publish this new target once
+through the existing UI and public-source paths. No new tests/scanners/monitors
+or approval flow. See the [November14/15 history](docs/daily_history/2026-11-14.md)
+for receipts, exact source/rollback identities and scoped disk recovery. Final
+scroll publication/source evidence will replace this pending paragraph.
 
 ## November 14 — event focus and checkbox alignment
 
