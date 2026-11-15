@@ -12,6 +12,12 @@ Remove the rejected signature-v2 imports/assets/styles and keep all existing
 four-product, destination, rotation and 320x50 detail-row behavior. No new
 tests/scanners/monitor/approval paths. Publication proof will be recorded in the
 existing November14/15 history after the final v3 run completes.
+The v3 UI is live on Pagesbec0a0a4/ed2080659a5a, but source APPLY15554 failed
+before promotion on disk exhaustion. Its receipts and protected runtime2586
+are preserved. Follow-up fixes only keep phone/tablet detail ads320x50 across
+orientation, place the ad row above overflowing chart paint, and move the
+approved Woori photo crop to115. The preview orientation check passed; use one
+follow-up UI release and the existing source path after bounded disk recovery.
 
 ## November 15 — rejected intermediate artwork; final scenes pending
 
