@@ -1865,3 +1865,9 @@ the source public pipeline expects13.125.31.116. Neither broker-side registratio
 nor a stable destination egress has been verified; changing an expected-IP
 string alone cannot prove broker authorization. No source service was stopped
 or reconfigured.
+
+November16: the user explicitly paused migration until tomorrow and requested
+normal shutdown of both N95 and controller. No migration job or container remains
+active on N95. Retain AWS authority. Resume only after the PCs are powered back
+on; no automatic power-on or follow-up timer was added. The shutdown request and
+remaining work are recorded in the November16 daily history.
