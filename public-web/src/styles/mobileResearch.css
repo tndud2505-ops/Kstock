@@ -339,3 +339,7 @@
   .chart-stock-legend .stock-full-chart-quote strong { font-size: 16px; }
   .chart-stock-legend .stock-full-chart-quote .chart-stock-date { font-size: 10px; }
 }
+
+@media (max-height: 600px) and (orientation: landscape) and (pointer: coarse) {
+  .public-shell .stock-full-chart-view > .stock-full-chart-layout { overflow-y: auto; }
+}
