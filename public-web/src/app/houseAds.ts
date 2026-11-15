@@ -79,7 +79,7 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
       cta: "Google Play에서 보기", shortCta: "앱 보기", label: PLAY_LABEL,
     },
     shots: [
-      { label: "사진 일기", src: wooriDiary, width: 390, height: 844, crop: { x: 0, y: 230, width: 390 }, rail: { crop: null, fit: "contain" } },
+      { label: "사진 일기", src: wooriDiary, width: 390, height: 844, crop: { x: 0, y: 115, width: 390 }, rail: { crop: null, fit: "contain" } },
       { label: "추억 지도", src: wooriMap, width: 1080, height: 2340, crop: { x: 0, y: 700, width: 1080 }, credit: "Photon · © OpenStreetMap" },
     ],
   },

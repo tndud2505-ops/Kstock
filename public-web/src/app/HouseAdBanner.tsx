@@ -182,9 +182,11 @@ function Banner({ slot, className = "" }: { slot: HouseAdSlot; className?: strin
   const miniScreen = useMedia("(min-width: 320px)");
   const reducedMotion = useMedia("(prefers-reduced-motion: reduce)");
   // Placement keeps the former sizes: 160x600 rail, 960x140 / 320x100 bottom banner,
-  // 728x90 / 320x50 top and chart rows. Below 320px there is no room, so nothing is shown.
+  // 728x90 / 320x50 top and chart rows. Phone/tablet detail stays 320x50 in either
+  // orientation; top/detail rows remain hidden below 320px.
   const format: HouseAdFormat | null = slot === "rail" ? "rail"
     : slot === "wide" ? (wideScreen ? "wide" : "strip")
+    : slot === "detail" && isPhoneOrTablet() ? (miniScreen ? "mini" : null)
     : leaderboardScreen ? "leaderboard" : miniScreen ? "mini" : null;
 
   const [inView, setInView] = useState(() => typeof IntersectionObserver === "undefined");
