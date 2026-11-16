@@ -3106,6 +3106,7 @@ def _recommendation_to_dict(row: Any) -> dict[str, Any]:
         "lead_lag_score": _safe_number(
             getattr(row, "lead_lag_score", getattr(row, "rs_score", None)), 2
         ),
+        "lead_lag_correlation": _safe_number(getattr(row, "lead_lag_correlation", None)),
         "chart_type_score": _safe_number(getattr(row, "chart_type_score", None), 2),
         "trend_structure_score": _safe_number(
             getattr(row, "trend_structure_score", None), 2
@@ -5753,6 +5754,7 @@ class WebShellService:
                     rs_scoring_version=getattr(item, "rs_scoring_version", None),
                     lead_lag_status=getattr(item, "lead_lag_status", None),
                     lead_lag_days=getattr(item, "lead_lag_days", None),
+                    lead_lag_correlation=getattr(item, "lead_lag_correlation", None),
                     is_leader=bool(getattr(item, "is_leader", False)),
                     is_laggard_candidate=bool(getattr(item, "is_laggard_candidate", False)),
                     notes=["preserved_from_full_common_core_snapshot"],

@@ -54,6 +54,8 @@ PUBLIC_FILES = frozenset({
     'ui-shared/styles/chartSeries.css',
     'scripts/run_public_ui_release.py',
     'ui-shared/components/DailyLeadLagWorkspace.tsx',
+    'ui-shared/components/LeadLagExampleChart.tsx',
+    'ui-shared/components/leadLagExample.ts',
     'ui-shared/components/LongTermIndustryExplorer.tsx',
     'ui-shared/components/LongTermStockWorkspace.tsx',
     'ui-shared/components/MobileResearchRow.tsx',

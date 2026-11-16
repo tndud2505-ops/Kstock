@@ -321,6 +321,7 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "rs_scoring_version",
     "lead_lag_status",
     "lead_lag_days",
+    "lead_lag_correlation",
     "quality_score",
     "short_sale_risk_score",
     "loan_risk_score",
@@ -504,7 +505,10 @@ def _strip_private_public_keys(value: Any) -> Any:
         return tuple(_strip_private_public_keys(item) for item in value)
     if isinstance(value, dict):
         return {
-            key: _strip_private_public_keys(item)
+            key: (
+                _longterm_metric_round(_longterm_metric_float(item), 4)
+                if key == "lead_lag_correlation" else _strip_private_public_keys(item)
+            )
             for key, item in value.items()
             if str(key) not in _PUBLIC_PRIVATE_ROW_KEYS
         }

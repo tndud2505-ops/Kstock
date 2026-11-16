@@ -338,6 +338,7 @@ class ScanService:
             rs_scoring_version=getattr(rs_item, "rs_scoring_version", None),
             lead_lag_status=getattr(rs_item, "lead_lag_status", None),
             lead_lag_days=getattr(rs_item, "lead_lag_days", None),
+            lead_lag_correlation=safe_float(getattr(rs_item, "lead_lag_correlation", None)),
             rs_gap=safe_float(getattr(rs_item, "rs_gap", None)),
             rs_value=safe_float(getattr(rs_item, "rs_value", None)),
             leader_code=getattr(rs_item, "leader_code", None),

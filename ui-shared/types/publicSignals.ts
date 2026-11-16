@@ -21,6 +21,8 @@ export type PublicSignalRow = {
   rs_scoring_version?: string | null;
   lead_lag_status?: string | null;
   lead_lag_days?: number | null;
+  /** Selected follower pair's R; display provenance only, absent on older payloads. */
+  lead_lag_correlation?: number | null;
   quality_score: number | null;
   short_sale_risk_score?: number | null;
   loan_risk_score?: number | null;

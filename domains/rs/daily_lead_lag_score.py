@@ -96,6 +96,10 @@ def compute_daily_lead_lag_groups(
                 rs_scoring_version=DAILY_LEAD_LAG_SCORE_VERSION,
                 lead_lag_status=status,
                 lead_lag_days=pair.optimal_lag if pair else None,
+                lead_lag_correlation=(
+                    pair.lag_correlation
+                    if pair and not is_leader and pair.leader_code != code else None
+                ),
                 notes=[DAILY_LEAD_LAG_SCORE_VERSION, status],
             ))
         results.append(RSGroupResult(

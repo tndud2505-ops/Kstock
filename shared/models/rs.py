@@ -22,6 +22,8 @@ class RSItem:
     rs_scoring_version: str | None = None
     lead_lag_status: str | None = None
     lead_lag_days: int | None = None
+    # Display provenance of the selected follower pair; never a scoring input.
+    lead_lag_correlation: float | None = None
 
 
 @dataclass

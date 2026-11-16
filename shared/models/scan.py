@@ -89,6 +89,7 @@ class MainRowData:
     rs_scoring_version: str | None = None
     lead_lag_status: str | None = None
     lead_lag_days: int | None = None
+    lead_lag_correlation: float | None = None
     similarity: float | None = None
     rs_gap: float | None = None
     rs_value: float | None = None

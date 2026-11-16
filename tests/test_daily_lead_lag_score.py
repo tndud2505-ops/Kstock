@@ -1,3 +1,5 @@
+import json
+from dataclasses import asdict
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -78,6 +80,7 @@ def test_unavailable_scan_row_has_zero_daily_identity_without_invented_relation(
     assert result.total_score == 0 and result.lead_lag_status == "insufficient_sample"
     assert result.rs_scoring_version == DAILY_LEAD_LAG_SCORE_VERSION
     assert result.leader_code is None and result.lead_lag_days is None
+    assert result.lead_lag_correlation is None
     assert result.rs_gap is None and result.similarity is None
     assert missing.error in result.notes
     scanner = ScanService(SimpleNamespace(), include_foreign_metrics=False)
@@ -91,6 +94,39 @@ def test_unavailable_scan_row_has_zero_daily_identity_without_invented_relation(
     recommendations = service.build_recommendations(rows, watchlist_codes=set())
     assert recommendations[0].rs_score == 0
     assert recommendations[0].rs_scoring_version == DAILY_LEAD_LAG_SCORE_VERSION
+
+    # The optional pair observation survives scan/recommendation and old snapshots
+    # remain readable without reconstructing R from a score or legacy similarity.
+    from storage.snapshot_store import dict_to_snapshot, snapshot_to_dict
+    from shared.models import RecommendationSnapshot, RecommendationWeights
+
+    all_rows = scanner.build_all_main_rows(
+        {code: scanner.build_scan_item_result(value) for code, value in collected.items()}, computed,
+    )
+    follower = next(row for row in all_rows if row.lead_lag_correlation is not None)
+    assert follower.lead_lag_correlation == computed.by_code[follower.code].lead_lag_correlation
+    full_recommendations = service.build_recommendations(all_rows, watchlist_codes=set())
+    observed = next(row for row in full_recommendations if row.code == follower.code)
+    assert observed.lead_lag_correlation == follower.lead_lag_correlation
+    payload = json.loads(json.dumps(snapshot_to_dict(RecommendationSnapshot(
+        scanned_at="2026-11-17T08:00:00+09:00", weights=RecommendationWeights(),
+        items=full_recommendations,
+    )), allow_nan=False))
+    restored = dict_to_snapshot(payload)
+    saved_follower = next(row for row in restored.items if row.code == follower.code)
+    assert saved_follower.lead_lag_correlation == pytest.approx(follower.lead_lag_correlation, abs=0.00005)
+    for row in payload["items"]:
+        row.pop("lead_lag_correlation")
+    assert all(row.lead_lag_correlation is None for row in dict_to_snapshot(payload).items)
+    follower.lead_lag_correlation = None
+    without_observation = service.build_recommendations(all_rows, watchlist_codes=set())
+    assert [
+        {key: value for key, value in asdict(row).items() if key != "lead_lag_correlation"}
+        for row in full_recommendations
+    ] == [
+        {key: value for key, value in asdict(row).items() if key != "lead_lag_correlation"}
+        for row in without_observation
+    ]
     with pytest.raises(RuntimeError, match="데이터"):
         RSService().compute_from_collected({"X": missing})
 
@@ -112,17 +148,37 @@ def test_role_max_uses_one_eligible_role_and_keeps_inactive_follower_out():
     leader = SimpleNamespace(code="L", name="L", leader_score=30)
     peer = SimpleNamespace(code="F", name="F", leader_score=60)
     relation = SimpleNamespace(leader_code="F", leader_name="F", follower_code="L",
-        follower_score=80, relation_confirmed=True, status="waiting", optimal_lag=2)
+        follower_score=80, relation_confirmed=True, status="waiting", optimal_lag=2,
+        lag_correlation=0.42)
+    other = SimpleNamespace(code="N0", name="N0", leader_score=40)
+    other_pair = SimpleNamespace(leader_code="N0", leader_name="N0", follower_code="L",
+        follower_score=50, relation_confirmed=True, status="waiting", optimal_lag=1,
+        lag_correlation=0.91)
     analysis = SimpleNamespace(status="ready", industry_details=[SimpleNamespace(
-        industry_key="industry:chips", leaders=[leader, peer], followers=[],
-        pairs=[relation], members=["L", "F"],
+        industry_key="industry:chips", leaders=[leader, peer, other],
+        followers=[SimpleNamespace(code="L", primary_leader_code="N0", status="waiting")],
+        pairs=[relation, other_pair], members=["L", "F", "N0"],
     )])
     with patch("domains.rs.daily_lead_lag_score.compute_industry_lead_lag", return_value=analysis):
         row = compute_daily_lead_lag_groups(prices, metadata)[0].items[0]
         assert (row.total_score, row.lead_lag_status, row.leader_code) == (80, "waiting", "F")
+        assert row.lead_lag_correlation == relation.lag_correlation
+        before = asdict(row)
+        relation.lag_correlation = None
+        after = asdict(compute_daily_lead_lag_groups(prices, metadata)[0].items[0])
+        assert after.pop("lead_lag_correlation") is None
+        before.pop("lead_lag_correlation")
+        assert after == before
+        relation.lag_correlation = 0.42
+        leader.leader_score = 80  # A tied/winning leader never displays another role's R.
+        row = compute_daily_lead_lag_groups(prices, metadata)[0].items[0]
+        assert row.is_leader and row.lead_lag_correlation is None
+        leader.leader_score = 30
         relation.status = "caught_up"
+        other_pair.status = "caught_up"
         row = compute_daily_lead_lag_groups(prices, metadata)[0].items[0]
         assert (row.total_score, row.lead_lag_status) == (30, "leader")
+        assert row.lead_lag_correlation is None
 
 
 def test_new_model_consumers_reject_legacy_and_mixed_score_inputs():

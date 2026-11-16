@@ -5,6 +5,7 @@ import { PageMeta } from "../../app/PageMeta";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { DailyLeadLagWorkspace } from "@shared/components/DailyLeadLagWorkspace";
 import { publicIndustryKey } from "../../features/publicIndustry";
+import "../../styles/leadLagExample.css";
 
 export function RsLeaderboardPage() {
   const [params] = useSearchParams();

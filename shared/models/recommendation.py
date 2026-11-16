@@ -106,6 +106,7 @@ class RecommendationRowData:
     rs_scoring_version: str | None = None
     lead_lag_status: str | None = None
     lead_lag_days: int | None = None
+    lead_lag_correlation: float | None = None
     rs_gap: float | None = None
     gap20: float | None = None
     gap60: float | None = None
