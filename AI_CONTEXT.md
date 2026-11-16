@@ -13,6 +13,16 @@ leader/self rows have no R. Scores, role selection and trading behavior retain
 their existing semantics. This chat owns the public release after coordination
 with `점수변경`; private scheduler/source admission remains separate.
 
+Public static release `fe42d2f9` is now deployed from `e0f6716f8`; full data
+validation, sealed desktop/mobile smoke and primary production UI inspection
+passed. www/apex/Pages markers agree (data `fe8eb246`, assets `c07c1da5`).
+Current R coverage is28 verified followers in one31-member industry; all31
+original scores/roles/lags reproduce. Other cohorts remain unavailable. Original
+scanner November16/price November13 timestamps remain. The optional observation
+source is committed, but AWS publisher/API images were not promoted: the prior
+stopped schedulers are preserved. Do not claim future scheduled R persistence
+until that separate source integration is actually installed and verified.
+
 ## November 15 — final product ads and landscape chart fix deployed
 
 The accepted ads rotate only Train Gallery, 우리여정, USED PICK and Jira Obsidian;
