@@ -1538,3 +1538,27 @@ the existing40 frontend checks and UI typecheck/build passed. The focused source
 restraint scan found no card wrappers; text findings include intentional chart
 labels, accessibility names and evidence in the closed disclosure. No new tests
 or management checkpoints. Deployment remains prohibited.
+
+### Direction observations as the default explanation
+
+The user could not interpret a lag correlation as a count, so the default row
+expansion now shows the illustrative lag diagram plus actual direction counts.
+Correlation remains in the detailed disclosure. The two optional display fields
+`direction_observation_count` and `direction_match_count` use the selected lag's
+same finite, last-lookback paired sample as Pearson correlation. Only afterward,
+pairs with either industry-adjusted return exactly zero are excluded; older pairs
+do not refill the denominator. A match means both positive or both negative.
+No conversion from correlation to a percentage or count is used. These counts do
+not enter role selection, confirmation, weights, scoring or order behavior.
+
+For Homecast→Daewon Media, the120 selected pairs yield112 non-flat observations:
+56 same direction,56 opposite,8 excluded. Correlation remains0.206007. An independent
+raw-history calculation matched all28 available follower-pair counts; scores and
+lags matched all31 published cohort rows. Older snapshots without the optional
+counts display unavailable rather than an estimate. A subsequent ordinary scan
+supplies these fields through the existing evidence/persistence/public pipeline.
+
+Verification:21 existing-domain/daily checks (including one added count case),
+40 frontend checks, UI typecheck/build, desktop/mobile main flow and the missing
+count path. The count case lives in the existing registered test file rather than
+adding another catalog entry. Management points +0/−0, new tests +1. No deployment.
