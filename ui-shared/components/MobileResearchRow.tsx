@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /** Shared disclosure rhythm for public mobile research lists. */
 export function MobileResearchRow({
-  name, code, value, valueLabel, secondary, status, children, action, className = "",
+  name, code, value, valueLabel, secondary, status, children, action, className = "", onOpenChange,
 }: {
   name: string;
   code?: string;
@@ -13,9 +13,10 @@ export function MobileResearchRow({
   children: ReactNode;
   action?: ReactNode;
   className?: string;
+  onOpenChange?: (open: boolean) => void;
 }) {
   return (
-    <details className={`mobile-research-row ${className}`}>
+    <details className={`mobile-research-row ${className}`} onToggle={event => onOpenChange?.(event.currentTarget.open)}>
       <summary>
         <span className="mobile-research-identity">
           <span className="mobile-research-name"><strong>{name}</strong>{code ? <small>{code}</small> : null}</span>

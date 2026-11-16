@@ -1,3 +1,30 @@
+export type PublicLeadLagEvidence = {
+  schema_version?: number;
+  as_of_date?: string | null;
+  leader_code: string;
+  follower_code: string;
+  optimal_lag?: number | null;
+  correlation_lookback?: number | null;
+  stability_lookback?: number | null;
+  sample_count?: number | null;
+  lag_correlation?: number | null;
+  reverse_lag_correlation?: number | null;
+  same_day_correlation?: number | null;
+  direction_asymmetry?: number | null;
+  lag_correlations?: Record<string, number | null>;
+  reverse_lag_correlations?: Record<string, number | null>;
+  correlation_60?: number | null;
+  correlation_120?: number | null;
+  valid_event_count?: number | null;
+  positive_event_count?: number | null;
+  positive_car_ratio?: number | null;
+  mean_car_3d?: number | null;
+  event_car_sessions?: number | null;
+  relation_confirmed?: boolean;
+  leader_role_score?: number | null;
+  follower_role_score?: number | null;
+};
+
 export type PublicSignalRow = {
   code: string;
   name: string;
@@ -21,6 +48,7 @@ export type PublicSignalRow = {
   rs_scoring_version?: string | null;
   lead_lag_status?: string | null;
   lead_lag_days?: number | null;
+  lead_lag_evidence?: PublicLeadLagEvidence | null;
   quality_score: number | null;
   short_sale_risk_score?: number | null;
   loan_risk_score?: number | null;

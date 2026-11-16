@@ -12,7 +12,8 @@ import pandas as pd
 from domains.rs.grouping import resolve_rs_group_key
 from domains.rs.rs_lead_lag_domain import compute_industry_lead_lag
 from shared.models import RSGroupResult, RSItem, SymbolMeta
-from shared.models.rs_lead_lag import RsLeadLagConfig
+from shared.models.rs import LEAD_LAG_EVIDENCE_FIELDS, public_lead_lag_evidence
+from shared.models.rs_lead_lag import RS_LEAD_LAG_SCHEMA_VERSION, RsLeadLagConfig
 
 
 DAILY_LEAD_LAG_SCORE_VERSION = "industry-lead-lag-daily-role-max-v1"
@@ -49,8 +50,21 @@ def compute_daily_lead_lag_groups(
         normalized, meta_map, assignments=assignments,
         as_of_date=as_of_date, config=config,
     )
+    evidence_config = config or RsLeadLagConfig()
+    evidence_cutoff = pd.to_datetime(as_of_date, errors="coerce") if as_of_date is not None else None
     results: list[RSGroupResult] = []
     for industry in analysis.industry_details:
+        # Evidence is dated by this industry's actual calendar, so an unrelated
+        # industry's extra session cannot change an otherwise reusable result.
+        session_ends = []
+        for member in industry.members:
+            dates = normalized[member]["date"]
+            if evidence_cutoff is not None and not pd.isna(evidence_cutoff):
+                dates = dates[dates <= evidence_cutoff]
+            last_session = dates.max()
+            if not pd.isna(last_session):
+                session_ends.append(last_session)
+        evidence_as_of = max(session_ends).date().isoformat() if session_ends else None
         leaders = {leader.code: leader for leader in industry.leaders}
         followers = {row.code: row for row in industry.followers}
         pairs = {(pair.leader_code, pair.follower_code): pair for pair in industry.pairs}
@@ -96,6 +110,23 @@ def compute_daily_lead_lag_groups(
                 rs_scoring_version=DAILY_LEAD_LAG_SCORE_VERSION,
                 lead_lag_status=status,
                 lead_lag_days=pair.optimal_lag if pair else None,
+                lead_lag_evidence=(
+                    public_lead_lag_evidence({
+                        **{key: getattr(pair, key, None) for key in LEAD_LAG_EVIDENCE_FIELDS},
+                        "schema_version": RS_LEAD_LAG_SCHEMA_VERSION,
+                        "as_of_date": evidence_as_of,
+                        "correlation_lookback": evidence_config.correlation_lookback,
+                        "stability_lookback": evidence_config.stability_lookback,
+                        "event_car_sessions": evidence_config.event_car_sessions,
+                        "positive_event_count": (
+                            sum(car > 0 for car in pair.event_cars_3d)
+                            if getattr(pair, "event_cars_3d", None) is not None else None
+                        ),
+                        "leader_role_score": leader_score,
+                        "follower_role_score": follower_score,
+                    })
+                    if pair is not None and not is_leader else None
+                ),
                 notes=[DAILY_LEAD_LAG_SCORE_VERSION, status],
             ))
         results.append(RSGroupResult(

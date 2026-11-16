@@ -120,9 +120,102 @@ def test_role_max_uses_one_eligible_role_and_keeps_inactive_follower_out():
     with patch("domains.rs.daily_lead_lag_score.compute_industry_lead_lag", return_value=analysis):
         row = compute_daily_lead_lag_groups(prices, metadata)[0].items[0]
         assert (row.total_score, row.lead_lag_status, row.leader_code) == (80, "waiting", "F")
+        assert row.lead_lag_evidence["leader_code"] == "F"
+        assert row.lead_lag_evidence["follower_code"] == "L"
+        assert row.lead_lag_evidence["status"] == "waiting"
         relation.status = "caught_up"
         row = compute_daily_lead_lag_groups(prices, metadata)[0].items[0]
         assert (row.total_score, row.lead_lag_status) == (30, "leader")
+        assert row.lead_lag_evidence is None  # Evidence belongs only to the winning follower role.
+
+
+def test_actual_pair_evidence_reaches_recommendations_without_changing_scores():
+    from dataclasses import replace
+    import json
+    from importlib.util import module_from_spec, spec_from_file_location
+    from pathlib import Path
+    from domains.rs.rs_lead_lag_domain import compute_industry_lead_lag
+    from domains.scan.scan_service_application import ScanService
+    from domains.recommendation.recommendation_service_application import RecommendationService
+    from shared.analysis.chart_factors import SCORE_MODEL_VERSION, scoring_identity
+    from shared.models import CollectedSymbolData, RSComputedData, RecommendationSnapshot, RecommendationWeights
+    from shared.models.rs import LEAD_LAG_EVIDENCE_FIELDS
+    from shared.models.rs_lead_lag import RS_LEAD_LAG_SCHEMA_VERSION, RsLeadLagConfig
+    from storage.snapshot_store import dict_to_snapshot, snapshot_to_dict
+
+    prices, metadata = inputs()
+    config = RsLeadLagConfig(correlation_lookback=110, stability_lookback=55, event_car_sessions=4)
+    analysis = compute_industry_lead_lag(
+        prices, metadata, assignments={code: ("industry:chips", "chips") for code in prices},
+        config=config,
+    )
+    with patch("domains.rs.daily_lead_lag_score.compute_industry_lead_lag", return_value=analysis):
+        groups = compute_daily_lead_lag_groups(prices, metadata, config=config)
+    rs = RSComputedData(groups=groups, by_code={row.code: row for group in groups for row in group.items})
+    pairs = {(pair.leader_code, pair.follower_code): pair for pair in analysis.pairs}
+    for row in rs.by_code.values():
+        evidence = row.lead_lag_evidence
+        if row.is_leader:
+            assert evidence is None
+            continue
+        assert evidence is not None
+        pair = pairs[evidence["leader_code"], evidence["follower_code"]]
+        expected = {key: getattr(pair, key) for key in LEAD_LAG_EVIDENCE_FIELDS if hasattr(pair, key)}
+        for key in ("lag_correlations", "reverse_lag_correlations"):
+            expected[key] = {str(lag): value for lag, value in expected[key].items()}
+        assert {key: evidence[key] for key in expected} == expected
+        assert evidence["schema_version"] == RS_LEAD_LAG_SCHEMA_VERSION
+        assert evidence["as_of_date"] == analysis.as_of_date
+        assert evidence["correlation_lookback"] == config.correlation_lookback
+        assert evidence["stability_lookback"] == config.stability_lookback
+        assert evidence["event_car_sessions"] == config.event_car_sessions
+        assert evidence["positive_event_count"] == sum(car > 0 for car in pair.event_cars_3d)
+        assert pair.follower_code == row.code
+
+    scanner = ScanService(SimpleNamespace(), include_foreign_metrics=False)
+    rows = []
+    for code, frame in prices.items():
+        collected = CollectedSymbolData(code=code, name=code, meta=metadata[code], daily_df=frame, ok=True)
+        item = scanner.build_scan_item_result(collected)
+        row = scanner._build_row(item, rs)
+        row.score_model_version = SCORE_MODEL_VERSION
+        row.chart_type_score, row.trend_structure_score = 50.0, 60.0
+        row.chart_factor_evidence = {
+            "status": "ok", "calculation_id": scoring_identity(), "input_id": "test-input",
+            "asOf": frame["date"].iloc[-1].strftime("%Y%m%d"), "chartScore": 50.0, "trendScore": 60.0,
+        }
+        assert row.lead_lag_evidence == rs.by_code[code].lead_lag_evidence
+        rows.append(row)
+    service = RecommendationService.__new__(RecommendationService)
+    service.quality_scoring_parameters = None
+    service.chart_type_scoring_parameters = None
+    service.trend_structure_scoring_parameters = None
+    actual = service.build_recommendations(rows, watchlist_codes=set())
+    without_evidence = service.build_recommendations(
+        [replace(row, lead_lag_evidence=None) for row in rows], watchlist_codes=set(),
+    )
+    assert all(row.total_score is not None for row in actual)
+    assert [replace(row, lead_lag_evidence=None) for row in actual] == without_evidence
+    for row in actual:
+        assert row.lead_lag_evidence == rs.by_code[row.code].lead_lag_evidence
+    snapshot = RecommendationSnapshot(
+        scanned_at=analysis.as_of_date + "T16:00:00+09:00", weights=RecommendationWeights(), items=actual,
+    )
+    serialized = json.loads(json.dumps(snapshot_to_dict(snapshot)))
+    loaded = dict_to_snapshot(serialized)
+    assert [row.lead_lag_evidence for row in loaded.items] == [row.lead_lag_evidence for row in actual]
+    legacy = dict(serialized)
+    legacy["items"] = [{key: value for key, value in row.items() if key != "lead_lag_evidence"}
+                       for row in serialized["items"]]
+    assert all(row.lead_lag_evidence is None for row in dict_to_snapshot(legacy).items)
+
+    api_path = Path(__file__).resolve().parents[1] / "platform" / "api" / "api_server.py"
+    spec = spec_from_file_location("lead_lag_evidence_api_contract", api_path)
+    operator = module_from_spec(spec)
+    spec.loader.exec_module(operator)
+    for row in loaded.items:
+        assert operator._row_to_dict(row)["lead_lag_evidence"] == row.lead_lag_evidence
+        assert operator._snapshot_row_to_main_row(row).lead_lag_evidence == row.lead_lag_evidence
 
 
 def test_new_model_consumers_reject_legacy_and_mixed_score_inputs():

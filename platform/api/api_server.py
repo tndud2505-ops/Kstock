@@ -1121,6 +1121,7 @@ def _row_to_dict(row) -> dict:
         "rs_scoring_version": getattr(row, "rs_scoring_version", None),
         "lead_lag_status": getattr(row, "lead_lag_status", None),
         "lead_lag_days": getattr(row, "lead_lag_days", None),
+        "lead_lag_evidence": getattr(row, "lead_lag_evidence", None),
         "quality_score": _safe(row.quality_score),
         "total_score": _safe(row.total_score),
         "similarity": _safe(row.similarity),
@@ -1450,6 +1451,8 @@ def _snapshot_row_to_main_row(snapshot_row, *, use_daily_cache: bool = False) ->
         rs_scoring_version=getattr(snapshot_row, "rs_scoring_version", None),
         lead_lag_status=getattr(snapshot_row, "lead_lag_status", None),
         lead_lag_days=getattr(snapshot_row, "lead_lag_days", None),
+        lead_lag_evidence=(dict(snapshot_row.lead_lag_evidence)
+                           if getattr(snapshot_row, "lead_lag_evidence", None) is not None else None),
         similarity=_raw_float(getattr(snapshot_row, "similarity", None)),
         rs_gap=_raw_float(getattr(snapshot_row, "rs_gap", None)),
         rs_value=_raw_float(getattr(snapshot_row, "rs_value", None)),

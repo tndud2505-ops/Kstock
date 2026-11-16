@@ -397,6 +397,7 @@ async function loadStockFallback(path: string): Promise<StaticPayload | null> {
       rs_scoring_version: row.rs_scoring_version,
       lead_lag_status: row.lead_lag_status,
       lead_lag_days: row.lead_lag_days,
+      lead_lag_evidence: row.lead_lag_evidence ?? null,
       leader_code: row.leader_code,
       leader_name: row.leader_name,
       rs_gap: row.rs_gap,
