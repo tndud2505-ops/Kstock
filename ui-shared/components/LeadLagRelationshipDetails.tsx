@@ -8,6 +8,27 @@ export type LeadLagChartLoader = (code: string, period?: number) => Promise<Publ
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const number = (value: unknown, digits = 2) => finite(value) ? value.toLocaleString("ko-KR", { minimumFractionDigits: digits, maximumFractionDigits: digits }) : "미제공";
 
+function LagIllustration({ row, lag }: { row: PublicSignalRow; lag: number }) {
+  const first = 110, later = first + lag * 48;
+  return <div className="lead-lag-illustration">
+    <div className="lead-lag-chart-legend"><span className="is-leader">{row.leader_name || "먼저 움직인 종목"}</span><span className="is-follower">{row.name}</span></div>
+    <svg viewBox="0 0 620 160" role="img" aria-label={`${lag}거래일 간격으로 상승하는 설명용 예시. 실제 주가나 예측이 아닙니다.`}>
+      <line x1="28" x2="596" y1="118" y2="118" className="lead-lag-chart-grid" />
+      <path d={`M${first},47 V30 H${later} V47`} className="lead-lag-illustration-gap" />
+      <text x={(first + later) / 2} y="20" textAnchor="middle" className="lead-lag-illustration-label">{lag}거래일 간격</text>
+      <line x1={first} x2={first} y1="47" y2="130" className="lead-lag-chart-baseline" />
+      <line x1={later} x2={later} y1="47" y2="130" className="lead-lag-chart-baseline" />
+      <path d={`M28,116 H${first} l22,-8 21,-27 18,5 24,-28 26,4 H596`} className="lead-lag-price-line is-leader" />
+      <path d={`M28,122 H${later} l20,-6 23,-23 18,5 25,-29 25,3 H596`} className="lead-lag-price-line is-follower" />
+      <circle cx={first} cy="116" r="4" fill="#546477" />
+      <circle cx={later} cy="122" r="4" fill="#ed3157" />
+      <text x={first} y="150" textAnchor="end">먼저 상승</text>
+      <text x={later} y="150" textAnchor="start">{lag}거래일 뒤 상승</text>
+    </svg>
+    <p className="lead-lag-illustration-caption">간격 설명용 예시 · 실제 주가·예측 아님</p>
+  </div>;
+}
+
 function PriceComparison({ points, row }: { points: LeadLagPricePoint[]; row: PublicSignalRow }) {
   const [selected, setSelected] = useState<number | null>(null);
   const index = Math.min(selected ?? points.length - 1, points.length - 1);
@@ -39,16 +60,17 @@ export function LeadLagRelationshipDetails({ row, loadChart }: { row: PublicSign
   const evidence = leadLagEvidenceFor(row);
   const self = row.code === row.leader_code || row.lead_lag_status === "leader";
   const reference = self ? row.code : row.leader_code;
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [charts, setCharts] = useState<{ own?: PublicStockChart; peer?: PublicStockChart; loading: boolean; error: boolean }>({ loading: false, error: false });
   useEffect(() => {
-    if (!loadChart || !reference) return;
+    if (!detailsOpen || !loadChart || !reference) return;
     let active = true;
     setCharts({ loading: true, error: false });
     Promise.all([loadChart(row.code, 180), loadChart(reference, 180)]).then(([own, peer]) => {
       if (active) setCharts({ own, peer, loading: false, error: false });
     }).catch(() => { if (active) setCharts({ loading: false, error: true }); });
     return () => { active = false; };
-  }, [loadChart, row.code, reference]);
+  }, [detailsOpen, loadChart, row.code, reference]);
   const comparison = useMemo(() => {
     if (!charts.own || !charts.peer) return { points: [] as LeadLagPricePoint[], error: "" };
     if (charts.own.code && charts.own.code !== row.code || charts.peer.code && charts.peer.code !== reference) return { points: [], error: "다른 종목의 차트 자료가 반환됐습니다." };
@@ -59,7 +81,22 @@ export function LeadLagRelationshipDetails({ row, loadChart }: { row: PublicSign
   const events = finite(evidence?.valid_event_count) ? evidence.valid_event_count : null;
   const ratio = finite(evidence?.positive_car_ratio) ? `${number(evidence.positive_car_ratio * 100, 1)}%` : "미제공";
   const lags = Object.entries(evidence?.lag_correlations || {}).filter(([lag, value]) => /^[1-5]$/.test(lag) && finite(value)).sort(([a], [b]) => Number(a) - Number(b));
-  return <div className="lead-lag-relationship" aria-label={`${row.name} 과거 차트와 관계 근거`}>
+  const lag = row.lead_lag_days;
+  const hasLag = !self && !!reference && finite(lag) && Number.isInteger(lag) && lag >= 1 && lag <= 5;
+  const correlation = evidence?.lag_correlation;
+  return <div className="lead-lag-explanation" aria-label={`${row.name} 과거 간격과 상관계수`}>
+    <div className="lead-lag-simple-view">
+      {hasLag ? <LagIllustration row={row} lag={lag} /> : <p className="lead-lag-detail-note">{self ? "기준 종목입니다. 후행 종목을 펼치면 간격과 상관계수를 볼 수 있습니다." : "표시할 과거 간격이 없습니다."}</p>}
+      {!self && <div className="lead-lag-correlation-summary">
+        <PublicInfoHint label="시차 상관계수" detail="선택된 과거 간격으로 비교한 업종조정 수익률의 상관입니다. +1에 가까울수록 같은 방향, −1에 가까울수록 반대 방향입니다. 설명 그림의 모양은 상관의 크기를 나타내지 않습니다.">시차 상관계수 ⓘ</PublicInfoHint>
+        <strong>{finite(correlation) ? <><small>r = </small>{number(correlation)}</> : "미제공"}</strong>
+        {finite(correlation) && <div className="lead-lag-correlation-scale" aria-hidden="true"><div className="lead-lag-correlation-track"><i style={{ left: `${(Math.max(-1, Math.min(1, correlation)) + 1) * 50}%` }} /></div><div className="lead-lag-correlation-ticks"><span>−1 반대</span><span>0</span><span>+1 같은 방향</span></div></div>}
+        <p className="lead-lag-detail-meta">{evidence ? `${evidence.as_of_date || "기준일 미제공"}${finite(evidence.sample_count) ? ` · ${evidence.sample_count}거래일 관찰` : ""}` : "이 자료에는 상관 근거가 없습니다."}</p>
+      </div>}
+    </div>
+    <details className="lead-lag-full-details" onToggle={event => setDetailsOpen(event.currentTarget.open)}>
+      <summary>실제 과거 차트·상세 근거</summary>
+      {detailsOpen && <div className="lead-lag-relationship">
     <section className="lead-lag-relationship-chart">
       <h3>실제 과거 종가 · 시작일 100</h3>
       {comparison.points.length > 0 ? <>
@@ -86,5 +123,7 @@ export function LeadLagRelationshipDetails({ row, loadChart }: { row: PublicSign
       </>}
       <a className="lead-lag-detail-link" href={`/stocks/${row.code}`}>종목 상세 차트 →</a>
     </section>
+      </div>}
+    </details>
   </div>;
 }
