@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## November16 — local worktree consolidation; no deployment
+
+Use `C:/DeVelop/Kstock` as the working project. Final Bongbong assets and the
+approved house-ad code are present here, preserving existing dirty chart/UI work.
+Necessary handoff helper changes and the narrow UI-release admission fix were
+integrated without importing new execution/long-term risk domains or running them.
+The external mascot/deploy-harness/house-ad/UI-fix worktrees were removed after
+preserving source refs and moving temporary release/recovery evidence to
+`C:/DeVelop/KIWOM_Data/worktree-consolidation/2026-11-16`.
+The verified test Python now lives at `tmp/.testvenv/Scripts/python.exe`; use it
+with `-m pytest`. Source branches and archived receipts remain recoverable.
+See November16 daily history for scope and checks. No main push or deployment.
+
 ## October20 — engine verification; public recovery in progress
 
 Both short-term strategies are enabled; live cycles advance without sync/price

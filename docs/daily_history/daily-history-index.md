@@ -1,8 +1,11 @@
 # KIWOM Daily History Index
 
-- [2026-11-16 — 선행·후행 관계 근거 UI, 배포 보류](2026-11-16.md): 실제 과거 차트·시차 상관·반응 건수·저장/공개 전달 경로 구현 및 로컬 검증.
+- [2026-11-16 — 관계 근거 UI와 작업 폴더 통합, 배포 보류](2026-11-16.md): 관계 근거 검증, 최종 봉봉이·광고·필요 도구 통합, 외부 작업 공간 정리와 복구 위치.
+- [2026-11-14 — 최종 자사 광고 작업](2026-11-14.md): 기존 최종 변경과 게시 기록 보존.
+- [2026-11-13 — 마스코트·배포 도구 기록](2026-11-13.md): 기존 게시·복구·검증 기록 보존.
+- [2026-11-12 — 봉봉이 최종 자산](2026-11-12.md): 승인된 마스코트와 생성 원본 기록 보존.
 
-Last updated: 2026-10-17
+Last updated: 2026-11-16
 
 - [2026-10-17 — AdFit laptop placement and reporting verification](2026-10-17.md): Right rail from1024px, confirmed report metrics and mobile-report evidence limits.
 - [2026-10-16 — market-open runtime and public publisher recovery](2026-10-16.md): Separate engine observations and sealed publication/browser timeout recovery.
