@@ -1,4 +1,4 @@
-import type { PublicSignalRow } from "../types/publicSignals";
+import type { PublicLeadLagEvidence, PublicSignalRow } from "../types/publicSignals";
 import type { PublicStockChart } from "../types/publicStocks";
 
 export function leadLagEvidenceFor(row: Pick<PublicSignalRow, "code" | "leader_code" | "lead_lag_days" | "lead_lag_status" | "lead_lag_evidence">) {
@@ -7,6 +7,15 @@ export function leadLagEvidenceFor(row: Pick<PublicSignalRow, "code" | "leader_c
     || evidence.follower_code !== row.code || evidence.leader_code !== row.leader_code
     || evidence.optimal_lag !== row.lead_lag_days) return null;
   return evidence;
+}
+
+/** Observed non-flat pairs only; never infer a match count from correlation. */
+export function leadLagDirectionAgreement(evidence: PublicLeadLagEvidence | null | undefined) {
+  const total = evidence?.direction_observation_count, matched = evidence?.direction_match_count;
+  if (typeof total !== "number" || !Number.isSafeInteger(total) || total <= 0
+    || typeof matched !== "number" || !Number.isSafeInteger(matched) || matched < 0 || matched > total
+    || typeof evidence?.sample_count === "number" && total > evidence.sample_count) return null;
+  return { total, matched, opposite: total - matched, percent: matched / total * 100 };
 }
 
 export function chartDate(value: string | null | undefined) {

@@ -7,6 +7,8 @@ export type PublicLeadLagEvidence = {
   correlation_lookback?: number | null;
   stability_lookback?: number | null;
   sample_count?: number | null;
+  direction_observation_count?: number | null;
+  direction_match_count?: number | null;
   lag_correlation?: number | null;
   reverse_lag_correlation?: number | null;
   same_day_correlation?: number | null;

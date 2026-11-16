@@ -13,6 +13,7 @@ LEAD_LAG_EVIDENCE_FIELDS = (
     "stability_score", "short_term_response_delta", "historical_relation_score",
     "current_response_score", "follower_score", "relation_confirmed", "status",
     "correlation_60", "correlation_120",
+    "direction_observation_count", "direction_match_count",
     "lag_correlations", "reverse_lag_correlations",
     "schema_version", "as_of_date", "correlation_lookback", "stability_lookback",
     "event_car_sessions", "positive_event_count", "leader_role_score", "follower_role_score",

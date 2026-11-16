@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
 import type { PublicStockChart } from "../types/publicStocks";
-import { buildLeadLagPriceComparison, leadLagEvidenceFor, type LeadLagPricePoint } from "../utils/leadLagEvidence";
+import { buildLeadLagPriceComparison, leadLagDirectionAgreement, leadLagEvidenceFor, type LeadLagPricePoint } from "../utils/leadLagEvidence";
 import { PublicInfoHint } from "./PublicInfoHint";
 
 export type LeadLagChartLoader = (code: string, period?: number) => Promise<PublicStockChart>;
@@ -25,7 +25,7 @@ function LagIllustration({ row, lag }: { row: PublicSignalRow; lag: number }) {
       <text x={first} y="150" textAnchor="end">먼저 상승</text>
       <text x={later} y="150" textAnchor="start">{lag}거래일 뒤 상승</text>
     </svg>
-    <p className="lead-lag-illustration-caption">간격 설명용 예시 · 실제 주가·예측 아님</p>
+    <p className="lead-lag-illustration-caption">간격 설명용 그림 · 실제 주가 아님</p>
   </div>;
 }
 
@@ -83,15 +83,19 @@ export function LeadLagRelationshipDetails({ row, loadChart }: { row: PublicSign
   const lags = Object.entries(evidence?.lag_correlations || {}).filter(([lag, value]) => /^[1-5]$/.test(lag) && finite(value)).sort(([a], [b]) => Number(a) - Number(b));
   const lag = row.lead_lag_days;
   const hasLag = !self && !!reference && finite(lag) && Number.isInteger(lag) && lag >= 1 && lag <= 5;
-  const correlation = evidence?.lag_correlation;
-  return <div className="lead-lag-explanation" aria-label={`${row.name} 과거 간격과 상관계수`}>
+  const agreement = leadLagDirectionAgreement(evidence);
+  return <div className="lead-lag-explanation" aria-label={`${row.name} 과거 간격과 방향 관찰 횟수`}>
     <div className="lead-lag-simple-view">
-      {hasLag ? <LagIllustration row={row} lag={lag} /> : <p className="lead-lag-detail-note">{self ? "기준 종목입니다. 후행 종목을 펼치면 간격과 상관계수를 볼 수 있습니다." : "표시할 과거 간격이 없습니다."}</p>}
-      {!self && <div className="lead-lag-correlation-summary">
-        <PublicInfoHint label="시차 상관계수" detail="선택된 과거 간격으로 비교한 업종조정 수익률의 상관입니다. +1에 가까울수록 같은 방향, −1에 가까울수록 반대 방향입니다. 설명 그림의 모양은 상관의 크기를 나타내지 않습니다.">시차 상관계수 ⓘ</PublicInfoHint>
-        <strong>{finite(correlation) ? <><small>r = </small>{number(correlation)}</> : "미제공"}</strong>
-        {finite(correlation) && <div className="lead-lag-correlation-scale" aria-hidden="true"><div className="lead-lag-correlation-track"><i style={{ left: `${(Math.max(-1, Math.min(1, correlation)) + 1) * 50}%` }} /></div><div className="lead-lag-correlation-ticks"><span>−1 반대</span><span>0</span><span>+1 같은 방향</span></div></div>}
-        <p className="lead-lag-detail-meta">{evidence ? `${evidence.as_of_date || "기준일 미제공"}${finite(evidence.sample_count) ? ` · ${evidence.sample_count}거래일 관찰` : ""}` : "이 자료에는 상관 근거가 없습니다."}</p>
+      {hasLag ? <LagIllustration row={row} lag={lag} /> : <p className="lead-lag-detail-note">{self ? "기준 종목입니다. 후행 종목을 펼치면 간격과 관찰 횟수를 볼 수 있습니다." : "표시할 과거 간격이 없습니다."}</p>}
+      {!self && <div className="lead-lag-direction-summary">
+        <PublicInfoHint label="과거 같은 방향" detail={`선행 종목의 하루 수익률과 ${hasLag ? `${lag}거래일 뒤` : "선택된 간격 뒤"} 비교 종목의 하루 수익률이 모두 양수 또는 모두 음수였던 관찰 횟수입니다. 업종 공통 움직임을 뺀 수익률로 비교하며, 어느 한쪽의 업종조정 수익률이 0인 쌍은 제외합니다. 상관계수를 횟수로 환산한 값이 아닙니다.`}>과거 같은 방향 ⓘ</PublicInfoHint>
+        <strong>{agreement ? <>{number(agreement.total, 0)}<small>번 중 </small>{number(agreement.matched, 0)}<small>번</small></> : "횟수 미제공"}</strong>
+        {agreement && <>
+          <div className="lead-lag-direction-bar" aria-hidden="true"><span style={{ width: `${agreement.percent}%` }} /></div>
+          <p className="lead-lag-direction-opposite">나머지 {number(agreement.opposite, 0)}번은 반대 방향</p>
+          <p className="lead-lag-direction-basis">업종 영향·보합 제외 · 미래 확률 아님</p>
+        </>}
+        {evidence?.as_of_date && <p className="lead-lag-detail-meta">{evidence.as_of_date} 기준</p>}
       </div>}
     </div>
     <details className="lead-lag-full-details" onToggle={event => setDetailsOpen(event.currentTarget.open)}>
@@ -109,9 +113,8 @@ export function LeadLagRelationshipDetails({ row, loadChart }: { row: PublicSign
     <section className="lead-lag-relationship-evidence">
       <h3>관계 근거</h3>
       {!evidence ? <p className="lead-lag-detail-note">{self ? "기준 종목입니다. 두 종목의 관계 근거는 후행 종목 행에서 확인할 수 있습니다." : row.lead_lag_evidence ? "표시 종목과 관계 근거의 대상이 달라 근거를 표시하지 않습니다." : "이 스냅샷에는 관계 근거가 포함되지 않았습니다."}</p> : <>
-        <p className="lead-lag-detail-meta">{evidence.as_of_date || "기준일 미제공"} 기준</p>
         <dl>
-          <div><dt><PublicInfoHint label="시차 상관계수" detail="선택된 과거 간격으로 비교한 두 종목의 업종조정 수익률 상관입니다. 백분율이나 상승 확률이 아닙니다.">시차 상관계수 ⓘ</PublicInfoHint></dt><dd>{number(evidence.lag_correlation)}</dd></div>
+          <div><dt><PublicInfoHint label="시차 상관계수" detail="선택된 과거 간격에서 수익률의 움직인 크기까지 비교한 관계 값입니다. −1에서 +1 사이이며 0에 가까울수록 선형 관계가 약합니다. 일치 횟수나 상승 확률로 환산할 수 없습니다.">시차 상관계수 ⓘ</PublicInfoHint></dt><dd>{number(evidence.lag_correlation)}</dd></div>
           <div><dt>역방향 최대 상관</dt><dd>{number(evidence.reverse_lag_correlation)}</dd></div>
           <div><dt>관찰 표본</dt><dd>{number(evidence.sample_count, 0)}{finite(evidence.sample_count) ? "거래일" : ""}</dd></div>
           <div><dt><PublicInfoHint label="양수 상대반응" detail={`모델의 선행 사건 뒤 ${evidence.event_car_sessions ?? "—"}거래일 누적 업종조정 수익률이 양수였던 사건 비율입니다. 단순 주가 상승 횟수나 미래 적중률이 아닙니다.`}>양수 상대반응 ⓘ</PublicInfoHint></dt><dd>{positive !== null && events !== null ? `${positive} / ${events}건 · ` : events !== null ? `${events}건 관찰 · ` : ""}{ratio}</dd></div>
