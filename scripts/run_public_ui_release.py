@@ -60,11 +60,22 @@ PRESENTATION_FILES = {
 }
 
 
+def _outside_static_build(path: str) -> bool:
+    from scripts.aws_public_source_snapshot import is_public_path
+    if path.startswith(("domains/execution/", "tests/")):
+        return True
+    return not (_is_sensitive(path) or is_public_path(path)
+                or path.startswith(("ui-shared/", "public-web/", ".agents/")))
+
+
 def assert_ui_paths(paths: list[str]) -> None:
     rejected = [p for p in paths if _is_sensitive(p) or not (
         p.startswith(("public-web/src/", "ui-shared/components/", "docs/", "project-communication/"))
         or p in HARNESS_FILES | PRESENTATION_FILES | {"AGENTS.md", "AI_CONTEXT.md", "ui-shared/styles/chartSeries.css"}
     )]
+    # The release reuses production data byte-for-byte, so only paths that build
+    # the static site or compute public data can make it a non-UI release.
+    rejected = [p for p in rejected if not _outside_static_build(p)]
     if rejected:
         raise RuntimeError(f"Not a UI-only release; use the owning release workflow: {rejected}")
 

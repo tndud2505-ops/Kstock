@@ -6,6 +6,9 @@ import os
 import sys
 import contextlib
 import socket
+import time
+import urllib.error
+from urllib.parse import urlsplit
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -14,10 +17,49 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from domains.execution.kiwoom_rest_execution_adapter import KST, KiwoomRestExecutionAdapter, KiwoomRestExecutionConfig
+from domains.execution.kiwoom_rest_execution_adapter import KST, READ_API_TARGETS, KiwoomRestExecutionAdapter, KiwoomRestExecutionConfig
 from domains.execution.kiwoom_rest_execution_factory import _NoRetryRateLimitedSession, _ProcessFileLock, build_kiwoom_rest_execution_client
 from domains.execution.order_store_infra import OrderStore
 from domains.market_data.provider_factory import load_key_value_env
+from domains.market_data.kiwoom_rest_client import KiwoomRestNetworkError, RATE_LIMIT_RETURN_CODES
+
+
+class HandoffReadSession(_NoRetryRateLimitedSession):
+    """Retry only deployment account reads, never order or reconciliation actions."""
+
+    def post(self, url, *, headers, json, timeout):
+        path = urlsplit(url).path
+        if (headers.get('api-id'), path) not in READ_API_TARGETS and path != '/oauth2/token':
+            raise ValueError('handoff transport requires an allowlisted broker read')
+        # Three 15s reads plus 2s/4s backoff and rate-limit pacing stay below
+        # one minute. Bound each read rather than replaying account preparation,
+        # which can update canonical reconciliation stores.
+        deadline = time.monotonic() + 55
+        for attempt in range(3):
+            try:
+                response = super().post(url, headers=headers, json=json,
+                    timeout=min(float(timeout), 15, max(0.1, deadline - time.monotonic())))
+            except (TimeoutError, ConnectionError, KiwoomRestNetworkError, urllib.error.URLError):
+                if attempt == 2:
+                    raise
+            else:
+                try:
+                    payload = response.json()
+                except (ValueError, TypeError):
+                    payload = {}
+                code = str(payload.get('return_code')) if isinstance(payload, dict) else ''
+                transient = (response.status_code in {408, 429, 500, 502, 503, 504}
+                             or (200 <= response.status_code < 300
+                                 and code in {str(value) for value in RATE_LIMIT_RETURN_CODES}))
+                if not transient or attempt == 2:
+                    return response
+                close = getattr(response, 'close', None)
+                if close:
+                    close()
+            delay = (2, 4)[attempt]
+            if time.monotonic() + delay >= deadline:
+                raise TimeoutError('handoff broker read retry budget exhausted')
+            time.sleep(delay)
 
 
 def target_account_checks(target, service_factory) -> list[dict]:
@@ -78,7 +120,7 @@ def _prepare_main() -> dict:
         or env.get("KIWOOM_REST_TRADING_COMMIT_HASH") != actual_commit
         or env.get("KIWOOM_REST_TRADING_HOST_ID") != socket.gethostname()):
         raise ValueError("target general runtime configuration identity mismatch")
-    reader = KiwoomRestExecutionAdapter(config, session=_NoRetryRateLimitedSession(requests_per_second=1))
+    reader = KiwoomRestExecutionAdapter(config, session=HandoffReadSession(requests_per_second=1))
     account_no = str(env.get("KIWOOM_REST_TRADING_ACCOUNT_NO") or "").strip()
     if not account_no.isdigit() or reader.get_account_numbers() != [account_no]:
         raise ValueError("fresh broker credential account identity mismatch")
@@ -90,7 +132,7 @@ def _prepare_main() -> dict:
     env["KIWOOM_REST_TRADING_LIVE_ORDERS"] = "0"
     target = build_kiwoom_rest_execution_client(environ=env, root=ROOT, runtime_commit_hash=actual_commit,
         host_id=socket.gethostname(),
-        session=_NoRetryRateLimitedSession(requests_per_second=1))
+        session=HandoffReadSession(requests_per_second=1))
     # This is the target client's real financial/account/journal preflight,
     # not a synthesized readiness flag derived from an absent open order.
     sys.path.insert(0, str(ROOT / "platform/api"))

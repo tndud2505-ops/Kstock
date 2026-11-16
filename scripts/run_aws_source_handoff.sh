@@ -473,7 +473,14 @@ git merge-base --is-ancestor "$previous_main_commit" "$target_commit" || {
 }
 for service in "${!current_runtime_revisions[@]}"; do
   revision="${current_runtime_revisions[$service]}"
-  git merge-base --is-ancestor "$revision" "$target_commit" || {
+  # The public-only publisher keeps its projection objects in its import.git,
+  # outside main ancestry. Execute the validator sealed in this exact target,
+  # since the old checkout need not contain the updated admission code yet.
+  git merge-base --is-ancestor "$revision" "$target_commit" 2>/dev/null || {
+    [[ "$service" == "morning-pipeline" ]] \
+      && projection_validator="$(git show "$target_commit:scripts/aws_public_source_snapshot.py")" \
+      && python3 -c "$projection_validator" --verify-runtime-projection "$revision" "$target_commit"
+  } || {
     echo "Source handoff refused: $service revision is not an ancestor of the target." >&2
     exit 1
   }
