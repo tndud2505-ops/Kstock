@@ -1476,3 +1476,48 @@ October17 route generation adds populated comparison parents from the shared map
 Raw legacy research-taxonomy keys without a current reader resolution are not
 published as empty industry shells or sitemap links. Verified auto/insurance/ship
 aliases retain their official-member definition, including automotive parts sales.
+
+## November 16 — lead/lag relationship evidence (local implementation; no deployment)
+
+The public `/rs` table now opens a same-row past-price comparison and a relationship
+evidence pane. The chart joins common observed dates, rebases real closes to100,
+and stops at the evidence/snapshot date. It never shifts a stock's dates, fills a
+missing price or projects a future response. Mobile uses the existing disclosure
+row and loads charts only after opening it.
+
+The optional `lead_lag_evidence` field travels from the selected follower pair in
+`domains/rs/daily_lead_lag_score.py` through RS/scan/recommendation models,
+snapshot save/load, API projection and the existing static export. It carries
+lag/reverse correlations, actual event counts and positive relative-return ratio,
+60/120-window correlations and calculation context. The evidence date comes from
+that industry's observed calendar, so another industry's extra session cannot
+change an unchanged group's cached display evidence. No role selection, formula,
+score, threshold, order permission or strategy behavior was changed.
+
+A winning leader/self row has no follower-pair evidence. Missing older evidence
+stays missing, and mismatched displayed pair identities are not rendered.
+The public projector keeps only known scalar and numeric lag-map fields. Existing
+snapshots remain readable; a subsequent ordinary scan/export is needed to supply
+new metadata across the public universe. A published comparison score is not a
+match percentage or success probability; positive event response means positive
+cumulative industry-adjusted return over the configured following sessions.
+
+Read-only verification used the November16 morning public bundle and hash-checked
+full history through November13 for all31 members of the official
+`기타 전문 도매업` cohort. Recomputed score/leader/lag matched every published
+cohort row. Homecast→Daewon Media reproduced93.42 points/4sessions,
+lag correlation0.206007, recent60 correlation0.290572 and11 positive events out
+of15. The image concept's evidence numbers are explicitly layout examples.
+
+Operator explanation: `project-communication/kstock-lead-lag-evidence.html`.
+Verification: focused backend/persistence/public projection/cache checks11 passed;
+frontend evidence and existing score/chart explanation checks40 passed. The broader
+cache/replay weight-effect test also fails with the pre-change adapter loaded
+from HEAD; it is not changed or weakened by this feature. UI typecheck/build and
+desktop/mobile interaction results are recorded in November16 daily history.
+Rollback is a revert of the feature's owned presentation and optional-field
+propagation changes; saved snapshots need no destructive migration.
+
+The user explicitly prohibited deployment. Production/main publication is
+deferred because a main push can trigger the existing AWS handoff workflow.
+No deployment command, production scan or runtime activation belongs to this task.

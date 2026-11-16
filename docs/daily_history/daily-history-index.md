@@ -1,5 +1,7 @@
 # KIWOM Daily History Index
 
+- [2026-11-16 — 선행·후행 관계 근거 UI, 배포 보류](2026-11-16.md): 실제 과거 차트·시차 상관·반응 건수·저장/공개 전달 경로 구현 및 로컬 검증.
+
 Last updated: 2026-10-17
 
 - [2026-10-17 — AdFit laptop placement and reporting verification](2026-10-17.md): Right rail from1024px, confirmed report metrics and mobile-report evidence limits.

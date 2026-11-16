@@ -1,5 +1,7 @@
 # Project Communication
 
+- [선행·후행 관계 근거](kstock-lead-lag-evidence.html): 2026-11-16 로컬 구현, 실측 지표 의미와 이미지 시안. 배포 보류.
+
 Last rechecked: 2026-10-07 KST
 
 The whole-system and short-term guides describe the October7 shared geometric
