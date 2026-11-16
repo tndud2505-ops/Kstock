@@ -19,9 +19,25 @@ passed. www/apex/Pages markers agree (data `fe8eb246`, assets `c07c1da5`).
 Current R coverage is28 verified followers in one31-member industry; all31
 original scores/roles/lags reproduce. Other cohorts remain unavailable. Original
 scanner November16/price November13 timestamps remain. The optional observation
-source is committed, but AWS publisher/API images were not promoted: the prior
-stopped schedulers are preserved. Do not claim future scheduled R persistence
+source is committed, but AWS publisher/API images were not promoted by the R
+release. Do not claim future scheduled R persistence
 until that separate source integration is actually installed and verified.
+
+## November 17 — storage exhaustion recovered and bounded cleanup installed
+
+The shared host's full disk stopped both schedulers and the last public export.
+Old untagged/unreferenced Docker images and aged unused build cache were removed;
+over52GiB is free. The reviewed bounded cleanup is installed in the existing
+host browser-reconciler tick; no new timer was added. Tags, container/recovery
+references, data and USED PICK remain protected. See `docs/process/aws-operations-strategy.md`.
+After the user's separate recovery instruction, both original schedulers were
+started without source/config changes. At02:17 KST all four primary services
+were running/healthy, both scheduler heartbeats were fresh, the private engine
+was PAUSED/outside its normal start window and USED PICK was healthy. This
+supersedes earlier stopped-scheduler snapshots; it is not an AWS source promotion
+or proof of future morning publication. Image-internal new capacity admission
+and persistent R still need their corresponding source activation. Recovery
+receipts and rollback locations are in `docs/daily_history/2026-11-17.md`.
 
 ## November 15 — final product ads and landscape chart fix deployed
 

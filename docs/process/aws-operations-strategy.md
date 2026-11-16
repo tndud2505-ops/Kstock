@@ -714,7 +714,21 @@ to choose or promote candidate weights in this release.
 - After a successful AWS deploy, the harness keeps the newest one timestamped
   rollback image tag per service and removes exact KSTOCK-owned older rollback,
   completed prebuild, public-source, and retired one-off tags. It does not run
-  host-wide image or builder-cache pruning because AWS is shared with USED PICK.
+  unbounded host-wide image or builder-cache pruning because AWS is shared with
+  USED PICK. The November17 storage recovery adds a separate bounded path:
+  `prune_kstock_docker_artifacts.py --mode storage --execute` removes only
+  untagged, unreferenced images and unused builder cache older than seven days.
+  It preserves every tag, every running/stopped container image, retained
+  recovery image IDs and unresolved transition markers. It reuses existing
+  deployment/runtime locks and refuses active builds or another handoff.
+  The existing host browser-reconciler tick attempts this maintenance only when
+  filesystem free space falls below 10GiB; no additional timer or scheduler was
+  created. Its installed helper runs as the project owner. A failed/busy cleanup
+  is recorded in the existing service journal and does not stop the browser or
+  trading runtime. Before image builds and public collection, the same capacity
+  floor rejects new heavy writes while retaining the last published site.
+  Public projections include the shared helper for the disk-only admission;
+  importing it never invokes Docker or cleanup inside the publisher.
   The cleanup receipt in
   the deploy log records before/after Docker usage, reclaimed disk bytes, and
   cleanup duration. Running container images are never force-removed.
