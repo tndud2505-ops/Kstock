@@ -1,5 +1,18 @@
 # KIWOM AI Context
 
+## November 17 — selected-pair R and optional lag example
+
+The public `/rs` table places R beside the trading-day lag. `자세히 보기` then
+`예시 이미지 보기` reveals one representative graph with both actual pair names,
+a visible lag span, daily-movement/date axes and no repeated helper paragraphs.
+The deterministic synthetic series has the selected lag-aligned Pearson R;
+it is not a price-history reconstruction. Missing R stays unavailable, never
+inferred from relation scores. Optional `lead_lag_correlation` carries the exact
+winning follower pair observation through model/snapshot/public readers;
+leader/self rows have no R. Scores, role selection and trading behavior retain
+their existing semantics. This chat owns the public release after coordination
+with `점수변경`; private scheduler/source admission remains separate.
+
 ## November 15 — final product ads and landscape chart fix deployed
 
 The accepted ads rotate only Train Gallery, 우리여정, USED PICK and Jira Obsidian;
