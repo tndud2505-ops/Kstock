@@ -1521,3 +1521,20 @@ propagation changes; saved snapshots need no destructive migration.
 The user explicitly prohibited deployment. Production/main publication is
 deferred because a main push can trigger the existing AWS handoff workflow.
 No deployment command, production scan or runtime activation belongs to this task.
+
+### Same-day simplification — illustrative lag and one correlation value
+
+The user's follow-up asks for a simpler default: a schematic rise separated by the
+row's observed trading-session lag, alongside the actual selected-pair lag
+correlation. The schematic is explicitly labeled as an explanation, not actual
+prices or a prediction; its shape does not encode correlation strength. It is
+not a generated historical event or a future response date. Missing pair evidence
+remains unavailable. No formula, score or trading behavior changes.
+
+Actual common-date prices, the date slider and detailed evidence remain in
+`실제 과거 차트·상세 근거`. Price requests begin only after that disclosure opens.
+Desktop and390px mobile views, disclosure and actual-date selection were checked;
+the existing40 frontend checks and UI typecheck/build passed. The focused source
+restraint scan found no card wrappers; text findings include intentional chart
+labels, accessibility names and evidence in the closed disclosure. No new tests
+or management checkpoints. Deployment remains prohibited.
