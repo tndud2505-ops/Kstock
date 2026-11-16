@@ -1589,15 +1589,17 @@ exit 137
 
         self.assertIn('elif [[ "$MODE" == "activate-staged" ]]', content)
         self.assertIn('activate_staged=1', content)
-        self.assertIn(
-            'if [[ "$activate_staged" -eq 0 ]]; then\n'
-            '  trap cleanup_prebuild_artifacts EXIT\n'
-            '  verify_prebuild_runtime_coherence\n'
-            '  pin_previous_runtime_images_for_build\n'
-            '  write_prebuild_mutation_marker\n'
-            '  prepare_sealed_build_context',
-            content,
-        )
+        prebuild = content.index('if [[ "$activate_staged" -eq 0 ]]; then\n'
+                                 '  trap cleanup_prebuild_artifacts EXIT\n'
+                                 '  verify_prebuild_runtime_coherence')
+        pins = content.index('  pin_previous_runtime_images_for_build\n', prebuild)
+        mutation = content.index('  write_prebuild_mutation_marker\n', pins)
+        context = content.index('  prepare_sealed_build_context\n', mutation)
+        # Admission may run between coherence and pinning; activation still
+        # bypasses this build block and the mutation ordering remains required.
+        self.assertLess(prebuild, pins)
+        self.assertLess(pins, mutation)
+        self.assertLess(mutation, context)
         activate_body = content.split(
             'if [[ "$activate_staged" -eq 1 ]]; then\n'
             '  if ! read -r activation_trading_container_id',

@@ -60,6 +60,7 @@ from scripts.public_scan_snapshot_release import (
     seal_public_scan_snapshot_release,
     verify_public_scan_snapshot_release,
 )
+from scripts.prune_kstock_docker_artifacts import require_storage_capacity
 from scripts.public_release_source import public_git_environment, public_calculation_environment, verify_remote_main, IMAGE_COMMIT_PATH
 from scripts.verify_sealed_public_preview import MARKER_FIELDS, _asset_path, _fetch
 KST = ZoneInfo("Asia/Seoul")
@@ -1128,6 +1129,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
     }
     _write_status(status_path, status)
     if not args.dry_run:
+        status["current_stage"] = "storage_admission"
+        _write_status(status_path, status)
+        status["storage"] = require_storage_capacity(project_root)
+        status.pop("current_stage", None)
         if not args.reuse_current_cache and not resume_after_collection:
             _validate_secret_file(rest_env_path)
         _validate_secret_file(pipeline_env_path)

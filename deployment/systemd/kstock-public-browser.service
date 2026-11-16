@@ -7,4 +7,5 @@ Requires=docker.service
 Type=oneshot
 # Installed copy, independent of checkout changes during a source handoff.
 ExecStart=/usr/bin/python3 /usr/local/lib/kstock/reconcile_public_browser.py
-TimeoutStartSec=120
+# Existing host tick also owns bounded low-disk recovery; no additional timer.
+TimeoutStartSec=600

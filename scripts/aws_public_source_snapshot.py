@@ -28,6 +28,9 @@ PUBLIC_FILES = frozenset({
     'scripts/precompute_public_chart_analysis.py', 'scripts/precompute_public_period_patterns.mjs', 'scripts/precompute_public_period_patterns.py', 'scripts/backfill_public_chart_history.py', 'scripts/precompute_public_chart_analysis.mjs',
     'scripts/public_search_history.py', 'scripts/public_search_artifact.py', 'scripts/quarantine_public_pages_dist.py',
     'scripts/run_linux_morning_pipeline.py', 'scripts/verify_chart_analysis.py',
+    # The public pipeline imports only its statvfs admission; host Docker cleanup
+    # is explicit and never runs during import or inside the publisher.
+    'scripts/prune_kstock_docker_artifacts.py',
     'scripts/verify_kstock_public_site_browser.py', 'scripts/public_release_source.py',
     'scripts/aws_public_source_snapshot.py', 'scripts/run_aws_public_source_handoff.py',
     'domains/market_data/kiwoom_rest_client.py', 'domains/market_data/public_chart_history.py',

@@ -124,6 +124,7 @@ else
   fi
 fi
 runtime_recreation_lock_held=1
+export KSTOCK_DEPLOY_LOCK_FD="$deploy_lock_fd"
 export KSTOCK_RUNTIME_RECREATION_LOCK_FD="$runtime_recreation_lock_fd"
 
 if [[ -z "${KSTOCK_KIWOOM_REST_ENV_FILE:-}" ]]; then
@@ -318,8 +319,13 @@ print(OrderStore("cache/orders.json").compact_pre_submission_attempts())
 }
 
 cleanup_docker_artifacts_after_success() {
+  if [[ "$source_handoff_marker_owned" -eq 1 ]]; then
+    echo "docker_artifact_cleanup=deferred owner=source_handoff_parent"
+    return 0
+  fi
   python3 scripts/prune_kstock_docker_artifacts.py \
     --project-root "$PROJECT_ROOT" \
+    --mode all \
     --rollback-keep "${KSTOCK_DOCKER_ROLLBACK_KEEP:-1}" \
     --execute
 }
@@ -3576,6 +3582,14 @@ cleanup() {
 if [[ "$activate_staged" -eq 0 ]]; then
   trap cleanup_prebuild_artifacts EXIT
   verify_prebuild_runtime_coherence
+  if [[ "$source_handoff_marker_owned" -eq 1 ]]; then
+    # An owned source transition must keep its image pins; admit capacity only.
+    python3 -c 'import json; from pathlib import Path; from scripts.prune_kstock_docker_artifacts import require_storage_capacity; print(json.dumps(require_storage_capacity(Path.cwd())))' >>"$LOG_PATH" 2>&1
+  elif ! python3 scripts/prune_kstock_docker_artifacts.py \
+      --project-root "$PROJECT_ROOT" --mode storage --execute >>"$LOG_PATH" 2>&1; then
+    echo "deploy=failed phase=storage-admission log=$LOG_PATH" >&2
+    exit 1
+  fi
   pin_previous_runtime_images_for_build
   write_prebuild_mutation_marker
   prepare_sealed_build_context

@@ -1202,6 +1202,11 @@ python3 scripts/retire_public_research_service.py finalize \
   --project-root "$PROJECT_ROOT" --backup "$deployment_backup"
 source_runtime_commit_is_recorded
 rm -- "$prebuild_tag_restore_marker"
+if ! python3 scripts/prune_kstock_docker_artifacts.py \
+    --project-root "$PROJECT_ROOT" --mode all \
+    --rollback-keep "${KSTOCK_DOCKER_ROLLBACK_KEEP:-1}" --execute; then
+  echo "Source handoff warning: storage cleanup needs review; deployment remains complete." >&2
+fi
 # Each immutable source bundle arrives as a separate pack. Compact duplicate
 # reachable objects while the source/deploy/runtime locks are still held so
 # repeated handoffs cannot recreate multi-gigabyte Git pack accumulation.

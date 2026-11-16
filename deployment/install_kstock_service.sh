@@ -44,6 +44,15 @@ if [[ "$ACTION" == "install" ]]; then
     --project-root "$ROOT_DIR" >/dev/null
   echo "credential_guard=ready"
 
+  # Installed host helpers are paired and independent of checkout transitions.
+  sudo install -d -m 755 /usr/local/lib/kstock
+  sudo install -m 644 "$ROOT_DIR/scripts/prune_kstock_docker_artifacts.py" \
+    /usr/local/lib/kstock/prune_kstock_docker_artifacts.py
+  sudo install -m 644 "$ROOT_DIR/scripts/reconcile_public_browser.py" \
+    /usr/local/lib/kstock/reconcile_public_browser.py
+  sudo install -m 644 "$ROOT_DIR/deployment/systemd/kstock-public-browser.service" \
+    /etc/systemd/system/kstock-public-browser.service
+
   RUNTIME_LOCK_PATH="$ROOT_DIR/tmp/aws_runtime_recreation.lock"
   RUNTIME_LOCK_INHERITED=0
   RUNTIME_LOCK_FD=""

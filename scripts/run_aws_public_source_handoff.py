@@ -283,9 +283,11 @@ def execute(args: argparse.Namespace) -> int:
     mutated=False; before=None; marker_owned=False
     deadline = time.monotonic() + wait_seconds if wait_seconds > 0 else None
     with ExitStack() as stack:
+        lock_descriptors = {}
         for name in LOCKS:
             handle=stack.enter_context((root/'tmp'/name).open('a+'))
             acquire_existing_lock(handle, name, deadline=deadline)
+            lock_descriptors[name] = handle.fileno()
         try:
             if marker.exists(): raise RuntimeError('An existing runtime image/source transition is unresolved')
             before=runtime_snapshot(root);report['before']=before
@@ -303,6 +305,25 @@ def execute(args: argparse.Namespace) -> int:
             prepared=prepare_source(root,bundle,args.ref,args.target_commit,args.expected_runtime_commit,directory,
                                     public_projection=getattr(args,'public_projection',False))
             report['source']=prepared
+            # Use the reviewed projected helper, including bootstrap from older
+            # installed source; carry the exact locks already owned by this parent.
+            storage_environment = dict(os.environ)
+            storage_fds = (lock_descriptors['aws_deploy_harness.lock'],
+                           lock_descriptors['aws_runtime_recreation.lock'])
+            storage_environment.update(KSTOCK_DEPLOY_LOCK_FD=str(storage_fds[0]),
+                                       KSTOCK_RUNTIME_RECREATION_LOCK_FD=str(storage_fds[1]))
+            storage_script = Path(prepared['source'])/'scripts/prune_kstock_docker_artifacts.py'
+            storage = subprocess.run(
+                [sys.executable, str(storage_script), '--project-root', str(root),
+                 '--mode', 'storage', '--execute'],
+                capture_output=True, text=True, check=False,
+                env=storage_environment, pass_fds=storage_fds, timeout=600,
+            )
+            report['storage_admission'] = {'exit_code': storage.returncode,
+                'receipt': storage.stdout.strip()[-4000:], 'error': storage.stderr.strip()[-1000:]}
+            write_report(receipt,report)
+            if storage.returncode:
+                raise RuntimeError('Public source build refused: host storage admission failed')
             origin=verify_canonical_target(args.target_commit,key=key,known_hosts=hosts)
             effective=prepared['effective_commit']
             validate_public_calculation(root,prepared)
@@ -380,8 +401,9 @@ def execute(args: argparse.Namespace) -> int:
             cleanup_script=Path(prepared['source'])/'scripts/prune_kstock_docker_artifacts.py'
             cleanup=subprocess.run(
                 [sys.executable,str(cleanup_script),'--project-root',str(root),
-                 '--rollback-keep','1','--public-source-rollback-keep','1','--execute'],
+                 '--rollback-keep','1','--public-source-rollback-keep','1','--mode','all','--execute'],
                 capture_output=True,text=True,encoding='utf-8',errors='replace',check=False,
+                env=storage_environment, pass_fds=storage_fds,
             )
             report['docker_artifact_cleanup']={
                 'status':'ok' if cleanup.returncode==0 else 'warning',

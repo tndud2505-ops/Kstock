@@ -18,6 +18,11 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+if __package__:
+    from .prune_kstock_docker_artifacts import require_storage_capacity
+else:
+    from prune_kstock_docker_artifacts import require_storage_capacity
+
 NAME = "kstock-public-browser"
 PORT = 3311
 ENDPOINT = f"ws://127.0.0.1:{PORT}/"
@@ -91,6 +96,37 @@ def _write_marker(path: Path, payload: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
+def maintain_host_capacity(project_root: Path) -> dict[str, Any]:
+    """Reuse this host tick; a healthy disk requires only one statvfs read.
+
+    The browser stays available if another deployment owns the maintenance
+    locks. No scheduler, container, or data file is restarted or removed here.
+    """
+    try:
+        return require_storage_capacity(project_root)
+    except RuntimeError:
+        pass
+    helper = Path(__file__).with_name("prune_kstock_docker_artifacts.py")
+    command = ["/usr/bin/python3", str(helper), "--project-root", str(project_root),
+               "--mode", "storage", "--execute"]
+    if os.geteuid() == 0:
+        import pwd
+        # Project-owned locks and recovery metadata must keep their normal owner.
+        owner = pwd.getpwuid(project_root.stat().st_uid).pw_name
+        command = ["/usr/sbin/runuser", "-u", owner, "--", *command]
+    try:
+        process = subprocess.run(command, capture_output=True, text=True, timeout=480, check=False)
+        receipt = json.loads(process.stdout)
+        return {"ok": process.returncode == 0 and receipt.get("ok") is True,
+                "maintenance_attempted": True,
+                "free_bytes": receipt.get("disk_free_bytes_after"),
+                "reclaimed_bytes": receipt.get("disk_reclaimed_bytes"),
+                "error": receipt.get("error") or receipt.get("errors")}
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return {"ok": False, "maintenance_attempted": True,
+                "error": f"Host storage maintenance could not complete ({type(exc).__name__})"}
+
+
 def reconcile(*, docker: Docker = _docker, marker: Path = DEFAULT_MARKER,
               sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
     api, pipeline, sidecar = _service(docker, "public-api"), _service(docker, "morning-pipeline"), _sidecar(docker)
@@ -133,7 +169,9 @@ def main() -> int:
         except BlockingIOError:
             print(json.dumps({"action": "busy"}))
             return 0
+        storage = maintain_host_capacity(args.marker.parent.parent.resolve())
         result = reconcile(marker=args.marker)
+        result["storage"] = storage
     print(json.dumps(result))
     return 1 if result["action"] == "failed" else 0
 
