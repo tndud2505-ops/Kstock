@@ -1,5 +1,32 @@
 # KIWOM AI Context
 
+## November17 — final R UI and scheduled publisher recovery verified
+
+Final code2f3370be4 is on remote main. Public source APPLY for approved main
+ff8a4d216 succeeded: effective publisher b56edfb825a2d573860e2d49ec8b90b95d5376e9,
+image236e8964; installed_source_verified, four healthy services and matching
+public-browser image. Private three process/image/configuration/protected files
+and shared28a checkout were independently verified preserved by this public
+handoff. Actual image probes confirmed RS/scan R fields, export bridge and the
+unchanged9ae040eb calculation seal. No collection or private activation was run.
+
+Pages20719ff2 is deployed fromff8a4d216 with dataedb9a2ec and assetsc07c1da5.
+Primary fetched www/apex/Pages markers and scanner bytes and verified the live
+Rcolumn and both controls/curves in the browser. Fresh November17 scanner and
+November16 prices remain. All159 cohorts were assessed:150 reproduced exactly,
+1616/1616 original rows matched,1156 R observations now publish; unavailable
+cohorts/leader-self/no-evidence rows remain null. Example217820 retains score86.28,
+leader071280,lag4,R0.201482. Earlier Pages-only/28-observation limitations below
+are historical and superseded. No unverified claim that the next scheduled run
+already occurred: installed producer/bridge/image identity and current publication
+are verified. Normal existing schedule remains. No new service/timer/gate/test.
+
+Receipts/capture: `C:/DeVelop/KIWOM_Data/ui-releases/2026-11-17/lead-lag-r-recovery`.
+Prior955/7fc attempts stopped before image build/upload when parallel engine
+recovery documentation advanced main. Reviewed doc-only updates were retained;
+the same static build was resealed and uploaded once, without a frontend rebuild.
+Temporary recovery heartbeat is disabled after these independent checks.
+
 ## November 17 — scheduled publisher overwrote the R UI; recovery in progress
 
 At07:32 the old installed public publisher103b4f276 rebuilt the site with fresh
