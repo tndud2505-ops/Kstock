@@ -1,5 +1,6 @@
 .git
 .gitignore
+.local-data/
 .venv
 .venv-*
 **/__pycache__

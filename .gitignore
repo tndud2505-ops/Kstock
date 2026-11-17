@@ -53,6 +53,7 @@ output/
 .codex-screenshots/
 KIWOMWEB/node_modules/
 .worktrees/
+.local-data/
 
 # Sensitive / credentials
 *.env
