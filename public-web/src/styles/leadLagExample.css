@@ -38,6 +38,7 @@
 .lead-lag-example-current{stroke:#c1c9d4;stroke-width:1;stroke-dasharray:3 4}
 .lead-lag-example-gap-bracket{fill:none;stroke:#7b8797;stroke-width:1.2}
 .lead-lag-example-line.is-emphasized{stroke-width:3.3}
+.lead-lag-example-line.is-matched{stroke-width:3.4}
 .lead-lag-example-follow.is-uncertain{stroke:#aab3bf;stroke-dasharray:2 5}
 .lead-lag-example-point.is-uncertain{fill:#fff;stroke:#ed3157;stroke-width:1.6}
 .lead-lag-example-plot .lead-lag-uncertain-label{font-size:15px;fill:#8b97a7}

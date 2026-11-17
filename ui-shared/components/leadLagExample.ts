@@ -20,6 +20,12 @@ export type LeadLagStateExample = LeadLagExample & {
   recentStart: number;
 };
 
+export type LeadLagFollowEvent = {
+  start: number;
+  end: number;
+  direction: 'up' | 'down';
+};
+
 function normalize(values: number[]): number[] {
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
   const centered = values.map((value) => value - mean);
@@ -145,10 +151,11 @@ export function buildLeadLagStateExample(
       + 0.7 * Math.exp(-(((t - 0.25) / 0.07) ** 2))
       + 0.55 * Math.exp(-(((t - 0.58) / 0.09) ** 2));
   });
-  // Remove common cumulative drift before constructing R: otherwise even weakly
-  // related daily movements can look alike simply because both paths trend up.
-  // Offset only the older observations so the recent state response stays intact.
-  const historicalOffset = follower.reduce((sum, value) => sum + value, 0) / responseStart;
+  // Center the older history on its own mean: the recent state must not impose
+  // an artificial compensating trend on the past. Keep its response untouched.
+  const historicalOffset = follower.slice(0, responseStart).reduce(
+    (sum, value) => sum + value, 0,
+  ) / responseStart;
   for (let i = 0; i < responseStart; i += 1) follower[i] -= historicalOffset;
   const x = normalize(follower);
   const noise = follower.map((value, i) => {
@@ -176,8 +183,8 @@ export function buildLeadLagStateExample(
     correlation * value + noiseWeight * z[i]
   ));
 
-  // The paired histories both return to zero (up to floating-point error). Latest A
-  // increments alone retain the current illustrative gap; never append future B.
+  // Paired histories have equal cumulative endpoints, not necessarily zero.
+  // Latest A increments retain the current illustrative gap; never append future B.
   const currentGap = state === 'caught_up' ? 0.12
     : state === 'waiting' ? 3.4
       : state === 'reaction_start' ? 2.4
@@ -194,4 +201,69 @@ export function buildLeadLagStateExample(
     followerPath: [...Array<null>(lag).fill(null), ...cumulative(follower)],
     recentStart: size + lag - Math.min(8, size),
   };
+}
+
+/**
+ * Inclusive incoming daily-step indices on leaderPath; the matching follower
+ * steps are start + lag through end + lag. Each window has at least two steps
+ * with the same nonzero direction on both displayed paths, entirely before
+ * recentStart. These observed illustration moves do not establish causality.
+ */
+export function selectLeadLagFollowEvents(
+  example: LeadLagStateExample,
+  maxEvents = 2,
+): LeadLagFollowEvent[] {
+  const limit = Math.floor(maxEvents);
+  if (example.correlation <= 0 || !(limit > 0)) return [];
+
+  const { leaderPath, followerPath, lag, recentStart } = example;
+  const historyEnd = Math.min(example.leader.length - 1, recentStart - lag - 1);
+  const scale = leaderPath.reduce((largest, value, i) => Math.max(
+    largest, Math.abs(value), Math.abs(followerPath[i] ?? 0),
+  ), 0);
+  const tolerance = 32 * Number.EPSILON * scale;
+  type Candidate = LeadLagFollowEvent & { strength: number };
+  const candidates: Candidate[] = [];
+  // Start at one so both paths have an observed preceding point; the missing
+  // follower prefix and the unpaired latest leader ticks cannot become arrows.
+  for (let i = 1; i <= historyEnd; i += 1) {
+    const a = leaderPath[i] - leaderPath[i - 1];
+    const b = (followerPath[i + lag] as number) - (followerPath[i + lag - 1] as number);
+    const direction = !Number.isFinite(a) || !Number.isFinite(b) ? null
+      : a > tolerance && b > tolerance ? 'up'
+        : a < -tolerance && b < -tolerance ? 'down' : null;
+    if (!direction) continue;
+    const strength = Math.min(Math.abs(a), Math.abs(b));
+    const run = candidates.at(-1);
+    if (run?.direction === direction && run.end === i - 1) {
+      run.end = i;
+      run.strength += strength;
+    } else {
+      candidates.push({ start: i, end: i, direction, strength });
+    }
+  }
+
+  // Rank movement shared by both lines rather than arbitrary peaks or offsets.
+  const matched = candidates.filter((event) => event.end > event.start).sort(
+    (a, b) => b.strength - a.strength || a.start - b.start,
+  );
+  const upward = matched.find((event) => event.direction === 'up');
+  const ranked = upward
+    ? [upward, ...matched.filter((event) => event !== upward)] : matched;
+  const selected: LeadLagFollowEvent[] = [];
+  for (const candidate of ranked) {
+    const separated = selected.every((event) => {
+      const spacing = Math.max(
+        Math.ceil((historyEnd + 1) / 4),
+        lag + Math.max(candidate.end - candidate.start + 1, event.end - event.start + 1),
+      );
+      return candidate.start - event.end >= spacing || event.start - candidate.end >= spacing;
+    });
+    if (separated) {
+      const { start, end, direction } = candidate;
+      selected.push({ start, end, direction });
+      if (selected.length >= limit) break;
+    }
+  }
+  return selected;
 }

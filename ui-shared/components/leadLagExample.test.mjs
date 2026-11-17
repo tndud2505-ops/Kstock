@@ -12,7 +12,7 @@ const compiled = buildSync({
   platform: 'node',
   format: 'esm',
 });
-const { buildLeadLagExample, buildLeadLagStateExample } = await import(
+const { buildLeadLagExample, buildLeadLagStateExample, selectLeadLagFollowEvents } = await import(
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`
 );
 
@@ -81,6 +81,28 @@ test('preserves measured R after lag alignment without inventing missing inputs'
 });
 
 test('state paths preserve exact aligned R continuously on one present-ending calendar', () => {
+  const checkEvents = (example, limit = 2) => {
+    const events = selectLeadLagFollowEvents(example, limit);
+    const { leaderPath, followerPath, lag, recentStart, correlation } = example;
+    assert.ok(events.length <= limit);
+    if (correlation <= 0) assert.deepEqual(events, []);
+    events.forEach((event, index) => {
+      const { start, end, direction } = event;
+      assert.ok(Number.isInteger(start) && Number.isInteger(end));
+      assert.ok(start >= 1 && end >= start + 1);
+      assert.ok(end < example.leader.length && end + lag < recentStart);
+      assert.ok(direction === 'up' || direction === 'down');
+      const sign = direction === 'up' ? 1 : -1;
+      for (let i = start; i <= end; i += 1) {
+        assert.ok(sign * (leaderPath[i] - leaderPath[i - 1]) > 0);
+        assert.ok(sign * (followerPath[i + lag] - followerPath[i + lag - 1]) > 0);
+      }
+      for (const other of events.slice(0, index)) {
+        assert.ok(end + lag < other.start || other.end + lag < start);
+      }
+    });
+    return events;
+  };
   const check = (lag, r, state, size = 40) => {
     const example = buildLeadLagStateExample(lag, r, state, size);
     assert.ok(example, `${state}, lag=${lag}, R=${r}, size=${size}`);
@@ -95,10 +117,13 @@ test('state paths preserve exact aligned R continuously on one present-ending ca
     assert.deepEqual(followerPath.slice(0, lag), Array(lag).fill(null));
     assert.ok([...leader, ...follower, ...leaderPath, ...followerPath.slice(lag)].every(Number.isFinite));
     assert.equal(recentStart, leaderPath.length - Math.min(8, size));
-    // Shared historical drift must not masquerade as a strong relationship.
-    // The current, unpaired leader increments intentionally retain the state gap.
-    assert.ok(Math.abs(leaderPath[size - 1]) < 1e-10);
-    assert.ok(Math.abs(followerPath.at(-1)) < 1e-10);
+    // Neutral history is identical across states; a recent response must never
+    // force compensating historic drift. Paired endpoints may be nonzero.
+    const responseStart = size - Math.min(8, Math.floor(size / 3));
+    const neutral = buildLeadLagStateExample(lag, r, 'waiting', size);
+    assert.deepEqual(follower.slice(0, responseStart), neutral.follower.slice(0, responseStart));
+    assert.ok(Math.abs(followerPath[lag + responseStart - 1]) < 1e-10);
+    assert.ok(Math.abs(leaderPath[size - 1] - followerPath.at(-1)) < 1e-10);
     const measured = pearson(leader, follower);
     assert.ok(Math.abs(measured - r) < 1e-10, `${state}, lag=${lag}, R=${r}: ${measured}`);
 
@@ -109,15 +134,16 @@ test('state paths preserve exact aligned R continuously on one present-ending ca
     plottedLeader.forEach((value, i) => assert.ok(Math.abs(value - leader[i]) < 1e-12));
     plottedFollower.forEach((value, i) => assert.ok(Math.abs(value - follower[i]) < 1e-12));
     assert.ok(Math.abs(pearson(plottedLeader, plottedFollower) - r) < 1e-10);
+    checkEvents(example);
     return example;
   };
   for (const state of states) {
     for (let lag = 1; lag <= 5; lag += 1) {
-      for (let step = 0; step <= 20; step += 1) {
+      for (let step = -20; step <= 20; step += 1) {
         const r = step / 20;
         const example = check(lag, r, state);
         // A value between the requested grid points must not snap to a preset.
-        if (step < 20) {
+        if (step >= 0 && step < 20) {
           const next = buildLeadLagStateExample(lag, r + 1e-7, state);
           assert.notDeepEqual(next.leader, example.leader);
           assert.ok(Math.max(...next.leader.map((value, i) => Math.abs(value - example.leader[i]))) < 1e-4);
@@ -128,6 +154,11 @@ test('state paths preserve exact aligned R continuously on one present-ending ca
       }
     }
   }
+  const reported = check(1, 0.23, 'leader');
+  const reportedEvents = checkEvents(reported);
+  assert.ok(reportedEvents.length > 0, 'reported low-R fixture has a genuine matched movement');
+  assert.equal(reportedEvents[0].direction, 'up');
+  for (const limit of [0, 1, 4]) checkEvents(reported, limit);
 });
 
 test('state endings communicate waiting, response and catch-up without fabricating missing R', () => {

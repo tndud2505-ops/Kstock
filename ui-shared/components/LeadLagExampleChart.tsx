@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
-import { buildLeadLagStateExample, type LeadLagExampleState } from "./leadLagExample";
+import { buildLeadLagStateExample, selectLeadLagFollowEvents, type LeadLagExampleState } from "./leadLagExample";
 
 export const leadLagExampleLabels: Record<LeadLagExampleState, string> = {
   leader: "선행주", waiting: "후행 대기", reaction_start: "후행 반응 시작",
@@ -52,18 +52,15 @@ export function LeadLagExampleChart({ row, perspective = "follower" }: { row: Pu
   const pad = Math.max((max - min) * .16, .8);
   const x = (position: number) => left + position / last * (right - left);
   const y = (value: number) => bottom - (value - min + pad) / (max - min + pad * 2) * (bottom - top);
-  const path = (series: (number | null)[], start = 0) => {
+  const path = (series: (number | null)[], start = 0, end = series.length - 1) => {
     let connected = false;
     return series.map((value, index) => {
-      if (index < start || value === null) { connected = false; return ""; }
+      if (index < start || index > end || value === null) { connected = false; return ""; }
       const command = connected ? "L" : "M"; connected = true;
       return `${command}${x(index)},${y(value)}`;
     }).join(" ");
   };
-  const limit = Math.min(Math.floor(example.leader.length * .48), example.recentStart - example.lag - 1);
-  let anchor = 2;
-  for (let i = 3; i <= limit; i++) if (example.leaderPath[i] > example.leaderPath[anchor]) anchor = i;
-  const anchors = state === "leader" ? [anchor, Math.min(limit, anchor + 8)].filter((v, i, all) => all.indexOf(v) === i) : [anchor];
+  const followEvents = selectLeadLagFollowEvents(example, state === "leader" ? 2 : 1);
   const uncertain = state === "relationship_unconfirmed";
   const followerEnd = example.followerPath[last]!;
   const leaderEnd = example.leaderPath[last];
@@ -77,13 +74,21 @@ export function LeadLagExampleChart({ row, perspective = "follower" }: { row: Pu
         <path d={path(example.leaderPath)} className="lead-lag-example-line is-leader" />
         <path d={path(example.followerPath)} className="lead-lag-example-line is-follower" />
         {state === "reaction_start" && <path d={path(example.followerPath, example.recentStart)} className="lead-lag-example-line is-follower is-emphasized" />}
-        {anchors.map((point, index) => {
+        {followEvents.length === 0 && <g>
+          <text x={(left + right) / 2} y="21" textAnchor="middle" className="lead-lag-example-gap-label">시차 {example.lag}거래일</text>
+          <path d={`M${(left + right - (x(example.lag) - left)) / 2},39 v-6 h${x(example.lag) - left} v6`} className="lead-lag-example-gap-bracket" />
+        </g>}
+        {followEvents.map((event, index) => {
+          const point = event.end;
           const startY = y(example.leaderPath[point]);
           const endY = y(example.followerPath[point + example.lag]!);
           const arch = Math.max(33, Math.min(startY, endY) - 27);
+          const labelX = Math.max(left + 90, Math.min(right - 90, x(point + example.lag / 2)));
           return <g key={point}>
+            <path d={path(example.leaderPath, event.start - 1, event.end)} className="lead-lag-example-line is-leader is-matched" />
+            <path d={path(example.followerPath, event.start - 1 + example.lag, event.end + example.lag)} className="lead-lag-example-line is-follower is-matched" />
             <path d={`M${x(point)},${startY - 5} C${x(point)},${arch} ${x(point + example.lag)},${arch} ${x(point + example.lag)},${endY - 8}`} className={`lead-lag-example-follow${uncertain ? " is-uncertain" : ""}`} markerEnd={uncertain ? undefined : `url(#${arrowId})`} />
-            <text x={x(point + example.lag / 2)} y={index === 0 ? 21 : 42} textAnchor="middle" className="lead-lag-example-gap-label">{index === 0 ? "과거 " : ""}{example.lag}거래일 간격</text>
+            <text x={labelX} y={index === 0 ? 21 : 42} textAnchor="middle" className="lead-lag-example-gap-label">{event.direction === "up" ? "상승" : "하락"} · {example.lag}거래일 간격</text>
             <circle cx={x(point)} cy={startY} r="3.5" className="lead-lag-example-point is-leader" />
             <circle cx={x(point + example.lag)} cy={endY} r="3.5" className={`lead-lag-example-point is-follower${uncertain ? " is-uncertain" : ""}`} />
           </g>;
