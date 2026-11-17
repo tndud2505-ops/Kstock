@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-## November17 — paired comparison dialog implementation
+## November17 — paired comparison dialog deployed and verified
 
 Approved popup replaces the conditional stock-cell disclosure with a dedicated
 comparison action column on every row. Single-line title carries leader→follower,
@@ -10,11 +10,32 @@ histories on demand and shows raw daily returns on the same real date calendar.
 Raw curves are labelled daily returns, not the industry-adjusted inputs of R.
 Missing R does not hide the button or the actual chart. Leader rows offer their
 available followers; missing pairs remain explicit. Score, pair choice, dates,
-public data bytes and trading behavior are unchanged. Two focused actual-series
-tests and existing illustration test pass; public typecheck passes. Publication
-and source promotion are pending rendered verification, not yet completed.
+public data bytes and trading behavior are unchanged. Unpaired rows retain their
+actual unknown/insufficient-sample status. Mobile arrow labels are separated from
+axis labels. Two focused actual-series tests and the existing illustration test
+pass; public typecheck/release build and sealed ui-fast browser smoke pass.
 
-Evidence: `C:/DeVelop/KIWOM_Data/ui-releases/2026-11-17/lead-lag-comparison-popup`.
+Final UI commit aa6c27d43 is on remote main and Pages49e7fda6. Dataedb9a2ec is
+byte-identical to the preceding production bundle; assetsb21d45c6. Primary verified
+www/apex/immutablePages identities, scanner bytes, live desktop/mobile popup,
+Samsung's missing-R actual history and the unconfirmed036460 empty-pair state.
+Twenty buttons share one position/86px width, within0.5px of row centers.
+
+Public-only source APPLY completed: effectiveceb9bc560fe084fc8f12c1454e8d916619e95403,
+image35478e031d882ae60b4433a624f6276ace3b4bd31391bab56ba572d3f9a4b548.
+Parent verified six running-image UI sources against aa6c27d43, matching
+public-browser image, all four services healthy, installed_source_verified,
+private three process/image/configuration/protected files and shared28a checkout
+preserved, read-only/startup switches unchanged, and no recovery marker.
+No collection or private activation was forced. Existing scheduling remains.
+Temporary heartbeat r is disabled. Earlier inline/b439/AE notes are historical.
+
+Final evidence: `C:/DeVelop/KIWOM_Data/ui-releases/2026-11-17/lead-lag-comparison-popup/final`:
+`release-result.json`, `source-operation/aa6c27d43/apply/receipt.json`,
+`primary-production-verification.json`, `primary-source-verification.json`,
+`production-dialog.jpg`, `production-mobile.jpg`. No new workflow step, service
+or permanent timer; added two public-source allowlist paths, five local input/
+identity validations and two focused tests, removed zero.
 
 ## November17 — final R UI and scheduled publisher recovery verified
 
