@@ -1,5 +1,21 @@
 # KIWOM AI Context
 
+## November17 — paired comparison dialog implementation
+
+Approved popup replaces the conditional stock-cell disclosure with a dedicated
+comparison action column on every row. Single-line title carries leader→follower,
+lag and published R. The upper deterministic illustration preserves aligned R
+and uses forward curved arrows; the lower chart loads two verified public price
+histories on demand and shows raw daily returns on the same real date calendar.
+Raw curves are labelled daily returns, not the industry-adjusted inputs of R.
+Missing R does not hide the button or the actual chart. Leader rows offer their
+available followers; missing pairs remain explicit. Score, pair choice, dates,
+public data bytes and trading behavior are unchanged. Two focused actual-series
+tests and existing illustration test pass; public typecheck passes. Publication
+and source promotion are pending rendered verification, not yet completed.
+
+Evidence: `C:/DeVelop/KIWOM_Data/ui-releases/2026-11-17/lead-lag-comparison-popup`.
+
 ## November17 — final R UI and scheduled publisher recovery verified
 
 Final code2f3370be4 is on remote main. Public source APPLY for approved main
