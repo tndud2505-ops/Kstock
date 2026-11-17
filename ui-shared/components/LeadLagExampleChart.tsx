@@ -18,7 +18,7 @@ export function LeadLagExampleChart({ row }: { row: PublicSignalRow }) {
   const correlation = correlationForRow(row);
   const example = useMemo(() => correlation !== null
     ? buildLeadLagExample(row.lead_lag_days!, correlation) : null, [row.lead_lag_days, correlation]);
-  if (!example) return <p className="lead-lag-chart-state">시차와 R 자료가 없어 예시를 표시할 수 없습니다.</p>;
+  if (!example) return <p className="lead-lag-chart-state">{correlation === null ? "R" : "시차"} 자료가 없어 예시를 표시할 수 없습니다.</p>;
   const leaderName = row.leader_name || row.leader_code;
   const left = 82, right = 764, top = 66, bottom = 196;
   const last = example ? example.leader.length - 1 + example.lag : 1;
