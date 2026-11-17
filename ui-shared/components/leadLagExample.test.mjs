@@ -12,9 +12,33 @@ const compiled = buildSync({
   platform: 'node',
   format: 'esm',
 });
-const { buildLeadLagExample } = await import(
+const { buildLeadLagExample, buildLeadLagStateExample } = await import(
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`
 );
+
+const states = [
+  'leader', 'waiting', 'reaction_start', 'caught_up',
+  'relationship_unconfirmed', 'relationship_departed', 'insufficient_sample',
+];
+
+function pearson(a, b) {
+  const aMean = a.reduce((sum, value) => sum + value, 0) / a.length;
+  const bMean = b.reduce((sum, value) => sum + value, 0) / b.length;
+  let covariance = 0;
+  let aVariance = 0;
+  let bVariance = 0;
+  a.forEach((value, i) => {
+    covariance += (value - aMean) * (b[i] - bMean);
+    aVariance += (value - aMean) ** 2;
+    bVariance += (b[i] - bMean) ** 2;
+  });
+  return covariance / Math.sqrt(aVariance * bVariance);
+}
+
+// The first observation is a daily increment from the common pre-chart zero.
+function increments(path) {
+  return path.map((value, i) => value - (i ? path[i - 1] : 0));
+}
 
 test('preserves measured R after lag alignment without inventing missing inputs', () => {
   const example = buildLeadLagExample(4, 0.206007);
@@ -54,4 +78,95 @@ test('preserves measured R after lag alignment without inventing missing inputs'
   assert.equal(buildLeadLagExample(6, correlation), null);
   assert.equal(buildLeadLagExample(1.5, correlation), null);
   assert.equal(buildLeadLagExample(4, correlation, 2), null);
+});
+
+test('state paths preserve exact aligned R continuously on one present-ending calendar', () => {
+  const check = (lag, r, state, size = 40) => {
+    const example = buildLeadLagStateExample(lag, r, state, size);
+    assert.ok(example, `${state}, lag=${lag}, R=${r}, size=${size}`);
+    assert.deepEqual(buildLeadLagStateExample(lag, r, state, size), example);
+    const { leader, follower, leaderPath, followerPath, recentStart } = example;
+    assert.equal(example.lag, lag);
+    assert.equal(example.correlation, r);
+    assert.equal(leader.length, size);
+    assert.equal(follower.length, size);
+    assert.equal(leaderPath.length, size + lag);
+    assert.equal(followerPath.length, leaderPath.length);
+    assert.deepEqual(followerPath.slice(0, lag), Array(lag).fill(null));
+    assert.ok([...leader, ...follower, ...leaderPath, ...followerPath.slice(lag)].every(Number.isFinite));
+    assert.equal(recentStart, leaderPath.length - Math.min(8, size));
+    // Shared historical drift must not masquerade as a strong relationship.
+    // The current, unpaired leader increments intentionally retain the state gap.
+    assert.ok(Math.abs(leaderPath[size - 1]) < 1e-10);
+    assert.ok(Math.abs(followerPath.at(-1)) < 1e-10);
+    const measured = pearson(leader, follower);
+    assert.ok(Math.abs(measured - r) < 1e-10, `${state}, lag=${lag}, R=${r}: ${measured}`);
+
+    // Reconstruct DAILY returns from the plotted cumulative paths. The newest
+    // lag leader ticks end now but must never enter historical paired Pearson R.
+    const plottedLeader = increments(leaderPath).slice(0, size);
+    const plottedFollower = increments(followerPath.slice(lag));
+    plottedLeader.forEach((value, i) => assert.ok(Math.abs(value - leader[i]) < 1e-12));
+    plottedFollower.forEach((value, i) => assert.ok(Math.abs(value - follower[i]) < 1e-12));
+    assert.ok(Math.abs(pearson(plottedLeader, plottedFollower) - r) < 1e-10);
+    return example;
+  };
+  for (const state of states) {
+    for (let lag = 1; lag <= 5; lag += 1) {
+      for (let step = 0; step <= 20; step += 1) {
+        const r = step / 20;
+        const example = check(lag, r, state);
+        // A value between the requested grid points must not snap to a preset.
+        if (step < 20) {
+          const next = buildLeadLagStateExample(lag, r + 1e-7, state);
+          assert.notDeepEqual(next.leader, example.leader);
+          assert.ok(Math.max(...next.leader.map((value, i) => Math.abs(value - example.leader[i]))) < 1e-4);
+        }
+      }
+      for (const size of [3, 4, 8, 24, 57]) {
+        for (const r of [-1, -0.73, 0, 0.95, 1]) check(lag, r, state, size);
+      }
+    }
+  }
+});
+
+test('state endings communicate waiting, response and catch-up without fabricating missing R', () => {
+  const waiting = buildLeadLagStateExample(3, 0.7, 'waiting');
+  assert.ok(waiting.follower.slice(-8).every((value) => value === 0));
+  assert.ok(waiting.followerPath.slice(-8).every((value) => value === waiting.followerPath.at(-1)));
+  assert.ok(waiting.leaderPath.at(-1) > waiting.leaderPath.at(-4));
+  assert.ok(waiting.leaderPath.at(-1) > waiting.followerPath.at(-1));
+
+  const starting = buildLeadLagStateExample(3, 0.7, 'reaction_start');
+  assert.ok(starting.follower.at(-1) > starting.follower.at(-4));
+  assert.ok(starting.follower.at(-4) > 0);
+  assert.ok(starting.followerPath.at(-1) > starting.followerPath.at(-4));
+  assert.ok(starting.leaderPath.at(-1) > starting.followerPath.at(-1));
+
+  const caughtUp = buildLeadLagStateExample(3, 0.7, 'caught_up');
+  const gaps = caughtUp.followerPath.slice(3).map((value, i) => caughtUp.leaderPath[i + 3] - value);
+  assert.ok(Math.max(...gaps.slice(0, -3)) > 1);
+  assert.ok(Math.abs(gaps.at(-1)) < 0.2 * Math.max(...gaps));
+  assert.ok(caughtUp.followerPath.at(-1) > caughtUp.followerPath.at(-4));
+
+  const departed = buildLeadLagStateExample(3, 0.7, 'relationship_departed');
+  assert.ok(pearson(departed.leader.slice(0, -8), departed.follower.slice(0, -8)) > 0.9);
+  assert.ok(departed.followerPath.at(-1) < departed.followerPath.at(-8));
+  assert.ok(departed.leaderPath.at(-1) > departed.leaderPath.at(-4));
+  const perfect = buildLeadLagStateExample(3, 1, 'relationship_departed');
+  assert.ok(Math.abs(pearson(perfect.leader.slice(-8), perfect.follower.slice(-8)) - 1) < 1e-10);
+
+  for (const state of states) {
+    for (const r of [undefined, null, NaN, Infinity, -Infinity, -1.01, 1.01, '0.7']) {
+      assert.equal(buildLeadLagStateExample(3, r, state), null);
+    }
+    for (const lag of [undefined, null, 0, 6, 1.5, NaN, Infinity]) {
+      assert.equal(buildLeadLagStateExample(lag, 0.7, state), null);
+    }
+    for (const size of [null, 0, 2, 3.5, NaN, Infinity]) {
+      assert.equal(buildLeadLagStateExample(3, 0.7, state, size), null);
+    }
+  }
+  assert.equal(buildLeadLagStateExample(3, 0.7, 'unknown'), null);
+  assert.equal(buildLeadLagStateExample(3, 0.7, null), null);
 });

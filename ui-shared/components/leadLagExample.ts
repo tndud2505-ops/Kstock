@@ -5,6 +5,21 @@ export type LeadLagExample = {
   correlation: number;
 };
 
+export type LeadLagExampleState =
+  | 'leader'
+  | 'waiting'
+  | 'reaction_start'
+  | 'caught_up'
+  | 'relationship_unconfirmed'
+  | 'relationship_departed'
+  | 'insufficient_sample';
+
+export type LeadLagStateExample = LeadLagExample & {
+  leaderPath: number[];
+  followerPath: (number | null)[];
+  recentStart: number;
+};
+
 function normalize(values: number[]): number[] {
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
   const centered = values.map((value) => value - mean);
@@ -54,4 +69,129 @@ export function buildLeadLagExample(
   );
 
   return { leader, follower, lag, correlation };
+}
+
+/** Illustration coordinates only: these amplitudes are not classifier thresholds. */
+function recentResponse(state: LeadLagExampleState, progress: number): number {
+  switch (state) {
+    case 'leader': return 0.35 + 0.4 * Math.sin(Math.PI * progress) + 0.15 * progress;
+    case 'waiting': return 0;
+    case 'reaction_start': return 1.2 * progress ** 2;
+    case 'caught_up': return 1.3 * (1 - progress) ** 2 + 0.12;
+    case 'relationship_unconfirmed': return 0.08 + 0.35 * Math.sin(2 * Math.PI * progress);
+    case 'relationship_departed': return -0.12 - 0.9 * progress;
+    case 'insufficient_sample': return 0.12 + 0.25 * Math.cos(Math.PI * progress);
+  }
+}
+
+function cumulative(returns: number[]): number[] {
+  let total = 0;
+  return returns.map((value) => (total += value));
+}
+
+/**
+ * Deterministic, state-conditioned illustration, never an inferred price history.
+ *
+ * Anchor the follower's daily shape so a flat ending/turn/catch-up survives every
+ * R, then mix the aligned leader: A = mean(B) + sd(B) * (R*x + sqrt(1-R²)*z),
+ * where x is standardized B and z is centered, unit variance and orthogonal to x.
+ * Hence Pearson(A, B) = R, including negative R. Positive R makes A's pattern
+ * appear first on the calendar because B is plotted lag observations later.
+ * This is symmetric correlation algebra, not a claim that B predicts A.
+ *
+ * Paths sum daily relative movements from a common zero BEFORE each series'
+ * first observation; they are additive illustration units, not compounded prices.
+ * Both end NOW at size + lag - 1. Only A[0..size-1] participates in paired R;
+ * A's latest lag increments have no observed future B partner and are excluded.
+ * recentStart is a calendar index, including the initial missing follower ticks.
+ *
+ * No R implies no example. A finite R for insufficient_sample does not establish
+ * sufficient evidence: the renderer still owns its missing-data schematic. High R
+ * for unconfirmed stays high; no event counts or failure reasons are inferred.
+ * At |R|=1 the aligned vectors must be affine copies: in particular a departed
+ * example cannot also have opposite recent aligned returns at R=1. Unpaired
+ * current movement can separate the calendar paths, but proves no classifier state.
+ */
+export function buildLeadLagStateExample(
+  lag: number,
+  correlation: number,
+  state: LeadLagExampleState,
+  size = 40,
+): LeadLagStateExample | null {
+  if (
+    !Number.isInteger(lag) || lag < 1 || lag > 5
+    || !Number.isFinite(correlation) || correlation < -1 || correlation > 1
+    || !Number.isSafeInteger(size) || size < 3
+    || ![
+      'leader', 'waiting', 'reaction_start', 'caught_up',
+      'relationship_unconfirmed', 'relationship_departed', 'insufficient_sample',
+    ].includes(state)
+  ) {
+    return null;
+  }
+
+  // Short requested drawings retain exact R but cannot depict an eight-day story.
+  const recentCount = Math.min(8, Math.floor(size / 3));
+  const responseStart = size - recentCount;
+  const follower = Array.from({ length: size }, (_, i) => {
+    const t = i / (size - 1);
+    if (i >= responseStart) {
+      const progress = recentCount === 1 ? 1 : (i - responseStart) / (recentCount - 1);
+      return recentResponse(state, progress);
+    }
+    return 0.12
+      + 0.5 * Math.sin(2 * Math.PI * (3.2 * t - 0.18))
+      + 0.22 * Math.cos(2 * Math.PI * (6.3 * t + 0.12))
+      + 0.7 * Math.exp(-(((t - 0.25) / 0.07) ** 2))
+      + 0.55 * Math.exp(-(((t - 0.58) / 0.09) ** 2));
+  });
+  // Remove common cumulative drift before constructing R: otherwise even weakly
+  // related daily movements can look alike simply because both paths trend up.
+  // Offset only the older observations so the recent state response stays intact.
+  const historicalOffset = follower.reduce((sum, value) => sum + value, 0) / responseStart;
+  for (let i = 0; i < responseStart; i += 1) follower[i] -= historicalOffset;
+  const x = normalize(follower);
+  const noise = follower.map((value, i) => {
+    const t = i / (size - 1);
+    if (state === 'relationship_departed') {
+      // Concentrate disagreement near the right edge; older waves remain related
+      // when R allows it. The orthogonal component vanishes continuously at |R|=1.
+      return i < responseStart ? value : -3 * value;
+    }
+    return Math.cos(2 * Math.PI * (4.5 * t + 0.3))
+      + 0.35 * Math.sin(2 * Math.PI * 9.2 * t)
+      + (state === 'relationship_unconfirmed'
+        ? 1.4 * Math.exp(-(((t - 0.53) / 0.04) ** 2)) : 0);
+  });
+  const noiseMean = noise.reduce((sum, value) => sum + value, 0) / size;
+  const centeredNoise = noise.map((value) => value - noiseMean);
+  const projection = centeredNoise.reduce((sum, value, i) => sum + value * x[i], 0) / size;
+  const z = normalize(centeredNoise.map((value, i) => value - projection * x[i]));
+  const mean = follower.reduce((sum, value) => sum + value, 0) / size;
+  const deviation = Math.sqrt(
+    follower.reduce((sum, value) => sum + (value - mean) ** 2, 0) / size,
+  );
+  const noiseWeight = Math.sqrt(1 - correlation * correlation);
+  const leader = x.map((value, i) => mean + deviation * (
+    correlation * value + noiseWeight * z[i]
+  ));
+
+  // The paired histories both return to zero (up to floating-point error). Latest A
+  // increments alone retain the current illustrative gap; never append future B.
+  const currentGap = state === 'caught_up' ? 0.12
+    : state === 'waiting' ? 3.4
+      : state === 'reaction_start' ? 2.4
+        : state === 'relationship_departed' ? 3.8
+          : state === 'leader' ? 2.8
+            : state === 'relationship_unconfirmed' ? 0.7 : 0.3;
+  const currentLeader = Array.from({ length: lag }, () => currentGap / lag);
+  return {
+    leader,
+    follower,
+    lag,
+    correlation,
+    leaderPath: cumulative([...leader, ...currentLeader]),
+    followerPath: [...Array<null>(lag).fill(null), ...cumulative(follower)],
+    recentStart: size + lag - Math.min(8, size),
+  };
 }

@@ -1,6 +1,18 @@
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
-import { buildLeadLagExample } from "./leadLagExample";
+import { buildLeadLagStateExample, type LeadLagExampleState } from "./leadLagExample";
+
+export const leadLagExampleLabels: Record<LeadLagExampleState, string> = {
+  leader: "선행주", waiting: "후행 대기", reaction_start: "후행 반응 시작",
+  caught_up: "후행 반응 완료", relationship_unconfirmed: "관계 미확인",
+  relationship_departed: "관계 이탈", insufficient_sample: "표본 부족",
+};
+
+export function exampleStateFor(row: PublicSignalRow, perspective: "leader" | "follower" = "follower"): LeadLagExampleState {
+  if (perspective === "leader" || row.lead_lag_status === "leader" || row.leader_code === row.code) return "leader";
+  const state = row.lead_lag_status;
+  return state && state in leadLagExampleLabels ? state as LeadLagExampleState : "relationship_unconfirmed";
+}
 
 export function correlationForRow(row: PublicSignalRow): number | null {
   const value = row.lead_lag_correlation;
@@ -13,45 +25,79 @@ export function hasLeadLagExample(row: PublicSignalRow): boolean {
     && row.lead_lag_days! >= 1 && row.lead_lag_days! <= 5;
 }
 
-export function LeadLagExampleChart({ row }: { row: PublicSignalRow }) {
+export function LeadLagExampleChart({ row, perspective = "follower" }: { row: PublicSignalRow; perspective?: "leader" | "follower" }) {
   const arrowId = useId().replace(/:/g, "");
-  const correlation = correlationForRow(row);
+  const actualCorrelation = correlationForRow(row);
+  const [previewR, setPreviewR] = useState<number | null>(null);
+  const correlation = actualCorrelation === null ? null : previewR ?? actualCorrelation;
+  const state = exampleStateFor(row, perspective);
   const example = useMemo(() => correlation !== null
-    ? buildLeadLagExample(row.lead_lag_days!, correlation) : null, [row.lead_lag_days, correlation]);
-  if (!example) return <p className="lead-lag-chart-state">{correlation === null ? "R" : "시차"} 자료가 없어 예시를 표시할 수 없습니다.</p>;
+    ? buildLeadLagStateExample(row.lead_lag_days!, correlation, state) : null, [row.lead_lag_days, correlation, state]);
+  const label = leadLagExampleLabels[state];
+  const left = 72, right = 744, top = 64, bottom = 204;
+  if (!example || state === "insufficient_sample") {
+    const sparse = state === "insufficient_sample";
+    const missing = sparse ? "비교 자료 부족" : !row.leader_code || row.leader_code === row.code ? "비교할 관계 자료 없음" : correlation === null ? "R 확인 불가" : "시차 확인 불가";
+    return <figure className="lead-lag-example"><svg className="lead-lag-example-plot" viewBox="0 0 780 260" role="img" aria-label={`${label} 예시 · ${missing}`}>
+      <path d={`M${left},${top} V${bottom} H${right}`} className="lead-lag-example-axis" />
+      {sparse && <><path d={`M${left + 12},128 l28,-20 l28,12 M${right - 70},156 l30,-18`} className="lead-lag-example-line is-leader" /><path d={`M${left + 85},164 l28,-12 M${right - 120},179 l30,-9 l28,7`} className="lead-lag-example-line is-follower" /></>}
+      <text x={(left + right) / 2} y="135" textAnchor="middle" className="lead-lag-empty-label">{missing}</text>
+      <text x={left} y="235">과거</text><text x={right} y="235" textAnchor="end">현재</text>
+    </svg></figure>;
+  }
   const leaderName = row.leader_name || row.leader_code;
-  const left = 82, right = 764, top = 66, bottom = 196;
-  const last = example ? example.leader.length - 1 + example.lag : 1;
-  const amplitude = example ? Math.max(...example.leader.map(Math.abs), ...example.follower.map(Math.abs), 1) * 1.15 : 1;
+  const last = example.leaderPath.length - 1;
+  const values = [...example.leaderPath, ...example.followerPath].filter((value): value is number => value !== null);
+  const min = Math.min(0, ...values), max = Math.max(0, ...values);
+  const pad = Math.max((max - min) * .16, .8);
   const x = (position: number) => left + position / last * (right - left);
-  const y = (value: number) => (top + bottom) / 2 - value / amplitude * (bottom - top) / 2;
-  const points = (values: number[], shift: number) => values.map((value, index) => `${x(index + shift)},${y(value)}`).join(" ");
-  const anchors = [1, 10, 18];
-  return <figure className="lead-lag-example">
-      <svg className="lead-lag-example-plot" viewBox="0 0 780 250" role="img" aria-label={`선행 ${leaderName}, 후행 ${row.name}, ${example.lag}거래일 간격과 R ${correlation!.toFixed(2)}의 예시`}>
+  const y = (value: number) => bottom - (value - min + pad) / (max - min + pad * 2) * (bottom - top);
+  const path = (series: (number | null)[], start = 0) => {
+    let connected = false;
+    return series.map((value, index) => {
+      if (index < start || value === null) { connected = false; return ""; }
+      const command = connected ? "L" : "M"; connected = true;
+      return `${command}${x(index)},${y(value)}`;
+    }).join(" ");
+  };
+  const limit = Math.min(Math.floor(example.leader.length * .48), example.recentStart - example.lag - 1);
+  let anchor = 2;
+  for (let i = 3; i <= limit; i++) if (example.leaderPath[i] > example.leaderPath[anchor]) anchor = i;
+  const anchors = state === "leader" ? [anchor, Math.min(limit, anchor + 8)].filter((v, i, all) => all.indexOf(v) === i) : [anchor];
+  const uncertain = state === "relationship_unconfirmed";
+  const followerEnd = example.followerPath[last]!;
+  const leaderEnd = example.leaderPath[last];
+  return <figure className={`lead-lag-example is-${state}`}>
+      <svg className="lead-lag-example-plot" viewBox="0 0 780 260" role="img" aria-label={`${label} · 선행 ${leaderName}, 후행 ${row.name}, 과거 시차 ${example.lag}거래일, R ${correlation!.toFixed(2)} 예시`}>
         <defs><marker id={arrowId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#7b8797" /></marker></defs>
+        {state !== "leader" && <rect x={x(example.recentStart)} y={top} width={right - x(example.recentStart)} height={bottom - top} className="lead-lag-recent-area" />}
         <line x1={left} x2={right} y1={y(0)} y2={y(0)} className="lead-lag-example-zero" />
         <path d={`M${left},${top} V${bottom} H${right}`} className="lead-lag-example-axis" />
-        <text x={left} y={top - 14}>상대 등락</text>
-        <text x={left - 12} y={top + 7} textAnchor="end">+</text>
-        <text x={left - 12} y={y(0) + 5} textAnchor="end">0</text>
-        <text x={left - 12} y={bottom} textAnchor="end">−</text>
-        {Array.from({ length: last + 1 }, (_, index) => <line key={index} x1={x(index)} x2={x(index)} y1={bottom} y2={bottom + 5} className="lead-lag-example-axis" />)}
-        <polyline points={points(example.leader, 0)} className="lead-lag-example-line is-leader" />
-        <polyline points={points(example.follower, example.lag)} className="lead-lag-example-line is-follower" />
-        {anchors.map(anchor => {
-          const startY = y(example.leader[anchor]);
-          const endY = y(example.follower[anchor]);
-          const arch = Math.min(startY, endY) - 38;
-          return <g key={anchor}>
-            <path d={`M${x(anchor)},${startY - 6} C${x(anchor)},${arch} ${x(anchor + example.lag)},${arch} ${x(anchor + example.lag)},${endY - 8}`} className="lead-lag-example-follow" markerEnd={`url(#${arrowId})`} />
-            <text x={x(anchor + example.lag / 2)} y="20" textAnchor="middle" className="lead-lag-example-gap-label">{example.lag}거래일 뒤</text>
-            <circle cx={x(anchor)} cy={startY} r="3.5" className="lead-lag-example-point is-leader" />
-            <circle cx={x(anchor + example.lag)} cy={endY} r="3.5" className="lead-lag-example-point is-follower" />
+        <text x={left} y={top - 15}>상대 흐름</text>
+        <path d={path(example.leaderPath)} className="lead-lag-example-line is-leader" />
+        <path d={path(example.followerPath)} className="lead-lag-example-line is-follower" />
+        {state === "reaction_start" && <path d={path(example.followerPath, example.recentStart)} className="lead-lag-example-line is-follower is-emphasized" />}
+        {anchors.map((point, index) => {
+          const startY = y(example.leaderPath[point]);
+          const endY = y(example.followerPath[point + example.lag]!);
+          const arch = Math.max(33, Math.min(startY, endY) - 27);
+          return <g key={point}>
+            <path d={`M${x(point)},${startY - 5} C${x(point)},${arch} ${x(point + example.lag)},${arch} ${x(point + example.lag)},${endY - 8}`} className={`lead-lag-example-follow${uncertain ? " is-uncertain" : ""}`} markerEnd={uncertain ? undefined : `url(#${arrowId})`} />
+            <text x={x(point + example.lag / 2)} y={index === 0 ? 21 : 42} textAnchor="middle" className="lead-lag-example-gap-label">{index === 0 ? "과거 " : ""}{example.lag}거래일 간격</text>
+            <circle cx={x(point)} cy={startY} r="3.5" className="lead-lag-example-point is-leader" />
+            <circle cx={x(point + example.lag)} cy={endY} r="3.5" className={`lead-lag-example-point is-follower${uncertain ? " is-uncertain" : ""}`} />
           </g>;
         })}
-        {[0, Math.floor(last / 2), last].map(index => <text key={index} x={x(index)} y="221" textAnchor={index === 0 ? "start" : index === last ? "end" : "middle"}>{index + 1}일차</text>)}
-        <text x={(left + right) / 2} y="246" textAnchor="middle">날짜</text>
+        <line x1={right} x2={right} y1={top} y2={bottom} className="lead-lag-example-current" />
+        <circle cx={right} cy={y(leaderEnd)} r="4" className="lead-lag-example-point is-leader" />
+        <circle cx={right} cy={y(followerEnd)} r="4" className={`lead-lag-example-point is-follower${uncertain ? " is-uncertain" : ""}`} />
+        {(state === "waiting" || state === "caught_up") && <path d={`M${right + 7},${y(leaderEnd)} h5 V${y(followerEnd)} h-5`} className="lead-lag-example-gap-bracket" />}
+        {uncertain && <text x={right - 12} y={Math.max(top + 14, y(followerEnd) - 10)} textAnchor="end" className="lead-lag-uncertain-label">?</text>}
+        <text x={left} y="235">과거</text>{state !== "leader" && <text x={x(example.recentStart)} y="235" textAnchor="middle">최근</text>}<text x={right} y="235" textAnchor="end">현재</text>
       </svg>
+      <details className="lead-lag-r-control" onToggle={event => setPreviewR(event.currentTarget.open ? Math.round((actualCorrelation ?? 0) * 20) / 20 : null)}>
+        <summary>R별 예시</summary>
+        <label><span>예시 R <output>{(previewR ?? actualCorrelation)!.toFixed(2)}</output></span><input type="range" aria-label="예시 R 조절" min={actualCorrelation! < 0 ? "-1" : "0"} max="1" step="0.05" value={previewR ?? Math.round(actualCorrelation! * 20) / 20} onChange={event => setPreviewR(Number(event.target.value))} /></label>
+      </details>
     </figure>;
 }

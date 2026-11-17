@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PublicSignalRow } from "../types/publicSignals";
 import type { LeadLagActualSeries } from "./leadLagActual";
-import { correlationForRow, LeadLagExampleChart } from "./LeadLagExampleChart";
+import { correlationForRow, exampleStateFor, leadLagExampleLabels, LeadLagExampleChart } from "./LeadLagExampleChart";
 
 export type LeadLagComparisonLoader = (row: PublicSignalRow, signal: AbortSignal) => Promise<LeadLagActualSeries>;
 
@@ -47,6 +47,8 @@ export function LeadLagComparisonDialog({ row, followers = [], loadComparison, o
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const correlation = correlationForRow(activeRow);
+  const leaderView = row.lead_lag_status === "leader" || row.leader_code === row.code;
+  const exampleState = exampleStateFor(activeRow, leaderView ? "leader" : "follower");
   const hasPair = Boolean(activeRow.leader_code && activeRow.leader_code !== activeRow.code && activeRow.lead_lag_status !== "leader");
   const leaderName = activeRow.leader_name || activeRow.leader_code;
   const unpairedStatus = row.lead_lag_status === "leader" || row.leader_code === row.code
@@ -77,19 +79,19 @@ export function LeadLagComparisonDialog({ row, followers = [], loadComparison, o
     });
     return () => controller.abort();
   }, [activeRow, hasPair, loadComparison, retry]);
-  return createPortal(<dialog ref={dialog} className="lead-lag-dialog" aria-labelledby={titleId} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => {
+  return createPortal(<dialog ref={dialog} className={`lead-lag-dialog${leaderView ? " is-leader-view" : ""}`} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => {
     if (event.target !== event.currentTarget) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
   }}>
     <header className="lead-lag-dialog-header">
-      <h2 id={titleId}>{hasPair ? <><span className="lead-lag-pair-names" title={`${leaderName} → ${activeRow.name}`}>{leaderName} → {activeRow.name}</span><span className="lead-lag-pair-metrics"> · {activeRow.lead_lag_days ? `${activeRow.lead_lag_days}거래일` : "시차 —"} · <span title="선택된 시차의 업종조정 수익률 상관계수">R {correlation?.toFixed(2) ?? "—"}</span></span></> : <><span className="lead-lag-pair-names" title={row.name}>{row.name}</span><span className="lead-lag-pair-metrics"> · {unpairedStatus}</span></>}</h2>
+      <h2 id={titleId}>{hasPair && !leaderView ? <><span className="lead-lag-pair-names" title={`${leaderName} → ${activeRow.name}`}>{leaderName} → {activeRow.name}</span><span className="lead-lag-pair-metrics"> · {activeRow.lead_lag_days ? `${activeRow.lead_lag_days}거래일` : "시차 —"} · <span title="선택된 시차의 업종조정 수익률 상관계수">R {correlation?.toFixed(2) ?? "—"}</span></span></> : <><span className="lead-lag-pair-names" title={row.name}>{row.name}</span><span className="lead-lag-pair-metrics"> · {unpairedStatus}</span></>}</h2>
       <button type="button" className="lead-lag-dialog-close" aria-label="비교 닫기" onClick={onClose} autoFocus>×</button>
     </header>
     <div className="lead-lag-dialog-body">
-      {followers.length > 0 && <label className="lead-lag-follower-select">후행주 <select value={activeRow.code} onChange={event => setActiveRow(followers.find(item => item.code === event.target.value)!)}>{followers.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}</select></label>}
-      {!hasPair ? <p className="lead-lag-chart-state">비교할 종목 쌍이 없습니다.</p> : <>
-        <section className="lead-lag-chart-section" aria-labelledby={`${titleId}-example`}><div className="lead-lag-chart-heading"><h3 id={`${titleId}-example`}>예시</h3><div className="lead-lag-example-legend"><span className="is-leader">선행 {leaderName}</span><span className="is-follower">후행 {activeRow.name}</span></div></div><LeadLagExampleChart row={activeRow} /></section>
+      {followers.length > 0 && <label className="lead-lag-follower-select">후행주 비교 <select value={activeRow.code} onChange={event => setActiveRow(followers.find(item => item.code === event.target.value)!)}>{followers.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}</select><span>{activeRow.lead_lag_days ? `${activeRow.lead_lag_days}거래일` : "시차 —"} · R {correlation?.toFixed(2) ?? "—"}</span></label>}
+        <section className="lead-lag-chart-section" aria-labelledby={`${titleId}-example`}><div className="lead-lag-chart-heading"><h3 id={`${titleId}-example`}>예시 <small>· {leadLagExampleLabels[exampleState]}</small></h3>{hasPair && <div className="lead-lag-example-legend"><span className="is-leader">선행 {leaderName}</span><span className="is-follower">후행 {activeRow.name}</span></div>}</div><LeadLagExampleChart key={activeRow.code} row={activeRow} perspective={leaderView ? "leader" : "follower"} /></section>
+        {hasPair && <>
         <section className="lead-lag-chart-section" aria-labelledby={`${titleId}-actual`}><h3 id={`${titleId}-actual`}>실제 <small>· 일별 등락률 (%)</small></h3>
           {loading ? <p className="lead-lag-chart-state" role="status">실제 움직임을 불러오는 중…</p> : actual ? <ActualChart data={actual} /> : <div className="lead-lag-chart-state" role="status"><span>{failed ? "실제 움직임을 불러오지 못했습니다." : "실제 가격 자료가 없습니다."}</span>{failed && <button type="button" onClick={() => setRetry(value => value + 1)}>다시 불러오기</button>}</div>}
         </section>
