@@ -45,7 +45,7 @@ export function LeadLagExampleChart({ row }: { row: PublicSignalRow }) {
           const arch = Math.min(startY, endY) - 38;
           return <g key={anchor}>
             <path d={`M${x(anchor)},${startY - 6} C${x(anchor)},${arch} ${x(anchor + example.lag)},${arch} ${x(anchor + example.lag)},${endY - 8}`} className="lead-lag-example-follow" markerEnd={`url(#${arrowId})`} />
-            {index === 0 && <text x={x(anchor + example.lag / 2)} y={arch - 7} textAnchor="middle" className="lead-lag-example-gap-label">{example.lag}거래일 뒤</text>}
+            {index === 0 && <text x={x(anchor + example.lag / 2)} y="20" textAnchor="middle" className="lead-lag-example-gap-label">{example.lag}거래일 뒤</text>}
             <circle cx={x(anchor)} cy={startY} r="3.5" className="lead-lag-example-point is-leader" />
             <circle cx={x(anchor + example.lag)} cy={endY} r="3.5" className="lead-lag-example-point is-follower" />
           </g>;
