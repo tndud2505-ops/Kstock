@@ -15,9 +15,12 @@ concepts, trading/market/recovery evidence and pending UI work are preserved.
 A preview lock caused a partial move; it was completed after closing only that
 HTTP preview, then the same port4276 preview was restored. Both4275/anomaly and
 4276 return200. Protected release-file identity and sample hashes match through
-old and new roots. See November17 history for receipts. No runtime deployment or
-new test/timer. The R release owner retains public/source publication and its
-main-HEAD hold; cleanup commits await main integration until it is released.
+old and new roots. See November17 history for receipts. Cleanup introduced no
+runtime deployment or new test/timer. On November18 the R release owner completed
+its jobs and released main after final record faada58ac. Cleanup code db6eb9c92
+and docs bd579f7af are included in remote main through merge b92dc08fb, preserving
+the completed source/UI changes. The temporary cleanup heartbeat was deleted;
+see November18 history for Git completion.
 
 ## November17 — paired comparison dialog deployed and verified
 
