@@ -55,6 +55,8 @@ PUBLIC_FILES = frozenset({
     'scripts/run_public_ui_release.py',
     'ui-shared/components/DailyLeadLagWorkspace.tsx',
     'ui-shared/components/LeadLagExampleChart.tsx',
+    'ui-shared/components/LeadLagComparisonDialog.tsx',
+    'ui-shared/components/leadLagActual.ts',
     'ui-shared/components/leadLagExample.ts',
     # Optional selected-pair observations in the read-only publisher image.
     # Promoting this image preserves the running private service images.

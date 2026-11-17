@@ -2,14 +2,15 @@ import { LEAD_LAG_SCORE_HELP } from "../utils/publicChartScoreHelp";
 import { leadLagExplanation, LEAD_LAG_FORMULA } from "../utils/publicScoreExplanation";
 import { ScoreExplanationRows, PublicScoreExplanation } from "./PublicScoreExplanation";
 import { MobileResearchRow } from "./MobileResearchRow";
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { DAILY_LEAD_LAG_SCORE_VERSION } from "../utils/dailyLeadLagScore";
 import { PublicInfoHint } from "./PublicInfoHint";
 import { PublicControlShell } from "./PublicControlShell";
 import { PublicPagination, PUBLIC_LIST_PAGE_SIZE } from "./PublicPagination";
 import { ResizableTableHeader, useResizableTableColumns, type ResizableColumnSpec } from "./ResizableTableHeader";
-import { correlationForRow, hasLeadLagExample, LeadLagExampleChart } from "./LeadLagExampleChart";
+import { correlationForRow } from "./LeadLagExampleChart";
+import { LeadLagComparisonDialog, type LeadLagComparisonLoader } from "./LeadLagComparisonDialog";
 
 type SortKey = "name" | "industry" | "leader" | "lag" | "correlation" | "status" | "score";
 type SortDirection = "asc" | "desc";
@@ -47,6 +48,7 @@ const DAILY_LEAD_LAG_COLUMNS: ResizableColumnSpec[] = [
   { key: "correlation", initialWidth: 76, minWidth: 68, maxWidth: 160 },
   { key: "status", initialWidth: 144, minWidth: 112, maxWidth: 280 },
   { key: "score", initialWidth: 112, minWidth: 100, maxWidth: 280 },
+  { key: "comparison", initialWidth: 108, minWidth: 108, maxWidth: 108 },
 ];
 
 function metricHelp(meaning: string, formula: ReactNode, example: string, limit: string) {
@@ -174,14 +176,14 @@ function SortHeader({ sortKey, activeKey, direction, children, onSort }: {
   </button>;
 }
 
-export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, error, onRetry }: {
-  rows: PublicSignalRow[]; initialSearch?: string; isLoading?: boolean; error?: boolean; onRetry?: () => void;
+export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, error, onRetry, loadComparison }: {
+  rows: PublicSignalRow[]; initialSearch?: string; isLoading?: boolean; error?: boolean; onRetry?: () => void; loadComparison?: LeadLagComparisonLoader;
 }) {
   const [search, setSearch] = useState(initialSearch);
   const [sortKey, setSortKey] = useState<SortKey>(initialSortKey);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialDirection);
   const [pageIndex, setPageIndex] = useState(0);
-  const [expandedCode, setExpandedCode] = useState<string | null>(null);
+  const [comparisonRow, setComparisonRow] = useState<PublicSignalRow | null>(null);
   const compatibleRows = useMemo(() => rows.filter((row) => row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION), [rows]);
   const selected = useMemo(() => compatibleRows.filter((row) => (
     `${row.code} ${row.name} ${row.group_key} ${row.rs_group_key} ${row.leader_code} ${row.leader_name}`.toLowerCase().includes(search.trim().toLowerCase())
@@ -190,6 +192,11 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
   const pageCount = Math.ceil(selected.length / PUBLIC_LIST_PAGE_SIZE);
   const safePage = Math.max(0, Math.min(pageIndex, pageCount - 1));
   const visibleRows = selected.slice(safePage * PUBLIC_LIST_PAGE_SIZE, (safePage + 1) * PUBLIC_LIST_PAGE_SIZE);
+  const followers = useMemo(() => comparisonRow && isLeader(comparisonRow)
+    ? compatibleRows.filter(row => row.code !== comparisonRow.code && row.leader_code === comparisonRow.code && !isLeader(row))
+      .sort((left, right) => compareRows(left, right, "score", "desc")) : [], [compatibleRows, comparisonRow]);
+  const closeComparison = useCallback(() => setComparisonRow(null), []);
+  const comparisonButton = (row: PublicSignalRow) => <button type="button" className="lead-lag-compare-button" aria-label={`${row.name} 비교 보기`} aria-haspopup="dialog" onClick={() => setComparisonRow(row)}>비교 보기 <span aria-hidden="true">↗</span></button>;
 
   useEffect(() => { setPageIndex(0); }, [search, sortKey, sortDirection]);
   useEffect(() => {
@@ -267,16 +274,18 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
             {renderHeader("correlation", "correlation", "R")}
             {renderHeader("status", "status", "현재 단계")}
             {renderHeader("score", "score", "관계점수")}
-          </tr></thead><tbody>{visibleRows.map((row) => <Fragment key={row.code}><tr>
+            <th scope="col" className="lead-lag-comparison-cell">비교</th>
+          </tr></thead><tbody>{visibleRows.map((row) => <tr key={row.code}>
             <td className="ranking-code"><a href={`/stocks/${row.code}`}>{row.code}</a></td>
-            <td><div className="lead-lag-stock-actions"><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a></div>{hasLeadLagExample(row) && <button type="button" className="lead-lag-detail-toggle" aria-label={`${row.name} 자세히 보기`} aria-expanded={expandedCode === row.code} aria-controls={`lead-lag-example-${row.code}`} onClick={() => setExpandedCode(current => current === row.code ? null : row.code)}>자세히 보기 <span aria-hidden="true">{expandedCode === row.code ? "▴" : "▾"}</span></button>}</div></td>
+            <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a></div></td>
             <td><span className="ranking-industry-label" title={industryLabel(row)}>{industryLabel(row)}</span></td>
             <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
             <td className="is-numeric">{lagLabel(row)}</td>
             <td className="is-numeric">{correlationForRow(row)?.toFixed(2) ?? "—"}</td>
             <td>{statusLabel(row)}</td>
             <td className="is-numeric daily-lead-lag-score"><PublicInfoHint label="선행·후행 점수 근거" detail={<div className="scanner-score-detail"><ScoreExplanationRows rows={leadLagExplanation(row)} /></div>}><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></PublicInfoHint></td>
-          </tr>{expandedCode === row.code && hasLeadLagExample(row) && <tr className="lead-lag-example-row"><td colSpan={DAILY_LEAD_LAG_COLUMNS.length} id={`lead-lag-example-${row.code}`}><LeadLagExampleChart row={row} /></td></tr>}</Fragment>)}</tbody>
+            <td className="lead-lag-comparison-cell">{comparisonButton(row)}</td>
+          </tr>)}</tbody>
         </table>
       </div>
       <div className="daily-lead-lag-mobile" data-screen="lead-lag-mobile">
@@ -284,7 +293,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
           chartLink={<a href={`/stocks/${row.code}`} />}
           value={<>{scoreFor(row)?.toFixed(1) ?? "미관측"}{sortKey !== "score" ? <small className="mobile-research-value-label">관계점수</small> : null}</>} valueLabel="관계점수"
           secondary={<>{leaderLabel(row)} {isLeader(row) ? "기준주" : `선행 · ${lagLabel(row)} · R ${correlationForRow(row)?.toFixed(2) ?? "—"}`}</>}
-          status={statusLabel(row)} action={<a href={`/stocks/${row.code}`}>상세 차트 <span aria-hidden="true">→</span></a>}>
+          status={statusLabel(row)} leadingAction={comparisonButton(row)} action={<a href={`/stocks/${row.code}`}>상세 차트 <span aria-hidden="true">→</span></a>}>
           <dl className="mobile-research-metrics">
             <div><dt>종목코드</dt><dd>{row.code}</dd></div>
             <div><dt>업종</dt><dd>{industryLabel(row)}</dd></div>
@@ -293,11 +302,11 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
             <div><dt><PublicInfoHint label="R" detail={DAILY_LEAD_LAG_HELP.correlation}>R ⓘ</PublicInfoHint></dt><dd>{correlationForRow(row)?.toFixed(2) ?? "—"}</dd></div>
             <div><dt><PublicInfoHint label="현재 단계" detail={DAILY_LEAD_LAG_HELP.status}>현재 단계 ⓘ</PublicInfoHint></dt><dd>{statusLabel(row)}</dd></div>
           </dl>
-          <LeadLagExampleChart row={row} />
           <PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(row)} detail={LEAD_LAG_FORMULA} />
         </MobileResearchRow>)}
       </div>
       <PublicPagination pageIndex={safePage} pageCount={pageCount} onSelect={setPageIndex} label="선행·후행 페이지 이동" />
     </>}
+    {comparisonRow && <LeadLagComparisonDialog key={comparisonRow.code} row={comparisonRow} followers={followers} loadComparison={loadComparison} onClose={closeComparison} />}
   </section>;
 }
