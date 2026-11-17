@@ -1,5 +1,20 @@
 # KIWOM AI Context
 
+## November18 — direction-correct illustration prepared for release
+
+The user reported a rising leader linked to a falling follower in the synthetic
+example and authorized review/remake/deployment. Code now centers older follower
+history independently of recent state tails and draws follow arrows only across
+at least two consecutive same-direction observed steps. Matched segments are
+emphasized; unsupported/nonpositive-R examples use a neutral lag ruler. Exact
+lag-aligned daily Pearson R, current-ending calendar and actual data remain.
+Five existing tests and native desktop/mobile development preview passed.
+Publication and public publisher source installation remain pending; do not
+confuse the reviewed development build with a production release. The existing
+scheduled pipeline202381 is preserved, and its latest coherent public result must
+be retained for the final UI release. Current task evidence/status is under
+`C:/DeVelop/Kstock/.local-data/ui-releases/2026-11-18/lead-lag-direction-review`.
+
 ## November17 — local folders consolidated; unique evidence preserved
 
 Local raw evidence now lives in `C:/DeVelop/Kstock/.local-data`, excluded from
