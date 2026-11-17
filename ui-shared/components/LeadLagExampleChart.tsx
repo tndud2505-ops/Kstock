@@ -26,7 +26,7 @@ export function LeadLagExampleChart({ row }: { row: PublicSignalRow }) {
   const x = (position: number) => left + position / last * (right - left);
   const y = (value: number) => (top + bottom) / 2 - value / amplitude * (bottom - top) / 2;
   const points = (values: number[], shift: number) => values.map((value, index) => `${x(index + shift)},${y(value)}`).join(" ");
-  const anchors = [3, 10, 18];
+  const anchors = [1, 10, 18];
   return <figure className="lead-lag-example">
       <svg className="lead-lag-example-plot" viewBox="0 0 780 250" role="img" aria-label={`선행 ${leaderName}, 후행 ${row.name}, ${example.lag}거래일 간격과 R ${correlation!.toFixed(2)}의 예시`}>
         <defs><marker id={arrowId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#7b8797" /></marker></defs>

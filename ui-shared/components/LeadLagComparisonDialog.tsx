@@ -87,8 +87,7 @@ export function LeadLagComparisonDialog({ row, followers = [], loadComparison, o
     <div className="lead-lag-dialog-body">
       {followers.length > 0 && <label className="lead-lag-follower-select">후행주 <select value={activeRow.code} onChange={event => setActiveRow(followers.find(item => item.code === event.target.value)!)}>{followers.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}</select></label>}
       {!hasPair ? <p className="lead-lag-chart-state">비교할 후행주 자료가 없습니다.</p> : <>
-        <div className="lead-lag-example-legend"><span className="is-leader">선행 {leaderName}</span><span className="is-follower">후행 {activeRow.name}</span></div>
-        <section className="lead-lag-chart-section" aria-labelledby={`${titleId}-example`}><h3 id={`${titleId}-example`}>예시</h3><LeadLagExampleChart row={activeRow} /></section>
+        <section className="lead-lag-chart-section" aria-labelledby={`${titleId}-example`}><div className="lead-lag-chart-heading"><h3 id={`${titleId}-example`}>예시</h3><div className="lead-lag-example-legend"><span className="is-leader">선행 {leaderName}</span><span className="is-follower">후행 {activeRow.name}</span></div></div><LeadLagExampleChart row={activeRow} /></section>
         <section className="lead-lag-chart-section" aria-labelledby={`${titleId}-actual`}><h3 id={`${titleId}-actual`}>실제 <small>· 일별 등락률 (%)</small></h3>
           {loading ? <p className="lead-lag-chart-state" role="status">실제 움직임을 불러오는 중…</p> : actual ? <ActualChart data={actual} /> : <div className="lead-lag-chart-state" role="status"><span>{failed ? "실제 움직임을 불러오지 못했습니다." : "실제 가격 자료가 없습니다."}</span>{failed && <button type="button" onClick={() => setRetry(value => value + 1)}>다시 불러오기</button>}</div>}
         </section>
