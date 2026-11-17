@@ -1060,7 +1060,10 @@ def test_failed_export_keeps_existing_data_and_removes_staging(tmp_path: Path) -
 
 
 def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from copy import deepcopy
+    from scripts.export_public_pages_static_snapshots import _bridge_verified_lead_lag_correlation
     from scripts.market_data_lifecycle import latest_completed_session_date
+    from scripts.public_scan_snapshot_release import public_scan_snapshot_paths, seal_public_scan_snapshot_release
     _write_deployment_profile_fixture(tmp_path, monkeypatch)
     now = datetime.now(timezone.utc).astimezone()
     scanned_at = now.isoformat()
@@ -1070,6 +1073,7 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "code": code,
             "name": f"Stock {index}",
             "group_key": "group",
+            "rs_group_key": "official_group",
             "signal_state": "NEUTRAL",
             "pattern_name": "WEAK_MIXED",
             "primary_chart_state": "WEAK_MIXED",
@@ -1157,6 +1161,80 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             }
         },
     }
+    # The retained API drops R; only the collector's sealed raw snapshot has it.
+    correlation = 0.7123456789
+    raw_items = [{**row, "group_key": "official_group",
+                  "lead_lag_correlation": correlation} for row in rows]
+    raw_items[0]["lead_lag_score"] -= 0.00004  # API rounding must not lose the pair.
+    raw_snapshot = {"scanned_at": scanned_at, "items": raw_items}
+    raw_path = tmp_path / "cache/public_scan_snapshot.json"
+    _write_json(raw_path, raw_snapshot)
+    release_root, pointer_path = public_scan_snapshot_paths(tmp_path)
+    release = seal_public_scan_snapshot_release(
+        source_path=raw_path, release_root=release_root, pointer_path=pointer_path, expected_codes=codes,
+    )
+    api_scan = payloads["/api/scan/snapshot"]
+    api_scan["snapshot"].update({
+        "public_release_verified": True, "public_release_id": release["release_id"],
+        "public_release_sha256": release["snapshot_sha256"],
+    })
+    original_scan = deepcopy(api_scan)
+    expected_scan = deepcopy(api_scan)
+    expected_scan["rows"][0]["lead_lag_correlation"] = correlation
+    assert _bridge_verified_lead_lag_correlation(api_scan, tmp_path) == expected_scan
+    assert api_scan == original_scan  # No input mutation or other field/weight changes.
+
+    # Refuse another pair, official group, scan, or materially different score.
+    for field, value in {
+        "code": "000003", "leader_code": "000003", "lead_lag_days": 3,
+        "lead_lag_status": "reaction_start", "rs_group_key": "another_official_group",
+        "scanned_at": (now - timedelta(days=1)).isoformat(), "lead_lag_score": 15.0,
+    }.items():
+        mismatched = deepcopy(api_scan)
+        mismatched["rows"][0][field] = value
+        assert _bridge_verified_lead_lag_correlation(mismatched, tmp_path) == mismatched, field
+    for field, value in {
+        "scanned_at": (now - timedelta(days=1)).isoformat(),
+        "public_release_id": "0" * 64, "public_release_sha256": "0" * 64,
+    }.items():
+        mismatched = deepcopy(api_scan)
+        mismatched["snapshot"][field] = value
+        assert _bridge_verified_lead_lag_correlation(mismatched, tmp_path) == mismatched, field
+
+    # Old collectors omit R; malformed optional observations also stay unavailable.
+    sealed_pointer = pointer_path.read_bytes()
+    for field, value in (("lead_lag_correlation", None), ("rs_group_key", None),
+                         ("lead_lag_correlation", True), ("lead_lag_correlation", float("nan")),
+                         ("lead_lag_correlation", float("inf")), ("lead_lag_correlation", -1.01),
+                         ("lead_lag_correlation", 1.01)):
+        legacy = deepcopy(raw_snapshot)
+        if value is None:
+            for item in legacy["items"]:
+                item.pop(field)
+        else:
+            legacy["items"][0][field] = value
+        _write_json(raw_path, legacy)
+        legacy_release = seal_public_scan_snapshot_release(
+            source_path=raw_path, release_root=release_root, pointer_path=pointer_path, expected_codes=codes,
+        )
+        legacy_api = deepcopy(api_scan)
+        legacy_api["snapshot"].update({
+            "public_release_id": legacy_release["release_id"],
+            "public_release_sha256": legacy_release["snapshot_sha256"],
+        })
+        assert _bridge_verified_lead_lag_correlation(legacy_api, tmp_path) == legacy_api
+    # A forged pointer or an unsealed legacy file cannot supply R. Existing API R survives.
+    pointer_path.write_text('{"schema_version": "forged"}', encoding="utf-8")
+    assert _bridge_verified_lead_lag_correlation(api_scan, tmp_path) == api_scan
+    pointer_path.unlink()
+    _write_json(raw_path, raw_snapshot)
+    assert _bridge_verified_lead_lag_correlation(api_scan, tmp_path) == api_scan
+    existing_r = deepcopy(expected_scan)
+    existing_r["rows"][0]["lead_lag_correlation"] = 0.6
+    assert _bridge_verified_lead_lag_correlation(existing_r, tmp_path) == existing_r
+    pointer_path.write_bytes(sealed_pointer)
+    assert _bridge_verified_lead_lag_correlation(existing_r, tmp_path) == existing_r
+
     # Supplement only public display copies. The saved price/short session is
     # yesterday, while a newer daily value and lending snapshot already exist.
     saved_session = (now.date() - timedelta(days=1)).isoformat()
@@ -1266,6 +1344,7 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
         scan_row = next(row for row in public_scan["rows"] if row["code"] == code)
         detail = json.loads((public_data / "stocks" / f"{code}.json").read_text(encoding="utf-8"))
         candidate = next(row for row in public_longterm["candidates"] if row["code"] == code)
+        assert scan_row.get("lead_lag_correlation") == detail.get("lead_lag_correlation") == (correlation if index == 0 else None)
         assert risk["observed_short_trade_value_ratio_pct"] == scan_row["observed_short_trade_value_ratio_pct"] == detail["observed_short_trade_value_ratio_pct"] == candidate["observed_short_trade_value_ratio_pct"] == (15 if index == 0 else 10)
         assert risk["short_trade_value_ratio"] == scan_row["short_trade_value_ratio"] == detail["short_trade_value_ratio"] == candidate["short_trade_value_ratio"] == 7.5
         assert candidate["avg_trading_value_20"] == (20_000_000 if index == 0 else 30_000_000)

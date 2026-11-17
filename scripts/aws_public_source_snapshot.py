@@ -56,6 +56,16 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/DailyLeadLagWorkspace.tsx',
     'ui-shared/components/LeadLagExampleChart.tsx',
     'ui-shared/components/leadLagExample.ts',
+    # Optional selected-pair observations in the read-only publisher image.
+    # Promoting this image preserves the running private service images.
+    'shared/models/rs.py', 'shared/models/scan.py',
+    'shared/models/recommendation.py',
+    'domains/rs/daily_lead_lag_score.py',
+    'domains/scan/scan_service_application.py',
+    'domains/recommendation/recommendation_service_application.py',
+    'platform/persistence/snapshot_store.py',
+    'platform/api/api_server.py', 'platform/api/public_api.py',
+    'platform/api/web_shell_service.py',
     'ui-shared/components/LongTermIndustryExplorer.tsx',
     'ui-shared/components/LongTermStockWorkspace.tsx',
     'ui-shared/components/MobileResearchRow.tsx',

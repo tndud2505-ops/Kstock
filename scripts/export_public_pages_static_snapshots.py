@@ -449,6 +449,64 @@ def _runtime_profile_weights(parameter_defaults: dict[str, Any]) -> dict[str, fl
     return weights
 
 
+def _bridge_verified_lead_lag_correlation(scan: dict[str, Any], project_root: Path) -> dict[str, Any]:
+    """Recover optional selected-pair R when an older API reader drops it."""
+    from scripts.public_scan_snapshot_release import public_scan_snapshot_paths, verify_public_scan_snapshot_release
+
+    try:
+        release_root, pointer_path = public_scan_snapshot_paths(project_root)
+        release = verify_public_scan_snapshot_release(release_root=release_root, pointer_path=pointer_path)
+        raw = Path(release["snapshot_path"]).read_bytes()
+        # Bind the bytes read here to the seal, even if the file changed after verification.
+        if hashlib.sha256(raw).hexdigest() != release["snapshot_sha256"]:
+            return scan
+        payload = json.loads(raw.decode("utf-8-sig"))
+    except (OSError, RuntimeError, ValueError):
+        return scan
+    meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
+    scanned_at = payload["scanned_at"]
+    if meta.get("scanned_at") != scanned_at or any(
+        meta.get(field) is not None and meta[field] != release[sealed_field]
+        for field, sealed_field in (
+            ("public_release_id", "release_id"), ("public_release_sha256", "snapshot_sha256"),
+        )
+    ):
+        return scan
+    by_code = {item["code"]: item for item in payload["items"]}
+
+    def valid_correlation(value: Any) -> bool:
+        return type(value) in (int, float) and -1.0 <= value <= 1.0 and math.isfinite(value)
+
+    rows = []
+    for row in scan["rows"]:
+        source = by_code.get(row.get("code")) if isinstance(row, dict) else None
+        if not source or valid_correlation(row.get("lead_lag_correlation")):
+            rows.append(row)
+            continue
+        correlation = source.get("lead_lag_correlation")
+        group = source.get("rs_group_key")
+        same_pair = (
+            source.get("leader_code") and source["leader_code"] != source["code"]
+            and source.get("lead_lag_status") and source["lead_lag_status"] != "leader"
+            and source.get("lead_lag_days") is not None
+            and group and group == row.get("rs_group_key")
+            and row.get("scanned_at") == scanned_at
+            and all(row.get(field) == source.get(field) for field in (
+                "code", "leader_code", "lead_lag_days", "lead_lag_status",
+            ))
+        )
+        if same_pair and source.get("lead_lag_score") is not None and row.get("lead_lag_score") is not None:
+            try:
+                # Permit serialization rounding without accepting a different pair score.
+                same_pair = math.isclose(float(source["lead_lag_score"]), float(row["lead_lag_score"]),
+                                         rel_tol=0.0, abs_tol=0.01)
+            except (TypeError, ValueError, OverflowError):
+                same_pair = False
+        rows.append({**row, "lead_lag_correlation": correlation}
+                    if same_pair and valid_correlation(correlation) else row)
+    return {**scan, "rows": rows}
+
+
 def _apply_runtime_profile_to_scan(
     scan: dict[str, Any],
     parameter_defaults: dict[str, Any],
@@ -691,6 +749,7 @@ def export_bundle(
         scan_meta = scan.get("snapshot") if isinstance(scan.get("snapshot"), dict) else {}
         if require_sealed_scan_release and scan_meta.get("public_release_verified") is not True:
             raise RuntimeError("verified public scan release is required")
+        scan = _bridge_verified_lead_lag_correlation(scan, project_root)
         rows = scan["rows"]
         if len(rows) > expected_stock_count or len(rows) < min_scan_rows:
             raise RuntimeError(
