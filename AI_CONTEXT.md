@@ -1,5 +1,24 @@
 # KIWOM AI Context
 
+## November 17 — scheduled publisher overwrote the R UI; recovery in progress
+
+At07:32 the old installed public publisher103b4f276 rebuilt the site with fresh
+November17 data and old frontend assets, overwriting the verified manual Pages
+releasefe42d2f9. User observed the regression and explicitly requested final main
+publication and stable operation. The prior Pages-only success is superseded as
+current operational state. Preserve new prices/scores/pairs; do not restore old
+November16 R values. Existing public-only source promotion now has four healthy
+services after the separately authorized scheduler recovery. This chat is the
+single public-source/Pages owner in coordination with 점수변경.
+
+The source allowlist now carries only the ten reviewed optional R observation
+paths into the publisher image (private three service images remain unchanged).
+The exporter bridges verified raw-public-snapshot R into same-pair/time/industry
+API rows so an older public API reader cannot erase it. Canonical scoring source
+identity remains9ae040eb in baseline28a and main. No scores/weights/order behavior
+changes. Recovery evidence and existing job identities live under
+`C:/DeVelop/KIWOM_Data/ui-releases/2026-11-17/lead-lag-r-recovery`.
+
 ## November 17 — selected-pair R and optional lag example
 
 The public `/rs` table places R beside the trading-day lag. `자세히 보기` then
