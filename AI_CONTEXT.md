@@ -1,5 +1,24 @@
 # KIWOM AI Context
 
+## November17 — local folders consolidated; unique evidence preserved
+
+Local raw evidence now lives in `C:/DeVelop/Kstock/.local-data`, excluded from
+Git and Docker builds by code commit `db6eb9c92`. The old `C:/DeVelop/KIWOM_Data`
+path is one hidden compatibility junction to the same files, preserving existing
+commands and evidence links. Keep tracked `data/` source code separate.
+The external `Kstock-wt` checkout was recycled with its branch retained; three
+clean internal worktrees were removed with all source refs retained. Five fully
+SHA-256-matched duplicate data payloads (3,459,989,098 bytes) and 3,031 source-backed
+bytecode files were recycled. Canonical payloads and parent receipts remain;
+five local junctions preserve the duplicate paths. Unique source, accepted
+concepts, trading/market/recovery evidence and pending UI work are preserved.
+A preview lock caused a partial move; it was completed after closing only that
+HTTP preview, then the same port4276 preview was restored. Both4275/anomaly and
+4276 return200. Protected release-file identity and sample hashes match through
+old and new roots. See November17 history for receipts. No runtime deployment or
+new test/timer. The R release owner retains public/source publication and its
+main-HEAD hold; cleanup commits await main integration until it is released.
+
 ## November17 — paired comparison dialog deployed and verified
 
 Approved popup replaces the conditional stock-cell disclosure with a dedicated

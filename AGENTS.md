@@ -97,8 +97,11 @@ useful code and document set.
   checkout is `C:\DeVelop\Kstock`; do not hardcode a sibling clone name in
   scripts or runbooks.
 - `C:\DeVelop\Common_Knowledge_Vault` is the reusable external knowledge vault.
-- `C:\DeVelop\KIWOM_Data` is the raw data layer for logs, screenshots, CSV,
-  JSON, and other large evidence artifacts.
+- `C:\DeVelop\Kstock\.local-data` is the local raw data layer for logs,
+  screenshots, CSV, JSON, and large evidence artifacts. It is excluded from Git
+  and Docker builds. `C:\DeVelop\KIWOM_Data` is a hidden compatibility junction
+  to this same directory; retain it for existing commands and evidence links.
+  The tracked `data/` directory contains source code, not this raw-data layer.
 - `00_Hubs/` contains the Internal Vault entry lanes and routing notes.
 - `.workbench/` remains support-only and is excluded from default reading unless
   the task explicitly needs validation artifacts or promotion history.

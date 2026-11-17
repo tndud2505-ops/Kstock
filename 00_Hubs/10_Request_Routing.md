@@ -17,7 +17,7 @@ source_paths:
   - docs/project-map.md
   - docs/process/operating-system.md
 related_data_paths:
-  - C:\DeVelop\KIWOM_Data
+  - C:\DeVelop\Kstock\.local-data
 ---
 
 # Request Routing
@@ -47,7 +47,7 @@ Read:
 2. [docs/process/autonomous-review-agent-protocol.md](../docs/process/autonomous-review-agent-protocol.md)
 3. [docs/strategy_memory/agent_state.json](../docs/strategy_memory/agent_state.json)
 4. the relevant notes from [40_Trading_Reviews/00_Hub.md](../40_Trading_Reviews/00_Hub.md)
-5. linked raw data under `C:\DeVelop\KIWOM_Data`
+5. linked raw data under `C:\DeVelop\Kstock\.local-data` (legacy links still resolve)
 
 ## Simulation / Replay Surface
 
@@ -164,4 +164,5 @@ Read those only when the request explicitly needs validation artifacts or raw ru
 - `.workbench/` explains how to validate, review, capture, or promote support
   artifacts.
 - `docs/` remains the durable source-of-truth layer.
-- `C:\DeVelop\KIWOM_Data` remains the raw evidence layer.
+- `C:\DeVelop\Kstock\.local-data` is the raw evidence layer outside Git;
+  `C:\DeVelop\KIWOM_Data` remains its hidden compatibility junction.

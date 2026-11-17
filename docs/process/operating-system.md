@@ -184,11 +184,17 @@ The project now uses three knowledge layers:
   - reusable stock-market knowledge
   - reusable UI and UX knowledge
   - review methods, papers, and case studies inside each domain
-- Raw data layer: `C:\DeVelop\KIWOM_Data`
+- Raw data layer: `C:\DeVelop\Kstock\.local-data` (excluded from Git and Docker builds)
   - trade logs
   - screenshots
   - market CSV or JSON
   - replay and review raw outputs
+
+The old `C:\DeVelop\KIWOM_Data` path is a hidden compatibility junction to the
+same local directory. Preserve it for historical receipts, existing commands and
+scheduled work; do not create another raw-data copy. The tracked `data/` folder
+contains source code and must not be merged with raw artifacts. This local
+filesystem arrangement does not change server data paths or trading behavior.
 
 Trust rule:
 
@@ -448,7 +454,7 @@ For wiki and Obsidian overlay notes:
   `10_*` through `70_*`
 - put reusable cross-project knowledge in
   `C:\DeVelop\Common_Knowledge_Vault`
-- keep raw logs, screenshots, and large evidence in `C:\DeVelop\KIWOM_Data`
+- keep raw logs, screenshots, and large evidence in `C:\DeVelop\Kstock\.local-data`
 - keep day-by-day, decision-by-decision, and review-by-review records in their
   own `docs/` record layers instead of rewriting them into wiki prose
 
@@ -564,7 +570,7 @@ repository, parallel registry, status service or approval checklist.
   clocks. Each points to the existing executable owner, completion receipt and
   rollback. Do not copy commands into a competing runbook.
 - Today's daily history links changed rules/code, checks and actual deployment
-  receipts. Raw account/order/log evidence remains outside Git in KIWOM_Data;
+  receipts. Raw account/order/log evidence remains outside Git in `.local-data`;
   commit only useful, non-secret conclusions and evidence paths.
 
 Before reporting a rule absent or asking the user to specify it again, compare
@@ -599,7 +605,7 @@ Use the existing folders rather than parallel code/docs repositories:
   progress in `docs/daily_history/`. Update the existing index and project map.
 - Operating rules stay in `docs/process/`, reusable project instructions in
   `.agents/skills/`, and user-facing guides in `project-communication/`.
-- Raw captures/logs/data stay in `KIWOM_Data` or ignored task scratch space. Git
+- Raw captures/logs/data stay in `.local-data` or ignored task scratch space. Git
   keeps useful conclusions and evidence references; product patch-note images are
   the deliberate small-asset exception. Do not commit credentials or raw accounts.
 

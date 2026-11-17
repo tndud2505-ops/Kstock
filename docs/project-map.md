@@ -238,10 +238,12 @@ and intent/implementation/deployment evidence distinction are defined once in
   `C:\DeVelop\Common_Knowledge_Vault`
   for reusable stock-market and UI/UX knowledge that should not become
   project truth by default.
-- External sibling raw data layer:
-  `C:\DeVelop\KIWOM_Data`
+- Local raw data layer, excluded from Git and Docker builds:
+  `C:\DeVelop\Kstock\.local-data`
   for trade logs, screenshots, CSV/JSON, and large review artifacts that
   should be linked from notes rather than copied into durable docs.
+  The hidden `C:\DeVelop\KIWOM_Data` junction preserves existing paths to the
+  same files. Keep the tracked `data/` source directory separate.
 
 ## Task Routing
 
@@ -613,7 +615,7 @@ Rules:
 - Use `C:\DeVelop\Common_Knowledge_Vault` for reusable cross-project stock or
   UI knowledge. Do not treat it as active KIWOM truth until a project note,
   review, or decision promotes the lesson internally.
-- Use `C:\DeVelop\KIWOM_Data` for raw evidence. Durable notes should link to
+- Use `C:\DeVelop\Kstock\.local-data` for raw evidence. Durable notes should link to
   it instead of copying raw logs into repo-tracked memory.
 - Keep completed planning artifacts out of the main reading path. Preserve any
   durable lesson in core docs or daily history, then delete the standalone

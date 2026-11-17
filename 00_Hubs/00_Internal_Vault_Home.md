@@ -17,7 +17,7 @@ source_paths:
   - docs/project-map.md
   - docs/process/operating-system.md
 related_data_paths:
-  - C:\DeVelop\KIWOM_Data
+  - C:\DeVelop\Kstock\.local-data
 ---
 
 # Internal Vault Home
@@ -66,4 +66,5 @@ Use this layer for project truth:
   lanes.
 - `.workbench/` stays support-only and is excluded from default reading.
 - `C:\DeVelop\Common_Knowledge_Vault` is reusable external knowledge, not project truth.
-- `C:\DeVelop\KIWOM_Data` stores raw evidence and large artifacts, not durable prose.
+- `C:\DeVelop\Kstock\.local-data` stores raw evidence and large artifacts outside
+  Git. The hidden `C:\DeVelop\KIWOM_Data` junction preserves existing links.
