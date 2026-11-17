@@ -40,15 +40,15 @@ const mobileSortLabels: Record<SortKey, string> = {
 };
 
 const DAILY_LEAD_LAG_COLUMNS: ResizableColumnSpec[] = [
-  { key: "code", initialWidth: 80, minWidth: 68, maxWidth: 180 },
-  { key: "stock", initialWidth: 144, minWidth: 128, maxWidth: 320 },
-  { key: "industry", initialWidth: 204, minWidth: 150, maxWidth: 420 },
-  { key: "leader", initialWidth: 144, minWidth: 126, maxWidth: 320 },
-  { key: "lag", initialWidth: 96, minWidth: 88, maxWidth: 240 },
-  { key: "correlation", initialWidth: 76, minWidth: 68, maxWidth: 160 },
-  { key: "status", initialWidth: 144, minWidth: 112, maxWidth: 280 },
-  { key: "score", initialWidth: 112, minWidth: 100, maxWidth: 280 },
-  { key: "comparison", initialWidth: 108, minWidth: 108, maxWidth: 108 },
+  { key: "code", initialWidth: 68, minWidth: 68, maxWidth: 180 },
+  { key: "stock", initialWidth: 152, minWidth: 128, maxWidth: 320 },
+  { key: "industry", initialWidth: 136, minWidth: 112, maxWidth: 420 },
+  { key: "leader", initialWidth: 136, minWidth: 126, maxWidth: 320 },
+  { key: "lag", initialWidth: 80, minWidth: 80, maxWidth: 240 },
+  { key: "correlation", initialWidth: 64, minWidth: 64, maxWidth: 160 },
+  { key: "status", initialWidth: 124, minWidth: 112, maxWidth: 280 },
+  { key: "score", initialWidth: 100, minWidth: 100, maxWidth: 280 },
+  { key: "comparison", initialWidth: 76, minWidth: 76, maxWidth: 76 },
 ];
 
 function metricHelp(meaning: string, formula: ReactNode, example: string, limit: string) {
@@ -196,7 +196,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
     ? compatibleRows.filter(row => row.code !== comparisonRow.code && row.leader_code === comparisonRow.code && !isLeader(row))
       .sort((left, right) => compareRows(left, right, "score", "desc")) : [], [compatibleRows, comparisonRow]);
   const closeComparison = useCallback(() => setComparisonRow(null), []);
-  const comparisonButton = (row: PublicSignalRow) => <button type="button" className="lead-lag-compare-button" aria-label={`${row.name} 비교 보기`} aria-haspopup="dialog" onClick={() => setComparisonRow(row)}>비교 보기 <span aria-hidden="true">↗</span></button>;
+  const comparisonButton = (row: PublicSignalRow) => <button type="button" className="lead-lag-compare-button" aria-label={`${row.name} 비교`} aria-haspopup="dialog" onClick={() => setComparisonRow(row)}>비교</button>;
 
   useEffect(() => { setPageIndex(0); }, [search, sortKey, sortDirection]);
   useEffect(() => {
@@ -274,12 +274,12 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
             {renderHeader("correlation", "correlation", "R")}
             {renderHeader("status", "status", "현재 단계")}
             {renderHeader("score", "score", "관계점수")}
-            <th scope="col" className="lead-lag-comparison-cell">비교</th>
+            <th scope="col" className="lead-lag-comparison-cell" aria-label="종목 비교" />
           </tr></thead><tbody>{visibleRows.map((row) => <tr key={row.code}>
             <td className="ranking-code"><a href={`/stocks/${row.code}`}>{row.code}</a></td>
-            <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a></div></td>
+            <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`} title={row.name}>{row.name}</a></div></td>
             <td><span className="ranking-industry-label" title={industryLabel(row)}>{industryLabel(row)}</span></td>
-            <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
+            <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`} title={leaderLabel(row)}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
             <td className="is-numeric">{lagLabel(row)}</td>
             <td className="is-numeric">{correlationForRow(row)?.toFixed(2) ?? "—"}</td>
             <td>{statusLabel(row)}</td>

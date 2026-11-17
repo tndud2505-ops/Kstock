@@ -32,20 +32,20 @@ export function LeadLagExampleChart({ row }: { row: PublicSignalRow }) {
         <defs><marker id={arrowId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#7b8797" /></marker></defs>
         <line x1={left} x2={right} y1={y(0)} y2={y(0)} className="lead-lag-example-zero" />
         <path d={`M${left},${top} V${bottom} H${right}`} className="lead-lag-example-axis" />
-        <text x={left} y={top - 14}>하루 움직임</text>
+        <text x={left} y={top - 14}>상대 등락</text>
         <text x={left - 12} y={top + 7} textAnchor="end">+</text>
         <text x={left - 12} y={y(0) + 5} textAnchor="end">0</text>
         <text x={left - 12} y={bottom} textAnchor="end">−</text>
         {Array.from({ length: last + 1 }, (_, index) => <line key={index} x1={x(index)} x2={x(index)} y1={bottom} y2={bottom + 5} className="lead-lag-example-axis" />)}
         <polyline points={points(example.leader, 0)} className="lead-lag-example-line is-leader" />
         <polyline points={points(example.follower, example.lag)} className="lead-lag-example-line is-follower" />
-        {anchors.map((anchor, index) => {
+        {anchors.map(anchor => {
           const startY = y(example.leader[anchor]);
           const endY = y(example.follower[anchor]);
           const arch = Math.min(startY, endY) - 38;
           return <g key={anchor}>
             <path d={`M${x(anchor)},${startY - 6} C${x(anchor)},${arch} ${x(anchor + example.lag)},${arch} ${x(anchor + example.lag)},${endY - 8}`} className="lead-lag-example-follow" markerEnd={`url(#${arrowId})`} />
-            {index === 0 && <text x={x(anchor + example.lag / 2)} y="20" textAnchor="middle" className="lead-lag-example-gap-label">{example.lag}거래일 뒤</text>}
+            <text x={x(anchor + example.lag / 2)} y="20" textAnchor="middle" className="lead-lag-example-gap-label">{example.lag}거래일 뒤</text>
             <circle cx={x(anchor)} cy={startY} r="3.5" className="lead-lag-example-point is-leader" />
             <circle cx={x(anchor + example.lag)} cy={endY} r="3.5" className="lead-lag-example-point is-follower" />
           </g>;

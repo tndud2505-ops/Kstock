@@ -114,6 +114,24 @@
   min-width: 100%;
 }
 
+.public-shell .daily-lead-lag-table .resizable-table-header { padding-right: 12px !important; }
+.public-shell .daily-lead-lag-table th.is-numeric .table-sort-button {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.public-shell .daily-lead-lag-table th.is-numeric .table-sort-button > span + span {
+  order: -1;
+  flex: 0 0 auto;
+}
+.public-shell .daily-lead-lag-table :is(.ranking-industry-label, .rs-table-stock a, td:nth-child(4) a) {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .public-shell .industry-selection-table :is(th, td) {
   padding-right: 6px;
   padding-left: 6px;
