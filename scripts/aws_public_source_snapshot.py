@@ -58,6 +58,8 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/LeadLagComparisonDialog.tsx',
     'ui-shared/components/leadLagActual.ts',
     'ui-shared/components/leadLagExample.ts',
+    'ui-shared/components/leadLagActual.test.mjs',
+    'ui-shared/components/leadLagExample.test.mjs',
     # Optional selected-pair observations in the read-only publisher image.
     # Promoting this image preserves the running private service images.
     'shared/models/rs.py', 'shared/models/scan.py',
