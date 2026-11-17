@@ -1,6 +1,6 @@
 # KIWOM AI Context
 
-## November18 — direction-correct illustration prepared for release
+## November18 — direction-correct illustration deployed
 
 The user reported a rising leader linked to a falling follower in the synthetic
 example and authorized review/remake/deployment. Code now centers older follower
@@ -8,11 +8,18 @@ history independently of recent state tails and draws follow arrows only across
 at least two consecutive same-direction observed steps. Matched segments are
 emphasized; unsupported/nonpositive-R examples use a neutral lag ruler. Exact
 lag-aligned daily Pearson R, current-ending calendar and actual data remain.
-Five existing tests and native desktop/mobile development preview passed.
-Publication and public publisher source installation remain pending; do not
-confuse the reviewed development build with a production release. The existing
-scheduled pipeline202381 is preserved, and its latest coherent public result must
-be retained for the final UI release. Current task evidence/status is under
+Five existing tests, native development QA and the final sealed desktop/mobile
+browser harness passed. Reviewed main4f44aa15f is deployed as Pages3bc483a3;
+www/apex/Pages independently match its source, assets and latest production data
+fabd817d. Scheduled pipeline202381 completed normally before this release; its
+new data was preserved. Public source PLAN/APPLY completed once with effective
+7d5faee0e/imagee047f368. Independent installed-source checks passed for Git blobs,
+image-owned authority, scheduled readiness, public-browser and preserved private
+services/shared28a checkout. Production desktop QA confirms matching arrows,
+zero-R neutral lag, unchanged actual R/paths and empty warning/error log. The
+production browser viewport override had no effect; mobile evidence comes from
+the sealed390px harness and prior native development QA, not that failed override.
+Current task evidence/status is under
 `C:/DeVelop/Kstock/.local-data/ui-releases/2026-11-18/lead-lag-direction-review`.
 
 ## November17 — local folders consolidated; unique evidence preserved
