@@ -29,11 +29,10 @@ export function LeadLagUnconfirmedExample({ row, legend }: { row: PublicSignalRo
       <button type="button" aria-pressed={selection === "flow"} onClick={() => setSelection("flow")}>R별 흐름</button>
     </div>
     {selectedCriterion ? <figure className="lead-lag-criterion">
-      <figcaption>
-        <strong>{measured ? "확인된 미달 기준" : "가상 예시"}</strong>{" "}
-        {measured ? "관측 R이 최소 기준에 미달했습니다." : selectedCriterion.explanation}
-        {!measured && failedR === null && <small>종목별 미달 항목은 공개 자료에서 미제공</small>}
-      </figcaption>
+      {!measured && <figcaption>
+        <strong>가상 예시</strong>{" "}{selectedCriterion.explanation}
+        {failedR === null && <small>종목별 미달 항목은 공개 자료에서 미제공</small>}
+      </figcaption>}
       <LeadLagCriterionDiagram criterion={selectedCriterion.id} observedR={measured ? failedR : null} />
     </figure> : <>
       {legend}
