@@ -1,5 +1,6 @@
 import { PageMeta } from "../../app/PageMeta";
 import { PageTitleWithMascot } from "../../app/SignatureMascot";
+const leadLagFollowersImage = new URL("../../assets/changelog/2026-11-18-lead-lag-followers.png", import.meta.url).href;
 const houseAdsImage = new URL("../../assets/changelog/2026-11-15-house-ads.png", import.meta.url).href;
 const detachableInfoImage = new URL("../../assets/changelog/2026-11-07-detachable-info.png", import.meta.url).href;
 const metricHelpImage = new URL("../../assets/changelog/2026-11-07-metric-help.png", import.meta.url).href;
@@ -30,6 +31,12 @@ const patchImage = (image: string) => image.startsWith("/") || image.startsWith(
 
 // Newest release first; describe each visible change in one short sentence.
 const releases = [
+  {
+    date: "2026-11-18",
+    changes: [
+      { title: "선행주에서 후행주 골라 비교", image: leadLagFollowersImage, alt: "신세계 비교 창 위에서 현대백화점을 선택하고 관계 이탈 예시의 최근 구간을 확인하는 화면", description: "선행주를 누르면 연결된 후행주가 펼쳐집니다. 후행주를 바꾸면 같은 창에서 시차·R·두 차트가 갱신됩니다. 관계 미확인은 점선과 비교 시차로, 관계 이탈은 최근 연결이 약해진 구간을 음영으로 표시합니다." },
+    ],
+  },
   {
     date: "2026-11-15",
     changes: [

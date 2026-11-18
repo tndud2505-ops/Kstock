@@ -91,7 +91,8 @@ const DAILY_LEAD_LAG_HELP: Record<string, ReactNode> = {
   status: (
     <>
       <p><strong>뜻</strong> 지금 선행·후행 관계가 어느 단계인지 보여줍니다.</p>
-      <p><strong>단계 기준</strong> 과거 관계가 유효할 때 격차 지표가 양수이고 후행주의 최신 업종조정 수익률이 직전 3거래일 평균보다 높으면 반응 시작, 그렇지 않으면 후행 대기입니다. 반응 시작은 주가 상승 전환을 뜻하지 않습니다. 격차 지표가 0 이하이면 반응 완료이며 관계 이탈·미확인은 과거 관계가 약해졌거나 확인되지 않은 상태입니다.</p>
+      <p><strong>단계 기준</strong> 과거 관계가 유효할 때 격차 지표가 양수이고 후행주의 최신 업종조정 수익률이 직전 3거래일 평균보다 높으면 반응 시작, 그렇지 않으면 후행 대기입니다. 주가가 하락한 날에도 반응 시작으로 표시될 수 있습니다. 격차 지표가 0 이하이면 반응 완료입니다.</p>
+      <p><strong>관계 미확인</strong> 과거 관계가 기준에 미달했습니다. <strong>관계 이탈</strong> 과거 기준을 통과한 관계의 최근 연결이 약해졌습니다.</p>
       <p><strong>예시</strong> 선행주가 먼저 오른 뒤 후행주의 최근 반응도 양수로 바뀌면 ‘후행 반응 시작’으로 표시합니다.</p>
       <p><strong>오름차순</strong> 선행주 → 후행 대기 → 후행 반응 시작 → 후행 반응 완료 → 관계 이탈 → 관계 미확인 → 표본 부족 순서입니다. 내림차순은 역순입니다.</p>
       <p><strong>해석 제한</strong> 후행 대기와 후행 반응 시작만 확인된 후행점수로 인정하며, 단계명은 매수 지시가 아닙니다.</p>
@@ -185,6 +186,9 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
   const [pageIndex, setPageIndex] = useState(0);
   const [comparisonRow, setComparisonRow] = useState<PublicSignalRow | null>(null);
   const compatibleRows = useMemo(() => rows.filter((row) => row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION), [rows]);
+  const leadersWithFollowers = useMemo(() => new Set(compatibleRows
+    .filter(row => row.leader_code && row.code !== row.leader_code && !isLeader(row))
+    .map(row => row.leader_code)), [compatibleRows]);
   const selected = useMemo(() => compatibleRows.filter((row) => (
     `${row.code} ${row.name} ${row.group_key} ${row.rs_group_key} ${row.leader_code} ${row.leader_name}`.toLowerCase().includes(search.trim().toLowerCase())
   )).sort((left, right) => compareRows(left, right, sortKey, sortDirection)), [compatibleRows, search, sortDirection, sortKey]);
@@ -196,7 +200,16 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
     ? compatibleRows.filter(row => row.code !== comparisonRow.code && row.leader_code === comparisonRow.code && !isLeader(row))
       .sort((left, right) => compareRows(left, right, "score", "desc")) : [], [compatibleRows, comparisonRow]);
   const closeComparison = useCallback(() => setComparisonRow(null), []);
-  const comparisonButton = (row: PublicSignalRow) => <button type="button" className="lead-lag-compare-button" aria-label={`${row.name} 비교`} aria-haspopup="dialog" onClick={() => setComparisonRow(row)}>비교</button>;
+  const comparisonButton = (row: PublicSignalRow, useLeaderName = false) => <button
+    type="button"
+    className={useLeaderName ? "lead-lag-compare-button lead-lag-leader-button" : "lead-lag-compare-button"}
+    aria-label={`${row.name} ${useLeaderName ? "후행주 선택" : "비교"}`}
+    aria-haspopup="dialog"
+    onClick={() => setComparisonRow(row)}
+  >{useLeaderName ? leaderLabel(row) : "비교"}</button>;
+  const leaderContent = (row: PublicSignalRow) => isLeader(row) && leadersWithFollowers.has(row.code)
+    ? comparisonButton(row, true)
+    : row.leader_code ? <a href={`/stocks/${row.leader_code}`} title={leaderLabel(row)}>{leaderLabel(row)}</a> : leaderLabel(row);
 
   useEffect(() => { setPageIndex(0); }, [search, sortKey, sortDirection]);
   useEffect(() => {
@@ -279,7 +292,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
             <td className="ranking-code"><a href={`/stocks/${row.code}`}>{row.code}</a></td>
             <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`} title={row.name}>{row.name}</a></div></td>
             <td><span className="ranking-industry-label" title={industryLabel(row)}>{industryLabel(row)}</span></td>
-            <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`} title={leaderLabel(row)}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
+            <td>{leaderContent(row)}</td>
             <td className="is-numeric">{lagLabel(row)}</td>
             <td className="is-numeric">{correlationForRow(row)?.toFixed(2) ?? "—"}</td>
             <td>{statusLabel(row)}</td>
@@ -297,7 +310,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
           <dl className="mobile-research-metrics">
             <div><dt>종목코드</dt><dd>{row.code}</dd></div>
             <div><dt>업종</dt><dd>{industryLabel(row)}</dd></div>
-            <div><dt><PublicInfoHint label="선행주" detail={DAILY_LEAD_LAG_HELP.leader}>선행주 ⓘ</PublicInfoHint></dt><dd>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</dd></div>
+            <div><dt><PublicInfoHint label="선행주" detail={DAILY_LEAD_LAG_HELP.leader}>선행주 ⓘ</PublicInfoHint></dt><dd>{leaderContent(row)}</dd></div>
             <div><dt><PublicInfoHint label="시차" detail={DAILY_LEAD_LAG_HELP.lag}>시차 ⓘ</PublicInfoHint></dt><dd>{lagLabel(row)}</dd></div>
             <div><dt><PublicInfoHint label="R" detail={DAILY_LEAD_LAG_HELP.correlation}>R ⓘ</PublicInfoHint></dt><dd>{correlationForRow(row)?.toFixed(2) ?? "—"}</dd></div>
             <div><dt><PublicInfoHint label="현재 단계" detail={DAILY_LEAD_LAG_HELP.status}>현재 단계 ⓘ</PublicInfoHint></dt><dd>{statusLabel(row)}</dd></div>
