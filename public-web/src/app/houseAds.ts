@@ -87,7 +87,7 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     shortMessage: "중고 PC 부품, 한곳에서 비교.",
     art: usedMascot,
     web: {
-      url: "https://used-pick.com/",
+      url: "https://www.used-pick.com/?source=web",
       cta: "웹에서 비교하기", shortCta: "비교하기", label: "웹에서 비교하기",
     },
     shots: [
