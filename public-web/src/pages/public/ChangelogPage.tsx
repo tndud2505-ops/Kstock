@@ -1,5 +1,6 @@
 import { PageMeta } from "../../app/PageMeta";
 import { PageTitleWithMascot } from "../../app/SignatureMascot";
+const leadLagReasonsImage = new URL("../../assets/changelog/2026-11-18-lead-lag-reasons.png", import.meta.url).href;
 const leadLagFollowersImage = new URL("../../assets/changelog/2026-11-18-lead-lag-followers.png", import.meta.url).href;
 const houseAdsImage = new URL("../../assets/changelog/2026-11-15-house-ads.png", import.meta.url).href;
 const detachableInfoImage = new URL("../../assets/changelog/2026-11-07-detachable-info.png", import.meta.url).href;
@@ -34,6 +35,7 @@ const releases = [
   {
     date: "2026-11-18",
     changes: [
+      { title: "관계 미확인 기준을 그림으로 비교", image: leadLagReasonsImage, alt: "AK홀딩스와 CS홀딩스 비교 창에서 관측 R 0.19와 기준 R 0.20의 위치를 표시한 화면", description: "시차 상관, 방향 차이, 평균 반응, 상승 반응 비율을 각각 그림으로 확인합니다. 관측 R이 기준보다 낮을 때는 종목의 실제 값과 기준을 함께 표시합니다. 방향과 반응의 예시값에는 가상 예시라고 표시합니다." },
       { title: "선행주에서 후행주 골라 비교", image: leadLagFollowersImage, alt: "신세계 비교 창 위에서 현대백화점을 선택하고 관계 이탈 예시의 최근 구간을 확인하는 화면", description: "선행주를 누르면 연결된 후행주가 펼쳐집니다. 후행주를 바꾸면 같은 창에서 시차·R·두 차트가 갱신됩니다. 관계 미확인은 점선과 비교 시차로, 관계 이탈은 최근 연결이 약해진 구간을 음영으로 표시합니다." },
     ],
   },

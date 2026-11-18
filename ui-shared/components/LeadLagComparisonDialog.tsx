@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { PublicSignalRow } from "../types/publicSignals";
 import type { LeadLagActualSeries } from "./leadLagActual";
 import { correlationForRow, exampleStateFor, leadLagExampleLabels, LeadLagExampleChart } from "./LeadLagExampleChart";
+import { LeadLagUnconfirmedExample } from "./LeadLagUnconfirmedExample";
 
 export type LeadLagComparisonLoader = (row: PublicSignalRow, signal: AbortSignal) => Promise<LeadLagActualSeries>;
 
@@ -52,6 +53,8 @@ export function LeadLagComparisonDialog({ row, followers = [], loadComparison, o
   const examplePerspective = leaderView && !hasPair ? "leader" : "follower";
   const exampleState = exampleStateFor(activeRow, examplePerspective);
   const leaderName = leaderView ? row.name : activeRow.leader_name || activeRow.leader_code;
+  const showCriteria = hasPair && activeRow.lead_lag_status === "relationship_unconfirmed";
+  const pairLegend = hasPair && <div className="lead-lag-example-legend"><span className="is-leader">선행 {leaderName}</span><span className="is-follower">후행 {activeRow.name}</span></div>;
   const unpairedStatus = row.lead_lag_status === "leader" || row.leader_code === row.code
     ? "선행주" : row.lead_lag_status === "insufficient_sample" ? "표본 부족" : "관계 미확인";
   useEffect(() => {
@@ -95,7 +98,14 @@ export function LeadLagComparisonDialog({ row, followers = [], loadComparison, o
         <div className="lead-lag-follower-options">{followers.map(item => <button key={item.code} type="button" className={`lead-lag-follower-option${activeRow.code === item.code ? " is-active" : ""}`} aria-pressed={activeRow.code === item.code} onClick={() => setActiveRow(item)}>{item.name}</button>)}</div>
         <span className="lead-lag-follower-metrics" aria-live="polite">{activeRow.lead_lag_days ? `${activeRow.lead_lag_days}거래일` : "시차 —"} · R {correlation?.toFixed(2) ?? "—"}</span>
       </div>}
-        <section className="lead-lag-chart-section" aria-labelledby={`${titleId}-example`}><div className="lead-lag-chart-heading"><h3 id={`${titleId}-example`}>예시 <small>· {leadLagExampleLabels[exampleState]}</small></h3>{hasPair && <div className="lead-lag-example-legend"><span className="is-leader">선행 {leaderName}</span><span className="is-follower">후행 {activeRow.name}</span></div>}</div><LeadLagExampleChart key={activeRow.code} row={activeRow} perspective={examplePerspective} /></section>
+        <section className="lead-lag-chart-section" aria-labelledby={`${titleId}-example`}>
+          <div className="lead-lag-chart-heading">
+            <h3 id={`${titleId}-example`}>{showCriteria ? leadLagExampleLabels[exampleState] : <>예시 <small>· {leadLagExampleLabels[exampleState]}</small></>}</h3>
+            {!showCriteria && pairLegend}
+          </div>
+          {showCriteria ? <LeadLagUnconfirmedExample key={activeRow.code} row={activeRow} legend={pairLegend} />
+            : <LeadLagExampleChart key={activeRow.code} row={activeRow} perspective={examplePerspective} />}
+        </section>
         {hasPair && <>
         <section className="lead-lag-chart-section" aria-labelledby={`${titleId}-actual`}><h3 id={`${titleId}-actual`}>실제 <small>· 일별 등락률 (%)</small></h3>
           {loading ? <p className="lead-lag-chart-state" role="status">실제 움직임을 불러오는 중…</p> : actual ? <ActualChart data={actual} /> : <div className="lead-lag-chart-state" role="status"><span>{failed ? "실제 움직임을 불러오지 못했습니다." : "실제 가격 자료가 없습니다."}</span>{failed && <button type="button" onClick={() => setRetry(value => value + 1)}>다시 불러오기</button>}</div>}
