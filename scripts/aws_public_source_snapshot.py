@@ -56,6 +56,8 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/DailyLeadLagWorkspace.tsx',
     'ui-shared/components/LeadLagExampleChart.tsx',
     'ui-shared/components/LeadLagComparisonDialog.tsx',
+    'ui-shared/components/LeadLagCriterionDiagram.tsx',
+    'ui-shared/components/LeadLagUnconfirmedExample.tsx',
     'ui-shared/components/leadLagActual.ts',
     'ui-shared/components/leadLagExample.ts',
     'ui-shared/components/leadLagActual.test.mjs',
