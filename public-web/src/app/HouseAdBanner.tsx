@@ -30,24 +30,11 @@ export function useDesktopHouseRail(): boolean {
   return roomy && desktop;
 }
 
-type RotationAssignment = Readonly<{ index: number | null; usedPickApp: boolean }>;
-const EMPTY_ASSIGNMENT: RotationAssignment = { index: null, usedPickApp: false };
-type RotationSlot = { assignment: RotationAssignment; running: boolean; notify: () => void };
+type RotationSlot = { index: number | null; running: boolean; notify: () => void };
 const rotationSlots: RotationSlot[] = [];
 const firstProduct = Math.floor(Math.random() * HOUSE_PRODUCTS.length);
 const productOrder = HOUSE_PRODUCTS.map((_, index) => (firstProduct + index) % HOUSE_PRODUCTS.length);
 let rotationTimer: number | undefined;
-
-function assignProduct(slot: RotationSlot, index: number | null) {
-  const previous = slot.assignment;
-  if (previous.index === index) return;
-  slot.assignment = {
-    index,
-    // Keep the variant through other products and pauses; flip only on USED PICK re-entry.
-    usedPickApp: index !== null && HOUSE_PRODUCTS[index].id === "used-pick"
-      ? !previous.usedPickApp : previous.usedPickApp,
-  };
-}
 
 function publishAssignments() {
   // All assignments are written before notifying React. Subscribers read the same completed
@@ -56,32 +43,32 @@ function publishAssignments() {
 }
 
 function reserveVacancies() {
-  const taken = new Set(rotationSlots.map((slot) => slot.assignment.index));
+  const taken = new Set(rotationSlots.map((slot) => slot.index));
   for (const slot of rotationSlots) {
-    if (slot.assignment.index !== null) continue;
+    if (slot.index !== null) continue;
     const index = productOrder.find((index) => !taken.has(index)) ?? null;
-    assignProduct(slot, index);
+    slot.index = index;
     if (index !== null) taken.add(index);
   }
 }
 
 function rotateAssignments() {
-  const fixed = new Set(rotationSlots.filter((slot) => !slot.running).map((slot) => slot.assignment.index));
+  const fixed = new Set(rotationSlots.filter((slot) => !slot.running).map((slot) => slot.index));
   const cycle = productOrder.filter((index) => !fixed.has(index));
   if (cycle.length < 2) return;
   // Advancing every running slot by one in the SAME cycle is a permutation: paused products
   // stay reserved and each running slot visits every remaining product once per cycle.
   for (const slot of rotationSlots) {
-    const { index } = slot.assignment;
+    const { index } = slot;
     if (slot.running && index !== null) {
-      assignProduct(slot, cycle[(cycle.indexOf(index) + 1) % cycle.length]);
+      slot.index = cycle[(cycle.indexOf(index) + 1) % cycle.length];
     }
   }
   publishAssignments();
 }
 
 function syncRotationTimer() {
-  const running = rotationSlots.some((slot) => slot.running && slot.assignment.index !== null);
+  const running = rotationSlots.some((slot) => slot.running && slot.index !== null);
   if (running && rotationTimer === undefined) rotationTimer = window.setInterval(rotateAssignments, ROTATION_MS);
   if (!running && rotationTimer !== undefined) {
     window.clearInterval(rotationTimer);
@@ -89,13 +76,13 @@ function syncRotationTimer() {
   }
 }
 
-function useRotationAssignment(enabled: boolean, running: boolean): RotationAssignment {
-  const [slot] = useState<RotationSlot>(() => ({ assignment: EMPTY_ASSIGNMENT, running: false, notify: () => {} }));
+function useRotationAssignment(enabled: boolean, running: boolean): number | null {
+  const [slot] = useState<RotationSlot>(() => ({ index: null, running: false, notify: () => {} }));
   const subscribe = useCallback((notify: () => void) => {
     slot.notify = notify;
     return () => { slot.notify = () => {}; };
   }, [slot]);
-  const assignment = useSyncExternalStore(subscribe, () => slot.assignment, () => EMPTY_ASSIGNMENT);
+  const index = useSyncExternalStore(subscribe, () => slot.index, () => null);
 
   useLayoutEffect(() => {
     if (!enabled) return;
@@ -105,7 +92,7 @@ function useRotationAssignment(enabled: boolean, running: boolean): RotationAssi
     publishAssignments();
     return () => {
       rotationSlots.splice(rotationSlots.indexOf(slot), 1);
-      assignProduct(slot, null);
+      slot.index = null;
       slot.running = false;
       reserveVacancies();
       publishAssignments();
@@ -116,8 +103,8 @@ function useRotationAssignment(enabled: boolean, running: boolean): RotationAssi
   useLayoutEffect(() => {
     slot.running = enabled && running;
     syncRotationTimer();
-  }, [enabled, running, assignment.index, slot]);
-  return assignment;
+  }, [enabled, running, index, slot]);
+  return index;
 }
 
 // A missing image leaves its space blank; the copy and the link keep working.
@@ -198,7 +185,7 @@ function Banner({ slot, className = "" }: { slot: HouseAdSlot; className?: strin
 
   const rotates = format !== null && HOUSE_PRODUCTS.length > 1 && !reducedMotion;
   const running = rotates && inView && tabVisible && !hovered && !focused && !paused;
-  const { index, usedPickApp } = useRotationAssignment(format !== null, running);
+  const index = useRotationAssignment(format !== null, running);
   const togglePause = () => setPaused((value) => !value);
 
   useEffect(() => {
@@ -218,7 +205,7 @@ function Banner({ slot, className = "" }: { slot: HouseAdSlot; className?: strin
 
   if (!format) return null;
   const product = index === null ? undefined : HOUSE_PRODUCTS[index];
-  const link = product ? destinationFor(product, usedPickApp) : null;
+  const link = product ? destinationFor(product) : null;
 
   const classes = [
     "house-ad", `is-${format}`,

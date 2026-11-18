@@ -6,10 +6,6 @@ import wooriDiary from "../assets/promotions/woori-journey/diary-ui-v3.png";
 import wooriMap from "../assets/promotions/woori-journey/map-ui-v3.png";
 import usedMascot from "../assets/promotions/used-pick/picky.webp";
 import usedWeb from "../assets/promotions/used-pick/web.png";
-import usedAndroid from "../assets/promotions/used-pick/android.webp";
-import jiraSpace from "../assets/promotions/jira-obsidian/issue-space-v3.svg";
-import jiraSpaceRail from "../assets/promotions/jira-obsidian/issue-space-rail-v3.svg";
-import jiraMap from "../assets/promotions/jira-obsidian/map.png";
 
 type HouseCrop = { x: number; y: number; width: number };
 
@@ -90,41 +86,17 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     message: "중고 PC 부품 매물과 시세를 비교해요.",
     shortMessage: "중고 PC 부품, 한곳에서 비교.",
     art: usedMascot,
-    app: {
-      url: "https://play.google.com/store/apps/details?id=com.usedpick.app",
-      cta: "Google Play에서 보기", shortCta: "앱 보기", label: PLAY_LABEL,
-    },
     web: {
       url: "https://used-pick.com/",
       cta: "웹에서 비교하기", shortCta: "비교하기", label: "웹에서 비교하기",
     },
     shots: [
       { label: "PC 부품 검색", src: usedWeb, width: 1265, height: 712, crop: { x: 245, y: 195, width: 1010 } },
-      { label: "모바일 매물 비교", src: usedAndroid, width: 1080, height: 1920, crop: { x: 58, y: 898, width: 968 } },
-    ],
-  },
-  {
-    id: "jira-obsidian",
-    name: "Jira Obsidian",
-    accent: "#334c60",
-    message: "이슈의 계층과 연결을 한눈에 살펴봐요.",
-    shortMessage: "Jira 업무의 계층과 연결을 한눈에.",
-    sceneMode: true,
-    web: {
-      url: "https://marketplace.atlassian.com/apps/1923219004/obsidian-context-map-for-jira",
-      cta: "Marketplace에서 보기", shortCta: "앱 보기", label: "Atlassian Marketplace 페이지 열기",
-    },
-    shots: [
-      { label: "이슈 연결 예시", src: jiraSpace, width: 840, height: 280, railSrc: jiraSpaceRail, fit: "contain", example: true },
-      { label: "관계 맵", src: jiraMap, width: 1536, height: 711, crop: { x: 371, y: 62, width: 1165 } },
     ],
   },
 ];
 
-// Train Gallery and Woori Journey always use Google Play. USED PICK's variant is
-// selected when it enters a slot; Jira Obsidian keeps its Marketplace destination.
-export function destinationFor(product: HouseProduct, usedPickApp: boolean): HouseLink | null {
-  if (product.id === "used-pick") return (usedPickApp ? product.app : product.web) ?? null;
+export function destinationFor(product: HouseProduct): HouseLink | null {
   return product.app ?? product.web ?? null;
 }
 
