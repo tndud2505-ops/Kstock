@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from "react-router-dom";
 import { PublicParameterSettings } from "@shared/components/PublicParameterSettings";
@@ -13,7 +13,7 @@ import { fetchAnomalySummary } from "../api/anomalyApi";
 import { fetchLongTermBoard } from "../api/longtermApi";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../api/signalsApi";
 import { loadStaticParameterDefaults } from "../api/staticFallback";
-import { rememberListLocation } from "./listReturnLocation";
+import { isInternalPath, listLocationLabel, readListLocation, rememberListLocation } from "./listReturnLocation";
 import { WatchlistLink } from "../features/savedResearch/WatchlistLink";
 
 const scrollPositionsByLocationKey = new Map<string, number>();
@@ -136,9 +136,22 @@ function MobileNavIcon({ route }: { route: string }) {
   </svg>;
 }
 
+function rememberStockLinkOrigin(event: MouseEvent<HTMLElement>) {
+  const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+  if (!link || link.origin !== window.location.origin || !link.pathname.startsWith("/stocks/")) return;
+  // The list can replace the browser query without notifying React Router.
+  rememberListLocation(window.location.pathname, window.location.search);
+}
+
 export function AppLayout() {
   const location = useLocation();
   const navigationType = useNavigationType();
+  const detailCode = location.pathname.match(/^\/stocks\/([0-9]{6})$/)?.[1];
+  const routeFrom = location.state?.from;
+  const chartReturnTo = detailCode
+    ? (isInternalPath(routeFrom) ? routeFrom : readListLocation() || `/${location.search}`)
+    : "/";
+  const chartReturnLabel = listLocationLabel(chartReturnTo) || "종목검색";
   const previousLocationRef = useRef(location);
   const mobileMoreRef = useRef<HTMLDivElement>(null);
   const mobileMoreButtonRef = useRef<HTMLButtonElement>(null);
@@ -350,13 +363,13 @@ export function AppLayout() {
           ))}
           <WatchlistLink />
         </aside>
-        <main id="main-content" className="public-content">
+        <main id="main-content" className="public-content" onClickCapture={rememberStockLinkOrigin}>
           <PublicPageSummaryTarget.Provider value={summaryTarget}>
             <RouteErrorBoundary key={location.pathname}>
             <Suspense fallback={<div className="public-route-loading" role="status" aria-live="polite">
-              {/^\/stocks\/[0-9]{6}$/.test(location.pathname) ? <div className="public-loading-chart-heading">
-                <Link to="/" aria-label="종목검색으로 돌아가기">←</Link>
-                <strong>{location.pathname.split("/").pop()}</strong>
+              {detailCode ? <div className="public-loading-chart-heading">
+                <Link to={chartReturnTo} replace aria-label={`${chartReturnLabel}(으)로 돌아가기`}>←</Link>
+                <strong>{detailCode}</strong>
               </div> : null}
               <span>화면 불러오는 중…</span>
               <div className="public-loading-rows" aria-hidden="true" />
