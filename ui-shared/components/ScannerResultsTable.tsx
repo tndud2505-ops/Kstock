@@ -1,4 +1,5 @@
-import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { normalizePublicSignalRows } from "../adapters/publicReadModels";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { formatNumber } from "../utils/formatters";
@@ -20,7 +21,7 @@ export type ScannerTableLabels = {
 
 type ScannerHeaderKey = "code" | "name" | "state" | "total" | "pattern";
 
-type TrailingColumn<T extends SignalRowLike> = {
+export type ScannerResultColumn<T extends SignalRowLike> = {
   showHelpIndicator?: boolean;
   key?: string;
   header: ReactNode;
@@ -68,6 +69,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   tableShellClassName = "",
   tableStyle,
   enableColumnResize = false,
+  enableColumnVisibility = false,
   headerHelp,
   columnWidths,
   onNameColumnResizeStart,
@@ -91,6 +93,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderMobileLeadingAction,
   mobileVariant = "standard",
   mobileRankOffset = 0,
+  leadingColumns = [],
   trailingColumns = [],
 }: {
   rows: T[];
@@ -102,6 +105,7 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   tableShellClassName?: string;
   tableStyle?: CSSProperties;
   enableColumnResize?: boolean;
+  enableColumnVisibility?: boolean;
   headerHelp?: Partial<Record<ScannerHeaderKey, ReactNode>>;
   columnWidths?: Partial<Record<ScannerHeaderKey, number>>;
   onNameColumnResizeStart?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
@@ -125,58 +129,173 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   renderMobileLeadingAction?: (row: T, normalized: PublicSignalRow) => ReactNode;
   mobileVariant?: "standard" | "decision";
   mobileRankOffset?: number;
-  trailingColumns?: Array<TrailingColumn<T>>;
+  leadingColumns?: ScannerResultColumn<T>[];
+  trailingColumns?: ScannerResultColumn<T>[];
 }) {
   const normalizedRows = normalizePublicSignalRows(rows);
-  const shellClassName = ["table-shell", tableShellClassName].filter(Boolean).join(" ");
-  const columnSpecs: ResizableColumnSpec[] = [
-    ...(showCodeColumn ? [{ key: "code", initialWidth: columnWidths?.code ?? 86, minWidth: Math.min(68, columnWidths?.code ?? 68), maxWidth: 180 }] : []),
-    { key: "name", initialWidth: columnWidths?.name ?? 190, minWidth: Math.min(128, columnWidths?.name ?? 128), maxWidth: 440 },
-    ...(showStateColumn ? [{ key: "state", initialWidth: columnWidths?.state ?? 122, minWidth: 92, maxWidth: 240 }] : []),
-    { key: "total", initialWidth: columnWidths?.total ?? 160, minWidth: Math.min(112, columnWidths?.total ?? 112), maxWidth: 320 },
-    { key: "pattern", initialWidth: columnWidths?.pattern ?? 184, minWidth: Math.min(120, columnWidths?.pattern ?? 120), maxWidth: 380 },
-    ...trailingColumns.map((column) => ({
-      key: `trailing:${column.key ?? column.dataLabel}`,
+  const tableRef = useRef<HTMLTableElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
+  const [columnMenu, setColumnMenu] = useState<{ key: string | null; x: number; y: number; trigger: HTMLElement } | null>(null);
+  type TableColumn = ResizableColumnSpec & {
+    label: string;
+    help?: ReactNode;
+    header: ReactNode;
+    renderCell: ScannerResultColumn<T>["renderCell"];
+    headerClassName?: string;
+    cellClassName?: string;
+    headerStyle?: CSSProperties;
+    cellStyle?: CSSProperties;
+    showHelpIndicator?: boolean;
+  };
+  const extraColumns = (columns: ScannerResultColumn<T>[], placement: "leading" | "trailing"): TableColumn[] => columns.map((column) => ({
+      ...column,
+      key: `${placement}:${column.key ?? column.dataLabel}`,
+      label: column.dataLabel,
       initialWidth: column.initialWidth ?? 150,
       minWidth: column.minWidth ?? 96,
       maxWidth: column.maxWidth ?? 360,
-    })),
+      headerClassName: [placement === "leading" ? "is-added-scanner-column" : "", column.alignment ? `is-${column.alignment}` : ""].filter(Boolean).join(" "),
+      cellClassName: column.alignment ? `is-${column.alignment}` : undefined,
+    }));
+  const columns: TableColumn[] = [
+    ...(showCodeColumn ? [{ key: "code", label: labels.code, header: labels.code, help: headerHelp?.code,
+      initialWidth: columnWidths?.code ?? 86, minWidth: Math.min(68, columnWidths?.code ?? 68), maxWidth: 180,
+      renderCell: renderCodeCell ?? ((_row: T, normalized: PublicSignalRow) => normalized.code) }] : []),
+    { key: "name", label: labels.name, header: labels.name, help: headerHelp?.name,
+      initialWidth: columnWidths?.name ?? 190, minWidth: Math.min(128, columnWidths?.name ?? 128), maxWidth: 440,
+      renderCell: renderNameCell ?? ((_row, normalized) => normalized.name) },
+    ...extraColumns(leadingColumns, "leading"),
+    ...(showStateColumn ? [{ key: "state", label: labels.state, header: labels.state, help: headerHelp?.state,
+      initialWidth: columnWidths?.state ?? 122, minWidth: 92, maxWidth: 240,
+      renderCell: renderStateCell ?? ((_row: T, normalized: PublicSignalRow) => <StatusBadge tone={toneForSignalState(normalized.signal_state)}>{labelForSignalState(normalized.signal_state)}</StatusBadge>) }] : []),
+    { key: "total", label: labels.total, header: renderTotalHeader || labels.total, help: headerHelp?.total,
+      initialWidth: columnWidths?.total ?? 160, minWidth: Math.min(112, columnWidths?.total ?? 112), maxWidth: 320,
+      headerClassName: "is-numeric", cellClassName: "is-numeric",
+      renderCell: renderTotalCell ?? ((_row, normalized) => <div className="cell-stack"><ScoreBar value={normalized.total_score} /><span className="metric-inline">{formatNumber(normalized.total_score, 1)}</span></div>) },
+    { key: "pattern", label: labels.pattern, header: renderPatternHeader || labels.pattern, help: headerHelp?.pattern,
+      initialWidth: columnWidths?.pattern ?? 184, minWidth: Math.min(120, columnWidths?.pattern ?? 120), maxWidth: 380,
+      renderCell: renderPatternCell ?? ((_row, normalized) => normalized.pattern_name) },
+    ...extraColumns(trailingColumns, "trailing"),
   ];
-  const resizable = useResizableTableColumns(columnSpecs);
-  const resolvedTableClassName = [tableClassName, enableColumnResize ? "is-resizable-data-table" : ""].filter(Boolean).join(" ");
-  const resolvedTableStyle = enableColumnResize ? { ...tableStyle, ...resizable.tableStyle } : tableStyle;
+  // Forget removed conditional columns so adding them again starts visible.
+  const currentKeys = new Set(columns.map((column) => column.key));
+  const currentHiddenKeys = enableColumnVisibility ? hiddenKeys.filter((key) => currentKeys.has(key)) : [];
+  if (currentHiddenKeys.length === columns.length) currentHiddenKeys.pop();
+  if (currentHiddenKeys.length !== hiddenKeys.length) setHiddenKeys(currentHiddenKeys);
+  const hiddenColumns = columns.filter((column) => currentHiddenKeys.includes(column.key));
+  const visibleColumns = columns.filter((column) => !currentHiddenKeys.includes(column.key));
+  const resizable = useResizableTableColumns(visibleColumns);
+  const shellClassName = ["table-shell", tableShellClassName, enableColumnVisibility ? "has-column-visibility" : ""].filter(Boolean).join(" ");
+  const resolvedTableClassName = [tableClassName, enableColumnResize ? "is-resizable-data-table" : "", enableColumnVisibility ? "is-column-visibility-enabled" : ""].filter(Boolean).join(" ");
+  const codeVisible = visibleColumns.some((column) => column.key === "code");
+  const codeWidth = resizable.widthFor("code");
+  const resolvedTableStyle = {
+    ...tableStyle,
+    ...(enableColumnResize ? resizable.tableStyle : {}),
+    ...(enableColumnVisibility ? { "--scanner-code-width": codeVisible ? `${codeWidth}px` : "0px" } : {}),
+  } as CSSProperties;
 
-  const renderHeaderCell = ({
-    key,
-    label,
-    help,
-    content,
-    className,
-    style,
-    showHelpIndicator,
-  }: {
-    key: string;
-    label: string;
-    help?: ReactNode;
-    content: ReactNode;
-    className?: string;
-    style?: CSSProperties;
-    showHelpIndicator?: boolean;
-  }) => {
-    if (!enableColumnResize) return <th className={className} style={style}>{content}</th>;
-    const spec = columnSpecs.find((item) => item.key === key);
+  useLayoutEffect(() => {
+    if (!enableColumnVisibility) return;
+    const table = tableRef.current;
+    const header = table?.querySelector<HTMLTableCellElement>('th[data-column-key="code"]');
+    if (!table || !header) return;
+    const updateWidth = () => table.style.setProperty("--scanner-code-width", `${header.getBoundingClientRect().width}px`);
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [enableColumnVisibility, codeVisible, codeWidth]);
+
+  const closeMenu = (restoreFocus = false) => {
+    setColumnMenu(null);
+    if (restoreFocus) {
+      const trigger = columnMenu?.trigger;
+      if (trigger?.isConnected && trigger.tabIndex >= 0) trigger.focus({ preventScroll: true });
+      else settingsRef.current?.focus({ preventScroll: true });
+    }
+  };
+  useLayoutEffect(() => {
+    if (!columnMenu || !enableColumnVisibility) return;
+    const menu = menuRef.current;
+    if (!menu) return;
+    const rect = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(columnMenu.x, window.innerWidth - rect.width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(columnMenu.y, window.innerHeight - rect.height - 8))}px`;
+    menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  }, [columnMenu, enableColumnVisibility]);
+  useEffect(() => {
+    if (!columnMenu || !enableColumnVisibility) return;
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!menuRef.current?.contains(target) && !columnMenu.trigger.contains(target)) setColumnMenu(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      closeMenu(true);
+    };
+    const dismissOnScroll = (event: Event) => {
+      if (!menuRef.current?.contains(event.target as Node)) setColumnMenu(null);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    window.addEventListener("resize", dismissOnScroll);
+    document.addEventListener("scroll", dismissOnScroll, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("resize", dismissOnScroll);
+      document.removeEventListener("scroll", dismissOnScroll, true);
+    };
+  }, [columnMenu, enableColumnVisibility]);
+
+  const openColumnMenu = (key: string, event: ReactMouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setColumnMenu({ key, x: event.clientX, y: event.clientY, trigger: event.currentTarget });
+  };
+  const headerKeyDown = (key: string, event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!(event.shiftKey && event.key === "F10") && event.key !== "ContextMenu") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    setColumnMenu({ key, x: rect.left, y: rect.bottom, trigger: event.target as HTMLElement });
+  };
+  const toggleColumn = (key: string) => {
+    if (currentHiddenKeys.includes(key)) setHiddenKeys((current) => current.filter((item) => item !== key));
+    else if (visibleColumns.length > 1) setHiddenKeys((current) => [...current, key]);
+  };
+
+  const renderHeaderCell = (column: TableColumn) => {
+    const { key, label, help, header: content } = column;
+    const interactions = enableColumnVisibility ? {
+      onContextMenu: (event: ReactMouseEvent<HTMLTableCellElement>) => openColumnMenu(key, event),
+      onKeyDown: (event: ReactKeyboardEvent<HTMLTableCellElement>) => headerKeyDown(key, event),
+      tabIndex: help ? undefined : 0,
+    } : {};
+    if (!enableColumnResize) return <th key={key} scope="col" data-column-key={key} className={[column.headerClassName, key === "name" && onNameColumnResizeStart ? "is-resizable-column" : ""].filter(Boolean).join(" ") || undefined} style={column.headerStyle} {...interactions}>
+      {enableColumnVisibility && help && !columnMenu ? <PublicInfoHint label={label} detail={help}>{content}</PublicInfoHint> : key === "name" ? <span className="table-header-label">{content}</span> : content}
+      {key === "name" && onNameColumnResizeStart ? <button type="button" className="column-resize-handle" aria-label="종목 컬럼 폭 조절" onPointerDown={onNameColumnResizeStart} /> : null}
+    </th>;
     return (
       <ResizableTableHeader
         key={key}
         columnKey={key}
         label={label}
-        help={help ?? `${label} 열에 표시되는 값입니다.`}
-        showHelpIndicator={showHelpIndicator}
+        help={enableColumnVisibility ? help : help ?? `${label} 열에 표시되는 값입니다.`}
+        showHelpIndicator={enableColumnVisibility ? false : column.showHelpIndicator}
+        focusHelp={enableColumnVisibility}
+        suspendHelp={enableColumnVisibility && Boolean(columnMenu)}
         width={resizable.widthFor(key)}
-        minWidth={spec?.minWidth}
-        maxWidth={spec?.maxWidth}
-        className={className}
-        style={style}
+        minWidth={column.minWidth}
+        maxWidth={column.maxWidth}
+        className={column.headerClassName}
+        style={column.headerStyle}
+        {...interactions}
         onResizeStart={(event) => resizable.startResize(key, event)}
         onResizeKeyDown={(event) => resizable.handleResizeKeyDown(key, event)}
         onResetWidth={() => resizable.resetWidth(key)}
@@ -187,8 +306,9 @@ export function ScannerResultsTable<T extends SignalRowLike>({
   };
 
   return (
+    <>
     <div className={shellClassName}>
-      {showMobileList ? <div className="mobile-result-list">
+      {showMobileList && !enableColumnVisibility ? <div className="mobile-result-list">
         {mobileVariant === "decision" ? <div className="mobile-list-column-head"><span>종목</span><PublicInfoHint label={labels.total} detail={headerHelp?.total || "현재 자료의 비교·정렬값이며 매수 신호나 상승 확률이 아닙니다."}>{mobilePrimaryLabel || labels.total} ⓘ</PublicInfoHint></div> : null}
         {rows.map((row, index) => {
           const normalized = normalizedRows[index];
@@ -247,35 +367,15 @@ export function ScannerResultsTable<T extends SignalRowLike>({
           );
         })}
       </div> : null}
-      <table className={resolvedTableClassName} style={resolvedTableStyle}>
+      <table ref={tableRef} className={resolvedTableClassName} style={resolvedTableStyle}>
         {enableColumnResize ? (
           <colgroup>
-            {columnSpecs.map((spec) => <col key={spec.key} style={{ width: resizable.widthFor(spec.key) }} />)}
+            {visibleColumns.map((column) => <col key={column.key} data-column-key={column.key} style={{ width: resizable.widthFor(column.key) }} />)}
           </colgroup>
         ) : null}
         <thead>
           <tr>
-            {showCodeColumn ? renderHeaderCell({ key: "code", label: labels.code, help: headerHelp?.code, content: labels.code }) : null}
-            {enableColumnResize ? renderHeaderCell({ key: "name", label: labels.name, help: headerHelp?.name, content: labels.name }) : (
-              <th className={onNameColumnResizeStart ? "is-resizable-column" : undefined}>
-                <span className="table-header-label">{labels.name}</span>
-                {onNameColumnResizeStart ? (
-                  <button type="button" className="column-resize-handle" aria-label="종목 컬럼 폭 조절" onPointerDown={onNameColumnResizeStart} />
-                ) : null}
-              </th>
-            )}
-            {showStateColumn ? renderHeaderCell({ key: "state", label: labels.state, help: headerHelp?.state, content: labels.state }) : null}
-            {renderHeaderCell({ key: "total", label: labels.total, help: headerHelp?.total, content: renderTotalHeader || labels.total, className: "is-numeric" })}
-            {renderHeaderCell({ key: "pattern", label: labels.pattern, help: headerHelp?.pattern, content: renderPatternHeader || labels.pattern })}
-            {trailingColumns.map((column) => renderHeaderCell({
-              key: `trailing:${column.key ?? column.dataLabel}`,
-              label: column.dataLabel,
-              help: column.help,
-              showHelpIndicator: column.showHelpIndicator,
-              content: column.header,
-              style: column.headerStyle,
-              className: column.alignment ? `is-${column.alignment}` : undefined,
-            }))}
+            {visibleColumns.map(renderHeaderCell)}
           </tr>
         </thead>
         <tbody>
@@ -283,30 +383,9 @@ export function ScannerResultsTable<T extends SignalRowLike>({
             const normalized = normalizedRows[index];
             return (
               <tr key={`${normalized.code}-${normalized.scanned_at || index}`}>
-                {showCodeColumn ? <td data-label={labels.code}>{renderCodeCell ? renderCodeCell(row, normalized) : normalized.code}</td> : null}
-                <td data-label={labels.name}>{renderNameCell ? renderNameCell(row, normalized) : normalized.name}</td>
-                {showStateColumn ? (
-                  <td data-label={labels.state}>
-                    {renderStateCell ? (
-                      renderStateCell(row, normalized)
-                    ) : (
-                      <StatusBadge tone={toneForSignalState(normalized.signal_state)}>{labelForSignalState(normalized.signal_state)}</StatusBadge>
-                    )}
-                  </td>
-                ) : null}
-                <td data-label={labels.total} className="is-numeric">
-                  {renderTotalCell ? (
-                    renderTotalCell(row, normalized)
-                  ) : (
-                    <div className="cell-stack">
-                      <ScoreBar value={normalized.total_score} />
-                      <span className="metric-inline">{formatNumber(normalized.total_score, 1)}</span>
-                    </div>
-                  )}
-                </td>
-                <td data-label={labels.pattern}>{renderPatternCell ? renderPatternCell(row, normalized) : normalized.pattern_name}</td>
-                {trailingColumns.map((column) => (
-                  <td key={column.key ?? column.dataLabel} data-label={column.dataLabel} style={column.cellStyle} className={column.alignment ? `is-${column.alignment}` : undefined}>
+                {visibleColumns.map((column) => (
+                  <td key={column.key} data-column-key={column.key} data-label={column.label} style={column.cellStyle} className={column.cellClassName}
+                    onContextMenu={enableColumnVisibility ? (event) => openColumnMenu(column.key, event) : undefined}>
                     {column.renderCell(row, normalized)}
                   </td>
                 ))}
@@ -316,5 +395,40 @@ export function ScannerResultsTable<T extends SignalRowLike>({
         </tbody>
       </table>
     </div>
+    {enableColumnVisibility ? <div className="scanner-column-footer">
+      <div className="scanner-hidden-columns" aria-label="숨긴 열">
+        {hiddenColumns.length > 0 ? <span>숨긴 열</span> : null}
+        {hiddenColumns.map((column) => <button key={column.key} type="button" aria-label={`${column.label} 열 복원`} onClick={() => { toggleColumn(column.key); settingsRef.current?.focus({ preventScroll: true }); }}>{column.label} <span aria-hidden="true">↩</span></button>)}
+        {hiddenColumns.length > 1 ? <button type="button" onClick={() => { setHiddenKeys([]); settingsRef.current?.focus({ preventScroll: true }); }}>모두 복원</button> : null}
+      </div>
+      <button ref={settingsRef} type="button" className="scanner-column-settings" aria-label="열 표시 설정" aria-haspopup="menu" aria-expanded={Boolean(columnMenu)} aria-controls={columnMenu ? menuId : undefined}
+        onClick={(event) => {
+          if (columnMenu) { closeMenu(); return; }
+          const rect = event.currentTarget.getBoundingClientRect();
+          setColumnMenu({ key: null, x: rect.left, y: rect.bottom, trigger: event.currentTarget });
+        }}>열 표시</button>
+    </div> : null}
+    {enableColumnVisibility && columnMenu && typeof document !== "undefined" ? createPortal(
+      <div ref={menuRef} id={menuId} role="menu" aria-label={columnMenu.key ? "열 설정" : "열 표시"} className="scanner-column-menu"
+        style={{ position: "fixed", left: columnMenu.x, top: columnMenu.y, maxWidth: "calc(100vw - 16px)", maxHeight: "calc(100dvh - 16px)", overflowY: "auto", zIndex: 1200 }}
+        onKeyDown={(event) => {
+          if (event.key === "Tab") { closeMenu(); return; }
+          const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+          const index = items.indexOf(document.activeElement as HTMLButtonElement);
+          const next = event.key === "ArrowDown" ? (index + 1) % items.length : event.key === "ArrowUp" ? (index - 1 + items.length) % items.length : event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : null;
+          if (next !== null) { event.preventDefault(); items[next]?.focus(); }
+        }}>
+        {(columnMenu.key ? columns.filter((column) => column.key === columnMenu.key) : columns).map((column) => {
+          const hidden = currentHiddenKeys.includes(column.key);
+          return <button key={column.key} type="button" role={columnMenu.key ? "menuitem" : "menuitemcheckbox"} aria-checked={columnMenu.key ? undefined : !hidden}
+            aria-label={`${column.label} 열 ${hidden ? "복원" : "숨기기"}`} disabled={!hidden && visibleColumns.length === 1}
+            onClick={() => { toggleColumn(column.key); if (columnMenu.key) { setColumnMenu(null); settingsRef.current?.focus({ preventScroll: true }); } }}>
+            {columnMenu.key ? `${column.label} 열 ${hidden ? "복원" : "숨기기"}` : <><span aria-hidden="true">{hidden ? "○" : "✓"}</span> {column.label}</>}
+          </button>;
+        })}
+        {columnMenu.key ? <button type="button" role="menuitem" onClick={() => setColumnMenu({ ...columnMenu, key: null })}>열 표시</button> : null}
+      </div>, columnMenu.trigger.closest("dialog") ?? document.body,
+    ) : null}
+    </>
   );
 }

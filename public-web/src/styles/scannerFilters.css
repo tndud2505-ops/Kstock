@@ -585,3 +585,116 @@
 }
 
 .public-shell .scanner-public-control-shell .scanner-applied-filters > .scanner-chip-row { margin-top: 0; }
+
+.public-shell .scanner-display-table :is(th, td) { white-space: nowrap; vertical-align: middle; }
+.public-shell .scanner-display-table :is(th, td):is([data-column-key="code"], [data-column-key="name"]) {
+  position: sticky;
+  left: 0;
+}
+.public-shell .scanner-display-table :is(th, td)[data-column-key="name"] {
+  left: var(--scanner-code-width, 0px);
+  box-shadow: inset -1px 0 var(--line);
+}
+.public-shell .scanner-display-table thead th:is([data-column-key="code"], [data-column-key="name"]) { z-index: 4; }
+.public-shell .scanner-display-table tbody tr td:is([data-column-key="code"], [data-column-key="name"]) {
+  z-index: 1;
+  background: var(--surface);
+}
+.public-shell .scanner-display-table tbody tr:nth-child(even) td:is([data-column-key="code"], [data-column-key="name"]) { background: var(--surface-soft); }
+.public-shell .scanner-display-table tbody tr:hover td:is([data-column-key="code"], [data-column-key="name"]) { background: var(--surface-soft); }
+.public-shell .scanner-display-table th.is-added-scanner-column,
+.public-shell .scanner-display-table th.is-added-scanner-column .table-sort-button { color: #486987; }
+.public-shell .scanner-display-table th.is-added-scanner-column .table-sort-button.is-active > span + span { color: var(--accent-strong); }
+.public-shell .scanner-display-table th.is-action .resizable-table-header-main { text-align: center; }
+.public-shell .scanner-display-table .scanner-watched-name .cell-stack {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 6px;
+}
+.public-shell .scanner-display-table .scanner-watched-name :is(a, .cell-subtle) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.public-shell .scanner-display-table .scanner-watched-name a { flex: 1; color: var(--text); font-weight: 700; }
+.public-shell .scanner-display-table .scanner-watched-name .cell-subtle { flex: 0 1 43%; }
+.public-shell .scanner-display-table .chart-characteristics-value { justify-content: flex-start; }
+.public-shell .scanner-display-table .chart-characteristics-value > strong,
+.public-shell .scanner-display-table .scanner-period-pattern a {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.public-shell .scanner-display-table .scanner-period-pattern a { display: block; color: var(--text); }
+.public-shell .scanner-display-table .scanner-event-summary {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2.25rem;
+  color: var(--text);
+  font-weight: 700;
+}
+.public-shell .scanner-column-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 0.55rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.public-shell .scanner-hidden-columns { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.45rem; min-width: 0; }
+.public-shell .scanner-column-footer button {
+  border: 0;
+  padding: 0.35rem 0.18rem;
+  color: #486987;
+  background: transparent;
+  cursor: pointer;
+}
+.public-shell .scanner-column-footer button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.scanner-column-menu {
+  z-index: 55;
+  max-width: calc(100vw - 1rem);
+  max-height: min(23rem, 60vh);
+  overflow: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--line, #dce2e9);
+  border-radius: 6px;
+  background: var(--surface, white);
+  color: var(--text, #192334);
+  box-shadow: 0 4px 12px rgb(20 37 56 / 14%);
+}
+.scanner-column-menu button {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 0.48rem 0.55rem;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+.scanner-column-menu button:hover, .scanner-column-menu button:focus-visible { background: #eef3f9; }
+.scanner-column-menu button[aria-checked] > span { display: inline-block; min-width: 1em; }
+
+@media (max-width: 860px) {
+  .public-shell .scanner-public-control-shell .scanner-applied-filters > .scanner-chip-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 1px 1px 3px;
+  }
+  .public-shell .scanner-public-control-shell .scanner-applied-filters .scanner-chip-row > button { flex: none; }
+  .public-shell .scanner-data-table-shell:has(.scanner-display-table) {
+    overflow: auto;
+    max-height: clamp(14rem, 62dvh, 35rem);
+  }
+  .public-shell .scanner-data-table-shell .scanner-display-table { display: table; }
+  .public-shell .scanner-display-table :is(th, td)[data-column-key="code"] { left: auto; }
+  .public-shell .scanner-display-table :is(th, td)[data-column-key="name"] { left: 0; }
+  .public-shell .scanner-display-table tbody td { height: 43px; }
+  .public-shell .scanner-display-table .scanner-watched-name .cell-subtle { display: none; }
+  .public-shell .scanner-column-footer .scanner-column-settings { min-height: 36px; }
+}

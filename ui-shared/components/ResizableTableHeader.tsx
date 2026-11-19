@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -129,6 +130,11 @@ export function ResizableTableHeader({
   style,
   children,
   showHelpIndicator = false,
+  focusHelp = false,
+  suspendHelp = false,
+  onContextMenu,
+  onKeyDown,
+  tabIndex,
   onResizeStart,
   onResizeKeyDown,
   onResetWidth,
@@ -143,6 +149,11 @@ export function ResizableTableHeader({
   style?: CSSProperties;
   children?: ReactNode;
   showHelpIndicator?: boolean;
+  focusHelp?: boolean;
+  suspendHelp?: boolean;
+  onContextMenu?: HTMLAttributes<HTMLTableCellElement>["onContextMenu"];
+  onKeyDown?: HTMLAttributes<HTMLTableCellElement>["onKeyDown"];
+  tabIndex?: number;
   onResizeStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onResizeKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   onResetWidth: () => void;
@@ -152,15 +163,18 @@ export function ResizableTableHeader({
       scope="col"
       className={[className, "resizable-table-header"].filter(Boolean).join(" ")}
       data-column-key={columnKey}
+      onContextMenu={onContextMenu}
+      onKeyDown={onKeyDown}
+      tabIndex={tabIndex}
       style={{
         ...style,
         "--resizable-column-width": `${Math.min(maxWidth ?? width, Math.max(minWidth ?? width, width))}px`,
       } as CSSProperties}
     >
-      <PublicInfoHint
+      {(!focusHelp || help) && !suspendHelp ? <PublicInfoHint
         label={label}
         detail={help}
-        focusable={!showHelpIndicator && (children === undefined || typeof children === "string" || typeof children === "number")}
+        focusable={focusHelp || (!showHelpIndicator && (children === undefined || typeof children === "string" || typeof children === "number"))}
       >
         <span className="resizable-table-header-content">
           <span className="resizable-table-header-main">{children ?? label}</span>
@@ -173,7 +187,7 @@ export function ResizableTableHeader({
             >?</button>
           ) : null}
         </span>
-      </PublicInfoHint>
+      </PublicInfoHint> : <span className="resizable-table-header-content"><span className="resizable-table-header-main">{children ?? label}</span></span>}
       <button
         type="button"
         className="resizable-table-column-handle"

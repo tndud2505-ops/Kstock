@@ -32,7 +32,6 @@ import { PublicControlShell } from "@shared/components/PublicControlShell";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { ScannerPublicOverview } from "@shared/components/ScannerPublicOverview";
 import { SignalSnapshotStrip } from "@shared/components/SignalSnapshotStrip";
-import { StatusBadge } from "@shared/components/StatusBadge";
 import type {
   PublicChartTypeScores,
   PublicQualityDetailWeights,
@@ -542,13 +541,6 @@ function anomalyPenalty(penalty: number | null | undefined) {
   return penalty == null ? 0 : Math.max(0, penalty);
 }
 
-function anomalyPenaltyTone(penalty: number | null | undefined, maxPenalty: number): "danger" | "warning" | "muted" {
-  if (penalty == null || maxPenalty <= 0) return "muted";
-  if (penalty >= maxPenalty * 0.7) return "danger";
-  if (penalty > 0) return "warning";
-  return "muted";
-}
-
 function numericValue(row: PublicSignalRow, field: NumericField, displayScores?: DisplayScoreContext) {
   if (field === "rs_score") {
     const value = displayScores?.rsScoreByCode?.get(row.code) ?? row.rs_score;
@@ -568,13 +560,6 @@ function numericValue(row: PublicSignalRow, field: NumericField, displayScores?:
   }
   if (field === "trend_structure_score" && displayScores?.trendScoreByCode) return displayScores.trendScoreByCode.get(row.code) ?? null;
   return recommendationNumericValue(row, field);
-}
-
-function formatMetricParts(parts: Array<{ label: string; value: number | null | undefined; digits?: number }>) {
-  const visibleParts = parts.flatMap(({ label, value, digits = 1 }) =>
-    typeof value === "number" && Number.isFinite(value) ? [`${label} ${formatNumber(value, digits)}`] : [],
-  );
-  return visibleParts.length ? visibleParts.join(" · ") : null;
 }
 
 type ScannerScoreDetailRow = {
@@ -882,7 +867,6 @@ export function ScannerPage() {
       .some(previous => previous.field === rule.field && !previous.recentDays))), [metricRules]);
   const resultMetricLabel = (rule: NumericRule) => resultMetricRules.filter(other => other.field === rule.field).length > 1
     ? metricChipLabel(rule).replace(/^기존 조건 · /, "").replace(/ · 최신 (일봉|자료) 기준$/, "") : metricColumnLabel(rule);
-  const activeResultMetric = resultMetricRules.find(rule => metricSortKey(rule) === sortBy);
   const metricHelp = (rule: NumericRule) => {
     const meaning = ({
       macd: "12일 EMA에서 26일 EMA를 뺀 가격 차이(원)입니다. 0보다 크면 단기 평균이 위에 있습니다. 수익률은 아닙니다.",
@@ -1300,10 +1284,16 @@ export function ScannerPage() {
   };
   const renderPeriodPattern = (row: PublicSignalRow) => {
     const match = matchingPeriodPattern(patternScan.publishedRows.get(row.code)?.period_patterns, periodPattern);
-    return match ? <Link className="cell-stack" data-period-pattern={periodPattern?.interval} to={stockFullChartPath(row.code)} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>
-      <strong>{CLASSIC_PATTERN_LABELS[match.kind]} · {periodStageLabel(match)}</strong>
-      <span className="cell-subtle">{displayPatternDate(match.eventDate)}</span>
-    </Link> : null;
+    if (!match) return null;
+    const title = CLASSIC_PATTERN_LABELS[match.kind];
+    const detail = `${periodStageLabel(match)} · ${displayPatternDate(match.eventDate)}`;
+    return <span className="chart-characteristics-value scanner-period-pattern">
+      <PublicInfoHint label={title} detail={detail} focusable={false}>
+        <Link data-period-pattern={periodPattern?.interval} to={stockFullChartPath(row.code)} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>
+          <strong>{title}</strong>
+        </Link>
+      </PublicInfoHint>
+    </span>;
   };
   const renderEventEvidence = (row: PublicSignalRow) => eventRules.length ? <div className="search-event-evidence">
     {eventRules.map((rule, index) => {
@@ -1315,13 +1305,10 @@ export function ScannerPage() {
       </div>;
     })}
   </div> : null;
-  const renderEventSummary = (row: PublicSignalRow, surface: "table" | "mobile") => {
-    if (!eventRules.length) return null;
-    const evidenceId = `scanner-event-${surface}-${row.code}`;
-    const latestDate = (eventEvaluations.get(row.code) || []).flatMap(result => result.matches[0]?.date ? [result.matches[0].date] : []).sort().slice(-1)[0];
-    return <PublicInfoHint label={`${row.name || row.code} 이벤트 근거`} detail={<div id={evidenceId}>{renderEventEvidence(row)}</div>} focusable={false}>
-      <button type="button" className="scanner-event-summary" data-public-info-trigger="true" aria-describedby={evidenceId} aria-label={`${row.name || row.code} 이벤트 ${eventRules.length}개 근거 보기`}>
-        이벤트 {eventRules.length} · {latestDate ? displayPatternDate(latestDate).slice(5) : "미관측"}<span aria-hidden="true">›</span>
+  const renderEventSummary = (row: PublicSignalRow) => {
+    return <PublicInfoHint label={`${row.name || row.code} · 이벤트 ${eventRules.length}개`} detail={renderEventEvidence(row)} focusable={false}>
+      <button type="button" className="scanner-event-summary" data-public-info-trigger="true" aria-label={`${row.name || row.code} 이벤트 ${eventRules.length}개 근거 보기`}>
+        {eventRules.length}
       </button>
     </PublicInfoHint>;
   };
@@ -1507,18 +1494,15 @@ export function ScannerPage() {
           showStateColumn={false}
           showSnapshotStrip={false}
           labels={{ code: "코드", name: "종목", state: "상태", total: currentPrimaryScoreLabel, pattern: "차트 특징" }}
-          tableClassName="data-table scanner-data-table"
+          tableClassName="data-table scanner-data-table scanner-display-table"
           tableShellClassName="scanner-data-table-shell"
           enableColumnResize
+          enableColumnVisibility
           headerHelp={{
-            code: "거래소 종목코드입니다. 종목명과 같은 상세 화면으로 연결됩니다.",
-            name: "종목명과 공식 산업 분류를 함께 표시합니다.",
             total: TOTAL_SCORE_HELP,
-            pattern: "패턴 구조 → 추세·위치 → 검색 조합 순으로 하나를 표시합니다. 항목을 누르면 모든 특징을 볼 수 있습니다. 이벤트 검색 중에는 선택한 이벤트 개수와 가장 최근 발생일을 함께 표시하며, 누르면 각 조건의 전체 날짜·당시 수치·현재 상태를 확인할 수 있습니다.",
+            pattern: "일봉에서 확인한 패턴 구조, 추세·위치, 검색 조합 순으로 하나를 표시합니다. 책갈피를 누르면 종목의 전체 특징을 볼 수 있습니다.",
           }}
-          columnWidths={{ code: 60, name: 188, total: 80, pattern: 104 }}
-          mobileVariant="decision"
-          mobileRankOffset={pageStart}
+          columnWidths={{ code: 56, name: 182, total: 90, pattern: 114 }}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
           renderPatternHeader={<span>차트 특징</span>}
           renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>{row.code}</Link>}
@@ -1566,125 +1550,17 @@ export function ScannerPage() {
               </ScannerHoverHint>
             );
           }}
-          renderPatternCell={(row) => {
-            return <div className="scanner-chart-summary"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "table")}</div>;
-          }}
-          renderMobileSummary={(row) => {
-            if (resultMetricRules.length) return <>{periodPattern?.kind ? renderPeriodPattern(row) : null}<span className="scanner-metric-summary">
-              {resultMetricRules.map(rule => {
-                const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
-                return <span key={numericRuleToken(rule)}><PublicInfoHint label={resultMetricLabel(rule)} detail={metricHelp(rule)}><button type="button" className="scanner-metric-help" data-public-info-trigger="true" aria-label={`${resultMetricLabel(rule)} 도움말`}>{resultMetricLabel(rule)} ⓘ</button></PublicInfoHint> {activeResultMetric === rule ? null : <strong>{reading?.value == null ? "자료 부족" : numericResultValueLabel(rule.field, reading.value)}</strong>}{reading?.date && (rule.recentDays || reading.date !== latestMetricDate) ? <small> · {rule.recentDays ? "충족 " : "자료 "}{displayPatternDate(reading.date)}</small> : null}</span>;
-              })}
-            </span></>;
-            const sortMetric = sortBy === "rs_score" ? rsDisplayScoreByCode.get(row.code)
-              : sortBy === "chart_type_score" ? chartTypeScoreByCode.get(row.code)
-              : sortBy === "quality_score" ? qualityScoreByCode.get(row.code)
-              : sortBy === "trend_structure_score" ? trendScoreByCode.get(row.code)
-              : sortBy === "anomaly_penalty" ? anomalyPenaltyByCode.get(row.code) : undefined;
-            return <>{periodPattern?.kind ? renderPeriodPattern(row) : null}{["total_score", "user_score"].includes(sortBy)
-              ? <ChartCharacteristics compact analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />
-              : <span>{mobileSortLabels[sortBy] || formatSortLabel(sortBy)} {sortMetric == null ? "미관측" : `${formatNumber(sortMetric, 1)}점`}</span>}</>;
-          }}
-          renderMobileBadge={(row) => {
-            const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
-            const penaltySource = anomalyPenaltyByCode.get(row.code);
-            return (
-              <>
-                {penaltySource == null ? <StatusBadge tone="muted">공매도 미관측</StatusBadge> : null}
-                {penaltySource != null && appliedDeduction > 0 ? (
-                  <StatusBadge tone={anomalyPenaltyTone(penaltySource, anomalySettings.maxPenalty)}>
-                    {`공매도 감점 -${formatNumber(appliedDeduction, 1)}점`}
-                  </StatusBadge>
-                ) : null}
-              </>
-            );
-          }}
-          renderMobilePrimaryMetric={(row) => {
-            if (activeResultMetric) {
-              const value = metricReadingsByCode.get(row.code)?.get(numericRuleToken(activeResultMetric))?.value;
-              return value == null ? "자료 부족" : numericResultValueLabel(activeResultMetric.field, value);
-            }
-            return userScore.customActive
-              ? (formatNumber(derivedScoreByCode.get(row.code), 1) || "미산출")
-              : (formatNumber(displayTotalScoreByCode.get(row.code), 1) || "미산출");
-          }}
-          renderMobileSecondaryMetric={(row) =>
-            formatMetricParts([
-              { label: "선행·후행", value: rsDisplayScoreByCode.get(row.code) },
-              { label: "차트 점수", value: chartTypeScoreByCode.get(row.code) },
-              { label: "추세·가격 위치", value: trendScoreByCode.get(row.code) },
-              { label: "거래 품질", value: qualityScoreByCode.get(row.code) },
-            ])
-          }
-          renderMobileExplanation={(row) => {
-            const finalScore = userScore.customActive
-              ? derivedScoreByCode.get(row.code)
-              : displayTotalScoreByCode.get(row.code);
-            const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
-            const baseRecommendationScore = finalScore != null
-              ? finalScore + appliedDeduction
-              : null;
-            const normalizedMainWeights = normalizeWeightMap(activeMainWeights);
-            const rsScore = rsDisplayScoreByCode.get(row.code);
-            const qualityScore = qualityScoreByCode.get(row.code);
-            const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatChartSearchCondition).filter(Boolean).join(" · ");
-            return (
-              <>
-                <div className="scanner-mobile-evidence"><ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />{renderEventSummary(row, "mobile")}</div>
-                <p className="mobile-result-score-boundary">
-                  현재 스냅샷의 비교·정렬값입니다. 매수 신호·상승확률·수익 예측이 아닙니다.
-                </p>
-                <ScannerScoreDetail
-                  title="점수 구성"
-                  rows={[
-                    { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.lead_lag) },
-                    { label: "차트 점수", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
-                    { label: "추세·가격 위치", value: weightedScoreDetail(trendScoreByCode.get(row.code), normalizedMainWeights.trend_structure) },
-                    { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
-                    { label: "공매도·대차", value: anomalyPenaltyByCode.get(row.code) == null ? "자료 부족 · 현재 차감 없음" : `−${formatNumber(appliedDeduction, 1)}점` },
-                  ]}
-                  footer={baseRecommendationScore != null
-                    ? finalScoreDetail(baseRecommendationScore, appliedDeduction, finalScore)
-                    : undefined}
-                />
-                <details className="mobile-research-subsection"><summary>구성 점수 근거</summary>
-                <ScannerScoreDetail title="선행·후행" rows={leadLagExplanation(row)} />
-                <ScannerScoreDetail title="공매도·대차 감점" rows={penaltyExplanation(row, { anomaly: anomalySettings })} />
-                <ScannerScoreDetail title="차트 점수" rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "pattern")} />
-                <ScannerScoreDetail title="추세·가격 위치" rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "trend")} />
-                <ScannerScoreDetail
-                  title={`거래 품질 ${formatNumber(qualityScore, 1)}`}
-                  rows={qualityDetailRows(row, activeQualityWeights)}
-                  footer={`가중 합산 ${formatNumber(qualityScore, 1)}점`}
-                />
-                </details>
-              </>
-            );
-          }}
-          mobilePrimaryLabel={activeResultMetric ? resultMetricLabel(activeResultMetric) : currentPrimaryScoreLabel}
-          mobileSecondaryLabel="구성 점수"
-          renderMobileDetailHref={(row) => stockFullChartPath(row.code)}
-          renderMobileLeadingAction={row => <WatchlistButton code={row.code} name={row.name || row.code} />}
-          renderMobileTitleLink={(href, row, _normalized, children) => (
-            <Link className="mobile-result-title-link" to={href} state={stockDetailState(row)} {...stockSelectionHandlers(row)}>
-              {children}
-            </Link>
-          )}
-          renderMobileDetailLink={(href, row) => (
-            <Link
-              className="mobile-result-action"
-              to={href}
-              state={stockDetailState(row)}
-              {...stockSelectionHandlers(row)}
-            >
-              상세
-            </Link>
-          )}
-          trailingColumns={[
-            ...(periodPattern?.kind ? [{
-              key: "period-pattern", header: `${PERIOD_NAMES[periodPattern.interval]} 패턴`, dataLabel: `${PERIOD_NAMES[periodPattern.interval]} 패턴`,
-              help: PERIOD_SEARCH_HELP, showHelpIndicator: true, initialWidth: 200, minWidth: 160,
-              renderCell: (row: PublicSignalRow) => renderPeriodPattern(row),
+          renderPatternCell={(row) => <ChartCharacteristics analysis={patternScan.results.get(row.code)} facts={patternScan.publishedRows.get(row.code)?.facts} options={classicPattern} loading={patternScan.running} />}
+          leadingColumns={[
+            ...(eventRules.length ? [{
+              key: "events",
+              header: "이벤트",
+              dataLabel: "이벤트",
+              alignment: "action" as const,
+              help: "충족한 이벤트 조건의 개수입니다. 숫자에서 발생일과 당시 값을 확인할 수 있습니다.",
+              initialWidth: 82,
+              minWidth: 74,
+              renderCell: renderEventSummary,
             }] : []),
             ...resultMetricRules.map(rule => ({
               key: metricSortKey(rule),
@@ -1692,9 +1568,8 @@ export function ScannerPage() {
               dataLabel: resultMetricLabel(rule),
               alignment: "numeric" as const,
               help: metricHelp(rule),
-              showHelpIndicator: true,
-              initialWidth: 140,
-              minWidth: 110,
+              initialWidth: Math.min(245, Math.max(92, 34 + resultMetricLabel(rule).length * 10)),
+              minWidth: 88,
               renderCell: (row: PublicSignalRow) => {
                 const reading = metricReadingsByCode.get(row.code)?.get(numericRuleToken(rule));
                 return <div className="cell-stack scanner-metric-value">
@@ -1703,12 +1578,22 @@ export function ScannerPage() {
                 </div>;
               },
             })),
+            ...(periodPattern?.kind ? [{
+              key: "period-pattern",
+              header: PERIOD_NAMES[periodPattern.interval] + " 패턴",
+              dataLabel: PERIOD_NAMES[periodPattern.interval] + " 패턴",
+              help: PERIOD_SEARCH_HELP,
+              initialWidth: 114,
+              minWidth: 106,
+              renderCell: renderPeriodPattern,
+            }] : []),
+          ]}
+          trailingColumns={[
             {
               header: renderSortHeader("chart_type_score", "차트 점수"),
               dataLabel: "차트 점수",
               alignment: "numeric",
               help: <>{CHART_SCORE_HELP}<p>일봉 기준입니다. 주·월봉 패턴 검색으로 점수를 더하지 않습니다.</p></>,
-              showHelpIndicator: true,
               initialWidth: 80,
               minWidth: 80,
               renderCell: (row) => (
@@ -1725,7 +1610,7 @@ export function ScannerPage() {
               dataLabel: "추세·가격 위치",
               alignment: "numeric",
               help: TREND_SCORE_HELP,
-              initialWidth: 112,
+              initialWidth: 106,
               renderCell: (row) => (
                 <ScannerHoverHint label="추세·가격 위치 근거" detail={<ScannerScoreDetail rows={comparisonScoreRows(patternScan.publishedRows.get(row.code)?.comparison, "trend")} />}>
                   <strong>{(formatNumber(trendScoreByCode.get(row.code), 1) || "—")}</strong>
@@ -1773,7 +1658,7 @@ export function ScannerPage() {
               dataLabel: "거래 품질",
               alignment: "numeric",
               help: QUALITY_SCORE_HELP,
-              initialWidth: 88,
+              initialWidth: 82,
               minWidth: 80,
               renderCell: (row) => {
                 const qualityScore = qualityScoreByCode.get(row.code);
@@ -1800,8 +1685,8 @@ export function ScannerPage() {
               dataLabel: "다음",
               alignment: "action",
               help: "종목 상세 차트와 공매도·대차, 산업군 정보를 여는 링크입니다. 주문은 실행하지 않습니다.",
-              initialWidth: 64,
-              minWidth: 64,
+              initialWidth: 60,
+              minWidth: 60,
               renderCell: (row) => (
                 <Link className="table-action-link" to={stockFullChartPath(row.code)} state={stockDetailState(row)}>
                   상세

@@ -64,14 +64,14 @@
   font-weight: 700;
 }
 
-.public-shell :is(.scanner-data-table td:nth-child(2) a, .rs-table-stock a, .anomaly-hub-stock-link strong, .industry-selection-name strong, .longterm-stock-meta strong, .mobile-result-title strong, .longterm-mobile-industry-name strong) {
+.public-shell :is(.scanner-data-table td[data-column-key="name"] a, .rs-table-stock a, .anomaly-hub-stock-link strong, .industry-selection-name strong, .longterm-stock-meta strong, .mobile-result-title strong, .longterm-mobile-industry-name strong) {
   color: var(--ranking-ink);
   font-size: var(--ranking-body);
   font-weight: 700;
   text-decoration: none;
 }
 
-.public-shell :is(.scanner-data-table td:first-child a, .ranking-code, .ranking-code a, .rs-table-stock > span, .cell-subtle, .anomaly-hub-stock-link > span, .industry-selection-name small, .longterm-stock-meta small, .mobile-result-title a > span, .anomaly-metric-cell > span, .anomaly-raw-cell > span, .anomaly-score-cell > span) {
+.public-shell :is(.scanner-data-table td[data-column-key="code"] a, .ranking-code, .ranking-code a, .rs-table-stock > span, .cell-subtle, .anomaly-hub-stock-link > span, .industry-selection-name small, .longterm-stock-meta small, .mobile-result-title a > span, .anomaly-metric-cell > span, .anomaly-raw-cell > span, .anomaly-score-cell > span) {
   color: var(--ranking-muted);
   font-size: var(--ranking-secondary);
   font-weight: 400;
@@ -268,22 +268,22 @@
   }
   .public-shell .daily-lead-lag-table td:nth-child(6) { overflow: hidden; text-overflow: ellipsis; }
 
-  .public-shell .scanner-data-table td:nth-child(2) .cell-stack {
+  .public-shell .scanner-data-table td[data-column-key="name"] .cell-stack {
     display: flex;
     flex: 1;
     align-items: baseline;
     gap: 6px;
   }
   .public-shell .scanner-data-table .scanner-watched-name > button { flex-shrink: 0; }
-  .public-shell .scanner-data-table td:nth-child(2) .cell-stack > :is(a, .cell-subtle) {
+  .public-shell .scanner-data-table td[data-column-key="name"] .cell-stack > :is(a, .cell-subtle) {
     display: block;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .public-shell .scanner-data-table td:nth-child(2) .cell-stack > a { flex: 1 1 0; }
-  .public-shell .scanner-data-table td:nth-child(2) .cell-stack > .cell-subtle { flex: 0 1 45%; }
+  .public-shell .scanner-data-table td[data-column-key="name"] .cell-stack > a { flex: 1 1 0; }
+  .public-shell .scanner-data-table td[data-column-key="name"] .cell-stack > .cell-subtle { flex: 0 1 45%; }
 
   .public-shell .anomaly-hub-stock-link { flex-wrap: nowrap; align-items: baseline; }
   .public-shell .anomaly-hub-stock-link > span { flex-shrink: 0; }

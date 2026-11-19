@@ -1093,23 +1093,22 @@ def verify_readability_changelog(page: Any, base_url: str, evidence_dir: Path | 
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
         page.goto(base_url.rstrip("/") + "/?" + urlencode({"rule": "macd:>:0:metric:::::2"}))
-        reading = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        reading = page.locator(".scanner-metric-value").first
         reading.wait_for()
-        assert not reading.locator(".cell-subtle" if width > 900 else "small").count(), "Repeated latest date"
+        assert not reading.locator(".cell-subtle").count(), "Repeated latest date"
         expect(page.locator(".scanner-chip-label")).to_contain_text(["MACD 0원 초과"])
-        page.get_by_role("button", name="MACD (원) 도움말", exact=True).first.click()
+        page.get_by_role("columnheader").filter(has_text="MACD (원)").first.hover()
         expect(page.get_by_role("tooltip")).to_contain_text("반올림")
         expect(page.get_by_role("tooltip")).to_contain_text("12일 EMA")
         if evidence_dir:
             page.screenshot(path=str(evidence_dir / f"readability-help-{width}.png"))
         page.keyboard.press("Escape")
         expect(page.get_by_role("tooltip")).to_have_count(0)
-        page.locator(".scanner-selection-count").click()
         if evidence_dir:
             page.screenshot(path=str(evidence_dir / f"readability-results-{width}.png"))
         # Historical conditions must still show the matching date.
         page.goto(base_url.rstrip("/") + "/?" + urlencode({"q": "100090", "rule": "rsi14:>=:0:metric:::20::2"}))
-        dated = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        dated = page.locator(".scanner-metric-value").first
         expect(dated).to_contain_text("충족")
         page.goto(base_url.rstrip("/") + "/changelog")
         entries = page.locator(".changelog-entry")
@@ -1215,7 +1214,7 @@ def verify_search_availability(page: Any, base_url: str, data_root: Path, eviden
             expect(page.locator(f'a[href^="/stocks/{older[0]}"]')).to_have_count(0)
         page.goto(base_url.rstrip("/") + "/?q=" + fresh, wait_until="domcontentloaded")
         expect(page.locator('.pattern-progress:visible').first).to_have_attribute("data-ready", "true")
-        visible_result = page.locator(f'a[href^="/stocks/{fresh}"]:visible').first if width > 900 else page.locator('.mobile-research-row:visible').filter(has_text=fresh).first
+        visible_result = page.locator(f'a[href^="/stocks/{fresh}"]:visible').first
         expect(visible_result).to_be_visible()
         expect(page.locator('.pattern-progress:visible').first).not_to_contain_text("종목 자료 지연")
         expect(page.locator('.pattern-date-help:visible').first).to_contain_text(newest[4:6] + "." + newest[6:8])
@@ -1782,7 +1781,7 @@ def verify_long_term_extreme_search(page: Any, base_url: str, data_root: Path, e
         expected_value = history["columns"][field][-1]
         page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
         page.goto(base_url.rstrip("/") + "/?" + urlencode({"q": code}), wait_until="domcontentloaded")
-        expect(page.locator(".scanner-metric-value, .scanner-metric-summary")).to_have_count(0)
+        expect(page.locator(".scanner-metric-value")).to_have_count(0)
         page.get_by_role("button", name="검색 필터", exact=True).click()
         dialog = page.get_by_role("dialog", name="검색 필터")
         dialog.get_by_role("tab", name="조건", exact=True).click()
@@ -1807,7 +1806,7 @@ def verify_long_term_extreme_search(page: Any, base_url: str, data_root: Path, e
         page.wait_for_function("field => new URLSearchParams(location.search).getAll('rule').some(raw => raw.startsWith(field+':<=:5:'))", arg=field)
         token = next(raw for raw in parse_qs(urlsplit(page.url).query).get("rule", []) if raw.startswith(field + ":"))
         assert token.split(":")[8] == "2", "New general condition lost completed-session history semantics"
-        reading = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        reading = page.locator(".scanner-metric-value").first
         expect(reading).to_be_visible()
         assert abs(_number_from_text(reading.locator("strong").first.inner_text()) - expected_value) <= .011
         sort_key = "metric:" + token
@@ -1819,10 +1818,6 @@ def verify_long_term_extreme_search(page: Any, base_url: str, data_root: Path, e
         search_url = page.url
         page.reload(wait_until="domcontentloaded")
         assert parse_qs(urlsplit(page.url).query).get("sort") == [sort_key]
-        if width < 900:
-            mobile_row = page.locator(".mobile-research-row").filter(has_text=code).first
-            expect(mobile_row).to_be_visible()
-            mobile_row.locator(":scope > summary").click()
         detail_link = page.locator(f'a[href*="/stocks/{code}"]:visible').first
         expect(detail_link).to_be_visible()
         assert token in parse_qs(urlsplit(detail_link.get_attribute("href") or "").query).get("rule", [])
@@ -1868,7 +1863,7 @@ def verify_long_term_extreme_search(page: Any, base_url: str, data_root: Path, e
         chip = page.locator(".scanner-chip-row button").filter(has_text="250거래일")
         expect(chip.first).to_be_visible()
         chip.first.click()
-        expect(page.locator(".scanner-metric-value, .scanner-metric-summary")).to_have_count(0)
+        expect(page.locator(".scanner-metric-value")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
         results.append({"status": "verified", "width": width, "field": field, "code": code,
                         "latest_date": latest_day, "value": expected_value, "historical_date": historical_day,
@@ -2124,7 +2119,7 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
     for width in (1440, 390):
         page.set_viewport_size({"width": width, "height": 1000 if width > 900 else 844})
         page.goto(url, wait_until="domcontentloaded")
-        reading = page.locator(".scanner-metric-value" if width > 900 else ".scanner-metric-summary").first
+        reading = page.locator(".scanner-metric-value").first
         reading.wait_for(state="visible")
         rounded = float(reading.locator("strong").first.inner_text().replace(",", "").replace("%", ""))
         tolerance = .51 if field in ("macd", "macd_histogram") else .051
@@ -2142,8 +2137,6 @@ def verify_feature_explanations(page: Any, base_url: str, data_root: Path, field
         reading.wait_for(state="visible")
         if parse_qs(urlsplit(page.url).query).get("sort") != [sort_key]:
             raise RuntimeError("Selected indicator sort was lost on reload")
-        if width <= 900:
-            page.locator(".mobile-research-row").filter(has_text=code).first.locator(":scope > summary").click()
         detail_link = page.locator(f'a[href*="/stocks/{code}"]:visible').first
         detail_link.wait_for(state="visible")
         if token not in parse_qs(urlsplit(detail_link.get_attribute("href") or "").query).get("rule", []):
