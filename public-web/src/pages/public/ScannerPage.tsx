@@ -4,6 +4,7 @@ import { CHART_SCORE_HELP, TOTAL_SCORE_HELP, TREND_SCORE_HELP, LEAD_LAG_SCORE_HE
 import { comparisonScoreRows, comparisonStateLabel } from "../../features/chartPatterns/comparisonScoreView";
 import { CHART_FILTER_PRESETS, primaryChartState, chartConditionsForRow, recommendationNumericValue, evaluateComparisonRule, comparisonFieldValue, comparisonEventDays, formatChartSearchCondition } from "../../features/chartPatterns/recommendationDefinitions";
 import { ConditionSearchDialog, type ConditionSelection } from "../../features/chartPatterns/ConditionSearchDialog";
+import { findScannerTheme } from "../../features/chartPatterns/scannerThemes";
 import { combinationLabel, combinationOwnsChip, presetModified, removeCombinationCriteria } from "../../features/savedResearch/savedCombinations";
 import { WatchlistButton } from "../../features/savedResearch/WatchlistButton";
 import { useBrowserResearch } from "../../features/savedResearch/useBrowserResearch";
@@ -286,21 +287,6 @@ const SEARCH_ALIASES: Record<string, string[]> = {
   "데이터센터": ["AI", "전력망", "반도체", "소프트웨어", "전력/유틸리티"],
 };
 
-const TOPIC_QUICK_SEARCHES = [
-  { label: "반도체", query: "반도체" },
-  { label: "반도체 장비", query: "반도체 장비" },
-  { label: "전력기기", query: "전력기기" },
-  { label: "전선/변압기", query: "변압기" },
-  { label: "2차전지", query: "2차전지" },
-  { label: "헬스케어", query: "헬스케어" },
-  { label: "금융", query: "금융" },
-  { label: "플랫폼", query: "플랫폼" },
-  { label: "조선기자재", query: "조선기자재" },
-  { label: "방산", query: "방산" },
-  { label: "AI/데이터센터", query: "데이터센터" },
-  { label: "로봇", query: "로봇" },
-];
-
 const PUBLIC_INDUSTRY_OVERRIDES_BY_CODE: Record<string, string> = {
   "000500": "전선",
   "001440": "전선",
@@ -478,10 +464,11 @@ function normalizeSearchToken(value: string | null | undefined) {
     .replace(/[\s._-]+/g, "");
 }
 
-function buildSearchQueries(value: string) {
+function buildSearchQueries(value: string, themeLabel?: string) {
   const query = value.trim().toLowerCase();
   const compact = normalizeSearchToken(query);
-  const aliases = SEARCH_ALIASES[compact] ?? SEARCH_ALIASES[query] ?? [];
+  const aliases = [...(SEARCH_ALIASES[compact] ?? SEARCH_ALIASES[query] ?? [])];
+  if (themeLabel && themeLabel.toLowerCase() !== query) aliases.push(themeLabel);
   const allQueries = [query, compact, ...aliases.map((alias) => alias.toLowerCase()), ...aliases.map(normalizeSearchToken)];
   return uniqueValues(allQueries);
 }
@@ -636,14 +623,14 @@ function buildRowSearchText(row: PublicSignalRow) {
     .join(" ");
 }
 
-function rowMatchesSearch(row: PublicSignalRow, queryText: string, compactQuery: string, queryVariants = buildSearchQueries(queryText)) {
+function rowMatchesSearch(row: PublicSignalRow, queryText: string, compactQuery: string, queryVariants: string[]) {
   if (!queryText) return true;
   const searchText = buildRowSearchText(row).toLowerCase();
   const compactSearchText = normalizeSearchToken(searchText);
   return queryVariants.some((query) => Boolean(query) && (searchText.includes(query) || compactSearchText.includes(normalizeSearchToken(query)))) || compactSearchText.includes(compactQuery);
 }
 
-function rankSearchMatch(row: PublicSignalRow, queryText: string, compactQuery: string, queryVariants = buildSearchQueries(queryText)) {
+function rankSearchMatch(row: PublicSignalRow, queryText: string, queryVariants: string[]) {
   const code = normalizeSearchToken(row.code);
   const name = normalizeSearchToken(row.name);
   const normalizedQueries = queryVariants.map(normalizeSearchToken).filter(Boolean);
@@ -733,8 +720,10 @@ export function ScannerPage() {
     () => initialParameterSettingsRef.current.anomaly,
   );
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
-  const compactQuery = useMemo(() => normalizeSearchToken(deferredQuery), [deferredQuery]);
-  const queryVariants = useMemo(() => buildSearchQueries(deferredQuery), [deferredQuery]);
+  const selectedTheme = findScannerTheme(deferredQuery);
+  const searchQuery = selectedTheme?.query ?? deferredQuery;
+  const compactQuery = normalizeSearchToken(searchQuery);
+  const queryVariants = useMemo(() => buildSearchQueries(searchQuery, selectedTheme?.label), [searchQuery, selectedTheme]);
 
   const snapshotQuery = useQuery({
     queryKey: PUBLIC_SCAN_SNAPSHOT_QUERY_KEY,
@@ -1003,7 +992,7 @@ export function ScannerPage() {
           const rowConditions = chartConditionsForRow(row);
           if (!selectedChartConditions.every((condition) => rowConditions.includes(condition))) return false;
         }
-        if (!rowMatchesSearch(row, deferredQuery, compactQuery, queryVariants)) return false;
+        if (!rowMatchesSearch(row, searchQuery, compactQuery, queryVariants)) return false;
         if (!metricRules.every((rule) => rule.version === 2 && !SCORE_FIELD_OPTIONS.some((f) => f.value === rule.field) || rule.recentDays
           ? evaluateHistory(patternScan.publishedRows.get(row.code)?.search_history, rule).included
           : evaluateNumericRule(row, rule, {
@@ -1017,8 +1006,8 @@ export function ScannerPage() {
         return true;
       })
       .sort((left, right) => {
-        const tieBreak = () => (deferredQuery ? rankSearchMatch(left, deferredQuery, compactQuery, queryVariants)
-          - rankSearchMatch(right, deferredQuery, compactQuery, queryVariants) : 0) || left.code.localeCompare(right.code);
+        const tieBreak = () => (searchQuery ? rankSearchMatch(left, searchQuery, queryVariants)
+          - rankSearchMatch(right, searchQuery, queryVariants) : 0) || left.code.localeCompare(right.code);
         if (sortBy.startsWith("metric:")) {
           const token = sortBy.slice("metric:".length);
           const l = metricReadingsByCode.get(left.code)?.get(token)?.value;
@@ -1049,7 +1038,7 @@ export function ScannerPage() {
               : (SORT_ACCESSORS[sortBy] ?? SORT_ACCESSORS.total_score)(left);
         return compareScannerNumbers(leftValue, rightValue, sortDirection) || tieBreak();
       });
-  }, [watchOnly, watchedCodes, metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, deferredQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, searchRows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
+  }, [watchOnly, watchedCodes, metricReadingsByCode, patternScan.publishedRows, trendScoreByCode, anomalyPenaltyByCode, chartTypeScoreByCode, compactQuery, comparisonRules, eventRules, eventEvaluations, searchQuery, derivedScoreByCode, displayTotalScoreByCode, groupKeys, metricRules, patternName, qualityScoreByCode, queryVariants, quickPatternRules, searchRows, rsDisplayScoreByCode, selectedChartConditions, sortBy, sortDirection]);
 
   const periodUnavailable = periodPattern?.kind && patternScan.ready ? rows.filter(row => {
     const saved = patternScan.publishedRows.get(row.code)?.period_patterns?.[periodPattern.interval];
@@ -1099,7 +1088,6 @@ export function ScannerPage() {
   const groupCounts = useMemo(() => scannerIndustryOptions(searchRows), [searchRows]);
   const populatedGroups = groupCounts.map((group) => group.value);
   const industryOptions = populatedGroups;
-  const selectedTheme = TOPIC_QUICK_SEARCHES.find((topic) => normalizeSearchToken(query) === normalizeSearchToken(topic.query));
   const matchedIndustry = deferredQuery
     ? industryOptions.find((industry) => normalizeSearchToken(industry) === compactQuery || normalizeSearchToken(industry).includes(compactQuery))
     : null;
@@ -1470,7 +1458,6 @@ export function ScannerPage() {
         {conditionDialogOpen && <ConditionSearchDialog
           comparison={scoreBasis === "comparison"}
           initial={scannerSelection}
-          themes={TOPIC_QUICK_SEARCHES}
           industries={groupCounts.map(item => ({ ...item, label: formatCategoryLabel(item.value) }))}
           presets={CHART_FILTER_PRESETS}
           quickConditions={chartConditionOptions.map(key => ({ key, label: formatChartSearchCondition(key), detail: CHART_CONDITION_HELP[key] || "차트 유형과 함께 확인하는 보조 조건입니다." }))}

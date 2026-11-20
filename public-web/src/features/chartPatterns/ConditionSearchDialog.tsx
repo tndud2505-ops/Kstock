@@ -6,6 +6,7 @@ import { combinationLabel, combinationOwnedKeys, presetModified, removeCombinati
 import { eventRuleValidationMessage } from "./searchConditionValidation";
 import { useBrowserResearch } from "../savedResearch/useBrowserResearch";
 import { scannerIndustryLabel } from "../publicComparisonIndustry";
+import { filterScannerThemes, findScannerTheme } from "./scannerThemes";
 import { formatChartSearchCondition as formatPublicChartCondition } from "./recommendationDefinitions";
 import { GeneralRuleBuilder, EventRuleBuilder, ScoreRuleBuilder, PresetCrossRuleBuilder, selectEventItem, RuleHelp } from "./SearchConditionBuilders";
 import { CONDITION_ITEMS } from "./SearchConditionPicker";
@@ -98,10 +99,10 @@ function conditionHelp(entry: Entry, comparison = false) {
   return `${meaning} ${rule.recentDays ? "선택한 과거 기간의 조건 충족 여부를 확인합니다. 현재가는 해당 거래일의 종가입니다." : isScoreField(rule.field) ? "최신 공개 점수 기준입니다." : "최신 확정 일봉 기준입니다."}${rule.operator === "between" ? " 범위는 양 끝값을 포함합니다." : ""}`;
 }
 
-export function ConditionSearchDialog({ initial, presets, quickConditions, themes, industries, onApply, onClose, comparison = false,
+export function ConditionSearchDialog({ initial, presets, quickConditions, industries, onApply, onClose, comparison = false,
   savedSearchQuery, readSavedSearch, hasCustomSort }: {
   initial: ConditionSelection; presets: SearchPreset[]; quickConditions: { key: string; label: string; detail: string }[];
-  themes: { query: string; label: string }[]; industries: { value: string; label: string; count: number; children?: { value: string; label: string; count: number }[] }[];
+  industries: { value: string; label: string; count: number; children?: { value: string; label: string; count: number }[] }[];
   onApply: (value: ConditionSelection, resetSort: boolean, savedQuery?: string) => void; onClose: () => void; comparison?: boolean;
   savedSearchQuery: (value: ConditionSelection, resetSort: boolean, savedQuery?: string) => string; readSavedSearch: (query: string) => ConditionSelection;
   hasCustomSort: boolean;
@@ -135,6 +136,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
   const [query, setQuery] = useState("");
   const [categoryKind, setCategoryKind] = useState<"industry" | "theme">("industry");
   const categoryMatches = (label: string) => label.toLowerCase().includes(query.trim().toLowerCase());
+  const visibleThemes = filterScannerThemes(query);
   const visibleIndustries = industries.filter(item => categoryMatches(item.label) || item.children?.some(child => categoryMatches(child.label)));
   const allIndustryChoices = industries.flatMap(item => [item, ...(item.children || [])]);
   const industryLabel = (key: string) => allIndustryChoices.find(item => item.value === key)?.label || scannerIndustryLabel(key);
@@ -240,7 +242,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
   const primaryTypes = [...new Set([selection.patternName, ...selection.quickPatternRules.map(rule => rule.patternName)].filter(Boolean))];
   const patternConflict = primaryTypes.length > 1;
   const volatilityConflict = selection.selectedChartConditions.includes("VOLATILITY_EXPANSION") && [...primaryTypes, ...selection.classicPattern.setups].some(type => ["EARLY_TURN", "TIGHT_BASE"].includes(type));
-  const selectedTheme = themes.find(theme => theme.query === selection.query);
+  const selectedTheme = findScannerTheme(selection.query);
   const count = mergeRecommendationRules(entries.filter(e => e.kind !== "event").map(e => e.value as StoredNumericRule | StoredLineRule)).length + entries.filter(e => e.kind === "event").length + selection.selectedChartConditions.length + patternRows.length + primaryTypes.length + Number(Boolean(selection.query.trim())) + selection.groupKeys.length;
   const invalid = entries.some(entry => !validEntry(entry));
   const currentSelection = (): ConditionSelection => {
@@ -381,8 +383,8 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
             <button type="button" aria-pressed={categoryKind === "theme"} onClick={() => { setCategoryKind("theme"); setQuery(""); }}>테마</button>
           </div>
           {categoryKind === "theme" && <section aria-label="테마 선택"><p className="condition-category-note">관련 키워드로 찾기</p>
-            {themes.filter(theme => theme.label.toLowerCase().includes(query.trim().toLowerCase())).map(theme => <label key={theme.query}>
-              <input type="checkbox" checked={selectedTheme?.query === theme.query} onChange={() => setSelection(prev => ({ ...prev, query: prev.query === theme.query ? "" : theme.query }))} />
+            {visibleThemes.map(theme => <label key={theme.query}>
+              <input type="checkbox" checked={selectedTheme === theme} onChange={() => setSelection(prev => ({ ...prev, query: selectedTheme === theme ? "" : theme.query }))} />
               <span>{theme.label}</span>
             </label>)}
           </section>}
@@ -402,7 +404,7 @@ export function ConditionSearchDialog({ initial, presets, quickConditions, theme
               </label>)}
             </details>}</div>)}
           </section>}
-          {query && (categoryKind === "theme" ? !themes.some(item => categoryMatches(item.label)) : !visibleIndustries.length) && <p role="status">일치하는 항목이 없습니다.</p>}
+          {query && (categoryKind === "theme" ? !visibleThemes.length : !visibleIndustries.length) && <p role="status">일치하는 항목이 없습니다.</p>}
         </div>}
         {section === "quick" && <SavedSearchMenu searchTerm={query} selectedId={draft.savedCombinationId} modified={Boolean(loadedSearch && loadedLabel !== loadedSearch.name)}
           onApply={(savedQuery, search) => loadDraft(savedQuery, search.id)}>
