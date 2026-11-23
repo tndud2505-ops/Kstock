@@ -6,6 +6,9 @@ import wooriDiary from "../assets/promotions/woori-journey/diary-ui-v3.png";
 import wooriMap from "../assets/promotions/woori-journey/map-ui-v3.png";
 import usedMascot from "../assets/promotions/used-pick/picky.webp";
 import usedWeb from "../assets/promotions/used-pick/web.png";
+import moriIcon from "../assets/promotions/mori-cam/icon.webp";
+import moriCamera from "../assets/promotions/mori-cam/film-camera.webp";
+import moriFourCuts from "../assets/promotions/mori-cam/four-cuts.webp";
 
 type HouseCrop = { x: number; y: number; width: number };
 
@@ -92,6 +95,23 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     },
     shots: [
       { label: "PC 부품 검색", src: usedWeb, width: 1265, height: 712, crop: { x: 245, y: 195, width: 1010 } },
+    ],
+  },
+  {
+    id: "mori-cam",
+    name: "모리캠",
+    accent: "#35503f",
+    message: "컬러 필름으로 찍는 네컷 사진.",
+    shortMessage: "컬러 필름 네컷 사진.",
+    art: moriIcon,
+    icon: true,
+    app: {
+      url: "https://play.google.com/store/apps/details?id=com.moricam.app",
+      cta: "Google Play에서 보기", shortCta: "앱 보기", label: PLAY_LABEL,
+    },
+    shots: [
+      { label: "아날로그 필름", src: moriCamera, width: 1080, height: 1800, crop: { x: 42, y: 330, width: 996 } },
+      { label: "인생네컷", src: moriFourCuts, width: 1080, height: 1800, fit: "contain" },
     ],
   },
 ];
