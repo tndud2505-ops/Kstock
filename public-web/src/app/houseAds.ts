@@ -110,7 +110,7 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
       cta: "Google Play에서 보기", shortCta: "앱 보기", label: PLAY_LABEL,
     },
     shots: [
-      { label: "아날로그 필름", src: moriCamera, width: 1080, height: 1800, crop: { x: 42, y: 330, width: 996 } },
+      { label: "아날로그 필름", src: moriCamera, width: 1080, height: 1800, crop: { x: 42, y: 60, width: 996 } },
       { label: "인생네컷", src: moriFourCuts, width: 1080, height: 1800, fit: "contain" },
     ],
   },
