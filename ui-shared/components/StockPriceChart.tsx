@@ -13,7 +13,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import type { PublicStockCandle, PublicStockChart } from "../types/publicStocks";
+import type { PublicStockCandle, PublicStockChart, PublicStockDisclosureItem } from "../types/publicStocks";
+import { disclosureDateKey, formatDisclosureDate, officialDisclosureUrl } from "../utils/publicDisclosures";
 import {
   readChartAnnotations,
   writeChartAnnotations,
@@ -69,6 +70,38 @@ function RegressionSlopeDialog({ slope, steps, onClose }: { slope: RegressionSlo
     <dl><div><dt>회귀선 하루 변화</dt><dd>{signed(slope.perDay)}원/일</dd></div><div><dt>{slope.period}일 평균 종가</dt><dd>{formatNumber(slope.mean, 2)}원</dd></div></dl>
     <p className="slope-equation">{signed(slope.perDay)} ÷ {formatNumber(slope.mean, 2)} × 100 = <strong>{regressionPercent(slope.percent)}%/일</strong></p>
     <p className="slope-explanation">가로는 거래일 간격, 세로는 그 구간의 회귀선 변화액입니다. 실제 하루 등락률이나 {slope.period}일 전체 수익률을 뜻하지 않습니다.</p>
+  </dialog>;
+}
+
+function ChartDisclosureDialog({ items, onClose }: { items: PublicStockDisclosureItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => { dialog?.close(); }; }, []);
+  const groups = new Map<string, PublicStockDisclosureItem[]>();
+  for (const item of items) {
+    const date = disclosureDateKey(item.received_at);
+    const group = groups.get(date) || [];
+    group.push(item);
+    groups.set(date, group);
+  }
+  return <dialog ref={ref} className="chart-disclosure-dialog" aria-labelledby={titleId}
+    onClose={(event) => { if (!event.currentTarget.open) onClose(); }}
+    onClick={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}
+    onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()}
+    onPointerUp={event => event.stopPropagation()} onPointerCancel={event => event.stopPropagation()}
+    onKeyDown={event => event.stopPropagation()}>
+    <header><strong id={titleId}>공시 {items.length}건</strong><button type="button" aria-label="공시 목록 닫기" onClick={onClose}>×</button></header>
+    {[...groups].sort(([left], [right]) => right.localeCompare(left)).map(([date, disclosures]) => (
+      <section key={date} aria-label={formatDisclosureDate(date)}>
+        <h3><time dateTime={`${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`}>{formatDisclosureDate(date)}</time></h3>
+        <ul>{disclosures.map((item, index) => {
+          const url = officialDisclosureUrl(item.source_url);
+          return <li key={`${item.receipt_no}-${index}`}>{url
+            ? <a href={url} target="_blank" rel="noopener noreferrer">{item.title}</a>
+            : <span>{item.title}</span>}</li>;
+        })}</ul>
+      </section>
+    ))}
   </dialog>;
 }
 type ChartColorTargetKey = IndicatorToggleKey | "drawing";
@@ -175,11 +208,6 @@ function dateLabel(value: string | null | undefined) {
   if (!value) return "-";
   if (/^\d{8}$/.test(value)) return `${value.slice(2, 4)}.${value.slice(4, 6)}.${value.slice(6, 8)}`;
   return value;
-}
-
-function disclosureDateKey(value: string | null | undefined) {
-  const digits = String(value || "").replace(/\D/g, "");
-  return digits.length >= 8 ? digits.slice(0, 8) : "";
 }
 
 function buildPath(points: Array<{ x: number; y: number | null }>) {
@@ -341,7 +369,7 @@ function buildChartView(candles: PublicStockCandle[], chart: PublicStockChart | 
 export function StockPriceChart({
   chart,
   candleLabel = "일봉",
-  disclosureDates = [],
+  disclosures = [],
   stockCode,
   annotationsEnabled = false,
   activePeriod,
@@ -366,7 +394,8 @@ export function StockPriceChart({
 }: {
   candleLabel?: string;
   chart: PublicStockChart | null | undefined;
-  disclosureDates?: string[];
+  /** chartDate routes a filing to a period bar without changing its actual filing date. */
+  disclosures?: Array<PublicStockDisclosureItem & { chartDate?: string }>;
   stockCode?: string;
   annotationsEnabled?: boolean;
   activePeriod: number;
@@ -393,6 +422,7 @@ export function StockPriceChart({
   const overlayClipId = `pattern-clip-${useId().replace(/:/g, "")}`;
   const [hoveredMark, setHoveredMark] = useState<string | null>(null);
   const [slopeDetail, setSlopeDetail] = useState<{ id: string; slope: RegressionSlope; steps: number } | null>(null);
+  const [selectedDisclosureDates, setSelectedDisclosureDates] = useState<string[]>([]);
   useEffect(() => { if (slopeDetail && !searchOverlays.some((item) => item.id === slopeDetail.id)) setSlopeDetail(null); }, [searchOverlays, slopeDetail]);
   const candles = chart?.candles || [];
   const lastDataCandle = completeCandles(candles).slice(-1)[0];
@@ -708,20 +738,30 @@ export function StockPriceChart({
     }
     return overlays;
   }, [candles, chartView, patternOverlay, searchOverlays, lineColors, focusedOverlayId, hoveredMark, workspaceMode]);
-  const disclosureDateKeys = useMemo(
-    () => new Set(disclosureDates.map(disclosureDateKey).filter(Boolean)),
-    [disclosureDates],
-  );
+  const disclosuresByChartDate = useMemo(() => {
+    const groups = new Map<string, PublicStockDisclosureItem[]>();
+    for (const item of disclosures) {
+      const date = disclosureDateKey(item.chartDate ?? item.received_at);
+      if (!date || !disclosureDateKey(item.received_at) || !item.title.trim()) continue;
+      const group = groups.get(date) || [];
+      group.push(item);
+      groups.set(date, group);
+    }
+    return groups;
+  }, [disclosures]);
+  const selectedDisclosures = selectedDisclosureDates.flatMap(date => disclosuresByChartDate.get(date) || []);
+  const disclosureHitSize = mobileMode ? 32 : 28;
   const visibleDisclosureMarkers = (chartView?.plotted || [])
-    .filter((candle) => disclosureDateKeys.has(disclosureDateKey(candle.date)))
+    .filter((candle) => disclosuresByChartDate.has(disclosureDateKey(candle.date)))
     .reduce<Array<{ x: number; dates: string[] }>>((markers, candle) => {
       const previous = markers[markers.length - 1];
-      if (previous && candle.x - previous.x <= 18) {
-        const dates = [...previous.dates, candle.date];
+      const date = disclosureDateKey(candle.date);
+      if (previous && candle.x - previous.x <= disclosureHitSize) {
+        const dates = [...previous.dates, date];
         const x = ((previous.x * previous.dates.length) + candle.x) / dates.length;
         return [...markers.slice(0, -1), { x, dates }];
       }
-      return [...markers, { x: candle.x, dates: [candle.date] }];
+      return [...markers, { x: candle.x, dates: [date] }];
     }, []);
   const selectedCandle = chartView?.plotted.find((candle) => candle.date === selectedCandleDate) ?? null;
   const selectedMovePct = closeMovePct(selectedCandle);
@@ -760,8 +800,8 @@ export function StockPriceChart({
   const chartInteractionLabel = mobileMode
     ? `${chartTypeLabel} 차트. 두 손가락으로 확대·축소하고 한 손가락으로 좌우 이동합니다. 방향키로 이동하고 +·- 키로 확대·축소할 수 있습니다.`
     : annotationsEnabled
-    ? `${chartTypeLabel} 차트. 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다. 선과 점은 그리기 도구로 표시할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`
-    : `${chartTypeLabel} 차트. 차트를 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다.${disclosureDateKeys.size ? " 공시일은 D로 표시됩니다." : ""}`;
+    ? `${chartTypeLabel} 차트. 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다. 선과 점은 그리기 도구로 표시할 수 있습니다.${disclosuresByChartDate.size ? " D 버튼으로 공시 목록을 열 수 있습니다." : ""}`
+    : `${chartTypeLabel} 차트. 차트를 눌러 날짜별 상세정보를 확인하고, 마우스휠로 확대 축소하거나 드래그로 좌우 이동할 수 있습니다.${disclosuresByChartDate.size ? " D 버튼으로 공시 목록을 열 수 있습니다." : ""}`;
   const maPaths = useMemo(
     () => ({
       ma5: chartView?.maPath("ma5") ?? "",
@@ -1257,9 +1297,6 @@ export function StockPriceChart({
               onToggle: () => selectLegacyIndicator(item.key, !selectedIndicators[item.key]),
               onColorChange: workspaceMode ? (value: string) => updateLineColor(item.key, value) : undefined,
             }))} /> : null}
-          {chartDataReady && disclosureDateKeys.size ? (
-            <span className="chart-disclosure-legend"><i>D</i> 공시</span>
-          ) : null}
             </div>
           </details>
           {annotationsEnabled ? (
@@ -1406,7 +1443,7 @@ export function StockPriceChart({
 
         {!chartView && historyStatus !== "loading" ? <p role="status">{candleLabel} 가격을 표시할 자료가 부족합니다.</p> : null}
         {chartView ? (
-          <svg className="chart-svg" role={searchOverlays.some((overlay) => overlay.slope) ? "group" : "img"}
+          <svg className="chart-svg" role={visibleDisclosureMarkers.length || searchOverlays.some((overlay) => overlay.slope) ? "group" : "img"}
             ref={chartSvgRef}
             viewBox={`0 0 ${width} ${height}`}
             preserveAspectRatio={workspaceMode ? "none" : undefined}
@@ -1430,19 +1467,6 @@ export function StockPriceChart({
             {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" style={workspaceMode ? { stroke: lineColors.boxUpper } : undefined} x1={padding.left} y1={chartView.boxUpperY} x2={width - padding.right} y2={chartView.boxUpperY} /> : null}
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" style={workspaceMode ? { stroke: lineColors.boxLower } : undefined} x1={padding.left} y1={chartView.boxLowerY} x2={width - padding.right} y2={chartView.boxLowerY} /> : null}
             {showForeignAvgLine && chartForeignAvgY != null ? <line className="chart-foreign-avg" style={workspaceMode ? { stroke: lineColors.foreignAvg } : undefined} x1={padding.left} y1={chartForeignAvgY} x2={width - padding.right} y2={chartForeignAvgY} /> : null}
-            {visibleDisclosureMarkers.map((marker) => {
-              const markerLabel = marker.dates.length === 1
-                ? `${dateLabel(marker.dates[0])} 공시`
-                : `${dateLabel(marker.dates[0])} - ${dateLabel(marker.dates[marker.dates.length - 1])} 공시 ${marker.dates.length}일`;
-              return (
-                <g key={`disclosure-${marker.dates.join("-")}`} className="chart-disclosure-marker" aria-label={markerLabel}>
-                  <title>{markerLabel}</title>
-                  <line x1={marker.x} y1={padding.top + 19} x2={marker.x} y2={chartView.priceY(chartView.minPrice) ?? chartView.volumeTop} />
-                  <rect x={marker.x - 8} y={padding.top + 1} width="16" height="16" rx="3" />
-                  <text x={marker.x} y={padding.top + 13}>D</text>
-                </g>
-              );
-            })}
             <StockChartSeries bars={chartView.plotted} type={chartType} bodyWidth={chartView.candleBodyWidth}
               top={padding.top} bottom={chartView.priceBottom} left={padding.left} right={width - padding.right}
               id={`${overlayClipId}-series`} baselinePercent={baselinePercent} showRangeLabels={showRangeLabels} />
@@ -1585,12 +1609,36 @@ export function StockPriceChart({
               <rect x={clamp(cursorCandle.x - 48, padding.left, width - padding.right - 96)} y={height - 27} width="96" height="24" />
               <text x={clamp(cursorCandle.x - 48, padding.left, width - padding.right - 96) + 48} y={height - 11} textAnchor="middle">{disclosureDateKey(cursorCandle.date).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1.$2.$3")}</text>
             </g> : null}
+            {visibleDisclosureMarkers.map((marker) => {
+              const items = marker.dates.flatMap(date => disclosuresByChartDate.get(date) || []);
+              const dates = [...new Set(items.map(item => disclosureDateKey(item.received_at)))].sort();
+              const markerLabel = `${formatDisclosureDate(dates[0])}${dates.length > 1 ? ` – ${formatDisclosureDate(dates[dates.length - 1])}` : ""} 공시 ${items.length}건 보기`;
+              const markerY = padding.top + disclosureHitSize / 2;
+              return <g key={`disclosure-${marker.dates.join("-")}`} className="chart-disclosure-marker">
+                <line x1={marker.x} y1={markerY + 10} x2={marker.x} y2={chartView.priceY(chartView.minPrice) ?? chartView.volumeTop} aria-hidden="true" />
+                <g className="chart-disclosure-button" role="button" tabIndex={0} aria-label={markerLabel} aria-haspopup="dialog"
+                  onPointerDown={event => { event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); }}
+                  onPointerMove={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}
+                  onPointerCancel={event => event.stopPropagation()}
+                  onClick={event => { event.stopPropagation(); setSelectedDisclosureDates(marker.dates); }}
+                  onKeyDown={event => {
+                    event.stopPropagation();
+                    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedDisclosureDates(marker.dates); }
+                  }}>
+                  <title>{markerLabel}</title>
+                  <rect className="chart-disclosure-hit" x={marker.x - disclosureHitSize / 2} y={padding.top} width={disclosureHitSize} height={disclosureHitSize} rx="4" />
+                  <rect className="chart-disclosure-badge" x={marker.x - 9} y={markerY - 9} width="18" height="18" rx="3" aria-hidden="true" />
+                  <text x={marker.x} y={markerY + 3.5} aria-hidden="true">D</text>
+                </g>
+              </g>;
+            })}
           </svg>
         ) : null}
         </div>
         {chartView ? (workspaceMode ? oscillatorKinds : shownOscillator ? [shownOscillator] : []).map(kind => <ChartIndicatorPane key={kind} persistPreferences={persistPreferences} kinds={workspaceMode ? [kind] : oscillatorKinds} kind={kind} readoutField={kind === "macd" && requestedIndicator?.focus === "macd_histogram" ? "histogram" : undefined} paneCount={workspaceMode ? oscillatorKinds.length : 1} plotWidth={width} plotLeft={padding.left} plotRight={padding.right} onKindChange={setActiveOscillator} points={indicatorPoints} settings={technicalSettings} cursorDate={cursorDate} onSelect={date => { setHoverDate(null); setHoverY(null); setSelectedCandleDate(date); }} />) : null}
       </div>
       {slopeDetail ? <RegressionSlopeDialog slope={slopeDetail.slope} steps={slopeDetail.steps} onClose={() => setSlopeDetail(null)} /> : null}
+      {selectedDisclosures.length ? <ChartDisclosureDialog items={selectedDisclosures} onClose={() => setSelectedDisclosureDates([])} /> : null}
 
       {chartView ? (
         <div className="chart-stats chart-stats-wide">

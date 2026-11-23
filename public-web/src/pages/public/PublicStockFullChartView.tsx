@@ -219,8 +219,7 @@ export function PublicStockFullChartView({
   const chartReady = candles.length >= MIN_RENDERABLE_CANDLES;
   const disclosureRows = [...(disclosures?.disclosures || [])]
     .filter((item) => Boolean(String(item?.title || "").trim()))
-    .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
-    .slice(0, 8);
+    .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)));
   const fromSearch = ["industry", "pattern", "quick_pattern", "condition", "rule", "compare", "event", "period_shape"].some((key) => originalSearch.has(key)) || Boolean(originalOptions.kind || originalOptions.facts.length || originalOptions.setups.length);
   const [isMobileChart, setIsMobileChart] = useState(() => window.matchMedia("(max-width: 900px)").matches);
   const [infoOpen, setInfoOpen] = useState(() => !window.matchMedia("(max-width: 900px)").matches);
@@ -455,7 +454,10 @@ export function PublicStockFullChartView({
                 candleLabel={INTERVAL_LABELS[interval]}
                 requestedIndicator={intervalRequest ? { ...intervalRequest, fields: intervalRequest.fields.filter(field => searchEvidence.items.some(item => searchIndicatorField(item.id) === field && isOverlaySelected(item.id) && (overlayVisibility[overlayKey(item.id)] ?? true))) } : undefined}
                 chart={interval === "day" && !asOf ? { ...intervalChart, box_upper: numberValue(detail?.box_upper), box_lower: numberValue(detail?.box_lower) } : intervalChart}
-                disclosureDates={disclosureRows.filter((item) => !asOf || disclosureDateKey(item.received_at) <= asOf).map((item) => interval === "day" ? item.received_at : dateInPeriod(periodCandles, item.received_at) || "").filter(Boolean)}
+                disclosures={disclosureRows.filter((item) => !asOf || disclosureDateKey(item.received_at) <= asOf).map((item) => ({
+                  ...item,
+                  chartDate: interval === "day" ? item.received_at : dateInPeriod(periodCandles, item.received_at) || "",
+                })).filter(item => item.chartDate)}
                 onViewUntil={viewUntil}
                 stockCode={interval === "day" ? code : `${code}:${interval}`}
                 annotationsEnabled
@@ -570,7 +572,7 @@ export function PublicStockFullChartView({
                 <div id="stock-full-chart-info-panel" role="tabpanel" aria-labelledby="stock-full-chart-info-tab" hidden={infoTab !== "info"}>
                   <StockInfoPanel code={code} name={detail?.name || code} detail={detail} scores={scores}
                     parameterSettings={parameterSettings} comparison={recommendationRow ? publishedPattern.comparison : undefined}
-                    characteristics={<ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={originalOptions} loading={publishedPattern.loading} />}
+                    characteristics={<ChartCharacteristics analysis={patternAnalysis} facts={publishedPattern.facts} options={originalOptions} loading={publishedPattern.loading} showStage />}
                     latest={latest} latestRsi={latestRsi} rsiDate={rsiDate} industry={industryPerformance} industryState={industryState} foreignAverage={foreignAverage}
                     risk={{ score: anomalyRiskScore, penalty: anomalyPenalty, ratio: shortTradeRatio, ratio5: shortTradeRatio5d, ratio20: shortTradeRatio20d, value: shortTradeValue, valueRatio: displayedShortTradeValueRatio, value40: shortTradeValue40dMultiple, average: shortAveragePrice, loanChange, loanBalance, date: anomalyAsOfDate }}
                     disclosures={disclosures} mobile={isMobileChart} />

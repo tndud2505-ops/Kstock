@@ -257,10 +257,10 @@ export function PublicStockDetailWorkspace({
   const candles = chart?.candles || [];
   const completeCandles = candles.filter((candle) => typeof candle?.close === "number" && Number.isFinite(candle.close));
   const chartDataReady = completeCandles.length >= MIN_RENDERABLE_CANDLES;
-  const disclosureRows = [...(disclosures?.disclosures || [])]
+  const chartDisclosures = [...(disclosures?.disclosures || [])]
     .filter((item) => Boolean(String(item?.title || "").trim()))
-    .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
-    .slice(0, 8);
+    .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)));
+  const disclosureRows = chartDisclosures.slice(0, 8);
   const latestClose = chartDataReady ? completeCandles[completeCandles.length - 1]?.close ?? null : null;
   const publicReasons = (detail?.signal_reasons || [])
     .map(formatPublicSignalReason)
@@ -577,7 +577,7 @@ export function PublicStockDetailWorkspace({
               <StockPriceChart
                 key={`stock-chart-${code}`}
                 chart={chart}
-                disclosureDates={disclosureRows.map((item) => item.received_at)}
+                disclosures={chartDisclosures}
                 stockCode={code}
                 annotationsEnabled={publicControls}
                 activePeriod={activePeriod}
