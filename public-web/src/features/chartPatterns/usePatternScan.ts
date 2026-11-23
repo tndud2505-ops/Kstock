@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { sessionLag } from "./marketSession";
+import { confirmedPublicationLag, sessionLag } from "./marketSession";
 import { useMarketSession } from "./useMarketSession";
 import type { PublicSignalRow } from "@shared/types/publicSignals";
 import { candleDateKey, type PatternAnalysis, type PatternObservation, type PatternOptions } from "./patternPresentation";
@@ -43,7 +43,9 @@ export function usePatternScan(rows: PublicSignalRow[], options: PatternOptions,
       errors: error ? rows.length : errors,
       message: query.error ? (query.error instanceof Error ? query.error.message : "사전 분석 자료를 불러오지 못했습니다. 다시 불러오세요.") : !epochMatches && query.data ? "검색 스냅샷과 분석 기준이 다릅니다. 자료 갱신이 필요합니다." : errors ? "일부 종목의 분석 입력이 검색 스냅샷과 다릅니다." : "",
       firstDate: dates[0] || null, lastDate: dates[dates.length - 1] || null,
-      expectedSession, latestLag: sessionLag(dates[dates.length - 1] || null, expectedSession, query.data?.market_calendar),
+      expectedSession,
+      latestLag: sessionLag(available.asOf, expectedSession, query.data?.market_calendar),
+      publicationLag: confirmedPublicationLag(available.asOf, expectedSession, query.data?.market_calendar, query.data?.scanner_as_of ?? null),
       ready: Boolean(query.data && epochMatches),
     };
   }, [query.data, query.error, rows, epoch, options.lookback, comparison, expectedSession]);

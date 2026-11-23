@@ -44,6 +44,14 @@ export function sessionLag(actual: string | null, expected: string | null, calen
   return lag;
 }
 
+export function confirmedPublicationLag(actual: string | null, latestSession: string | null, calendar: unknown, scannerAsOf: string | null): number | null {
+  // Compare with the session covered by the published scan, not with a close
+  // that happened after that scan and may still be awaiting collection.
+  const scannedSession = scannerAsOf ? latestCompletedSession(calendar, new Date(scannerAsOf)) : null;
+  return scannedSession && latestSession && scannedSession <= latestSession
+    ? sessionLag(actual, scannedSession, calendar) : null;
+}
+
 export function dailyFreshnessLabel(actual: string | null, expected: string | null, calendar: unknown): string | null {
   if (!expected || !validMarketCalendar(calendar)) return "최신성 확인 불가";
   const lag = sessionLag(actual, expected, calendar);

@@ -202,12 +202,12 @@ export function PatternProgress({ scan, updatedAt, historyMissing = 0 }: { scan:
     <p>검색 기준 일봉 {scan.searchAsOf ? firstDate : "확인 불가"}. 실시간 시세가 아닙니다.</p>
     <p>현재 공개자료의 최신 일봉이 없는 종목은 검색에서 제외하며, 자료가 갱신되면 다시 포함합니다. 주말·휴장일은 제외하고 판단합니다.</p>
     <p>{scan.expectedSession ? `최신 완료 거래일 ${displayPatternDate(scan.expectedSession)}` : "거래일 달력 확인 불가 · 최신성 확인 필요"}
-      {scan.latestLag !== null && scan.latestLag > 0 ? ` · 가장 최근 일봉도 ${scan.latestLag}거래일 지연` : ""}
+      {scan.publicationLag !== null && scan.publicationLag > 0 ? ` · 공개 자료 기준 ${scan.publicationLag}거래일 미반영` : ""}
       {scan.future > 0 ? ` · ${scan.future.toLocaleString()}종목 기준일 확인 필요` : ""}</p>
-    {updatedAt && <p>자료 갱신 {formatPublicDataDateTime(updatedAt)} (한국시간). 가격 기준일과 다릅니다.</p>}
+    {updatedAt && <p>검색 자료 기준 시각 {formatPublicDataDateTime(updatedAt)} (한국시간). 가격 기준일과 다릅니다.</p>}
     {(scan.insufficient > 0 || scan.invalid > 0 || scan.errors > 0 || historyMissing > 0) && <p>{[
       scan.insufficient > 0 && `봉 수 부족 ${scan.insufficient.toLocaleString()}`,
-      scan.invalid > 0 && `일봉 오류 ${scan.invalid.toLocaleString()}`,
+      scan.invalid > 0 && `차트 분석 미제공 ${scan.invalid.toLocaleString()}종목`,
       scan.errors > 0 && `불러오기 실패 ${scan.errors.toLocaleString()}`,
       historyMissing > 0 && `선택 기간 자료 부족 ${historyMissing.toLocaleString()}종목`,
     ].filter(Boolean).join(" · ")}</p>}

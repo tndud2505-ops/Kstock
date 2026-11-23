@@ -156,3 +156,10 @@ test("detail freshness calls out unknown and future price dates", () => {
   assert.equal(calendarApi.dailyFreshnessLabel("20260230", "20261008", marketCalendar), "일봉 기준일 확인 필요");
   assert.equal(calendarApi.dailyFreshnessLabel("20261008", null, undefined), "최신성 확인 불가");
 });
+
+test("publication lag waits for a confirmed scan of the newly closed session", () => {
+  const lag = (scannedAt) => calendarApi.confirmedPublicationLag("20261120", "20261123", marketCalendar, scannedAt);
+  assert.equal(lag("2026-11-23T06:46:39+09:00"), 0);
+  assert.equal(lag("2026-11-23T17:36:00+09:00"), 1);
+  assert.equal(lag(null), null);
+});
