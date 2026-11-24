@@ -57,8 +57,12 @@ close tick and the 07:30–09:01 morning catch-up rebuild it from the same sessi
 
 Last updated: 2026-10-14 KST
 
-Public-only source promotion requires healthy public services and all four
-existing services running without OOM failure. Private health remains visible
+Public-only source promotion requires healthy public services, all four
+existing services running, and no OOM failure in the three private services.
+The publisher is the intended OOM victim (+500) and the handoff recreates it,
+so its own retained OOMKilled flag does not block replacement (2026-11-24: the
+flag from a killed 11/23 evening upload blocked the handoff and the next
+morning publication reinstalled the previous UI). Private health remains visible
 in before/after receipts; a prior account-refresh failure or normal recovery
 does not by itself block replacement of only the publisher. Private container
 identity, image, start time, restart/OOM evidence and host configuration remain
