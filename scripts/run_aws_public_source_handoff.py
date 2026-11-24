@@ -162,8 +162,11 @@ def runtime_snapshot(root: Path) -> dict:
             'oom_score_adj':item['HostConfig']['OomScoreAdj']}
     if set(containers)!={'public-api','trading-api','trading-scheduler','morning-pipeline'}:
         raise RuntimeError('Expected exactly the four existing primary services')
-    if any(not c['running'] or c['oom_killed'] for c in containers.values()):
-        raise RuntimeError('Public source promotion requires running services without OOM failure')
+    # The publisher is the intended OOM victim (+500) and is recreated by this
+    # handoff, which clears its sticky OOMKilled flag; only private OOM blocks.
+    if any(not c['running'] for c in containers.values()) or any(
+            containers[name]['oom_killed'] for name in ('public-api','trading-api','trading-scheduler')):
+        raise RuntimeError('Public source promotion requires running services without private OOM failure')
     if any(containers[name]['health']!='healthy' for name in ('public-api','morning-pipeline')):
         raise RuntimeError('Public source promotion requires healthy public services')
     return {'commit':run(['git','-C',str(root),'rev-parse','HEAD']), 'services':containers,

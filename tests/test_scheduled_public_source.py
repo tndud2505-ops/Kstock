@@ -143,6 +143,8 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'OOM'):
                 handoff.runtime_snapshot(root)
             items['trading-scheduler']['State']['OOMKilled'] = False
+            items['morning-pipeline']['State']['OOMKilled'] = True
+            self.assertTrue(handoff.runtime_snapshot(root)['services']['morning-pipeline']['oom_killed'])
             items['morning-pipeline']['State']['Health']['Status'] = 'unhealthy'
             with self.assertRaisesRegex(RuntimeError, 'healthy public'):
                 handoff.runtime_snapshot(root)
