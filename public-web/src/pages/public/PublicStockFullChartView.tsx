@@ -74,6 +74,13 @@ function closeMovePct(candles: PublicStockCandle[]) {
   return ((close - previousClose) / previousClose) * 100;
 }
 
+function lastTradedCandle(candles: PublicStockCandle[]) {
+  for (let index = candles.length - 1; index >= 0; index -= 1) {
+    if ((numberValue(candles[index]?.volume) ?? 0) > 0) return candles[index];
+  }
+  return undefined;
+}
+
 function pickForeignAverage(chart: PublicStockChart | null | undefined) {
   if (chart?.foreign_avg_source !== "scan_snapshot" || chart?.foreign_avg_method !== "gross_foreign_buy_vwap_v1") return null;
   if (!chart.foreign_avg || typeof chart.foreign_avg !== "object" || Array.isArray(chart.foreign_avg)) return null;
@@ -172,6 +179,9 @@ export function PublicStockFullChartView({
   const viewSource = useMemo(() => chartUntil(fullSource, asOf), [fullSource, asOf]);
   const viewCandles = completeCandles(asOf ? viewSource : chart);
   const quoteCandle = viewCandles[viewCandles.length - 1];
+  // A zero-volume bar repeats the exchange reference price, e.g. during a trading halt.
+  const quoteNoTrade = numberValue(quoteCandle?.volume) === 0;
+  const lastTraded = quoteNoTrade ? lastTradedCandle(completeCandles(viewSource)) : undefined;
   const asOfAnalysis = useMemo(() => asOf ? analyzeAsOf(viewSource, parameterSettings.scoreBasis === "comparison", patternOptions.lookback) : null,
     [asOf, viewSource, parameterSettings.scoreBasis, patternOptions.lookback]);
   const viewUntil = useMemo(() => ({
@@ -488,8 +498,10 @@ export function PublicStockFullChartView({
                   {interval !== "day" && intervalLast ? <span className="chart-period-help"><span className="chart-period-status" role="status">{displayPatternDate(intervalLast.periodStart)}~{displayPatternDate(intervalLast.periodEnd)} · {intervalLast.complete ? "마감" : "마감 전 · 수록 자료 기준"}</span><PublicInfoHint label="봉 간격" detail="주봉은 한 주, 월봉은 한 달의 첫 시가·최고가·최저가·마지막 종가와 거래량 합계입니다. 이동평균과 보조지표의 기간은 선택한 봉 수입니다. 패턴은 마감된 봉으로 다시 찾으며 진행 중인 봉은 제외합니다. 주·월봉 패턴도 검색할 수 있으며, 지표 검색·점수·매매 판단은 일봉 기준입니다. 자료가 짧으면 지표나 패턴이 나오지 않을 수 있습니다.">ⓘ</PublicInfoHint></span> : null}
                   <div className="stock-full-chart-quote" aria-label="최근 장 마감 가격">
                     <strong>{quoteClose === null ? "종가 미관측" : `${formatNumber(quoteClose, 0)}원`}</strong>
-                    {quoteMovePct !== null ? <span title={interval === "day" ? "전일 종가 대비" : "이전 봉 종가 대비"} className={quoteMovePct >= 0 ? "is-positive" : "is-negative"}>{quoteMovePct > 0 ? "+" : ""}{formatNumber(quoteMovePct, 2)}%</span> : null}
-                    <span className="chart-stock-date">{displayPatternDate(quoteCandle?.date)} 종가</span>
+                    {quoteNoTrade ? <span className="chart-stock-date">{displayPatternDate(quoteCandle?.date)} 기준가 · {lastTraded ? `마지막 체결 ${displayPatternDate(lastTraded.date)}` : "거래 없음"}</span> : <>
+                      {quoteMovePct !== null ? <span title={interval === "day" ? "전일 종가 대비" : "이전 봉 종가 대비"} className={quoteMovePct >= 0 ? "is-positive" : "is-negative"}>{quoteMovePct > 0 ? "+" : ""}{formatNumber(quoteMovePct, 2)}%</span> : null}
+                      <span className="chart-stock-date">{displayPatternDate(quoteCandle?.date)} 종가</span>
+                    </>}
                   </div>
                   {asOf ? <ChartReplayControls playing={playing} speed={replaySpeed} bars={replayBars} onPlayingChange={setPlaying} onSpeedChange={setReplaySpeed} onBarsChange={setReplayBars}
                     onExit={() => setAsOf(null)} /> : null}

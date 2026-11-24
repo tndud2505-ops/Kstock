@@ -138,7 +138,7 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   const rsiValue = finite(latestRsi) ? `${measurement(latestRsi, 1)} · ${rsiReading(latestRsi)}${rsiDate && rsiDateLabel !== priceDateLabel ? ` · ${rsiDateLabel}` : ""}` : "—";
   return <div className="stock-info-panel">
     <div className="stock-info-display-row"><div role="group" aria-label="정보 항목 표시">{options.map(option => <button key={option.id} type="button" aria-pressed={!display.hidden.includes(option.id)} aria-controls={`c2-section-${sections[option.id]}`} onClick={() => display.toggle(option.id)}>{option.label}</button>)}</div></div>
-    {mobile && <div className="stock-mobile-info-source"><strong>{name}</strong><span>{code} · {displayPatternDate(latest?.date)} 종가</span></div>}
+    {mobile && <div className="stock-mobile-info-source"><strong>{name}</strong><span>{code} · {displayPatternDate(latest?.date)} {latest?.volume === 0 ? "기준가 · 거래 없음" : "종가"}</span></div>}
     <DetachableInfoSection id="c2-section-score" hidden={display.hidden.includes("score")} className="stock-full-chart-section-score" title="사용자 점수"
       heading={<><strong className="stock-info-total-score">{measurement(score, 1)}<small>점</small></strong><DetailHelp title="사용자 점수"><MetricHelpEntries entries={PUBLIC_SCORE_HELP_ENTRIES} /></DetailHelp></>}>
       <Pairs items={[{ label: "선행·후행", value: measurement(scores?.leadLagScore, 1) }, { label: "거래 품질", value: qualityAvailability.available ? measurement(scores?.qualityScore, 1) : "—" }, { label: "공매도·대차 감점", value: penaltyText(scores?.anomalyPenalty ?? null), wide: true }, { label: "차트 점수", value: measurement(scores?.chartTypeScore, 1) }, { label: "추세·가격 위치", value: measurement(scores?.trendStructureScore, 1) }]} />
