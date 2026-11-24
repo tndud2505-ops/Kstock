@@ -57,8 +57,10 @@ close tick and the 07:30–09:01 morning catch-up rebuild it from the same sessi
 
 Last updated: 2026-10-14 KST
 
-Public-only source promotion requires healthy public services, all four
-existing services running, and no OOM failure in the three private services.
+Public-only source promotion requires a healthy public API, all four existing
+services running, and no OOM failure in the three private services. The
+publisher's own health is re-proven on the new container by `up --wait`, so
+an unhealthy publisher stays replaceable for its own fix (2026-11-24).
 The publisher is the intended OOM victim (+500) and the handoff recreates it,
 so its own retained OOMKilled flag does not block replacement (2026-11-24: the
 flag from a killed 11/23 evening upload blocked the handoff and the next
@@ -67,6 +69,26 @@ in before/after receipts; a prior account-refresh failure or normal recovery
 does not by itself block replacement of only the publisher. Private container
 identity, image, start time, restart/OOM evidence and host configuration remain
 exact preservation checks. Full private-runtime deployment keeps its own gates.
+
+## Evening schedule: post-close upload vs. trading research (2026-11-25)
+
+The post-close 19:00 exact-data retry runs about 80 minutes, so its Pages
+upload lands near 20:30. On 11/09 (19:19 start) and 11/23 (19:16 start) the
+upload was OOM-killed at 20:36 while the trading scheduler's preclose outcome
+review (then 20:30) was allocating in the shared `kstock.slice`. The killed
+upload left `public_deploy_verification`, which held every later post-close
+until the scheduler fix `86aa207af`: a later successful upload from the other
+event now releases that hold without re-uploading the older bundle.
+
+With user approval, the three research-only trading-scheduler jobs moved out of
+that window through `linux_autotrade.env` (image and code unchanged):
+`KIWOM_PRECLOSE_OUTCOME_AT=21:40`, `KIWOM_EXECUTION_COST_LEARNING_AT=21:50`,
+`KIWOM_PAPER_50M_AT=22:00` (windows still end 23:30). Applied 2026-11-25 00:10
+by recreating only `trading-scheduler` with `--no-build --no-deps --wait` from
+the installed `COMPOSE_FILE`; image, memory, cgroup parent and OOM score, and
+the other three containers were unchanged. Rollback: restore
+`linux_autotrade.env.pre-evening-shift-20261125` and recreate the scheduler the
+same way. Receipts: `tmp/runtime-operations/evening-shift-20261125/`.
 
 ## Short-sale absence policy (October10)
 
