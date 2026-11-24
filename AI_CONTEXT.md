@@ -1,5 +1,27 @@
 # KIWOM AI Context
 
+## November24–25 — publisher holds fixed; evening research moved
+
+Root cause chain: the shared `kstock.slice` (5GiB, no swap) OOM-killed the
+publisher's Pages upload at 20:36 on 11/09 and 11/23, while the trading
+scheduler's 20:30 preclose-outcome review allocated. The killed upload left (1)
+the publisher's sticky `OOMKilled` flag, which blocked public source handoff so
+the 11/24 morning run republished the old UI, and (2) `public_deploy_verification`,
+which made the publisher skip every later post-close (11/24 16:20 skipped; same
+as 11/09–11/11). Fixes on main: handoff ignores the publisher's own OOM flag and
+health (re-proven by `up --wait`) but keeps private OOM/identity checks
+(`57e4fbccc`, `86aa207af`); a later successful upload from the other event
+releases the verification hold without re-uploading the old bundle (`86aa207af`).
+Publisher installed `f24ce358` (main `b9a92aae7`) 11/24 23:50; it started the
+missed post-close 23:51. With user approval, research-only trading jobs moved via
+`linux_autotrade.env` to 21:40/21:50/22:00 (scheduler recreated 11/25 00:10,
+same image; rollback file `linux_autotrade.env.pre-evening-shift-20261125`).
+UI on Pages `049ddd8c5`: no-trade quotes show reference price + last trade
+date; chart state is seven grouped rows without the auxiliary signal; detached
+panels fit content unless the user resized them. Trading services stay
+`28a950aef4`. Open checks and evidence: `docs/daily_history/2026-11-25.md`,
+`docs/process/aws-operations-strategy.md` (evening schedule section).
+
 ## November18 — direction-correct illustration deployed
 
 The user reported a rising leader linked to a falling follower in the synthetic
