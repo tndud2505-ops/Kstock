@@ -56,6 +56,8 @@
 .stock-info-pairs dd { flex: none; max-width: 72%; margin: 0; text-align: right; font-size: 13px; font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
 .stock-info-pairs dd.is-text { flex: 0 1 auto; font-size: 13px; font-weight: 600; white-space: normal; word-break: keep-all; }
 .stock-info-pairs dd.is-text strong { font-weight: 600; }
+.stock-info-segment { white-space: nowrap; }
+.stock-info-segment-label { color: var(--info-muted); font-weight: 450; }
 .stock-info-pairs dd.is-unavailable { color: var(--muted); font-weight: 400; }
 .stock-info-pairs .is-up, .stock-info-period-table .is-up { color: var(--info-up); }
 .stock-info-pairs .is-down, .stock-info-period-table .is-down { color: var(--info-down); }

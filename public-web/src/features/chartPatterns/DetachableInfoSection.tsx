@@ -2,6 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { createPortal } from "react-dom";
 
 type Geometry = { x: number; y: number; width: number; height: number };
+// `sized` marks a height the user chose; otherwise each opening fits the content.
+type SavedGeometry = Geometry & { sized?: boolean };
 type Gesture = { pointerId: number; target: Element; x: number; y: number; geometry: Geometry; resize: boolean };
 const compactQuery = "(max-width: 900px), (pointer: coarse)";
 const headerControls = "a,button,input,select,textarea,summary,label,details,iframe,object,embed,audio[controls],video[controls],"
@@ -24,7 +26,7 @@ function lockPageScroll() {
   };
 }
 
-function savedGeometry(key: string): Geometry | null {
+function savedGeometry(key: string): SavedGeometry | null {
   try {
     const value = JSON.parse(localStorage.getItem(key) || "null");
     return value && ["x", "y", "width", "height"].every(field => typeof value[field] === "number" && Number.isFinite(value[field]))
@@ -53,6 +55,7 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
   const toggleButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const geometry = useRef<Geometry | null>(null);
+  const sized = useRef(false);
   const gesture = useRef<Gesture | null>(null);
   const unlock = useRef<(() => void) | null>(null);
   const previousActive = useRef(false);
@@ -68,7 +71,7 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
   }
   function persist() {
     if (!geometry.current) return;
-    try { localStorage.setItem(key, JSON.stringify(geometry.current)); } catch { /* Keep this session's geometry. */ }
+    try { localStorage.setItem(key, JSON.stringify({ ...geometry.current, sized: sized.current })); } catch { /* Keep this session's geometry. */ }
   }
   function raise() {
     // Full-chart workspace is 1000; bookmarks are 1200 in the existing shell.
@@ -110,6 +113,7 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
     if (!current || current.pointerId !== event.pointerId) return;
     event.stopPropagation();
     const dx = event.clientX - current.x, dy = event.clientY - current.y;
+    if (current.resize) sized.current = true;
     applyGeometry(current.resize ? { ...current.geometry, width: current.geometry.width + dx, height: current.geometry.height + dy }
       : { ...current.geometry, x: current.geometry.x + dx, y: current.geometry.y + dy });
   }
@@ -120,6 +124,7 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
     const dx = event.key === "ArrowLeft" ? -12 : event.key === "ArrowRight" ? 12 : 0;
     const dy = event.key === "ArrowUp" ? -12 : event.key === "ArrowDown" ? 12 : 0;
     const value = geometry.current;
+    if (resize || event.shiftKey) sized.current = true;
     applyGeometry(resize || event.shiftKey ? { ...value, width: value.width + dx, height: value.height + dy }
       : { ...value, x: value.x + dx, y: value.y + dy });
     persist();
@@ -164,16 +169,19 @@ export function DetachableInfoSection({ id, title, className, hidden = false, he
       (active ? document.body : slot.current).appendChild(host);
       sheet.remove();
       if (active) {
-        const previous = geometry.current || savedGeometry(key);
-        if (previous) applyGeometry(previous);
-        else {
-          const width = bounded({ width: 460, height: 140, x: 8, y: 8 }).width;
+        const previous: SavedGeometry | null = geometry.current ? { ...geometry.current, sized: sized.current } : savedGeometry(key);
+        sized.current = Boolean(previous?.sized);
+        const width = bounded({ width: previous?.width ?? 460, height: 140, x: 8, y: 8 }).width;
+        let height = previous?.height ?? 140;
+        if (!sized.current) {
           // Measure at the floating width without a fixed height stretching the body.
           Object.assign(host.style, { width: `${width}px`, height: "auto" });
           const bodyHeight = body.current?.getBoundingClientRect().height || 0;
           const contentHeight = (body.current?.scrollHeight || 0) + host.getBoundingClientRect().height - bodyHeight;
-          const maxHeight = Math.max(1, Math.min(540, window.innerHeight - 32));
-          const height = Math.min(Math.max(140, Math.ceil(contentHeight)), maxHeight);
+          height = Math.min(Math.max(140, Math.ceil(contentHeight)), Math.max(1, window.innerHeight - 32));
+        }
+        if (previous) applyGeometry({ x: previous.x, y: previous.y, width, height });
+        else {
           const besideX = slotRect.left - width - 12;
           const fitsBeside = besideX >= 8 && besideX + width <= window.innerWidth - 8;
           applyGeometry({ width, height, x: fitsBeside ? besideX : (window.innerWidth - width) / 2,

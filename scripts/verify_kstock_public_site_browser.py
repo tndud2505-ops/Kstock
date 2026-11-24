@@ -2082,15 +2082,15 @@ def verify_detail_panel_selection(page: Any, base_url: str, evidence_dir: Path |
             expect(toggles.get_by_role('button', name='차트 상태', exact=True)).to_have_attribute('aria-pressed', 'false')
             for name in ('차트 상태', '공매도', '공시'):
                 toggles.get_by_role('button', name=name, exact=True).click()
-            panel.get_by_label('차트 상태 자세히', exact=True).click()
+            panel.get_by_label('공시 자세히', exact=True).click()
             expect(panel.locator('#c2-section-short').get_by_text('공매도 평균 체결가', exact=True)).to_be_visible()
             capture('detail-open')
             for name in ('사용자 점수', '산업군', '차트 상태', '공시'):
                 toggles.get_by_role('button', name=name, exact=True).click()
             # Collapsing one section does not reset its own disclosure state.
-            toggles.get_by_role('button', name='차트 상태', exact=True).click()
-            expect(panel.locator('#c2-section-chart details')).to_have_attribute('open', '')
-            toggles.get_by_role('button', name='차트 상태', exact=True).click()
+            toggles.get_by_role('button', name='공시', exact=True).click()
+            expect(panel.locator('#c2-section-filing details')).to_have_attribute('open', '')
+            toggles.get_by_role('button', name='공시', exact=True).click()
             capture('one')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 2')
             results.append({'width': width, 'status': 'verified', 'legend_membership': True, 'hidden_stays_checked': True, 'persisted_toggles': True, 'disclosure_preserved': True, 'touch_enabled': page.evaluate('navigator.maxTouchPoints > 0')})

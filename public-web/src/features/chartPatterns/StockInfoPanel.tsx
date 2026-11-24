@@ -33,15 +33,15 @@ const money = (value: unknown) => finite(value) ? `${formatInteger(value)}원` :
 const penaltyText = (value: number | null) => value === null ? "—" : `${value > 0 ? "−" : ""}${formatNumber(value, 1)}점`;
 // Direction color for signed changes only; plain magnitudes (ATR, ROE, ratios) stay ink-colored.
 const direction = (value: unknown) => finite(value) && value !== 0 ? (value > 0 ? "is-up" : "is-down") : undefined;
+const price = (value: unknown) => finite(value) ? formatInteger(value) : "—";
+// One reading per segment; a narrow panel wraps between segments, never inside one.
+function Segments({ items }: { items: Array<{ label?: string; value: ReactNode; tone?: string }> }) {
+  return <>{items.map((item, index) => <span key={index} className="stock-info-segment">
+    {index ? <span className="stock-info-segment-label"> · </span> : null}
+    {item.label && <span className="stock-info-segment-label">{item.label} </span>}<span className={item.tone}>{item.value}</span>
+  </span>)}</>;
+}
 const INDUSTRY_PERIOD_LABELS = { "12m": "1년", "6m": "6개월", "3m": "3개월", "1m": "1개월", "5d": "5일" };
-const AUXILIARY_SIGNAL_LABELS: Readonly<Record<string, string>> = {
-  BULLISH_CANDIDATE: "상승 신호 우세",
-  NEUTRAL: "관망",
-  BEARISH_WATCH: "하락 주의",
-  BREAKDOWN: "지지 이탈",
-  READ_ONLY: "읽기 전용",
-};
-
 function FilingTitle({ filing }: { filing: PublicStockDisclosureItem }) {
   const url = officialDisclosureUrl(filing.source_url);
   return url ? <a href={url} target="_blank" rel="noreferrer">{filing.title} <span aria-hidden="true">↗</span></a> : <span>{filing.title}</span>;
@@ -95,8 +95,7 @@ function ShortLoanReadings({ risk, shortMissing }: { risk: Risk; shortMissing: b
     <div className="stock-info-short-group">
       <h3>점수</h3>
       <Pairs items={[
-        { label: "KSTOCK 위험점수", value: measurement(risk.score, 1, "점") },
-        { label: "공매도·대차 감점", value: penaltyText(risk.penalty) },
+        { label: "KSTOCK 위험점수", value: measurement(risk.score, 1, "점"), wide: true },
       ]} />
     </div>
   </div>;
@@ -136,6 +135,10 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
   const priceDateLabel = displayPatternDate(latest?.date);
   const rsiDateLabel = displayPatternDate(rsiDate);
   const rsiValue = finite(latestRsi) ? `${measurement(latestRsi, 1)} · ${rsiReading(latestRsi)}${rsiDate && rsiDateLabel !== priceDateLabel ? ` · ${rsiDateLabel}` : ""}` : "—";
+  const candleLabel = `${/^\d{4}\.\d{2}\.\d{2}$/.test(priceDateLabel) ? priceDateLabel.slice(5) : "최근"} 일봉`;
+  const boxLower = boxLevelText(detail?.box_lower, detail?.box_status), boxUpper = boxLevelText(detail?.box_upper, detail?.box_status);
+  const boxRange = finite(detail?.box_lower) && finite(detail?.box_upper) && detail.box_lower > 0 && detail.box_upper > 0
+    ? `${price(detail.box_lower)} ~ ${boxUpper}` : boxLower;
   return <div className="stock-info-panel">
     <div className="stock-info-display-row"><div role="group" aria-label="정보 항목 표시">{options.map(option => <button key={option.id} type="button" aria-pressed={!display.hidden.includes(option.id)} aria-controls={`c2-section-${sections[option.id]}`} onClick={() => display.toggle(option.id)}>{option.label}</button>)}</div></div>
     {mobile && <div className="stock-mobile-info-source"><strong>{name}</strong><span>{code} · {displayPatternDate(latest?.date)} {latest?.volume === 0 ? "기준가 · 거래 없음" : "종가"}</span></div>}
@@ -173,18 +176,16 @@ export function StockInfoPanel({ code, name, detail, scores, parameterSettings, 
       </div>
     </DetachableInfoSection>
     <DetachableInfoSection id="c2-section-chart" hidden={display.hidden.includes("chart")} className="stock-full-chart-section-chart" title="차트 상태"
-      heading={<><span className="stock-info-meta">{priceDateLabel} · 일봉 기준</span><DetailHelp title="차트 지표"><MetricHelpEntries entries={[["14일 ATR", PUBLIC_METRIC_HELP.atr], ["거래량 배율", PUBLIC_METRIC_HELP.volumeRatio]]} /><p>RSI(14)는 최근 종가의 상승폭과 하락폭을 비교한 0~100 지표입니다. 30 미만은 과매도, 70 초과는 과매수 참고 구간입니다.</p><p>종목 보조 신호는 상승·하락 점수와 지지 이탈 조건을 종합한 분류입니다.</p><p>40일 추정 상단·하단: 최근 40거래일 고가의 82백분위·저가의 18백분위. 외국인 매수 평균가: 관측 기간 매수대금 ÷ 매수수량(원/주). 실제 보유 평단가가 아닙니다.</p></DetailHelp></>}>
+      heading={<><span className="stock-info-meta">{priceDateLabel} · 일봉 기준</span><DetailHelp title="차트 지표"><MetricHelpEntries entries={[["14일 ATR", PUBLIC_METRIC_HELP.atr], ["거래량 배율", PUBLIC_METRIC_HELP.volumeRatio]]} /><p>RSI(14)는 최근 종가의 상승폭과 하락폭을 비교한 0~100 지표입니다. 30 미만은 과매도, 70 초과는 과매수 참고 구간이며 그 사이는 중립으로 표시합니다.</p><p>이동평균 거리: (종가 − 이동평균) ÷ 이동평균. +는 선 위, −는 선 아래입니다.</p><p>일봉 값은 표시한 날짜의 마감 일봉입니다.</p><p>40일 추정 범위: 최근 40거래일 저가의 18백분위 ~ 고가의 82백분위. 외국인 매수 평균가: 관측 기간 매수대금 ÷ 매수수량(원/주). 실제 보유 평단가가 아닙니다.</p></DetailHelp></>}>
       <Pairs items={[
         { label: "차트 특징", value: characteristics, text: true, wide: true },
         { label: "RSI(14)", value: rsiValue, text: true, wide: true },
-        { label: "20일선과 거리", value: signed(detail?.gap20), tone: direction(detail?.gap20) },
-        { label: "14일 ATR", value: atrText(detail?.atr_definition === "wilder_true_range_14_v1" ? detail.atr : null) },
+        { label: "이동평균 거리", value: <Segments items={[{ label: "20일", value: signed(detail?.gap20), tone: direction(detail?.gap20) }, { label: "60일", value: signed(detail?.gap60), tone: direction(detail?.gap60) }]} />, text: true, wide: true },
+        { label: "변동성", value: <Segments items={[{ label: "14일 ATR", value: atrText(detail?.atr_definition === "wilder_true_range_14_v1" ? detail.atr : null) }, { label: "거래량", value: measurement(detail?.vol_ratio, 2, "배") }]} />, text: true, wide: true },
+        { label: candleLabel, value: <Segments items={[{ label: "시", value: price(latest?.open) }, { label: "고", value: price(latest?.high) }, { label: "저", value: price(latest?.low) }, { value: finite(latest?.volume) ? `${formatInteger(latest.volume)}주` : "—" }]} />, text: true, wide: true },
+        { label: "40일 추정 범위", value: boxRange, text: true, wide: true },
+        { label: foreignAverage ? `외국인 ${foreignAverage.key.replace("d", "일")} 매수 평균가` : "외국인 20일 매수 평균가", value: money(foreignAverage?.value), wide: true },
       ]} />
-      <DetailDisclosure title="차트 상태"><Pairs items={[
-        { label: "종목 보조 신호", value: AUXILIARY_SIGNAL_LABELS[detail?.signal_state || ""] || "—", wide: true, text: true },
-        { label: "시가", value: money(latest?.open) }, { label: "고가", value: money(latest?.high) }, { label: "저가", value: money(latest?.low) }, { label: "거래량", value: finite(latest?.volume) ? `${formatInteger(latest.volume)}주` : "—" },
-        { label: "거래량 배율", value: measurement(detail?.vol_ratio, 2, "배"), wide: true }, { label: "60일선과 거리", value: signed(detail?.gap60), wide: true, tone: direction(detail?.gap60) }, { label: "40일 추정 상단", value: boxLevelText(detail?.box_upper, detail?.box_status), wide: true, text: true }, { label: "40일 추정 하단", value: boxLevelText(detail?.box_lower, detail?.box_status), wide: true, text: true }, { label: foreignAverage ? `외국인 ${foreignAverage.key.replace("d", "일")} 매수 평균가` : "외국인 20일 매수 평균가", value: money(foreignAverage?.value), wide: true },
-      ]} /></DetailDisclosure>
     </DetachableInfoSection>
     <DetachableInfoSection id="c2-section-short" hidden={display.hidden.includes("risk")} className="stock-full-chart-section-risk" title="공매도·대차"
       heading={<><span className="stock-info-meta">{displayPatternDate(risk.date)}</span><DetailHelp title="공매도·대차"><p>—는 미관측입니다.</p><MetricHelpEntries entries={PUBLIC_SHORT_LOAN_HELP_ENTRIES} /></DetailHelp></>}>

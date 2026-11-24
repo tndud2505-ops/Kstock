@@ -24,7 +24,7 @@ export const rsiHelp = (period = 14) => `RSI는 종가의 상승폭과 하락폭
 export const RSI_HELP = rsiHelp();
 export function rsiReading(value: number | null | undefined) {
   return value == null || !Number.isFinite(value) ? "자료 부족"
-    : value < 30 ? "과매도 참고 구간" : value > 70 ? "과매수 참고 구간" : "30~70 사이";
+    : value < 30 ? "과매도" : value > 70 ? "과매수" : "중립";
 }
 export function defaultIndicatorSettings(): IndicatorSettings {
   const base = { added: false, visible: true, period: 20, deviation: 2, fast: 12, slow: 26, signal: 9 };
