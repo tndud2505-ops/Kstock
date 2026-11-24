@@ -146,7 +146,9 @@ class ScheduledPublicSourceTest(unittest.TestCase):
             items['morning-pipeline']['State']['OOMKilled'] = True
             self.assertTrue(handoff.runtime_snapshot(root)['services']['morning-pipeline']['oom_killed'])
             items['morning-pipeline']['State']['Health']['Status'] = 'unhealthy'
-            with self.assertRaisesRegex(RuntimeError, 'healthy public'):
+            self.assertEqual(handoff.runtime_snapshot(root)['services']['morning-pipeline']['health'], 'unhealthy')
+            items['public-api']['State']['Health']['Status'] = 'unhealthy'
+            with self.assertRaisesRegex(RuntimeError, 'healthy public API'):
                 handoff.runtime_snapshot(root)
 
     def test_memory_overlays_validate_final_compose_order(self):

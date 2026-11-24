@@ -27,6 +27,22 @@ from scripts.market_data_lifecycle import latest_completed_session_date
 KST = timezone(timedelta(hours=9))
 
 
+def test_unverified_upload_hold_ends_only_after_a_later_uploaded_publication(tmp_path):
+    # 11/09 and 11/23: an OOM-killed upload held every later post-close until manual recovery.
+    scheduler = scheduler_module.LinuxAutotradeScheduler(_args(tmp_path))
+    failed_at = datetime(2026, 11, 23, 20, 36, tzinfo=KST)
+    failed = {"ok": False, "status": "failed", "failed_stage": "public_deploy_verification",
+              "finished_at": failed_at.isoformat()}
+    morning = scheduler._event_status_path("morning")
+    morning.parent.mkdir(parents=True, exist_ok=True)
+    published = {"ok": True, "status": "ok", "stages": {"public_deploy": {"exit_code": 0}}}
+    assert not scheduler._unverified_upload_superseded("post_close", failed)
+    morning.write_text(json.dumps({**published, "finished_at": (failed_at - timedelta(hours=1)).isoformat()}))
+    assert not scheduler._unverified_upload_superseded("post_close", failed)
+    morning.write_text(json.dumps({**published, "finished_at": (failed_at + timedelta(hours=11)).isoformat()}))
+    assert scheduler._unverified_upload_superseded("post_close", failed)
+
+
 def test_guarded_recovery_rebuilds_local_file_limit_rejection_but_not_uncertain_upload(tmp_path, monkeypatch):
     from scripts import recover_linux_publication as recovery
     from scripts.run_linux_morning_pipeline import _is_preupload_file_limit_rejection

@@ -167,8 +167,10 @@ def runtime_snapshot(root: Path) -> dict:
     if any(not c['running'] for c in containers.values()) or any(
             containers[name]['oom_killed'] for name in ('public-api','trading-api','trading-scheduler')):
         raise RuntimeError('Public source promotion requires running services without private OOM failure')
-    if any(containers[name]['health']!='healthy' for name in ('public-api','morning-pipeline')):
-        raise RuntimeError('Public source promotion requires healthy public services')
+    # The replaced publisher's health is re-proven by `up --wait`; an unhealthy
+    # publisher must stay replaceable so its own fix can be delivered.
+    if containers['public-api']['health']!='healthy':
+        raise RuntimeError('Public source promotion requires a healthy public API')
     return {'commit':run(['git','-C',str(root),'rev-parse','HEAD']), 'services':containers,
             'private_files':{p:hashlib.sha256((root/p).read_bytes()).hexdigest() for p in PRIVATE_FILES}}
 

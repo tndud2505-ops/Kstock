@@ -1261,9 +1261,11 @@ class LinuxAutotradeScheduler:
         if transition.exists() or transition.is_symlink():
             return None
         unresolved = _json_load(self._event_status_path(event)) or {}
-        if unresolved.get('failed_stage') == 'public_deploy_verification':
+        if (unresolved.get('failed_stage') == 'public_deploy_verification'
+                and not self._unverified_upload_superseded(event, unresolved)):
             # A clean preflight cannot establish whether an earlier upload was
-            # accepted. Even forced collection must preserve this receipt.
+            # accepted. Even forced collection must preserve this receipt until
+            # a later publication has replaced it (11/09 and 11/23 OOM uploads).
             self.runtime_status['ok'] = False
             return False
         reused_startup = self._reuse_startup_as_post_close(event, now)
@@ -1414,6 +1416,23 @@ class LinuxAutotradeScheduler:
             except BlockingIOError:
                 return False
             return self._run_public_deploy_retry_locked(event, now)
+
+    def _unverified_upload_superseded(self, event: str, failed: Mapping[str, Any]) -> bool:
+        """A later uploaded publication replaced whatever the unverified upload left."""
+        failed_at = _parse_timestamp(failed.get("finished_at"))
+        if failed_at is None:
+            return False
+        for other in ("morning", "post_close"):
+            if other == event:
+                continue
+            status = _json_load(self._event_status_path(other)) or {}
+            stages = status.get("stages") if isinstance(status.get("stages"), dict) else {}
+            deploy = stages.get("public_deploy") if isinstance(stages.get("public_deploy"), dict) else {}
+            finished = _parse_timestamp(status.get("finished_at"))
+            if (status.get("ok") is True and not status.get("skip_deploy") and deploy.get("exit_code") == 0
+                    and finished is not None and finished > failed_at):
+                return True
+        return False
 
     def _run_public_deploy_retry_locked(self, event: str, now: datetime) -> bool | None:
         status_path = self._event_status_path(event)
