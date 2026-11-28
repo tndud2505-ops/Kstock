@@ -136,7 +136,7 @@ def _run(
     command: Sequence[str],
     *,
     cwd: Path | None = None,
-    timeout: int = 3600,
+    timeout: int | None = 3600,
 ) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         list(command),
@@ -219,7 +219,7 @@ def _remote(
     *,
     ssh_host: str,
     ssh_key: Path,
-    timeout: int = 3600,
+    timeout: int | None = 3600,
     connect_timeout_seconds: int | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return _run(
@@ -414,7 +414,11 @@ def invoke_remote_source_handoff(
         command = ["python3", "-c", _REMOTE_EXEC_HANDOFF_SCRIPT,
                    handoff_script["remote_path"], handoff_script["sha256"],
                    remote_project_root, deployment_profile_path or "", *script_args]
-    _remote(command, ssh_host=ssh_host, ssh_key=ssh_key, timeout=4 * 60 * 60)
+    # Fresh collection has per-stage deadlines and may take the full four
+    # hours before the deployment audit and rollback can report their result.
+    fresh_collection = mode == "full" and "--refresh-public-data" in extra_options
+    _remote(command, ssh_host=ssh_host, ssh_key=ssh_key,
+            timeout=None if fresh_collection else 4 * 60 * 60)
 
 
 _REMOTE_EXEC_HANDOFF_SCRIPT = r"""

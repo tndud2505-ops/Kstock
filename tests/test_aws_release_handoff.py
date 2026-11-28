@@ -238,16 +238,20 @@ def test_remote_bundle_cleanup_is_exact_and_owned(monkeypatch, tmp_path):
         )
 
 
-def test_source_handoff_command_preserves_existing_server_contract() -> None:
-    command = handoff.remote_source_handoff_command(
+def test_source_handoff_command_preserves_existing_server_contract(monkeypatch, tmp_path) -> None:
+    calls = []
+    monkeypatch.setattr(handoff, "_remote", lambda command, **kwargs: calls.append((command, kwargs["timeout"])))
+    target = dict(
+        ssh_host="ubuntu@example.invalid",
+        ssh_key=tmp_path / "key",
         remote_project_root="/home/ubuntu/Kstock",
         bundle_path="/tmp/kstock-aaaaaaaa.bundle",
         target_ref="refs/heads/codex/example",
-        mode="stage-only",
         target_commit="a" * 40,
-        extra_options=["--allow-degraded-public-scheduler"],
     )
-
+    handoff.invoke_remote_source_handoff(**target, mode="stage-only", extra_options=["--allow-degraded-public-scheduler"])
+    command, timeout = calls[-1]
+    assert timeout is not None and timeout > 0
     assert command == [
         "/home/ubuntu/Kstock/scripts/run_aws_source_handoff.sh",
         "/tmp/kstock-aaaaaaaa.bundle",
@@ -256,6 +260,10 @@ def test_source_handoff_command_preserves_existing_server_contract() -> None:
         "--expected-target-commit=" + "a" * 40,
         "--allow-degraded-public-scheduler",
     ]
+    handoff.invoke_remote_source_handoff(**target, mode="full", extra_options=["--refresh-public-data"])
+    command, timeout = calls[-1]
+    assert command[-1] == "--refresh-public-data"
+    assert timeout is None
 
 
 def test_windows_openssh_fallback_supports_32bit_python(
