@@ -18,11 +18,11 @@ import sys
 import threading
 import time
 from copy import deepcopy
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from domains.execution.preclose_outcome_service import collect_pending_preclose_outcomes
 from domains.execution.execution_cost_learning import build_execution_cost_report
 from domains.risk.premarket_parameter_policy import (
     load_premarket_parameter_config,
@@ -804,6 +804,7 @@ class LinuxTradingScheduler:
         )
         self.now = lambda: datetime.now(base.KST)
         self._status_lock = threading.Lock()
+        self._evening_thread: threading.Thread | None = None
         self.runtime_status: dict[str, Any] = {
             "scheduler": "linux_trading_scheduler",
             "status": "running",
@@ -928,13 +929,13 @@ class LinuxTradingScheduler:
     def _marker(self, event: str, now: datetime) -> Path:
         return base._marker_path(self.root, event, now)
 
-    def _retry_due(self, event: str, now: datetime) -> bool:
+    def _retry_due(self, event: str, now: datetime, *, record: bool = True) -> bool:
         attempts = self.runtime_status.setdefault("event_attempts", {})
         previous = attempts.get(event) if isinstance(attempts, dict) else None
         age = base._age_minutes(previous, now=now)
         if age is not None and age < float(self.args.retry_seconds) / 60.0:
             return False
-        if isinstance(attempts, dict):
+        if record and isinstance(attempts, dict):
             attempts[event] = now.isoformat(timespec="seconds")
         return True
 
@@ -3874,6 +3875,30 @@ class LinuxTradingScheduler:
         )
 
     def _longterm_close_tick(self, now: datetime) -> None:
+        """Request the plan as soon as its inputs exist, independently of research."""
+        if not base._truthy(os.environ.get("KIWOM_LONGTERM_SCHEDULER_ENABLED", "1")):
+            return
+        if not (_clock_minutes(self.args.longterm_close_at) <= _minutes_now(now)
+                < _clock_minutes(self.args.longterm_close_window_end)):
+            return
+        marker = self._marker("longterm_close", now)
+        if marker.is_file():
+            try:
+                expected = self._current_deployment_runtime_profile(now)
+                plan = (base._json_load(self.root / "cache/longterm_engine_state.json") or {}).get("last_rebalance_plan") or {}
+                expected_lane = expected["lanes"]["longterm"]["profile_id"]
+                session = str(plan.get("source_session_date") or "").replace("-", "")[:8]
+                if (plan.get("identity_version") in {2, 3, 4} and plan.get("plan_id")
+                    and (session == latest_completed_session_date(now)
+                         or (not session and plan.get("identity_version") in {2, 3}))
+                    and plan.get("runtime_commit") == current_source_commit()
+                    and (plan.get("runtime_parameter_profile") or {}).get("profile_id") == expected_lane):
+                    return
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                return
+        self._request_longterm_close_cycle(now, event="longterm_close", status_key="last_longterm_close")
+
+    def _longterm_review_capture_tick(self, now: datetime) -> None:
         if not base._truthy(os.environ.get("KIWOM_LONGTERM_SCHEDULER_ENABLED", "1")):
             return
         current_minute = _minutes_now(now)
@@ -3976,20 +4001,9 @@ class LinuxTradingScheduler:
                     "reason": str(exc)[:500],
                 }
 
-        marker = self._marker("longterm_close", now)
-        if marker.is_file():
-            try:
-                expected = self._current_deployment_runtime_profile(now)
-                plan = (base._json_load(self.root / "cache/longterm_engine_state.json") or {}).get("last_rebalance_plan") or {}
-                expected_lane = expected["lanes"]["longterm"]["profile_id"]
-                if (plan.get("identity_version") in {2, 3} and plan.get("plan_id")
-                    and plan.get("runtime_commit") == current_source_commit()
-                    and (plan.get("runtime_parameter_profile") or {}).get("profile_id") == expected_lane):
-                    return
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                # A completed-day marker cannot authorize an unsealed source.
-                return
-        self._request_longterm_close_cycle(now, event="longterm_close", status_key="last_longterm_close")
+        close = self.runtime_status.get("last_longterm_close")
+        if isinstance(close, dict):
+            close["review_capture"] = self.runtime_status.get("last_longterm_review_capture")
 
     def _longterm_plan_matches_latest_session(self, now: datetime) -> bool:
         """True when the stored plan is sealed for this source, profile and latest completed session."""
@@ -4150,77 +4164,222 @@ class LinuxTradingScheduler:
                 "reason": str(exc)[:500],
             }
 
-    def _paper_50m_tick(self, now: datetime) -> None:
-        """Once per evening: read-only KRW50m paper evaluation (warning metric only)."""
-        if not (
-            _clock_minutes(self.args.paper_50m_at)
-            <= _minutes_now(now)
-            < _clock_minutes(self.args.paper_50m_window_end)
-        ):
-            return
-        marker = self._marker("paper_50m", now)
-        if marker.is_file() or not self._retry_due("paper_50m", now):
-            return
+    @contextmanager
+    def _evening_pipeline_slot(self):
+        """Borrow the existing pipeline lock, without truncating its owner's PID."""
         try:
-            from domains.execution.paper_50m_evaluation import run_evaluation, summary
-            report = run_evaluation(
-                self.root,
-                as_of=latest_completed_session_date(now),
-                journal_db=self.research_journal_root / "entry_evidence.sqlite3",
-                output_path=self.root / "cache/paper_50m/report.json",
-            )
-            self.runtime_status["last_paper_50m"] = {
-                "ok": True, "at": now.isoformat(timespec="seconds"), "summary": summary(report)}
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
-        except Exception as exc:
-            self.runtime_status["last_paper_50m"] = {
-                "ok": False, "at": now.isoformat(timespec="seconds"), "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
-
-    def _preclose_outcome_tick(self, now: datetime) -> None:
-        current_minute = _minutes_now(now)
-        if not (
-            _clock_minutes(self.args.preclose_outcome_at)
-            <= current_minute
-            < _clock_minutes(self.args.preclose_outcome_window_end)
-        ):
-            return
-        marker = self._marker("preclose_outcome", now)
-        if marker.is_file() or not self._retry_due("preclose_outcome", now):
-            return
+            import fcntl
+        except ImportError:
+            fcntl = None
+        path = self.root / "tmp/linux_morning_pipeline.lock"
+        if fcntl is None:
+            path = path.with_name(path.name + ".windows")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = None
+        acquired = False
         try:
-            payload = collect_pending_preclose_outcomes(project_root=self.root)
-            from domains.execution.entry_performance import update_entry_outcomes
-            # Same close job, same marker and retry owner; no additional timer.
             try:
-                from domains.execution.entry_evidence import EntryEvidenceStore
-                entry_report = update_entry_outcomes(project_root=self.root,
-                    as_of=latest_completed_session_date(now),
-                    store=EntryEvidenceStore(self.research_journal_root / "entry_evidence.sqlite3"))
-                payload["entry_evidence_outcomes"] = {
-                    "ok": True, "candidate_samples": entry_report["candidate_sample_count"],
-                    "fill_count": entry_report["fill_count"], "reconciliation_status": entry_report["reconciliation"]["status"]}
+                handle = path.open("a+" if fcntl is not None else "x", encoding="utf-8")
+                if fcntl is not None:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                else:
+                    handle.write(f"{os.getpid()}\n")
+                    handle.flush()
+                acquired = True
+            except (BlockingIOError, FileExistsError):
+                pass
+            yield handle if acquired else None
+        finally:
+            if handle is not None:
+                handle.close()
+            if acquired and fcntl is None:
+                path.unlink(missing_ok=True)
+
+    def _evening_publication_pending(self, now: datetime, session: datetime) -> bool:
+        """A reconcile attempted marker is deliberately not completion evidence."""
+        status = base._json_load(self.root / "tmp/linux_pipeline_post_close.last.json") or {}
+        started = base._parse_timestamp(status.get("started_at"))
+        finished = base._parse_timestamp(status.get("finished_at"))
+        close = base._kst_clock(session, os.environ.get("KIWOM_LINUX_REGULAR_CLOSE_AT", "15:30"))
+        deterministic = base._is_terminal_production_failure(status, now=session)
+        if finished is None or not close <= finished <= now:
+            return True
+        if status.get("status") not in {"ok", "failed"}:
+            return True
+        if not deterministic and not (started is not None and close <= started <= finished):
+            return True
+        # The owner announces queued work before entering the child flock.
+        owner = base._json_load(self.root / "tmp/linux_orchestrator.last.json") or {}
+        active_at = base._parse_timestamp(owner.get("active_pipeline_started_at"))
+        if owner.get("active_event") and active_at is not None and finished <= active_at <= now:
+            return True
+        ready = base._json_load(self.root / "cache/premarket_data_ready.json") or {}
+        reconcile = base._kst_clock(session, self.delegate.args.post_close_reconcile_at)
+        try:
+            text = self._marker("post_close_reconcile", session).read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            text = ""
+        kind, separator, stamp = text.partition("=")
+        reconciliation_at = base._parse_timestamp(stamp if separator else text)
+        if separator:
+            matched_reconciliation = (kind in {"attempted_at", "reused_collection_at"}
+                and reconciliation_at is not None and started is not None
+                and reconcile <= reconciliation_at <= started <= finished)
+        else:
+            # Legacy plain timestamps represent completion/adoption, not a
+            # queued attempt. A terminal late collection must already exist.
+            matched_reconciliation = (reconciliation_at is not None and started is not None
+                and reconcile <= started <= finished <= reconciliation_at <= now)
+        reconciled = (self._marker("post_close", session).exists()
+                      and matched_reconciliation)
+        # Yesterday's post-close is no longer due in the public scheduler.
+        # The caller's window ends before today's morning/weekly preparation.
+        past_session_window = now.date() > session.date()
+        if (status.get("status") == "failed" and not deterministic
+                and not reconciled and not past_session_window):
+            return True  # A normal retry can still be queued today.
+        if (ready.get("schema_version") == 2 and ready.get("status") == "ready"
+                and ready.get("trading_session_ready") is False and int(ready.get("session_lag") or 0) == 1):
+            if now >= reconcile and not deterministic and not past_session_window and not reconciled:
+                return True
+        return False
+
+    def _evening_window(self, now: datetime) -> tuple[datetime, datetime] | None:
+        current = now.astimezone(base.KST)
+        if current.weekday() == 6:
+            return None  # Sunday belongs to the existing weekly jobs.
+        token = latest_completed_session_date(current)
+        session = datetime.strptime(token, "%Y%m%d").replace(tzinfo=base.KST)
+        closed = parse_closed_dates(years=(current.year,))
+        trading_day = current.weekday() < 5 and current.strftime("%Y%m%d") not in closed
+        end = base._kst_clock(current, "23:30")
+        if current.date() != session.date() and trading_day:
+            # Finish before either public collection or first-session weekly
+            # catchup, rather than competing with any preopen preparation.
+            end = min(base._kst_clock(current, self.delegate.args.pipeline_at),
+                      base._kst_clock(current, self.weekly_catchup.policy.start_at))
+        elif current.date() == session.date() and _minutes_now(current) < _clock_minutes(self.args.longterm_close_at):
+            return None
+        if current >= end:
+            return None
+        ready = base._json_load(self.root / "cache/premarket_data_ready.json") or {}
+        if (ready.get("trading_session_ready") is False and int(ready.get("session_lag") or 0) == 1):
+            reconcile = base._kst_clock(session, self.delegate.args.post_close_reconcile_at)
+            if current < reconcile:
+                end = min(end, reconcile)
+        return session, end
+
+    def _run_evening_evaluation(self, event: str, *, now: datetime, session: datetime,
+                                deadline: datetime, handle: Any) -> dict[str, Any]:
+        # Leave time to reap the child before the next protected window.
+        budget = (deadline - now).total_seconds() - 10.0
+        if budget <= 0:
+            return {"ok": False, "status": "deferred"}
+        command = [sys.executable, "-m", "scripts._evening_research_worker",
+                   "--project-root", str(self.root), "--journal-root", str(self.research_journal_root),
+                   "--event", event, "--session", session.strftime("%Y%m%d"),
+                   "--timeout-seconds", str(budget)]
+        kwargs = {"pass_fds": (handle.fileno(),)} if os.name != "nt" else {}
+        process = subprocess.Popen(command, cwd=str(ROOT),
+            env=self._weekly_parameter_worker_environment(), stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **kwargs)
+        if os.name == "nt":
+            # The existing Windows fallback must name the child, so a parent
+            # restart cannot reclaim the lock while that child is still alive.
+            handle.seek(0)
+            handle.truncate()
+            handle.write(f"{process.pid}\n")
+            handle.flush()
+        try:
+            stdout, _stderr = process.communicate(timeout=budget)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                process.communicate(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate(timeout=3)
+            return {"ok": False, "status": "timed_out"}
+        if process.returncode not in {0, 1}:
+            return {"ok": False, "status": "failed", "exit_code": process.returncode}
+        result = json.loads(stdout)
+        if not isinstance(result, dict):
+            raise ValueError("evening worker result must be an object")
+        if process.returncode:
+            result = {**result, "ok": False, "exit_code": process.returncode}
+        return result
+
+    def _evening_research_tick(self, clock) -> None:
+        if self._evening_thread is not None and self._evening_thread.is_alive():
+            return
+        now = clock()
+        window = self._evening_window(now)
+        if window is None or not any(self._evening_event_due(event, now, *window)
+                for event in ("preclose_outcome", "paper_50m", "longterm_review_capture")):
+            return
+        if self.args.once:
+            self._run_evening_research(clock)
+            return
+        self._evening_thread = threading.Thread(target=self._run_evening_research,
+            args=(clock,), name="evening-research", daemon=True)
+        self._evening_thread.start()
+
+    def _evening_event_due(self, event: str, now: datetime, session: datetime, deadline: datetime) -> bool:
+        if self._marker(event, session).exists() or not self._retry_due(event, now, record=False):
+            return False
+        if event == "longterm_review_capture":
+            return (base._truthy(os.environ.get("KIWOM_LONGTERM_SCHEDULER_ENABLED", "1"))
+                    and now.date() == session.date()
+                    and _clock_minutes(self.args.longterm_close_at) <= _minutes_now(now) < _clock_minutes(self.args.longterm_close_window_end)
+                    and (deadline - now).total_seconds() > float(self.args.longterm_close_timeout_seconds) + 10)
+        if now.date() == session.date():
+            start = self.args.preclose_outcome_at if event == "preclose_outcome" else self.args.paper_50m_at
+            end = self.args.preclose_outcome_window_end if event == "preclose_outcome" else self.args.paper_50m_window_end
+            if not _clock_minutes(start) <= _minutes_now(now) < _clock_minutes(end):
+                return False
+        if event == "paper_50m" and not self._marker("preclose_outcome", session).exists():
+            prior = self.runtime_status.get("last_preclose_outcome") or {}
+            if not (prior.get("ok") is True and prior.get("session_date") == session.date().isoformat()):
+                return False
+        return (deadline - now).total_seconds() > 10
+
+    def _run_evening_research(self, clock) -> None:
+        # One owner, no persistent queue: per-session markers survive restarts.
+        # Reacquire/recheck between jobs so a newly queued publication wins.
+        for event in ("preclose_outcome", "paper_50m", "longterm_review_capture"):
+            try:
+                now = clock().astimezone(base.KST)
+                window = self._evening_window(now)
+                if window is None:
+                    return
+                if not self._evening_event_due(event, now, *window):
+                    continue
+                with self._evening_pipeline_slot() as handle:
+                    now = clock().astimezone(base.KST)
+                    window = self._evening_window(now)
+                    if handle is None or window is None:
+                        return
+                    session, deadline = window
+                    if not self._evening_event_due(event, now, session, deadline):
+                        continue
+                    if self._evening_publication_pending(now, session):
+                        return
+                    if event in {"preclose_outcome", "paper_50m"}:
+                        if not self._retry_due(event, now):
+                            continue
+                        self._write_status(self._status_payload(now))
+                        result = self._run_evening_evaluation(event, now=now, session=session,
+                            deadline=deadline, handle=handle)
+                        self.runtime_status[f"last_{event}"] = {**result,
+                            "at": now.isoformat(timespec="seconds"), "session_date": session.date().isoformat()}
+                    else:
+                        # Live PIT captures must keep their real observation
+                        # clock; never fabricate yesterday's journal at midnight.
+                        self._longterm_review_capture_tick(now)
             except Exception as exc:
-                payload["entry_evidence_outcomes"] = {"ok": False, "error": type(exc).__name__}
-                payload["ok"] = False
-            pending_count = int(payload.get("pending_count") or 0)
-            result = {
-                "ok": bool(payload.get("ok")),
-                "at": now.isoformat(timespec="seconds"),
-                "status": "complete" if bool(payload.get("ok")) and pending_count == 0 else "pending",
-                "response": payload,
-            }
-            self.runtime_status["last_preclose_outcome"] = result
-            if result["status"] == "complete":
-                marker.parent.mkdir(parents=True, exist_ok=True)
-                marker.write_text(f"{now.isoformat(timespec='seconds')}\n", encoding="utf-8")
-        except Exception as exc:
-            self.runtime_status["last_preclose_outcome"] = {
-                "ok": False,
-                "at": now.isoformat(timespec="seconds"),
-                "status": "failed",
-                "reason": str(exc)[:500],
-            }
+                self.runtime_status[f"last_{event}"] = {"ok": False, "status": "failed",
+                    "at": clock().isoformat(timespec="seconds"), "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
+        self._write_status(self._status_payload(clock()))
 
     def _status_payload(self, current: datetime) -> dict[str, Any]:
         return {
@@ -4338,6 +4497,10 @@ class LinuxTradingScheduler:
 
     def run_once(self, now: datetime | None = None) -> dict[str, Any]:
         current = (now or self.now()).astimezone(base.KST)
+        # Explicit clocks remain useful for replay/tests, but elapsed work must
+        # still advance admission. Do not replace the journal's observation clock.
+        began = time.monotonic()
+        clock = self.now if now is None else lambda: current + timedelta(seconds=time.monotonic() - began)
         self._write_status(self._status_payload(current))
         self._weekly_parameter_cache_tick(current)
         self._weekly_parameter_catchup_tick(current)
@@ -4388,18 +4551,18 @@ class LinuxTradingScheduler:
                 < _clock_minutes(self.args.preclose_submit_deadline)
             ):
                 self.delegate._run_preclose_event("rerank", current)
-            self._longterm_close_tick(current)
+            self._longterm_close_tick(clock())
+            journal_now = clock()
             if (
                 _clock_minutes(self.args.research_journal_close_at)
-                <= _minutes_now(current)
+                <= _minutes_now(journal_now)
                 < _clock_minutes(self.args.research_journal_close_window_end)
             ):
-                self._research_journal_tick(phase="close", now=current)
-            self._preclose_outcome_tick(current)
-            self._paper_50m_tick(current)
+                self._research_journal_tick(phase="close", now=journal_now)
             self._execution_cost_learning_tick(current)
         if not autotrade_ticked:
             self.delegate._autotrade_tick(current)
+        self._evening_research_tick(clock)
         payload = self._status_payload(current)
         return self._write_status(payload)
 

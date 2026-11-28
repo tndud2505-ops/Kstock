@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -137,6 +137,7 @@ def collect_pending_preclose_outcomes(
     *,
     project_root: str | Path,
     max_decision_age_days: int = 10,
+    completed_session: date | None = None,
 ) -> dict[str, Any]:
     root = Path(project_root)
     artifact_root = root / "cache" / "preclose_rerank"
@@ -146,7 +147,8 @@ def collect_pending_preclose_outcomes(
     except (OSError, json.JSONDecodeError):
         order_payload = {}
     orders = list(order_payload.get("orders") or []) if isinstance(order_payload, dict) else []
-    today = datetime.now(KST).date()
+    decision_cutoff = completed_session or datetime.now(KST).date()
+    last_bar = completed_session.strftime("%Y%m%d") if completed_session else None
     completed = 0
     pending = 0
     errors: list[str] = []
@@ -157,7 +159,7 @@ def collect_pending_preclose_outcomes(
             if not isinstance(decision, dict):
                 continue
             session_date = datetime.fromisoformat(str(decision.get("session_date") or "")[:10]).date()
-            if session_date >= today or (today - session_date).days > int(max_decision_age_days):
+            if session_date >= decision_cutoff or (decision_cutoff - session_date).days > int(max_decision_age_days):
                 continue
             daily_rows_by_code: dict[str, list[dict[str, Any]]] = {}
             for candidate in list(decision.get("candidates") or []):
@@ -177,6 +179,10 @@ def collect_pending_preclose_outcomes(
                         if hasattr(frame, "to_dict")
                         else []
                     )
+                    if last_bar:
+                        daily_rows_by_code[code] = [
+                            row for row in daily_rows_by_code[code] if _date_text(row.get("date")) <= last_bar
+                        ]
                 except Exception as exc:
                     daily_rows_by_code[code] = []
                     errors.append(f"{code}: {exc}")

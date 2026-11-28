@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -9,10 +11,36 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from domains.execution.preclose_outcome_service import build_preclose_outcome, save_preclose_outcome
+from domains.execution.preclose_outcome_service import (
+    build_preclose_outcome,
+    collect_pending_preclose_outcomes,
+    save_preclose_outcome,
+)
 
 
 class PrecloseOutcomeServiceTests(unittest.TestCase):
+    def test_friday_catchup_excludes_friday_decisions_and_later_prices(self) -> None:
+        import pandas as pd
+
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            decisions = root / "cache/preclose_rerank"
+            prices = root / "cache/daily"
+            decisions.mkdir(parents=True)
+            prices.mkdir()
+            for day in ("2026-11-26", "2026-11-27"):
+                decision = {"session_date": day, "candidates": [{"code": "005930", "preclose_price": 100}]}
+                (decisions / f"{day}.decision.json").write_text(json.dumps(decision), encoding="utf-8")
+            pd.DataFrame([{"date": "20261130", "close": 105}]).to_pickle(prices / "005930.pkl")
+
+            result = collect_pending_preclose_outcomes(project_root=root, completed_session=date(2026, 11, 27))
+
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["pending_count"], 1)
+            self.assertEqual(result["completed_count"], 0)
+            self.assertTrue((decisions / "2026-11-26.outcome.json").is_file())
+            self.assertFalse((decisions / "2026-11-27.outcome.json").exists())
+
     def test_tracks_next_session_for_selected_and_blocked_rows(self) -> None:
         decision = {
             "decision_id": "pcr_1",

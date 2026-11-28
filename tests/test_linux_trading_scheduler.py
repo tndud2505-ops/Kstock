@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -36,6 +37,162 @@ def _scheduler(root: Path) -> scheduler_module.LinuxTradingScheduler:
     scheduler = scheduler_module.LinuxTradingScheduler(args)
     scheduler.delegate._autotrade_tick = lambda now: None
     return scheduler
+
+
+def _postclose_receipt(scheduler, now, *, status="ok", started="16:20", finished="17:50"):
+    scheduler_module.base._write_json_atomic(
+        scheduler.root / "tmp/linux_pipeline_post_close.last.json",
+        {"event": "post_close", "status": status, "ok": status == "ok",
+         "started_at": scheduler_module.base._kst_clock(now, started).isoformat(),
+         "finished_at": scheduler_module.base._kst_clock(now, finished).isoformat(),
+         "failed_stage": "public_static_export" if status == "failed" else None})
+
+
+def _run_and_finish_evening(scheduler, now):
+    scheduler.run_once(now)
+    if scheduler._evening_thread is not None:
+        scheduler._evening_thread.join(timeout=5)
+        assert not scheduler._evening_thread.is_alive()
+    return scheduler._status_payload(now)
+
+
+def test_evening_pipeline_contention_and_reconcile_queue_do_not_consume_attempts(tmp_path):
+    scheduler = _scheduler(tmp_path)
+    now = datetime(2026, 11, 27, 22, 10, tzinfo=KST)
+    session = now.replace(hour=0, minute=0)
+    _postclose_receipt(scheduler, now, started="20:05", finished="21:10")
+    scheduler._marker("post_close", now).write_text("2026-11-27T21:10:00+09:00\n")
+    scheduler._marker("post_close_reconcile", now).write_text("attempted_at=2026-11-27T21:15:00+09:00\n")
+    scheduler_module.base._write_json_atomic(tmp_path / "cache/premarket_data_ready.json",
+        {"schema_version": 2, "status": "ready", "trading_session_ready": False, "session_lag": 1})
+    try:
+        import fcntl
+    except ImportError:
+        fcntl = None
+    path = tmp_path / "tmp/linux_morning_pipeline.lock"
+    if fcntl is None:
+        path = path.with_name(path.name + ".windows")
+    path.write_text("24680\n")
+    owner = path.open("r+")
+    if fcntl is not None:
+        fcntl.flock(owner.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        with mock.patch.object(scheduler, "_run_evening_evaluation") as worker:
+            scheduler._run_evening_research(lambda: now)
+        worker.assert_not_called()
+        assert scheduler.runtime_status["event_attempts"] == {}
+        assert path.read_text() == "24680\n"
+    finally:
+        owner.close()
+        if fcntl is None:
+            path.unlink()
+    # A prematurely written reconcile marker and an unlocked fd still have
+    # only the first receipt. The queued retry has priority until terminal.
+    scheduler._run_evening_research(lambda: now)
+    assert scheduler.runtime_status["event_attempts"] == {}
+    assert scheduler._evening_publication_pending(now, session)
+    _postclose_receipt(scheduler, now, status="failed", started="21:15", finished="22:01")
+    assert not scheduler._evening_publication_pending(now, session)
+    scheduler._marker("post_close_reconcile", now).write_text("reused_collection_at=2026-11-27T21:15:00+09:00\n")
+    assert not scheduler._evening_publication_pending(now, session)
+    scheduler._marker("post_close_reconcile", now).write_text("2026-11-27T22:02:00+09:00\n")
+    assert not scheduler._evening_publication_pending(now, session)
+    scheduler_module.base._write_json_atomic(tmp_path / "tmp/linux_orchestrator.last.json",
+        {"active_event": "post_close", "active_pipeline_started_at": now.isoformat()})
+    assert scheduler._evening_publication_pending(now, session)
+
+
+def test_evening_fresh_clock_keeps_polling_then_resumes_friday_on_saturday(tmp_path):
+    scheduler = _scheduler(tmp_path)
+    friday = datetime(2026, 11, 27, 23, 15, tzinfo=KST)
+    clock = [friday]
+    scheduler.now = lambda: clock[0]
+    _postclose_receipt(scheduler, friday, status="failed", started="20:19", finished="22:01")
+    scheduler._marker("post_close", friday).write_text("2026-11-27T20:13:00+09:00\n")
+    scheduler._marker("post_close_reconcile", friday).write_text("attempted_at=2026-11-27T20:19:00+09:00\n")
+    started, release = threading.Event(), threading.Event()
+    calls = []
+
+    def evaluate(event, **kwargs):
+        calls.append((event, kwargs["session"], kwargs["now"], kwargs["deadline"]))
+        if event == "preclose_outcome":
+            started.set()
+            assert release.wait(5)
+            clock[0] = friday.replace(hour=23, minute=31)
+        scheduler._marker(event, kwargs["session"]).write_text("completed")
+        return {"ok": True, "status": "complete"}
+
+    with mock.patch.dict(os.environ, {"KIWOM_LONGTERM_SCHEDULER_ENABLED": "0", "KIWOM_LINUX_AUTOTRADE_ENABLED": "0"}), mock.patch.object(
+            scheduler, "_run_evening_evaluation", side_effect=evaluate), mock.patch.object(scheduler.delegate, "_autotrade_tick") as private:
+        scheduler.run_once()
+        assert started.wait(3)
+        scheduler.run_once()  # Normal private polling continues during research.
+        assert private.call_count == 2 and len(calls) == 1
+        release.set()
+        scheduler._evening_thread.join(timeout=5)
+        assert not scheduler._evening_thread.is_alive()
+        assert [row[0] for row in calls] == ["preclose_outcome"]
+        assert not scheduler._marker("paper_50m", friday).exists()
+
+        restarted = _scheduler(tmp_path)
+        saturday = datetime(2026, 11, 28, 0, 10, tzinfo=KST)
+        # Friday publication failed, but Saturday has no scheduled publisher.
+        assert not restarted._evening_publication_pending(saturday, friday)
+        restarted.args.once = True
+        restarted.now = lambda: saturday
+        with mock.patch.object(restarted, "_run_evening_evaluation", side_effect=evaluate):
+            payload = restarted.run_once()
+        assert restarted._evening_thread is None
+        assert payload["last_paper_50m"]["status"] == "complete"
+        assert [row[0] for row in calls] == ["preclose_outcome", "paper_50m"]
+        assert calls[-1][1].date() == friday.date() and calls[-1][2] == saturday
+        assert calls[-1][3] == saturday.replace(hour=23, minute=30)
+        assert not restarted._marker("paper_50m", saturday).exists()
+        with mock.patch.object(restarted, "_evening_pipeline_slot") as slot:
+            restarted._evening_research_tick(lambda: saturday)
+        slot.assert_not_called()  # No research due: do not compete for the lock.
+        assert restarted._evening_window(datetime(2026, 11, 29, 1, tzinfo=KST)) is None
+        assert restarted._evening_window(datetime(2026, 11, 30, 5, 40, tzinfo=KST)) is None
+        dawn = datetime(2026, 11, 30, 5, 0, tzinfo=KST)
+        assert restarted._evening_window(dawn)[1] == dawn.replace(hour=5, minute=40)
+        with mock.patch.dict(os.environ, {"KIWOM_KRX_MARKET_CLOSED_DATES": "20261130"}):
+            holiday = datetime(2026, 11, 30, 12, tzinfo=KST)
+            assert restarted._evening_window(holiday)[0].date() == friday.date()
+
+
+def test_evening_worker_real_execution_failure_evidence_and_timeout(tmp_path):
+    from scripts import _evening_research_worker as worker
+    from domains.execution import entry_performance
+    scheduler = _scheduler(tmp_path)
+    now = datetime(2026, 11, 28, 0, 10, tzinfo=KST)
+    session = datetime(2026, 11, 27, tzinfo=KST)
+    # Real subprocess and SQLite update, with no candidates/orders/positions.
+    with scheduler._evening_pipeline_slot() as handle:
+        result = scheduler._run_evening_evaluation("preclose_outcome", now=now,
+            session=session, deadline=now + timedelta(minutes=1), handle=handle)
+    assert result["ok"], result
+    assert scheduler._marker("preclose_outcome", session).exists()
+    with mock.patch.object(entry_performance, "update_entry_outcomes", side_effect=ValueError("bad evidence")):
+        result = worker.evaluate(root=tmp_path, journal_root=scheduler.research_journal_root,
+            event="preclose_outcome", session="20261127")
+    assert result["response"]["entry_evidence_outcomes"] == {"ok": False, "error": "ValueError"}
+    child = mock.MagicMock(returncode=1)
+    child.communicate.return_value = (json.dumps(result), "")
+    with scheduler._evening_pipeline_slot() as handle, mock.patch.object(scheduler_module.subprocess, "Popen", return_value=child):
+        failed = scheduler._run_evening_evaluation("preclose_outcome", now=now,
+            session=session, deadline=now + timedelta(hours=2), handle=handle)
+    assert failed["response"]["entry_evidence_outcomes"]["error"] == "ValueError"
+    assert child.communicate.call_args.kwargs["timeout"] > 3600
+    child = mock.MagicMock(returncode=-9)
+    child.communicate.side_effect = [scheduler_module.subprocess.TimeoutExpired("worker", 1),
+                                    scheduler_module.subprocess.TimeoutExpired("worker", 3), ("", "")]
+    with scheduler._evening_pipeline_slot() as handle, mock.patch.object(scheduler_module.subprocess, "Popen", return_value=child):
+        result = scheduler._run_evening_evaluation("paper_50m", now=now,
+            session=session, deadline=now + timedelta(seconds=11), handle=handle)
+    assert result["status"] == "timed_out"
+    child.terminate.assert_called_once()
+    child.kill.assert_called_once()
+    assert not scheduler._marker("paper_50m", session).exists()
 
 
 def test_restart_preserves_longterm_failure_evidence_and_retry_cooldown(tmp_path: Path) -> None:
@@ -2545,6 +2702,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             calls: list[str] = []
+            _postclose_receipt(scheduler, datetime(2026, 7, 20, 18, 5, tzinfo=KST))
 
             def fake_http(method: str, url: str, **_kwargs):
                 calls.append(f"{method} {url}")
@@ -2584,16 +2742,16 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 },
                 clear=False,
             ), mock.patch.object(scheduler_module.base, "_http_json", side_effect=fake_http):
-                payload = scheduler.run_once(datetime(2026, 7, 20, 18, 5, tzinfo=KST))
+                payload = _run_and_finish_evening(scheduler, datetime(2026, 7, 20, 18, 5, tzinfo=KST))
 
             self.assertTrue(payload["last_longterm_close"]["ok"])
             self.assertEqual(
                 calls,
                 [
-                    "POST http://trading-api:8200/api/longterm/reviews/capture",
                     "GET http://trading-api:8200/api/longterm/state",
                     "POST http://trading-api:8200/api/longterm/start",
                     "POST http://trading-api:8200/api/longterm/run-close-cycle",
+                    "POST http://trading-api:8200/api/longterm/reviews/capture",
                 ],
             )
             self.assertEqual(
@@ -2608,14 +2766,14 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             for event in ["longterm_close", "longterm_review_capture"]:
                 marker = scheduler._marker(event, now); marker.parent.mkdir(parents=True, exist_ok=True); marker.write_text("completed")
             state_path = scheduler.root / "cache/longterm_engine_state.json"; state_path.parent.mkdir(parents=True, exist_ok=True)
-            plan = {"identity_version": 2, "plan_id": "sealed", "runtime_commit": "old-source",
+            plan = {"identity_version": 4, "source_session_date": "2026-07-20", "plan_id": "sealed", "runtime_commit": "old-source",
                 "runtime_parameter_profile": {"profile_id": "old-profile"}}
             state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
             calls = []
             def http(method, url, **kwargs):
                 calls.append(method)
                 if method == "GET": return {"data": {"is_active": True}}
-                plan.update(identity_version=3, runtime_commit="new-source", runtime_parameter_profile={"profile_id": "new-profile"})
+                plan.update(identity_version=4, source_session_date="2026-07-20", runtime_commit="new-source", runtime_parameter_profile={"profile_id": "new-profile"})
                 state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
                 return {"data": {"ran": True, "engine_state": "READY_FOR_NEXT_SESSION"}}
             with mock.patch.object(scheduler, "_current_deployment_runtime_profile", return_value={"lanes": {"longterm": {"profile_id": "new-profile"}}}), mock.patch.object(scheduler_module, "current_source_commit", return_value="new-source"), mock.patch.object(scheduler_module.base, "_http_json", side_effect=http):
@@ -2625,6 +2783,19 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 plan["runtime_commit"] = "old-source"; state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
                 scheduler._longterm_close_tick(now + timedelta(seconds=60))
                 self.assertEqual(calls, ["GET", "POST"])
+                plan["source_session_date"] = "2026-07-17"
+                state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
+                scheduler._longterm_close_tick(now + timedelta(seconds=260))
+                self.assertEqual(calls, ["GET", "POST"] * 2)
+                plan.pop("source_session_date")
+                state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
+                scheduler._longterm_close_tick(now + timedelta(seconds=390))
+                self.assertEqual(calls, ["GET", "POST"] * 3)
+                plan.pop("source_session_date")
+                plan["identity_version"] = 3
+                state_path.write_text(json.dumps({"last_rebalance_plan": plan}))
+                scheduler._longterm_close_tick(now + timedelta(seconds=520))
+                self.assertEqual(calls, ["GET", "POST"] * 3)
             self.assertTrue(scheduler._marker("longterm_close", now).exists())
 
     def test_morning_catchup_rebuilds_only_a_missed_latest_session_plan(self) -> None:
@@ -2666,6 +2837,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
             calls: list[tuple[str, str, dict]] = []
+            _postclose_receipt(scheduler, datetime(2026, 7, 21, 18, 5, tzinfo=KST))
 
             def fake_http(method: str, url: str, **kwargs):
                 calls.append((method, url, dict(kwargs.get("payload") or {})))
@@ -2714,9 +2886,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ), mock.patch.object(
                 scheduler_module.base, "_http_json", side_effect=fake_http
             ):
-                payload = scheduler.run_once(
-                    datetime(2026, 7, 21, 18, 5, tzinfo=KST)
-                )
+                payload = _run_and_finish_evening(scheduler, datetime(2026, 7, 21, 18, 5, tzinfo=KST))
 
             self.assertTrue(payload["last_longterm_close"]["ok"])
             capture_call = next(
@@ -2757,6 +2927,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 raise AssertionError(url)
 
             now = datetime(2026, 7, 22, 18, 5, tzinfo=KST)
+            _postclose_receipt(scheduler, now)
             with mock.patch.dict(
                 os.environ,
                 {
@@ -2767,7 +2938,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ), mock.patch.object(
                 scheduler_module.base, "_http_json", side_effect=fake_http
             ):
-                payload = scheduler.run_once(now)
+                payload = _run_and_finish_evening(scheduler, now)
 
             self.assertTrue(payload["last_longterm_review_capture"]["ok"])
             self.assertTrue(
@@ -2806,6 +2977,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 raise AssertionError(url)
 
             now = datetime(2026, 7, 23, 18, 5, tzinfo=KST)
+            _postclose_receipt(scheduler, now)
             with mock.patch.dict(
                 os.environ,
                 {
@@ -2816,7 +2988,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             ), mock.patch.object(
                 scheduler_module.base, "_http_json", side_effect=fake_http
             ):
-                payload = scheduler.run_once(now)
+                payload = _run_and_finish_evening(scheduler, now)
 
             self.assertFalse(payload["last_longterm_review_capture"]["ok"])
             self.assertEqual(
@@ -2837,28 +3009,20 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             preclose.assert_not_called()
 
     def test_evening_outcome_event_tracks_prior_decisions_without_order_api(self) -> None:
+        from scripts import _evening_research_worker as worker
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
-            with mock.patch.dict(
-                os.environ,
-                {
-                    "KIWOM_LONGTERM_SCHEDULER_ENABLED": "0",
-                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0",
-                },
-                clear=False,
-            ), mock.patch.object(
-                scheduler_module,
-                "collect_pending_preclose_outcomes",
-                return_value={
-                    "ok": True,
-                    "completed_count": 1,
-                    "pending_count": 0,
-                    "artifacts": ["cache/preclose_rerank/2026-07-19.outcome.json"],
-                    "errors": [],
-                },
-            ) as collect:
-                payload = scheduler.run_once(datetime(2026, 7, 20, 20, 30, tzinfo=KST))
-
+            now = datetime(2026, 7, 20, 20, 30, tzinfo=KST)
+            _postclose_receipt(scheduler, now)
+            with mock.patch.dict(os.environ, {"KIWOM_LONGTERM_SCHEDULER_ENABLED": "0",
+                    "KIWOM_LINUX_AUTOTRADE_ENABLED": "0"}), mock.patch(
+                    "domains.execution.preclose_outcome_service.collect_pending_preclose_outcomes",
+                    return_value={"ok": True, "completed_count": 1, "pending_count": 0,
+                                  "artifacts": ["cache/preclose_rerank/2026-07-19.outcome.json"], "errors": []}) as collect, mock.patch.object(
+                    scheduler, "_run_evening_evaluation", side_effect=lambda event, **kw: worker.evaluate(
+                        root=scheduler.root, journal_root=scheduler.research_journal_root,
+                        event=event, session=kw["session"].strftime("%Y%m%d"))):
+                payload = _run_and_finish_evening(scheduler, now)
             collect.assert_called_once()
             self.assertEqual(payload["last_preclose_outcome"]["status"], "complete")
 
