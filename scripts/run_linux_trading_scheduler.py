@@ -4245,6 +4245,10 @@ class LinuxTradingScheduler:
         return False
 
     def _evening_window(self, now: datetime) -> tuple[datetime, datetime] | None:
+        # The full source handoff can launch public collection after it starts
+        # the new scheduler. Leave the shared lock available until it finishes.
+        if os.path.lexists(self.root / "tmp/prebuild_image_tag_restore.required"):
+            return None
         current = now.astimezone(base.KST)
         if current.weekday() == 6:
             return None  # Sunday belongs to the existing weekly jobs.

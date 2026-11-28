@@ -61,6 +61,13 @@ def test_evening_pipeline_contention_and_reconcile_queue_do_not_consume_attempts
     now = datetime(2026, 11, 27, 22, 10, tzinfo=KST)
     session = now.replace(hour=0, minute=0)
     _postclose_receipt(scheduler, now, started="20:05", finished="21:10")
+    transition = tmp_path / "tmp/prebuild_image_tag_restore.required"
+    transition.write_text("status=source_transition_in_progress\n", encoding="utf-8")
+    with mock.patch.object(scheduler, "_evening_pipeline_slot") as slot:
+        scheduler._run_evening_research(lambda: now)
+        slot.assert_not_called()
+    transition.unlink()
+    assert scheduler._evening_window(now) is not None
     scheduler._marker("post_close", now).write_text("2026-11-27T21:10:00+09:00\n")
     scheduler._marker("post_close_reconcile", now).write_text("attempted_at=2026-11-27T21:15:00+09:00\n")
     scheduler_module.base._write_json_atomic(tmp_path / "cache/premarket_data_ready.json",
