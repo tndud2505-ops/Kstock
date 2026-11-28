@@ -94,7 +94,9 @@ and intent/implementation/deployment evidence distinction are defined once in
   `scripts/run_linux_trading_scheduler.py`,
   `scripts/check_linux_pipeline_health.py`, and
   `scripts/prepare_linux_server.sh`: Linux Docker path for collection/build/
-  deploy plus the optional private REST autotrade runtime.
+  deploy plus the optional private REST autotrade runtime. The trading scheduler
+  runs evening candidate and paper evaluations through
+  `scripts/_evening_research_worker.py` within the publisher's existing lock.
 - `scripts/manage_kiwoom_credentials.py`: production credential install,
   rotation backup, permission validation, fingerprint reporting, and external
   runtime-path ownership. The actual Kiwoom App Key/Secret stays outside the

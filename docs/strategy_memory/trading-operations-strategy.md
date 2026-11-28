@@ -8,12 +8,13 @@ continues through the existing path. The evidence database never authorizes an
 order. [Record contract](entry-evidence-and-performance.md) owns this boundary.
 
 The existing long-term close event now also reviews selected runup waitlists;
-the next-session event recomputes quantity after release. The existing 20:30
-outcome event updates candidate and fill performance under its current completion
-marker/retry owner. No new timer or service is added. Policy values and the
-conditional loss exit are in the [strategy catalog](strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy).
+the next-session event recomputes quantity after release. The close plan has priority
+over the research capture. Evening candidate outcomes and the KRW50m paper evaluation
+share the publisher's existing work lock. [November 28 rollout record](../daily_history/2026-11-28.md).
+The [strategy catalog](strategy-catalog.md#approved-entry-quantity-and-long-term-risk-policy)
+defines policy values and the conditional loss exit.
 
-Last updated: 2026-10-30
+Last updated: 2026-11-28
 
 ## Meaning
 
@@ -51,8 +52,8 @@ No new timer or intraday long-term price monitor is added.
 | 15:15 | All short-term BUY submissions stop | No normal or preclose new BUY may submit at or after this boundary |
 | 15:20 | Protective SELL boundary | Existing position and order monitoring may continue, but no new protective SELL submits at or after this boundary |
 | 16:20 | Post-close public data refresh/deploy | Data update only; never a close BUY event |
-| 18:05 | Long-term close cycle | Builds the next-session plan; no same-day order |
-| 20:30 | Preclose outcome collection | Records next-session gap/return/MFE/MAE and fill evidence when available; no order |
+| 18:05 | Long-term close cycle | Prepare the next-session plan from ready inputs before collecting the research snapshot. |
+| 21:40 / 22:00 (server configuration) | Candidate outcomes / KRW50m paper evaluation | Earliest evening start times. Give post-close publication and any due late-data collection priority. Use the completed KRX session for deferred research. |
 
 The private clocks are owned by `scripts/run_linux_trading_scheduler.py`.
 The public data clocks are owned separately by

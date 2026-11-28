@@ -270,7 +270,7 @@
           <div class="eyebrow">KSTOCK / Operations & Strategy</div>
           <h1>서버는 데이터를 만들고,<br /><span class="accent">엔진은 조건을 통과한 주문만 실행한다.</span></h1>
           <p class="lead">AWS 단독 실전 실행, 로컬 중복 차단, Kiwoom REST 수집, 데이터 복구, Cloudflare 배포, 단기·장기 자동매매를 하나의 흐름으로 설명하는 운영자용 정본입니다. 세부 단기 규칙은 <a href="kiwom-shortterm-autotrade-strategy-operator-guide.html">단기 전략 가이드</a>, 증거 검토법은 <a href="kiwom-trading-review-agent-guide.html">거래 리뷰 가이드</a>를 함께 봅니다.</p>
-          <p class="doc-status"><strong>현재 종합 가이드</strong> · 최종 검토 2026-10-30 · 배포·실거래 확인은 최신 운영 기록 · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
+          <p class="doc-status"><strong>현재 종합 가이드</strong> · 장후 일정 검토 2026-11-28 · <a href="../docs/daily_history/2026-11-28.md">운영 반영 기록</a> · 정본 계층: <code>AGENTS.md</code> → <code>AI_CONTEXT.md</code> → <code>docs/project-map.md</code> → <code>docs/process/operating-system.md</code></p>
           <div class="metric-row">
             <div class="metric"><span>공통 계산 종목</span><strong>활성 목록 수</strong><small>장전 로드한 활성 목록에서 동적 산출 · 일봉 append/repair</small></div>
             <div class="metric"><span>동일 종목 계약</span><strong>공개 지표 공통</strong><small>종목검색·선행후행·공매도·산업군</small></div>
@@ -406,9 +406,9 @@
             <div class="clock-time">13:50</div><div class="clock-event"><strong>장마감 재평가 준비</strong>전체 후보를 14:35까지 갱신. 시간 초과 자료는 저장하지 않고 14:40 재평가 시간을 확보</div>
             <div class="clock-time">14:40</div><div class="clock-event"><strong>현재가 재등급</strong>전체 실행 후보의 live 가격을 다시 받아 순위를 만들고 15:15 전 선별 매수</div>
             <div class="clock-time">16:20</div><div class="clock-event"><strong>장후 파이프라인</strong>당일 종가 반영, 공개 JSON·사이트 재생성·배포만 수행하며 매수하지 않음</div>
-            <div class="clock-time">18:05</div><div class="clock-event"><strong>장기 증거·close cycle</strong>주문 권한과 무관하게 전체 동적 적격 후보의 시점 보존 증거를 기록하고 다음 세션 계획을 생성</div>
+            <div class="clock-time">18:05</div><div class="clock-event"><strong>다음 거래일 매매 계획</strong>마감 자료가 준비되면 계획을 먼저 확정하고 연구용 후보 기록은 뒤에 저장합니다.</div>
             <div class="clock-time">18:10</div><div class="clock-event"><strong>계좌 replay close window</strong>08:10 불변 anchor와 당일 가격·주문 변화를 지문으로 연결한다. 시작·종료 계좌와 종목 집합이 불완전하거나 끊기면 그날 연구 창을 폐기한다.</div>
-            <div class="clock-time">20:30</div><div class="clock-event"><strong>익일 결과 수집</strong>장마감 선택·차단 후보의 gap·수익률·MFE·MAE·체결 증거 기록</div>
+            <div class="clock-time">21:40 이후</div><div class="clock-event"><strong>후보 성과와 모의투자</strong>게시·재수집이 끝나면 후보 성과와 5천만 원 모의투자를 차례로 계산합니다. 저녁에 밀린 분석은 다음 비거래 시간에 이어갑니다.</div>
           </div>
           <div class="rule warn"><strong>두 스케줄러 분리</strong><p><code>morning-pipeline</code>은 공개 수집·배포, <code>trading-scheduler</code>는 private 거래 시계를 담당합니다. 공개 수집이 실패해도 명시적으로 확인된 private 스케줄러는 Gateway 연결과 계좌·주문·보유 캐시 준비, 기존 포지션의 SELL 감시를 독립 수행합니다. 엔진이 이미 실행 중이거나 장전 모니터링을 시작해도 공개 거래 데이터가 신선해지기 전까지 신규 BUY pause를 반드시 유지합니다.</p></div>
           <p class="lead">후보 비중은 AI가 선택하고 소스에 봉인한 배포 프로필을 사용합니다. 선행·후행 45 / 차트 10 / 추세·위치 30 / 품질 15는 코드 초기값이며, AI 실패 시 새 배포를 통과시키는 대체값이 아닙니다. 실매매 공매도 감점은 0점을 유지합니다. 구조적 목표가·순매수 한도·주문금액 안전선은 별도 실행 규칙이며, 수익성이 검증된 전략이라는 뜻은 아닙니다.</p>
