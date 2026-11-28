@@ -87,7 +87,7 @@ that window through `linux_autotrade.env` (image and code unchanged):
 by recreating only `trading-scheduler` with `--no-build --no-deps --wait` from
 the installed `COMPOSE_FILE`; image, memory, cgroup parent and OOM score, and
 the other three containers were unchanged. Rollback: restore
-`linux_autotrade.env.pre-evening-shift-20261125` and recreate the scheduler the
+`/home/ubuntu/kstock-deploy-backups/evening-shift-20261125/linux_autotrade.env.pre-evening-shift-20261125` and recreate the scheduler the
 same way. Receipts: `tmp/runtime-operations/evening-shift-20261125/`.
 
 ## Short-sale absence policy (October10)
