@@ -1355,6 +1355,8 @@ release gates, and disables completed-collection reuse for that run. It selects
 the scheduler's existing event identity, writes a real newer event receipt, and
 restarts only that same morning scheduler so its existing constructor adopts
 the completed result. It never edits global scheduler success/heartbeat data.
+For an explicitly requested fresh full collection, the local SSH client waits
+for the server's deployment result. Each pipeline stage has its own deadline.
 Default full deployment still only attempts bounded publication resume; it
 does not automatically turn a failed collection into a long deployment job.
 
