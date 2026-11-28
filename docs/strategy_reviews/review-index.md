@@ -1,8 +1,10 @@
 # Strategy Review Index
 
-Updated at: 2026-11-13 KST
+Updated at: 2026-11-28 KST
 
 This is the fast entrypoint for post-market review. Keep raw daily detail in each review file.
+
+November28 [weekly trading and operations review](2026-11-28-postmarket-review.md) compares protective sell observations, evening memory exhaustion, allocation inputs and missing long-term research evidence.
 
 November13 [long-term exit and capital utilization review](2026-11-13-longterm-exit-and-capital-utilization-review.md)
 finds long-term BUY correctly idle in a broad decline (0/1981 eligible, 19/24 industries weak),
