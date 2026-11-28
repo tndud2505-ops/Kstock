@@ -192,6 +192,8 @@ def _ssh_prefix(
         "-o",
         "BatchMode=yes",
         "-o",
+        "ServerAliveInterval=60",
+        "-o",
         "StrictHostKeyChecking=accept-new",
     ]
     if connect_timeout_seconds is not None:
