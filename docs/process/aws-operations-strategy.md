@@ -1932,3 +1932,18 @@ public-browser timer enabled. The staged-activation timer was disabled, and
 the GitHub automatic AWS handoff variable was off. Read these owners back at
 cutover. Stopping only the four Compose services would leave boot and browser
 owners capable of recreating work. Keep other AWS projects running.
+
+`scripts/verify_host_handoff.py` reads both hosts over pinned SSH after a
+guarded transfer or reversal. Supply both Linux checkout paths and machine IDs,
+the last writer's original control-state file and quiesced pre-receipt, and the
+restored host's post or rollback receipt. Each receipt stays on its own host.
+The command compares account and journal identities, observes the former
+owner's restart fences and verifies a completed sell-only cycle on the
+restored owner. The command performs no transition itself.
+
+The same-host deploy harness stops the engine before sealing its pre-receipt.
+If account preparation fails in that interval, its rollback records
+`rollback_exact_reconcile` and leaves automatic guarded monitoring recovery
+pending. A fresh read while the old engine is active cannot fill that gap.
+The December N95 rehearsal did not demonstrate restoring the three held
+positions' protection across this failure window. AWS retained authority.
