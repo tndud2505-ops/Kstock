@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import sqlite3
+import stat
 import subprocess
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import mock
+
+from scripts import verify_host_handoff as handoff
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -750,6 +758,100 @@ fi
         self.assertIn("'--rollback-keep','1'", content[cleanup:receipt])
         self.assertIn("'--public-source-rollback-keep','1'", content[cleanup:receipt])
         self.assertIn("'status':'ok' if cleanup.returncode==0 else 'warning'", content[cleanup:receipt])
+
+
+class HostHandoffTests(unittest.TestCase):
+    def test_host_probe_separates_browser_from_publisher_and_scopes_shared_docker(self):
+        # Exercise the actual host probe without opening a socket or reading host settings.
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "cache").mkdir()
+            db = sqlite3.connect(root / "cache/rest_live_orders.sqlite3")
+            db.execute("CREATE TABLE rest_pilot_order_intents(status, updated_at)")
+            db.close()
+            before = root / "pre.json"
+            original = root / "original.json"
+            before.write_text(json.dumps(dict(
+                schema="kstock.private-handoff.v1", phase="pre", engine_state="STOPPED",
+                observed_at="2026-12-01T22:55:00+09:00", session_date="2026-12-01",
+                account_fingerprint="a" * 64, holdings_count=0, holdings=[], working_orders=[],
+                local_pending=[], journal_count=0, journal_updated_at="")))
+            original.write_text(json.dumps(dict(sell_only=True, new_buys_paused=True,
+                                                new_buys_paused_reason="risk", new_buys_paused_updated_by="operator")))
+            observed_ids = []
+            statuses = {"pub": "exited", "browser": "running"}
+            unit_override = {}
+
+            def run(cmd, **kwargs):
+                if cmd[0] == "docker":
+                    self.assertEqual(cmd[1:3], ["--host", "unix:///var/run/docker.sock"])
+                    if cmd[3] == "ps":
+                        eligible = {"label=com.docker.compose.project=kstock": "pub browser",
+                                    "label=kstock.public-browser=1": "browser",
+                                    "name=^/kstock-public-browser$": "browser"}
+                        out = eligible[cmd[-1]]
+                    else:
+                        self.assertEqual(cmd[3], "inspect")
+                        cid = cmd[-1]
+                        observed_ids.append(cid)
+                        browser = cid == "browser"
+                        labels = {"com.docker.compose.project": "kstock",
+                                  "com.docker.compose.service": "morning-pipeline"}
+                        if browser:
+                            labels["kstock.public-browser"] = "1"
+                        fields = ["/kstock-public-browser" if browser else "/kstock-morning-pipeline-1",
+                                  statuses[cid], "no", labels]
+                        out = " ".join(json.dumps(field) for field in fields)
+                elif cmd[0] == "systemctl":
+                    self.assertEqual(cmd[1], "show")
+                    out = f"Id={cmd[2]}\nLoadState=masked\nUnitFileState={unit_override.get(cmd[2], 'masked')}\nActiveState=inactive\nNeedDaemonReload=no"
+                else:
+                    self.assertEqual(cmd[0], "crontab")
+                    return subprocess.CompletedProcess(cmd, 1, "", f"no crontab for {cmd[2]}\n")
+                return subprocess.CompletedProcess(cmd, 0, out, "")
+
+            with mock.patch.dict(sys.modules, {"pwd": SimpleNamespace(getpwuid=lambda uid: SimpleNamespace(pw_name="ubuntu"))}), \
+                    mock.patch.object(Path, "read_text", return_value="machine"), \
+                    mock.patch.object(os, "O_NOFOLLOW", getattr(os, "O_NOFOLLOW", 0), create=True), \
+                    mock.patch.object(os, "O_NONBLOCK", getattr(os, "O_NONBLOCK", 0), create=True), \
+                    mock.patch.object(os, "fstat", return_value=SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_uid=0)), \
+                    mock.patch.object(subprocess, "run", side_effect=run):
+                def check():
+                    state = handoff.observe("fenced", "machine", str(root), "", str(before), str(original))
+                    handoff.verify_fences(state, {"journal_count": 0, "journal_updated_at": ""})
+                with self.assertRaisesRegex(ValueError, "public-browser can still"):
+                    check()
+                statuses["browser"] = "exited"
+                unit_override["kstock-staged-activation.timer"] = "disabled"
+                with self.assertRaisesRegex(ValueError, "staged-activation.timer"):
+                    check()
+                unit_override.clear()
+                check()
+                self.assertEqual(set(observed_ids), {"pub", "browser"})
+
+    def test_reserved_sell_on_last_writer_blocks_reversal_even_if_aws_receipts_match(self):
+        receipt = {"journal_count": 0, "journal_updated_at": ""}
+        units = {unit: dict(Id=unit, ActiveState="inactive", LoadState="masked",
+                            UnitFileState="masked", NeedDaemonReload="no") for unit in handoff.UNITS}
+        with self.assertRaisesRegex(ValueError, "reservation"):
+            handoff.verify_fences(dict(units=units, containers=[], journal=[1, "later", 1]), receipt)
+
+    def test_guarded_rollback_requires_original_operator_and_post_reconcile_cycle(self):
+        now = datetime.now(timezone.utc)
+        policy = dict(new_buys_paused=True, sell_only=True, new_buys_paused_reason="risk exit",
+                      new_buys_paused_updated_by="operator")
+        receipt = dict(observed_at=(now - timedelta(seconds=20)).isoformat(), account_fingerprint="acct")
+        control = dict(policy, mode="real", is_engine_active=True, cycle_stalled=False,
+                       last_cycle_status="OK", last_cycle_at=(now - timedelta(seconds=5)).isoformat())
+        report = dict(control=control, revision="rev", started=(now - timedelta(minutes=1)).isoformat(),
+                      gateway=dict(ready=True, account_fingerprint="acct"))
+        handoff.verify_protection(report, policy, receipt, "rev")
+        with self.assertRaisesRegex(ValueError, "operator pause identity"):
+            handoff.verify_protection(dict(report, control=dict(control, new_buys_paused_updated_by="deploy")),
+                                      policy, receipt, "rev")
+        with self.assertRaisesRegex(ValueError, "after the restored-account"):
+            handoff.verify_protection(dict(report, control=dict(control, last_cycle_at=receipt["observed_at"])),
+                                      policy, receipt, "rev")
 
 
 if __name__ == "__main__":
