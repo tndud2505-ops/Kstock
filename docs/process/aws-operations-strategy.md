@@ -1918,3 +1918,17 @@ The [December 1 migration record](../daily_history/2026-12-01.md) identifies
 the later AWS revision restored to the N95, the offline evidence directory and
 the remaining operating-authority handoff. Use its verified source and image
 identities when resuming that capture.
+
+On N95 the assembled, inactive checkout is
+`/srv/kstock-migration/2026-12-01/candidate` inside `KstockUbuntu`.
+Its cache and research root contain rehearsal copies. The SQLite and JSON
+captures have different timestamps. Refresh mutable state under the final
+source fence before using this checkout for trading. The retained Windows
+archives contain the Git bundle, images and market data. The private ledger
+copies live in the Linux ext4 filesystem.
+
+The December inspection found the AWS public-pipeline service and
+public-browser timer enabled. The staged-activation timer was disabled, and
+the GitHub automatic AWS handoff variable was off. Read these owners back at
+cutover. Stopping only the four Compose services would leave boot and browser
+owners capable of recreating work. Keep other AWS projects running.
