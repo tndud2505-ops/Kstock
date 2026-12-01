@@ -1913,3 +1913,8 @@ normal shutdown of both N95 and controller. No migration job or container remain
 active on N95. Retain AWS authority. Resume only after the PCs are powered back
 on; no automatic power-on or follow-up timer was added. The shutdown request and
 remaining work are recorded in the November16 daily history.
+
+The [December 1 migration record](../daily_history/2026-12-01.md) identifies
+the later AWS revision restored to the N95, the offline evidence directory and
+the remaining operating-authority handoff. Use its verified source and image
+identities when resuming that capture.
