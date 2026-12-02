@@ -27,6 +27,15 @@ Keep Chat On Steroids bridge checks separate from native coding CLI work.
 
 ### Production deployment in either runtime
 
+- KSTOCK production runs on N95 `NUCBOX_G3S`, in Windows `KstockUbuntu`,
+  at Linux checkout `/home/ubuntu/Kstock`. Use the pinned Windows SSH transport
+  and explicitly enter WSL. AWS-named scripts do not select the former AWS host.
+- Read the current-host section of `docs/process/aws-operations-strategy.md`
+  for the existing Compose chain, single Windows keepalive task and verified
+  activation scope. Do not add a parallel boot or deployment owner.
+- AWS KSTOCK remains persistently fenced for recovery. Do not release its
+  fences without a reconciled reverse handoff; other AWS projects are outside
+  this migration's scope.
 - Chrome companion pairing is not a deployment prerequisite unless the actual
   deployment mechanism uses that browser companion.
 - Fail closed on deployment authentication, target identity, sealed artifact

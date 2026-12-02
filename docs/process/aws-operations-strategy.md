@@ -1,4 +1,82 @@
-# AWS Operations Strategy
+# KSTOCK Operations Strategy
+
+## Current production host
+
+On December 2, 2026 at 14:01:21 KST, KSTOCK operating ownership moved to the N95
+`NUCBOX_G3S`: Windows runs `KstockUbuntu`, which owns Linux Docker.
+The production checkout is `/home/ubuntu/Kstock`, external configuration is
+`/home/ubuntu/.config/kstock`, and research data is
+`/home/ubuntu/kstock-research`. Use the pinned Windows SSH transport and
+explicitly enter that distro; this endpoint is not the former Ubuntu SSH host.
+Existing AWS-named scripts and this file keep their names, not an AWS target.
+
+The restored runtime and four images retain source
+`59f23d22471fd1f9ec0ac0d72be9a08b24f4c6fe`; this host transfer does not
+change trading strategy or weights. Keep the installed four-file Compose chain,
+in this order:
+
+```text
+/home/ubuntu/Kstock/compose.yaml
+/home/ubuntu/.config/kstock/public-source.compose.json
+/home/ubuntu/.config/kstock/recovery-memory-preserve.compose.json
+/home/ubuntu/.config/kstock/memory-pool.compose.json
+```
+
+The imported image IDs were retained and given the original source aliases.
+Do not append a separate N95 image/resource overlay: public-source promotion
+expects the existing Compose contract. The inherited 5 GiB pool, credential
+permissions and 27 bind mounts were verified during preparation.
+
+AWS KSTOCK containers remain stopped with restart policy `no`, and its five
+start/publication/browser/activation units remain persistently masked.
+Recovery data stays on AWS. This migration did not stop or reconfigure other
+AWS projects.
+The repository variable `KSTOCK_AWS_AUTO_HANDOFF=0` remains in place, so the
+legacy automatic AWS handoff is disabled. Keep it disabled while N95 owns
+production; an AWS restart requires the reconciled reverse handoff below.
+Restoring AWS ownership requires a reverse handoff using the last writer's current
+account and journals, not restarting its frozen copy beside N95.
+
+Windows continuity reuses the single existing
+`KSTOCK - KstockUbuntu boot keepalive` task. Its action now runs the protected
+`C:\Program Files\KstockServer\keep_kstock_wsl_alive.ps1`, tracked as
+`scripts/keep_kstock_wsl_alive.ps1`. The S4U principal and boot trigger remain.
+The unsuccessful native three-retry setting was removed; the Windows wrapper
+keeps one WSL client alive and retries after it exits. Actual distro termination
+recovered in eight seconds without a manual start. For deliberate maintenance,
+first stop this scheduled task and then run
+`wsl.exe --terminate KstockUbuntu`; stopping the task alone can leave its child
+running. Restart the same scheduled task after maintenance. Do not add a second
+boot owner. N95 power and internet must remain available; the controller PC and
+conversation are not runtime dependencies.
+
+Independent account reconciliation at 13:58:02 KST matched the stopped AWS
+receipt: three holdings, zero broker/local pending orders and journal count 496.
+The real engine completed an OK cycle at 14:01:04; the transfer-owned pauses
+were cleared and the original unpaused, non-sell-only policy was restored.
+Both schedulers started at 14:01:11–12. No validation order was sent.
+The full Windows reboot passed: the new boot began at 14:05:42.5, the existing
+task ran at 14:05:51, and WSL was observed through Windows at 14:06:19 before any
+Linux observation command, with no interactive user. All four containers
+returned healthy on the exact images, with no OOM, and both scheduler heartbeats
+advanced. Independent readback at 14:07:55 confirmed a fresh real-engine OK cycle,
+original unpaused/non-sell-only policy, broker/account/financial readiness and
+no durable BUY brake, without a manual post-reboot start.
+
+Publisher preflight passed at 14:03: source, outbound IP, Git read access and
+Cloudflare identity/project access for `kiwom-public-web` were verified.
+No publication was submitted by that check. The consolidated runtime audit
+at 14:10:13 returned `verdict=ok`, zero critical failures and zero warnings,
+with both readiness and live-order readiness true. Short-term and long-term
+engines were RUNNING, with three positions, zero pending orders, zero orders
+today and journal count 496. The inherited 5 GiB/no-swap pool had no max/OOM
+events. Windows AC sleep and hibernation idle timeouts were both zero.
+The existing public site was verified healthy/fresh from its pre-migration
+morning publication. Tomorrow's scheduled execution and a new N95 public
+deployment remain unobserved.
+The [December 2 history](../daily_history/2026-12-02.md) and its private receipts
+record verification and subsequent completion. Dated AWS observations below
+retain their historical context and do not override this current host.
 
 ## Entry evidence preservation
 
@@ -427,16 +505,22 @@ turn stale or failed collection into an implicit full collection, or waive the f
 
 ## Purpose
 
-This document owns AWS runtime, deployment, snapshot, token, audit, and
-rollback policy. Trading meaning and strategy clocks belong in
+This document owns current-host runtime, deployment, snapshot, token, audit,
+and rollback policy. Start with the [current production host](#current-production-host)
+before using a transport or deployment command. Trading meaning and strategy clocks belong in
 `docs/strategy_memory/trading-operations-strategy.md`.
 
 ## Runtime Ownership
 
-### Pending local daily-factor cache rollout
+Current ownership is N95 `NUCBOX_G3S` / `KstockUbuntu` at
+`/home/ubuntu/Kstock`; AWS KSTOCK remains fenced. Use the
+[current host contract](#current-production-host) for paths and restart owners.
+The dated AWS measurements below are retained historical evidence.
+
+### Daily-factor cache and retained capacity evidence
 
 `domains/rs/daily_lead_lag_cache.py` stores disposable, atomic date/official-industry
-factor results in `cache/daily_lead_lag` (the existing `/app/cache` volume on AWS).
+factor results in `cache/daily_lead_lag` (the existing `/app/cache` runtime volume).
 Daily collection still runs. A new date requires new factors; identical historical
 dates do not repeat pairwise lead/lag work for every deployment or weight candidate.
 Weight optimization still reruns ranking, BUY/SELL and portfolio/cash accounting.
@@ -931,6 +1015,12 @@ retaining the brakes for operator inspection.
 
 ### Local GPT profile and source handoff
 
+Select the [current host transport](#current-production-host) explicitly before
+invoking a source release. N95 uses Windows SSH into KstockUbuntu; an AWS-named
+wrapper does not make Lightsail the default target or authorize releasing the
+frozen AWS owner. The Lightsail example and GitHub-to-AWS lane below apply only
+to an explicitly selected AWS destination, not the current N95 production host.
+
 `scripts/run_aws_release_handoff.py` wraps, but does not replace,
 `scripts/run_aws_source_handoff.sh`. Before source upload it attempts local GPT
 selection from completed-session numeric evidence, seals the proposed profile,
@@ -956,8 +1046,7 @@ or publish this deployment receipt. The receipt keeps a 40-session daily ledger
 of holdings, lane values, target range, shortfall, cash/reservations, and that
 session's BUY blockers in addition to the final checkpoint summary.
 
-When AWS reachability is uncertain, run the wrapper in read-only preflight mode
-first:
+For the retained AWS-specific lane, check reachability with read-only preflight:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\run_aws_release_handoff.py `
@@ -972,7 +1061,7 @@ This validates local inputs and remote prerequisites only. It does not build,
 upload, invoke source handoff, recreate services, deploy Pages, or touch broker
 state.
 
-GitHub `main` publication is not itself an AWS runtime activation or public
+GitHub `main` publication is not itself a production runtime activation or public
 Pages deployment. `.github/workflows/aws-release-handoff.yml` provides the
 optional GitHub-to-AWS lane, but it is fail-closed by default: main-push handoff
 runs only when repository variables set `KSTOCK_AWS_AUTO_HANDOFF=1` and
@@ -980,9 +1069,10 @@ runs only when repository variables set `KSTOCK_AWS_AUTO_HANDOFF=1` and
 `KSTOCK_AWS_AUTO_HANDOFF_MODE=stage-only` or `full`, and the
 `KSTOCK_AWS_SSH_HOST` and `KSTOCK_AWS_SSH_KEY` secrets are present. Manual dispatch
 defaults to `--preflight-only`; a non-preflight dispatch requires the exact
-`KSTOCK_AWS_HANDOFF` confirmation input. A production source change otherwise
-enters AWS through this handoff path and then the AWS systemd/Compose owners run
-`morning-pipeline` and `trading-scheduler`.
+`KSTOCK_AWS_HANDOFF` confirmation input. For an explicitly selected AWS
+destination, source changes enter through this lane before its systemd/Compose
+owners run `morning-pipeline` and `trading-scheduler`. Keep this automatic AWS
+lane disabled while AWS KSTOCK is fenced; it is not N95's deployment transport.
 
 Use `scripts/configure_github_aws_handoff.ps1` to install those GitHub
 variables/secrets after the current Lightsail SSH target is known. It defaults
@@ -1902,11 +1992,12 @@ publisher credentials stay out of offline staging. Host-local locks alone do
 not prevent simultaneous AWS/N95 token refresh, publication or orders; source
 ownership must end before destination ownership begins. Verify the new egress
 IP/allowlist and use the existing configurable Docker DNS resolver inputs
-rather than the AWS-only default. Actual destination egress was180.228.27.174;
-the source public pipeline expects13.125.31.116. Neither broker-side registration
-nor a stable destination egress has been verified; changing an expected-IP
-string alone cannot prove broker authorization. No source service was stopped
-or reconfigured.
+rather than the AWS-only default. On December 1 the Kiwoom portal showed both
+the observed N95 egress and the existing AWS address on the allowlist. The N95
+publisher overlay selects its own address. The December 2 receiver pre-grant
+fence disables networking inside KstockUbuntu while leaving the pinned Windows
+SSH management connection available. Its original Windows configuration and
+hashes are recorded in the private boot receipts.
 
 November16: the user explicitly paused migration until tomorrow and requested
 normal shutdown of both N95 and controller. No migration job or container remains

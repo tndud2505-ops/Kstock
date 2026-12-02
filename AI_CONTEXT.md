@@ -1,5 +1,32 @@
 # KIWOM AI Context
 
+## December 2 — N95 owns KSTOCK; unattended reboot verified
+
+At 14:01:21 KST, the sole KSTOCK owner moved to NUCBOX_G3S (N95), running
+Linux Docker in Windows KstockUbuntu at `/home/ubuntu/Kstock`. AWS KSTOCK is
+stopped and persistently fenced with recovery data retained. This migration did
+not stop or reconfigure other AWS projects. Runtime/images stay on
+59f23d22471fd1f9ec0ac0d72be9a08b24f4c6fe,
+with the original four-file Compose chain and unchanged strategies/weights.
+The fresh N95 account matched three holdings, zero pending orders and journal 496;
+the real engine completed an OK cycle and transfer-owned pauses were cleared,
+restoring the original unpaused/non-sell-only policy. No test order was sent.
+
+WSL idle shutdown exposed a failed native task-retry setting. The same existing
+Windows keepalive task now runs the protected, tracked PowerShell wrapper;
+actual distro termination recovered automatically in 8 seconds. A full Windows
+reboot at 14:05:42.5 restored WSL, Docker, all four healthy exact-image services
+and fresh scheduler/real-engine cycles without interactive login or manual
+start; independent readback passed at 14:07:55. Publisher preflight passed
+source/IP, Git read and Cloudflare project access at 14:03, submitting no
+publication. The 14:10:13 runtime audit passed with zero critical failures and
+zero warnings, both readiness flags true and short-term/long-term RUNNING.
+Tomorrow's scheduled work and a new N95 public deployment remain
+unobserved. N95 power/internet must stay on; the controller and chat are not
+runtime dependencies. Current paths, maintenance stop order and host authority
+are in [the operations contract](docs/process/aws-operations-strategy.md#current-production-host);
+evidence and the completed audit are in `docs/daily_history/2026-12-02.md`.
+
 ## November24–25 — publisher holds fixed; evening research moved
 
 Root cause chain: the shared `kstock.slice` (5GiB, no swap) OOM-killed the
@@ -2154,15 +2181,12 @@ to these owners instead of maintaining another independent operating policy.
   account/order/position caches. Public readiness remains a hard gate for
   engine start and every new BUY, and a scheduler pause prevents even the
   private readiness calls.
-- `scripts/run_aws_release_handoff.py` is the local-first AWS release entrypoint.
-  It may seal current AWS public inputs and precompute the public feature tape
-  in a credential-free, network-isolated Linux Docker image built from the
-  exact target commit. The server adopts a transfer only after exact commit,
-  session, active-universe, membership, daily-prefix, profile, and logic checks
-  under the existing heavy-work lock. Missing or rejected precompute evidence
-  falls back to the existing server calculation without changing the named
-  morning-pipeline stage. This adds no service, timer, environment authority,
-  manual date, broker access, or order authority.
+- `scripts/run_aws_release_handoff.py` retains the existing source-release
+  contract: completed-session numeric evidence, local GPT profile sealing and
+  exact source/data binding before upload. Public feature-tape precomputation
+  and transfer are no longer part of a source release. Select the validated
+  [current-host transport](docs/process/aws-operations-strategy.md#current-production-host)
+  explicitly; the legacy AWS filename does not select the frozen AWS host.
 - The checked-in short-term candidate fallback is the source-bound four-factor
   `45/10/30/15` seal. The legacy latest-63-session outer search remains archived
   research and cannot

@@ -59,9 +59,14 @@ and intent/implementation/deployment evidence distinction are defined once in
   artifacts, result artifacts, site checks, candidates, and promotion counters.
 - `docs/process/operating-system.md`: review board, document cleanup, memory,
   critical thinking, and verification structure.
-- `docs/process/aws-operations-strategy.md`: AWS service ownership, token
-  recovery, snapshot handling, passive audit, deployment, rollback, and
-  fail-closed gates.
+- `docs/process/aws-operations-strategy.md`: current production-host ownership,
+  token recovery, snapshots, audit, deployment, rollback and fail-closed gates.
+  KSTOCK now runs on N95 `NUCBOX_G3S`, in Windows `KstockUbuntu`, at
+  `/home/ubuntu/Kstock`; AWS KSTOCK remains fenced for recovery. Follow this
+  runbook's host-specific transport, existing Compose chain and single Windows
+  keepalive task. Existing AWS-named scripts retain their names. The December 2
+  daily history records activation, unattended reboot, publisher access and the
+  completed runtime audit.
 - `docs/strategy_memory/trading-operations-strategy.md`: canonical trading
   clock and the premarket, short-term, long-term, CTX, and preclose
   current-price rerank contracts.
@@ -102,8 +107,10 @@ and intent/implementation/deployment evidence distinction are defined once in
   runtime-path ownership. The actual Kiwoom App Key/Secret stays outside the
   Git checkout; Compose and systemd fail closed when the managed path is absent.
 - `scripts/run_aws_deploy_harness.sh` and
-  `scripts/summarize_linux_kstock_audit.py`: explicit full versus bounded quick
-  AWS deployment modes and compact operator output. Detailed build and audit
+  `scripts/summarize_linux_kstock_audit.py`: existing Linux full and bounded
+  quick deployment modes with compact operator output. Select the
+  [current-host transport](process/aws-operations-strategy.md#current-production-host)
+  explicitly; legacy script names do not select AWS. Detailed build and audit
   evidence remains in logs; quick private deployment retains the same
   credential, exact-commit, pause, account-reconciliation, and final-audit
   safety gates.
