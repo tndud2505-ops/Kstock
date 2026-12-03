@@ -2957,11 +2957,26 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
     def test_longterm_zero_candidate_capture_never_writes_success_marker(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             scheduler = _scheduler(Path(temp_dir))
+            capture_calls = []
+            position = {"code": "005930", "strategy_scope": "longterm", "qty": 1,
+                        "opened_at": "2026-07-01T09:00:00+09:00"}
+            scheduler_module.base._write_json_atomic(
+                scheduler.root / "cache/positions.json", {"positions": {"005930": position}})
 
             def fake_http(method: str, url: str, **_kwargs):
                 if url.endswith("/api/longterm/reviews/capture"):
+                    capture_calls.append(_kwargs["payload"])
+                    scheduler_module.base._write_json_atomic(
+                        scheduler.root / "cache/longterm_research.json",
+                        {"generated_at": now.isoformat(), "source_session_date": now.date().isoformat(),
+                         "snapshot_stale": False,
+                         "point_in_time_provenance": {"source_snapshot_fingerprint": "captured-source"}},
+                    )
+                    scheduler_module.base._write_json_atomic(
+                        scheduler.root / "cache/longterm_universe_snapshot.json", {"generated_at": now.isoformat()})
                     return {
                         "data": {
+                            "board_generated_at": now.isoformat(),
                             "candidate_count": 0,
                             "eligible_candidate_count": 0,
                             "captured_eligible_membership_count": 0,
@@ -2974,6 +2989,7 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                             "provenance": {
                                 "verification_status": "verified",
                                 "lookahead_free": True,
+                                "source_snapshot_fingerprint": "captured-source",
                             },
                         }
                     }
@@ -2996,6 +3012,31 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
                 scheduler_module.base, "_http_json", side_effect=fake_http
             ):
                 payload = _run_and_finish_evening(scheduler, now)
+                # A repeated force refresh and normal account sync can rewrite
+                # all these clocks without advancing any captured evidence.
+                scheduler_module.base._write_json_atomic(
+                    scheduler.root / "cache/longterm_universe_snapshot.json",
+                    {"generated_at": (now + timedelta(seconds=120)).isoformat()})
+                scheduler_module.base._write_json_atomic(
+                    scheduler.root / "cache/longterm_research.json",
+                    {"generated_at": (now + timedelta(seconds=120)).isoformat(),
+                     "source_session_date": now.date().isoformat(), "snapshot_stale": False})
+                scheduler_module.base._write_json_atomic(
+                    scheduler.root / "cache/positions.json",
+                    {"positions": {"005930": {**position, "updated_at": now.isoformat(),
+                                              "synced_at": now.isoformat(), "current_price": 75000}}})
+                scheduler._longterm_review_capture_tick(now + timedelta(seconds=130))
+                scheduler._write_status(scheduler._status_payload(now))
+                restarted = _scheduler(Path(temp_dir))
+                # A failed close attempt is not new research evidence.
+                scheduler_module.base._write_json_atomic(
+                    scheduler.root / "cache/longterm_engine_state.json",
+                    {"last_cycle_error": "503", "last_close_cycle_guard": {"checked_at": now.isoformat()}},
+                )
+                restarted._longterm_review_capture_tick(now + timedelta(seconds=260))
+                self.assertEqual(len(capture_calls), 1)
+                self.assertEqual(restarted.runtime_status["last_longterm_review_capture"],
+                                 scheduler.runtime_status["last_longterm_review_capture"])
 
             self.assertFalse(payload["last_longterm_review_capture"]["ok"])
             self.assertEqual(
@@ -3005,6 +3046,93 @@ class LinuxTradingSchedulerTests(unittest.TestCase):
             self.assertFalse(
                 scheduler._marker("longterm_review_capture", now).exists()
             )
+
+    def test_longterm_blocked_capture_recovers_when_ready_inputs_advance(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 23, 18, 5, tzinfo=KST)
+            calls = []
+            ready = False
+            board_path = scheduler.root / "cache/longterm_research.json"
+
+            def fake_http(method, url, **kwargs):
+                self.assertEqual((method, url),
+                                 ("POST", "http://trading-api:8200/api/longterm/reviews/capture"))
+                calls.append(kwargs["payload"])
+                generated = (now + timedelta(minutes=len(calls))).isoformat()
+                scheduler_module.base._write_json_atomic(board_path, {
+                    "generated_at": generated, "source_session_date": now.date().isoformat(),
+                    "snapshot_stale": False,
+                    "point_in_time_provenance": {"source_snapshot_fingerprint": generated},
+                })
+                if not ready:
+                    # Input publication while capture is running must not be
+                    # remembered as already evaluated by this denied receipt.
+                    scheduler_module.base._write_json_atomic(
+                        scheduler.root / "cache/premarket_data_ready.json", {"status": "ready"})
+                    scheduler_module.base._write_json_atomic(
+                        scheduler.root / "cache/longterm_universe_snapshot.json", {"scanned_at": generated})
+                    scheduler_module.base._write_json_atomic(
+                        scheduler.root / "cache/longterm_engine_state.json",
+                        {"last_close_cycle_at": generated, "last_cycle_summary": {"board_generated_at": generated}})
+                return {"data": {
+                    "board_generated_at": generated,
+                    "candidate_count": 1, "eligible_candidate_count": 1,
+                    "captured_eligible_membership_count": 1,
+                    "evidence_ready_candidate_count": int(ready),
+                    "evidence_blocked_candidate_count": int(not ready),
+                    "position_engine_context_blocked_count": 0,
+                    "evidence_session_date": now.date().isoformat(),
+                    "capture_policy": "all_dynamic_outcome_eligible_candidates",
+                    "snapshot_stale": False,
+                    "provenance": {"verification_status": "verified", "lookahead_free": True,
+                                   "source_snapshot_fingerprint": generated},
+                }}
+
+            with mock.patch.dict(os.environ, {"KIWOM_LONGTERM_SCHEDULER_ENABLED": "1"}), \
+                    mock.patch.object(scheduler_module.base, "_http_json", side_effect=fake_http):
+                scheduler._longterm_review_capture_tick(now)
+                self.assertEqual(scheduler.runtime_status["last_longterm_review_capture"]["status"],
+                                 "evidence_blocked")
+                self.assertFalse(scheduler._marker("longterm_review_capture", now).exists())
+                ready = True
+                scheduler._longterm_review_capture_tick(now + timedelta(seconds=130))
+                scheduler._longterm_review_capture_tick(now + timedelta(seconds=260))
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(all(call["force_refresh_board"] for call in calls))
+            self.assertTrue(scheduler.runtime_status["last_longterm_review_capture"]["ok"])
+            self.assertTrue(scheduler._marker("longterm_review_capture", now).is_file())
+
+    def test_longterm_capture_reuses_current_daily_board_and_retries_transport_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scheduler = _scheduler(Path(temp_dir))
+            now = datetime(2026, 7, 23, 18, 5, tzinfo=KST)
+            board_path = scheduler.root / "cache/longterm_research.json"
+            scheduler_module.base._write_json_atomic(board_path, {
+                "generated_at": now.isoformat(), "source_session_date": now.date().isoformat(),
+                "snapshot_stale": False,
+            })
+            denied = {"data": {"candidate_count": 0, "board_generated_at": now.isoformat()}}
+            with mock.patch.dict(os.environ, {"KIWOM_LONGTERM_SCHEDULER_ENABLED": "1"}), \
+                    mock.patch.object(scheduler_module.base, "_http_json",
+                                      side_effect=[RuntimeError("503"), denied, denied]) as http:
+                scheduler._longterm_review_capture_tick(now)
+                self.assertEqual(scheduler.runtime_status["last_longterm_review_capture"]["status"], "failed")
+                scheduler._longterm_review_capture_tick(now + timedelta(seconds=130))
+                scheduler._longterm_review_capture_tick(now + timedelta(seconds=260))
+                self.assertEqual(http.call_count, 2)
+                # A corrected board published by the normal daily owner wakes
+                # capture without another forced rebuild of that board.
+                scheduler_module.base._write_json_atomic(board_path, {
+                    "generated_at": (now + timedelta(minutes=5)).isoformat(),
+                    "source_session_date": now.date().isoformat(), "snapshot_stale": False,
+                    "capture_readiness": {"score_input_ready_count": 1},
+                })
+                scheduler._longterm_review_capture_tick(now + timedelta(seconds=390))
+                self.assertEqual(http.call_count, 3)
+                for call in http.call_args_list:
+                    self.assertFalse(call.kwargs["payload"]["force_refresh_board"])
+            self.assertFalse(scheduler._marker("longterm_review_capture", now).exists())
 
     def test_1620_never_invokes_preclose_endpoint(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
