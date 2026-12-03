@@ -3898,6 +3898,46 @@ class LinuxTradingScheduler:
                 return
         self._request_longterm_close_cycle(now, event="longterm_close", status_key="last_longterm_close")
 
+    def _longterm_review_capture_inputs(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        # Refresh rewrites board/universe clocks; broker sync rewrites position
+        # clocks and quotes. Compare captured evidence, not those write events.
+        inputs = {"evidence": self._file_fingerprint(
+            self.root / "config/longterm_research_evidence.json"
+        )}
+        board = base._json_load(self.root / "cache/longterm_research.json") or {}
+        provenance = board.get("point_in_time_provenance") or {}
+        inputs["board"] = canonical_fingerprint({
+            **{key: board.get(key) for key in (
+                "source_session_date", "score_calculation_profile_fingerprint",
+                "capture_readiness", "snapshot_stale", "portfolio_parameters",
+            )},
+            "provenance": {key: value for key, value in provenance.items()
+                           if key not in {"created_at", "snapshot_scanned_at", "source_snapshot_fingerprint"}},
+        })
+        for name, path, clock in (
+            ("snapshot", "cache/longterm_universe_snapshot.json", "generated_at"),
+            ("ready", "cache/premarket_data_ready.json", "verified_at"),
+        ):
+            payload = base._json_load(self.root / path) or {}
+            inputs[name] = canonical_fingerprint({key: value for key, value in payload.items() if key != clock})
+        positions = (base._json_load(self.root / "cache/positions.json") or {}).get("positions") or {}
+        inputs["positions"] = canonical_fingerprint({
+            code: {key: row.get(key) for key in (
+                "code", "strategy_scope", "qty", "opened_at", "holding_sessions", "held_sessions",
+            )}
+            for code, row in positions.items() if isinstance(row, dict)
+            and str(row.get("strategy_scope") or "").strip().lower() == "longterm"
+        })
+        engine = base._json_load(self.root / "cache/longterm_engine_state.json") or {}
+        inputs["cycle"] = canonical_fingerprint({
+            key: engine.get(key) for key in (
+                "last_close_cycle_at", "last_rebalance_session_date",
+                "last_cycle_summary", "last_rebalance_plan",
+                "last_rebalance_cadence", "portfolio_parameters",
+            )
+        })
+        return inputs, board
+
     def _longterm_review_capture_tick(self, now: datetime) -> None:
         if not base._truthy(os.environ.get("KIWOM_LONGTERM_SCHEDULER_ENABLED", "1")):
             return
@@ -3913,6 +3953,21 @@ class LinuxTradingScheduler:
             "longterm_review_capture", now
         ):
             try:
+                inputs, board = self._longterm_review_capture_inputs()
+                previous = self.runtime_status.get("last_longterm_review_capture") or {}
+                same_day = str(previous.get("at") or "")[:10] == now.date().isoformat()
+                if (same_day and previous.get("status") == "evidence_blocked"
+                        and previous.get("inputs") == inputs):
+                    return
+                # A newer cached board already incorporates the daily rebuild.
+                # If only upstream inputs advanced, retain one forced recovery.
+                cached_session = str(board.get("source_session_date") or "").replace("-", "")[:8]
+                previous_inputs = previous.get("inputs") or {}
+                reuse_board = bool(
+                    cached_session == latest_completed_session_date(now)
+                    and board.get("snapshot_stale") is False
+                    and (not previous_inputs or inputs["board"] != previous_inputs.get("board"))
+                )
                 review_capture = base._response_data(
                     base._http_json(
                         "POST",
@@ -3921,7 +3976,7 @@ class LinuxTradingScheduler:
                             "note": "scheduled close-cycle PIT evidence",
                             "capture_all_eligible": True,
                             "scheduled_auto_capture": True,
-                            "force_refresh_board": True,
+                            "force_refresh_board": not reuse_board,
                         },
                         timeout_seconds=float(
                             self.args.longterm_close_timeout_seconds
@@ -3977,6 +4032,14 @@ class LinuxTradingScheduler:
                     )
                     == 0
                 )
+                # Refresh changes the board itself. Remember only that output;
+                # keep the original upstream identities so concurrent progress
+                # during the HTTP request remains eligible for the next retry.
+                current_inputs, current_board = self._longterm_review_capture_inputs()
+                captured_source = provenance.get("source_snapshot_fingerprint")
+                if (captured_source and captured_source
+                        == (current_board.get("point_in_time_provenance") or {}).get("source_snapshot_fingerprint")):
+                    inputs["board"] = current_inputs["board"]
                 self.runtime_status["last_longterm_review_capture"] = {
                     "ok": capture_ok,
                     "at": now.isoformat(timespec="seconds"),
@@ -3984,6 +4047,7 @@ class LinuxTradingScheduler:
                         "captured" if capture_ok else "evidence_blocked"
                     ),
                     "response": review_capture,
+                    "inputs": inputs,
                 }
                 if capture_ok:
                     review_marker.parent.mkdir(
