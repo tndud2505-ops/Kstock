@@ -9,6 +9,10 @@ import usedWeb from "../assets/promotions/used-pick/web.png";
 import moriIcon from "../assets/promotions/mori-cam/icon.webp";
 import moriCamera from "../assets/promotions/mori-cam/film-camera.webp";
 import moriFourCuts from "../assets/promotions/mori-cam/four-cuts.webp";
+import mirrorIcon from "../assets/promotions/mirror/mirror-icon.png";
+import mirrorWeb from "../assets/promotions/mirror/mirror-web.webp";
+import mirrorBrows from "../assets/promotions/mirror/mirror-brows-screen.webp";
+import mirrorEyes from "../assets/promotions/mirror/mirror-eyes-screen.webp";
 
 type HouseCrop = { x: number; y: number; width: number };
 
@@ -112,6 +116,23 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
     shots: [
       { label: "아날로그 필름", src: moriCamera, width: 1080, height: 1800, crop: { x: 42, y: 60, width: 996 } },
       { label: "인생네컷", src: moriFourCuts, width: 1080, height: 1800, fit: "contain" },
+    ],
+  },
+  {
+    id: "mirror-focus",
+    name: "화장거울",
+    accent: "#70538b",
+    message: "눈썹 모양을 비교하고 양쪽 눈을 자세히 봐요.",
+    shortMessage: "눈썹 비교 · 양쪽 눈 자세히",
+    art: mirrorIcon,
+    icon: true,
+    app: {
+      url: "https://play.google.com/store/apps/details?id=kr.suyong.mirrorfocus&hl=ko&gl=KR",
+      cta: "Google Play에서 보기", shortCta: "앱 보기", label: PLAY_LABEL,
+    },
+    shots: [
+      { label: "눈썹 모양 비교", src: mirrorBrows, width: 540, height: 1080, fit: "contain", railSrc: mirrorWeb },
+      { label: "양쪽 눈 자세히 보기", src: mirrorEyes, width: 540, height: 1080, fit: "contain" },
     ],
   },
 ];
