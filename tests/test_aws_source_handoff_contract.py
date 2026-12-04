@@ -250,6 +250,8 @@ exit 7
         rewrite = content.index("rewrite-env-commit")
         checkout = content.index('git checkout --quiet "$production_branch"', rewrite)
         deploy = content.index("./scripts/run_aws_deploy_harness.sh full")
+        privilege_check = content.index("sudo -n -l -- systemctl daemon-reload")
+        self.assertLess(privilege_check, source_marker)
         self.assertLess(source_marker, pause)
         self.assertLess(pause, durable)
         self.assertLess(durable, rewrite)

@@ -1738,8 +1738,13 @@ PY
 
 prepare_private_handoff_order_store_access() {
   local order_store_path="$PROJECT_ROOT/cache/orders.json"
-  [[ -e "$order_store_path" ]] || return 0
-  sudo -n python3 - "$PROJECT_ROOT" "$order_store_path" "$(id -u)" "$(id -g)" <<'PY'
+  [[ -e "$order_store_path" || -L "$order_store_path" ]] || return 0
+  local expected_owner="$(id -u):$(id -g)"
+  local -a order_store_runner=(python3)
+  if [[ "$(stat -c '%u:%g' -- "$order_store_path")" != "$expected_owner" ]]; then
+    order_store_runner=(sudo -n python3)
+  fi
+  "${order_store_runner[@]}" - "$PROJECT_ROOT" "$order_store_path" "$(id -u)" "$(id -g)" <<'PY'
 import os
 import stat
 import sys
@@ -1768,8 +1773,10 @@ try:
         or not stat.S_ISREG(current.st_mode)
     ):
         raise SystemExit("order-store access target changed during validation")
-    os.fchown(descriptor, target_uid, target_gid)
-    os.fchmod(descriptor, 0o600)
+    if (current.st_uid, current.st_gid) != (target_uid, target_gid):
+        os.fchown(descriptor, target_uid, target_gid)
+    if stat.S_IMODE(current.st_mode) != 0o600:
+        os.fchmod(descriptor, 0o600)
 finally:
     os.close(descriptor)
 PY
@@ -3374,15 +3381,15 @@ rollback_private_runtime() {
   # The previous source may predate the helper invoked by the new boot guard.
   # Restore its exact prior presence before the parent restores that source.
   if [[ -f "$backup_path/memory-pool.conf" ]]; then
-    sudo install -m 0644 "$backup_path/memory-pool.conf" "$pool_boot_guard_path" \
+    sudo -n install -m 0644 "$backup_path/memory-pool.conf" "$pool_boot_guard_path" \
       || rollback_failures+=("restore_pool_boot_guard")
   elif [[ -f "$backup_path/memory-pool.conf.absent" ]]; then
-    sudo rm -f -- "$pool_boot_guard_path" \
+    sudo -n rm -f -- "$pool_boot_guard_path" \
       || rollback_failures+=("restore_pool_boot_guard_absence")
   else
     rollback_failures+=("missing_pool_boot_guard_backup")
   fi
-  sudo systemctl daemon-reload || rollback_failures+=("reload_restored_pool_boot_guard")
+  sudo -n systemctl daemon-reload || rollback_failures+=("reload_restored_pool_boot_guard")
 
   for service in "${rollback_services[@]}"; do
     if ! docker compose -f "$backup_path/rollback-base.compose.json" -f "$rollback_override_path" \

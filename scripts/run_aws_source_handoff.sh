@@ -124,6 +124,14 @@ prebuild_tag_restore_marker="$PROJECT_ROOT/tmp/prebuild_image_tag_restore.requir
   echo "Source handoff refused: prior service image-tag restoration is unresolved." >&2
   exit 1
 }
+# Both paths install systemd units. Reject a non-interactive permission gap
+# before any source change or trading pause.
+if [[ "$MODE" == "full" || "$NO_AUTO_ACTIVATE" -eq 0 ]]; then
+  sudo -n -l -- systemctl daemon-reload >/dev/null 2>&1 || {
+    echo "Source handoff refused: non-interactive systemd deployment permission is unavailable." >&2
+    exit 1
+  }
+fi
 invocation_compose_files="${COMPOSE_FILE:-}"
 invocation_pool_requirement="${KSTOCK_DEPLOY_REQUIRE_MEMORY_POOL:-0}"
 set -a
