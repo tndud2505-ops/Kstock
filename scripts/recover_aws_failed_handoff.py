@@ -291,6 +291,33 @@ def wait_healthy(root: Path, container: str) -> None:
     raise RuntimeError("recovered runtime did not become healthy")
 
 
+def recovery_failure(rollback: dict, backup: Path, root: Path) -> str:
+    failure = rollback.get("failed_steps")
+    if failure in {"rollback_exact_reconcile", "restore_guarded_monitoring"}:
+        return failure
+    failures = str(failure or "").split(",")
+    require(len(failures) == 3 and set(failures) == {
+        "restore_pool_boot_guard_absence",
+        "reload_restored_pool_boot_guard",
+        "rollback_exact_reconcile",
+    }, "unsupported recovery failure")
+    # The boot guard was absent before deployment. Only use the missing-pre
+    # route once systemd confirms that this restoration is in effect.
+    require(owned_regular(backup / "memory-pool.conf.absent") == b""
+            and not os.path.lexists(backup / "memory-pool.conf")
+            and not os.path.lexists(backup / "private-handoff-pre.json"),
+            "expected original boot guard absence and missing historical pre receipt")
+    result = run(["systemctl", "show", "kstock-public-pipeline.service",
+                  "-p", "LoadState,DropInPaths,NeedDaemonReload"], root=root)
+    service = key_values(result.stdout.encode())
+    require(service.get("LoadState") == "loaded"
+            and service.get("NeedDaemonReload") == "no"
+            and "DropInPaths" in service
+            and not any(Path(path).name == "memory-pool.conf" for path in service["DropInPaths"].split()),
+            "restored boot guard absence is not effective in systemd")
+    return "rollback_exact_reconcile"
+
+
 def recover(args: argparse.Namespace) -> dict:
     import fcntl
 
@@ -308,10 +335,8 @@ def recover(args: argparse.Namespace) -> dict:
         marker_paths = [root / "tmp/private_runtime_rollback.required", root / "tmp/prebuild_image_tag_restore.required"]
         marker_bytes = [owned_regular(path) for path in marker_paths]
         rollback, tags = map(key_values, marker_bytes)
-        failure = rollback.get("failed_steps")
-        require(rollback.get("rollback_status") == "retry_required"
-                and failure in {"rollback_exact_reconcile", "restore_guarded_monitoring"},
-                "recovery is scoped only to missing-pre, date-only rollback or reconciled monitoring-restore failure")
+        require(rollback.get("rollback_status") == "retry_required",
+                "no terminal rollback failure to reconcile")
         require(rollback.get("staged_activation_timer") == "disabled", "failed handoff did not retain a disabled activation timer")
         require(tags.get("status") == "mutation_in_progress", "not the expected early build mutation marker")
         backup = Path(rollback["rollback_backup"])
@@ -319,6 +344,7 @@ def recover(args: argparse.Namespace) -> dict:
         require(backup.parent == expected_backup_root and backup.resolve(strict=True) == backup,
                 "rollback backup is outside the canonical recovery root")
         require(owned_regular(backup / "trading-api.commit").decode().strip() == rollback["rollback_commit"], "rollback source identity differs")
+        failure = recovery_failure(rollback, backup, root)
         historical = historical_recovery_receipt(backup, failure, harness)
         pause_paths = [root / "tmp/linux_autotrade.paused", root / "tmp/linux_autotrade.paused.deploy-owned"]
         pause_bytes = owned_regular(pause_paths[0])

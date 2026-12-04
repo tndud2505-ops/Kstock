@@ -3422,6 +3422,41 @@ from scripts.recover_aws_failed_handoff import IDENTITY_FIELDS, OFFLINE_STOP, co
 
 
 class FailedHandoffRecoveryTests(unittest.TestCase):
+    def test_missing_pre_recovery_recognizes_completed_boot_guard_restore(self):
+        from scripts.recover_aws_failed_handoff import recovery_failure
+
+        status = "LoadState=loaded\nDropInPaths=\nNeedDaemonReload=no\n"
+        failures = "restore_pool_boot_guard_absence,reload_restored_pool_boot_guard,rollback_exact_reconcile"
+        with TemporaryDirectory() as directory:
+            backup = Path(directory)
+            (backup / "memory-pool.conf.absent").touch()
+            with (
+                patch("scripts.recover_aws_failed_handoff.os.getuid",
+                      return_value=(backup / "memory-pool.conf.absent").stat().st_uid, create=True),
+                patch("scripts.recover_aws_failed_handoff.run",
+                      return_value=subprocess.CompletedProcess([], 0, status)),
+            ):
+                self.assertEqual(recovery_failure({"failed_steps": failures}, backup, backup),
+                                 "rollback_exact_reconcile")
+
+    def test_missing_pre_recovery_rejects_boot_guard_still_loaded(self):
+        from scripts.recover_aws_failed_handoff import recovery_failure
+
+        status = ("LoadState=loaded\nDropInPaths=/etc/systemd/system/kstock-public-pipeline.service.d/"
+                  "memory-pool.conf\nNeedDaemonReload=no\n")
+        failures = "restore_pool_boot_guard_absence,reload_restored_pool_boot_guard,rollback_exact_reconcile"
+        with TemporaryDirectory() as directory:
+            backup = Path(directory)
+            (backup / "memory-pool.conf.absent").touch()
+            with (
+                patch("scripts.recover_aws_failed_handoff.os.getuid",
+                      return_value=(backup / "memory-pool.conf.absent").stat().st_uid, create=True),
+                patch("scripts.recover_aws_failed_handoff.run",
+                      return_value=subprocess.CompletedProcess([], 0, status)),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "not effective in systemd"):
+                    recovery_failure({"failed_steps": failures}, backup, backup)
+
     def test_recovery_accepts_already_stopped_but_never_active_missing_pre_baseline(self) -> None:
         from scripts.recover_aws_failed_handoff import recovery_baseline
         for state in ("ERROR", "STOPPED"):
