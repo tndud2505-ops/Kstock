@@ -120,7 +120,7 @@ export const HOUSE_PRODUCTS: readonly HouseProduct[] = [
   },
   {
     id: "mirror-focus",
-    name: "화장거울",
+    name: "미러루",
     accent: "#70538b",
     message: "눈썹 모양을 비교하고 양쪽 눈을 자세히 봐요.",
     shortMessage: "눈썹 비교 · 양쪽 눈 자세히",
