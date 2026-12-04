@@ -285,6 +285,15 @@ existing backup directory. Normal coherent-image rollback remains available;
 uncertain old-runtime reconciliation retains brakes rather than fabricating a
 terminal outcome.
 
+The full source handoff and ordinary activation staging check non-interactive
+systemd permission before altering source or pausing trading. The order-store
+permission step uses the existing runtime identity when it already owns the
+file. A rollback that recorded boot-guard absence can use the existing
+current-state reconciliation path after root verifies the restored effective
+systemd state, if its historical pre-handoff receipt is missing. Recovery
+preserves the original failure evidence and retains the BUY and scheduler brakes
+until a verified source handoff restores normal operation.
+
 ## Bounded public source admission
 
 Scheduled startup/morning/post-close publication uses the immutable installed
