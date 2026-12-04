@@ -27,15 +27,13 @@ Do not append a separate N95 image/resource overlay: public-source promotion
 expects the existing Compose contract. The inherited 5 GiB pool, credential
 permissions and 27 bind mounts were verified during preparation.
 
-AWS KSTOCK containers remain stopped with restart policy `no`, and its five
-start/publication/browser/activation units remain persistently masked.
-Recovery data stays on AWS. This migration did not stop or reconfigure other
-AWS projects.
-The repository variable `KSTOCK_AWS_AUTO_HANDOFF=0` remains in place, so the
-legacy automatic AWS handoff is disabled. Keep it disabled while N95 owns
-production; an AWS restart requires the reconciled reverse handoff below.
-Restoring AWS ownership requires a reverse handoff using the last writer's current
-account and journals, not restarting its frozen copy beside N95.
+On December 2 the Lightsail source was fenced and its services were stopped.
+On December 4 the operator deleted the original instance in the Lightsail
+console. The empty instance list and loss of pinned SSH reachability were
+observed while both N95 public endpoints continued answering. The preserved
+application recovery archives are the rollback source. Any future AWS recovery
+requires a replacement instance and the reverse handoff from N95's current
+account and journals. Keep the legacy KSTOCK_AWS_AUTO_HANDOFF disabled.
 
 Windows continuity reuses the single existing
 `KSTOCK - KstockUbuntu boot keepalive` task. Its action now runs the protected
