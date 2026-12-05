@@ -102,6 +102,9 @@ useful code and document set.
 
 ## Knowledge Architecture
 
+- Use one permanent checkout per project. For KSTOCK, start in this checkout
+  and follow the [local file retention rules](docs/process/operating-system.md#local-file-retention)
+  when an isolated checkout or scratch output is needed.
 - The repository root is the Internal Vault for project truth. The current
   checkout is `C:\DeVelop\Kstock`; do not hardcode a sibling clone name in
   scripts or runbooks.

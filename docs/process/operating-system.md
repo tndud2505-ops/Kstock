@@ -520,6 +520,24 @@ project knowledge base.
   warning that they have no effect. An actual policy or skill change still
   follows its applicable authorization and verification requirements.
 
+## Local file retention
+
+Use `C:\DeVelop\Kstock` as the permanent local checkout. Use an isolated worktree
+only when concurrent edits or a sealed build require it. At handoff, keep the
+source in Git, preserve any needed evidence at its established path, and remove
+the temporary checkout after confirming the job has ended and its work is
+recoverable. Keep the main checkout and the shared test environment available.
+
+Reuse one existing scratch folder per task or producer. Keep one accepted local
+output per purpose at a stable path and remove redundant drafts once the final
+file is verified. Ordinary development and preview logs older than 30 days can
+be removed at task completion when the producer has stopped and no incident or
+active record depends on them. Use the existing producer or release process to
+keep the recovery evidence it needs. Preserve distinct order and market records,
+active seals, rollback inputs, and unique work. Judge duplicates by content or
+confirmed reproducibility. Keep bulky retained evidence in `.local-data` and
+link to it from durable notes.
+
 ## Document Cleanup Rule
 
 The project preference is to keep structure sharp, not to preserve every doc.
