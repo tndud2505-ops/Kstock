@@ -166,10 +166,14 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
         raise RuntimeError("scanner option lists must start collapsed")
     if shell.locator('button', has_text=re.compile("프리셋 저장|이 조건으로 검색하기")).count():
         raise RuntimeError("scanner gained an unrequested save or submit action")
-    if shell.locator(".scanner-category-help, .pattern-help, .pattern-experimental").count():
+    if shell.locator(".scanner-category-help, .pattern-experimental").count():
         raise RuntimeError("scanner repeated instructional copy or experiment badge returned")
     pattern_panel = shell.locator(".classic-pattern-panel")
     pattern_panel.locator(":scope > summary").click()
+    if pattern_panel.get_by_role("tab").all_text_contents() != ["패턴 구조", "추세·위치", "검색 조합"]:
+        raise RuntimeError("chart categories are not in the public information order")
+    if pattern_panel.locator(".pattern-help[open]").count():
+        raise RuntimeError("common rules must be available progressively, not repeat open instructions")
     pattern_panel.get_by_role("tab", name="패턴 구조", exact=True).click()
     if pattern_panel.locator(".pattern-family-grid button svg").count() != 5:
         raise RuntimeError("unified picker lost a geometric pattern family")
@@ -179,7 +183,7 @@ def _verify_compact_scanner_filters(page: Any, base_url: str) -> dict[str, Any]:
     pattern_panel.locator(":scope > summary").click()
     if pattern_panel.locator(":scope > summary small").count():
         raise RuntimeError("scanner pattern subtitle returned")
-    if pattern_panel.locator(".scanner-section-value").inner_text() != "제한 없음":
+    if not pattern_panel.locator(".scanner-section-value").inner_text().startswith("제한 없음"):
         raise RuntimeError("collapsed pattern picker lost its selection summary")
 
     search = shell.locator("#scanner-search-input")
@@ -769,6 +773,7 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
     if abs(_number_from_text(quality.inner_text()) - initial_quality) > 0.11:
         raise RuntimeError("changing only outer weight changed the quality component")
     table_row.get_by_role("link", name="상세", exact=True).click()
+    page.locator(".stock-chart-tool-list").get_by_role("button", name=re.compile("^종목 정보")).click()
     rail = page.locator(".stock-full-chart-section-score")
     rail.wait_for(state="visible")
     _wait_for(lambda: "사용자 비교점수" in rail.inner_text(), detail="detail shared browser settings")
@@ -817,6 +822,7 @@ def _verify_four_factor_parity(page: Any, base_url: str, rows: list[dict[str, An
 
 
 def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
+    page.locator(".stock-chart-tool-list").get_by_role("button", name=re.compile("^종목 정보")).click()
     score = page.locator(".stock-full-chart-section-score")
     score.wait_for(state="visible")
     layout = page.evaluate("""() => {

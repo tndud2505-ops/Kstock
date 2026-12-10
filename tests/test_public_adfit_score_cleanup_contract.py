@@ -55,12 +55,10 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         stylesheet = (PUBLIC_WEB / "src" / "styles" / "global.css").read_text(encoding="utf-8")
 
         for token in (
-            'className="scanner-advanced-panel scanner-chart-filter-panel"',
+            '<PatternFilterPanel',
             'className="scanner-advanced-panel scanner-condition-filter-panel"',
-            'className="scanner-section-summary-title">차트 유형</span>',
             'className="scanner-section-summary-title">세부 조건</span>',
             'className="scanner-workbench-panel"',
-            'aria-label="차트 유형"',
             'aria-label="조건 선택"',
             'role="tablist"',
             'aria-label="조건 종류"',
@@ -90,7 +88,11 @@ class PublicAdFitScoreCleanupContractTest(unittest.TestCase):
         ):
             self.assertNotIn(removed_token, scanner)
         self.assertNotIn(".scanner-workbench-tabs", stylesheet)
-        self.assertIn('const CHART_TYPE_VALUES = ["BREAKOUT_READY", "EARLY_TURN", "TIGHT_BASE", "UP_CHANNEL"]', scanner)
+        controls = (PUBLIC_WEB / "src/features/chartPatterns/PatternControls.tsx").read_text(encoding="utf-8")
+        self.assertIn('className="scanner-section-summary-title">차트로 찾기</span>', controls)
+        self.assertIn('["패턴 구조", "추세·위치", "검색 조합"]', controls)
+        self.assertIn('options.setups', controls)
+        self.assertIn('options.facts', controls)
         self.assertIn('searchParams.getAll("compare")', scanner)
         self.assertIn('label: "20일선 재돌파 후 근접"', scanner)
         self.assertIn('{ left: "current_price", operator: ">", right: "ma5", withinDays: null }', scanner)

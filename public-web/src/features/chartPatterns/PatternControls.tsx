@@ -1,7 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { PublicInfoHint } from "@shared/components/PublicInfoHint";
+import { ANALYSIS_CATEGORIES } from "./analysisFindings";
+import { SETUP_CRITERIA, SETUP_NOTES } from "./setupPresentation";
+import type { ChartFacts } from "./publishedAnalysis";
 import {
   DEFAULT_PATTERN_OPTIONS, PATTERN_GROUPS, PATTERN_LABELS, displayPatternDate, isStructureKind,
-  patternStageLabel, SETUP_LABELS, hasChartSelection, type PatternKind, type PatternObservation, type PatternOptions,
+  SETUP_LABELS, type PatternKind, type PatternOptions,
 } from "./patternPresentation";
 import type { PatternScanProgress } from "./usePatternScan";
 import "./patterns.css";
@@ -59,30 +63,53 @@ export function PatternSchematic({ kind, compact = false }: { kind: PatternKind;
   </svg>;
 }
 
-export function PatternHelp({ kind = "double_bottom" }: { kind?: PatternKind }) {
+export function AnalysisHelpButton({ label, children }: { label: string; children: ReactNode }) {
+  return <PublicInfoHint label={label} detail={children} focusable={false} focusOnOpen>
+    <button type="button" className="analysis-help-button" data-public-info-trigger="true" aria-label={`${label} 도움말`}>?</button>
+  </PublicInfoHint>;
+}
+
+export function AnalysisItemHelp({ kind, setup, facts }: { kind?: PatternKind; setup?: string; facts?: ChartFacts }) {
+  if (kind) return <div className="analysis-item-help">
+    <p>{EXPLANATIONS[kind]}</p>
+    <figure><PatternSchematic kind={kind} /><figcaption>학습용 개념도 · 실제 종목 데이터 아님</figcaption></figure>
+  </div>;
+  if (!setup || !SETUP_CRITERIA[setup]) return null;
+  const relationships = setup === "TIGHT_BASE" ? [["20일선", "−2 ~ +3%", "종가"], ["20일 최고 종가", "3 ~ 12% 아래", "종가"]]
+    : setup === "BREAKOUT_READY" ? [["20일 최고 종가", "0 ~ 4% 아래", "종가"], ["20일선", "−1% 이상", "종가"]] : [];
+  return <div className="analysis-item-help">
+    <p>{SETUP_NOTES[setup]}</p>
+    {relationships.length > 0 && <figure className="setup-relationship-diagram" aria-label={`${SETUP_LABELS[setup]} 위치 관계 개념도`}>
+      {relationships.map(([basis, distance, price]) => <div key={basis}><span>{basis}</span><span>→ {distance} →</span><strong>{price}</strong></div>)}
+      <figcaption>학습용 위치 관계 · 아래 AND 조건의 일부이며 실제 가격 경로가 아닙니다.</figcaption>
+    </figure>}
+    <strong>아래 조건을 모두 만족 (AND)</strong>
+    <div className="setup-criteria" role="list">
+      {SETUP_CRITERIA[setup].map((criterion) => {
+        const raw = criterion.field === "ma_status" ? facts?.ma_status ?? facts?.source.ma_status : facts?.source[criterion.field];
+        const value = typeof raw === "number" && Number.isFinite(raw) ? `${raw.toLocaleString("ko-KR", { maximumFractionDigits: 4 })}${criterion.unit || ""}` : typeof raw === "string" ? raw : "미관측";
+        return <div role="listitem" key={criterion.field}><span>{criterion.label}</span><strong>{criterion.requirement}</strong>{facts && <small>관측 {value}</small>}</div>;
+      })}
+    </div>
+    <p className="pattern-note">기울기는 종가 회귀값입니다. 이동평균선의 일간 변화율이 아닙니다.</p>
+  </div>;
+}
+
+export function AnalysisBasisHelp() {
   return <details className="pattern-help">
-    <summary>그림으로 이해하기 · 판정 기준과 자료</summary>
-    <div className="pattern-help-body">
-      <figure><PatternSchematic kind={kind} /><figcaption>학습용 개념도 · 실선: 가격 흐름 / 점선: 경계<br />실제 종목 차트와 구분해서 보세요.</figcaption></figure>
-      <div><strong>{PATTERN_LABELS[kind]}</strong><p>{EXPLANATIONS[kind]}</p>
+    <summary>공통 판정 기준과 자료</summary>
+    <div className="analysis-item-help">
         <p>공개 일봉의 실제 고가·저가·종가로 미리 계산한 결과입니다. 일반 극점은 오른쪽 3봉, 깃발·페넌트는 2봉을 기다린 뒤 인식하므로 늦게 표시될 수 있습니다.</p>
         <p>종가가 경계를 0.5% 넘으면 돌파·이탈로 분류합니다. 돌파 당일 경계값을 기준으로 반대로 0.5% 돌아오거나 지속형의 반대 경계를 먼저 넘으면 무효입니다. 거래량 선택 조건은 돌파일 ÷ 직전 20봉 평균 ≥ 1.5배입니다.</p>
-        <p>기본 120거래일 안에서 최근 10봉 내 인식·상태변화를 찾습니다. 날짜는 종목별 마지막 공개 일봉 기준이며, 현재 시세·수익 확률·매수 추천이 아닙니다. 허용오차는 KSTOCK 자체 실험 규칙입니다.</p>
+        <p>추세·위치는 마지막 일봉의 형태 관찰입니다. 최근 확인·돌파 상태·돌파일 거래량 조건은 패턴 구조에만 적용합니다. 검색 조합은 기존 수치의 계산 기간을 따릅니다.</p>
+        <p>허용오차는 KSTOCK 자체 실험 규칙입니다. 아래 자료는 모양 설명용이며, 이 판정의 수익률이나 상승확률을 검증한 자료가 아닙니다.</p>
         <div className="pattern-source-links">
           <a href="https://www.fidelity.com/bin-public/060_www_fidelity_com/documents/learning-center/Idenitfying-Chart-Patterns.pdf" target="_blank" rel="noreferrer">Fidelity 공식 그림 자료 · PDF 18~28, 39쪽 ↗</a>
           <a href="https://kr.tradingview.com/support/solutions/43000690666/" target="_blank" rel="noreferrer">TradingView 공식 설명 · 목선과 극점 확인 ↗</a>
         </div>
-      </div>
     </div>
   </details>;
 }
-
-const SETUP_DETAILS: Record<string, string> = {
-  TIGHT_BASE: "20일선 -2~+3%, 20일 최고 종가 대비 조정 3~12%, 종가 기울기 20일 >0.02·60일 ≥0, ATR <1.8%를 함께 검사합니다. 깃발 모양은 필수가 아닙니다.",
-  BREAKOUT_READY: "20일 최고 종가 대비 조정 0~4%, 종가 기울기 20·60일 ≥0, 20일선 거리 ≥-1%, 평균 거래량 5일/20일 ≥0.9 조건입니다. 실제 경계 돌파와 다릅니다.",
-  EARLY_TURN: "이평선 혼조, 종가 기울기 20일 >0.03·60일 ≥0, 20일선 -2.5~+4%, 60일선 ≥-3%, 저점 대비 반등 ≥5%, ATR <3% 조건입니다. W 모양은 필수가 아닙니다.",
-  UP_CHANNEL: "종가 회귀 기울기 20일 >0.03·60일 >0.01, 20일선 -1.5~+8%, ATR <3.8% 조건입니다. 고점·저점 상승과는 별도로 확인합니다.",
-};
 
 export function PatternFilterPanel({ options, onChange, legacyName, onClearLegacy, scan, matchCount = 0 }: {
   options: PatternOptions; onChange: (options: PatternOptions) => void;
@@ -91,12 +118,14 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"setups" | "facts" | "patterns">(
-    options.kind ? isStructureKind(options.kind) ? "facts" : "patterns" : options.facts.length ? "facts" : "setups");
-  const group = PATTERN_GROUPS.find((entry) => options.kind && entry.kinds.includes(options.kind));
+    options.kind ? isStructureKind(options.kind) ? "facts" : "patterns" : options.facts.length ? "facts" : options.setups.length ? "setups" : "patterns");
+  const [family, setFamily] = useState("");
   const structure = isStructureKind(options.kind);
   const count = options.setups.length + options.facts.length + Number(Boolean(options.kind)) + Number(Boolean(legacyName));
   const groups = PATTERN_GROUPS.map((entry) => ({ ...entry, label: entry.kinds.includes("range") ? "박스권" : entry.label,
     kinds: entry.kinds.filter((kind) => !isStructureKind(kind)) })).filter((entry) => entry.kinds.length);
+  const group = groups.find((entry) => entry.label === family) ?? groups.find((entry) => options.kind && entry.kinds.includes(options.kind)) ?? groups[0];
+  const category = ANALYSIS_CATEGORIES.find((entry) => entry.key === tab)!;
   return <details className="scanner-advanced-panel classic-pattern-panel" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary><span className="scanner-section-summary-title">차트로 찾기</span><span className="scanner-section-value">{count ? `${count}개 조건` : "제한 없음"}
       {scan && <span className="pattern-summary-progress">{scan.running ? "결과 불러오는 중" : scan.ready ? `일치 ${matchCount.toLocaleString()}종목` : "자료 확인 필요"}</span>}
@@ -109,36 +138,37 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
         const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
         event.preventDefault(); tabs[next].focus(); tabs[next].click();
       }}>
-        {(["setups", "facts", "patterns"] as const).map((value, i) => <button key={value} id={`chart-analysis-tab-${value}`} role="tab" type="button"
+        {(["patterns", "facts", "setups"] as const).map((value, i) => <button key={value} id={`chart-analysis-tab-${value}`} role="tab" type="button"
           aria-selected={tab === value} aria-controls={`chart-analysis-${value}`} tabIndex={tab === value ? 0 : -1}
-          onClick={() => setTab(value)}>{["검색 조합", "추세·위치", "패턴 구조"][i]}</button>)}
+          onClick={() => setTab(value)}>{["패턴 구조", "추세·위치", "검색 조합"][i]}</button>)}
       </div>
+      <div className="analysis-category-caption"><strong>{category.label}</strong><AnalysisHelpButton label={category.label}><p>{category.description}</p></AnalysisHelpButton></div>
       {tab === "setups" && <section id="chart-analysis-setups" role="tabpanel" aria-labelledby="chart-analysis-tab-setups">
-        <div className="chart-setup-grid">{Object.entries(SETUP_LABELS).map(([key, label]) => <button type="button" key={key}
-          title={SETUP_DETAILS[key]} aria-pressed={options.setups.includes(key)} className={options.setups.includes(key) ? "is-selected" : ""}
+        <div className="chart-setup-grid">{Object.entries(SETUP_LABELS).map(([key, label]) => <div className="analysis-choice" key={key}><button type="button"
+          aria-label={label} aria-pressed={options.setups.includes(key)} className={options.setups.includes(key) ? "is-selected" : ""}
           onClick={() => onChange({ ...options, setups: options.setups.includes(key) ? options.setups.filter((v) => v !== key) : [...options.setups, key] })}>
-          <strong>{label}</strong></button>)}</div>
+          <strong>{label}</strong></button><AnalysisHelpButton label={label}><AnalysisItemHelp setup={key} /></AnalysisHelpButton></div>)}</div>
       </section>}
       {tab === "facts" && <section id="chart-analysis-facts" role="tabpanel" aria-labelledby="chart-analysis-tab-facts">
         <div className="pattern-family-grid" aria-label="추세와 가격 위치">{(["uptrend", "downtrend", "support", "resistance"] as PatternKind[]).map((kind) => {
           const selected = options.facts.includes(kind) || options.kind === kind;
-          return <button type="button" key={kind} aria-pressed={selected} className={selected ? "is-selected" : ""}
+          return <div className="analysis-choice" key={kind}><button type="button" aria-label={PATTERN_LABELS[kind]} aria-pressed={selected} className={selected ? "is-selected" : ""}
             onClick={() => onChange({ ...options, kind: options.kind === kind ? "" : options.kind,
               facts: selected ? options.facts.filter((value) => value !== kind) : [...options.facts, kind] })}>
-            <PatternSchematic kind={kind} compact /><strong>{PATTERN_LABELS[kind]}</strong></button>;
+            <PatternSchematic kind={kind} compact /><strong>{PATTERN_LABELS[kind]}</strong></button><AnalysisHelpButton label={PATTERN_LABELS[kind]}><AnalysisItemHelp kind={kind} /></AnalysisHelpButton></div>;
         })}</div>
       </section>}
       {tab === "patterns" && <section id="chart-analysis-patterns" role="tabpanel" aria-labelledby="chart-analysis-tab-patterns">
       <div className="pattern-family-grid" aria-label="차트 패턴 종류">
-        {groups.map((entry) => <button key={entry.label} type="button" aria-label={entry.label} className={options.kind && entry.kinds.includes(options.kind) ? "is-selected" : ""} aria-pressed={Boolean(options.kind && entry.kinds.includes(options.kind))}
-          onClick={() => onChange({ ...options, kind: entry.kinds[0], volume: false })}>
+        {groups.map((entry) => <button key={entry.label} type="button" aria-label={`${entry.label} 항목 살펴보기`} className={entry.label === group.label ? "is-selected" : ""} aria-pressed={entry.label === group.label}
+          onClick={() => setFamily(entry.label)}>
           <PatternSchematic kind={entry.kinds[0]} compact /><strong>{entry.label}</strong>
         </button>)}
       </div>
-      {group && !structure && <div className="pattern-subtypes" aria-label="세부 패턴">
-        {group.kinds.filter((kind) => !isStructureKind(kind)).map((kind) => <button key={kind} type="button" className={kind === options.kind ? "is-selected" : ""} aria-pressed={kind === options.kind}
-          onClick={() => onChange({ ...options, kind, volume: isStructureKind(kind) ? false : options.volume })}>{PATTERN_LABELS[kind]}</button>)}
-        <button type="button" className="pattern-clear" onClick={() => onChange({ ...options, kind: "", volume: false })}>패턴 구조만 해제 ×</button>
+      {group && <div className="pattern-subtypes" aria-label="세부 패턴">
+        {group.kinds.map((kind) => <div className="analysis-choice" key={kind}><button type="button" className={kind === options.kind ? "is-selected" : ""} aria-pressed={kind === options.kind}
+          onClick={() => onChange({ ...options, kind: options.kind === kind ? "" : kind, volume: false })}>{PATTERN_LABELS[kind]}</button><AnalysisHelpButton label={PATTERN_LABELS[kind]}><AnalysisItemHelp kind={kind} /></AnalysisHelpButton></div>)}
+        {options.kind && !structure && <button type="button" className="pattern-clear" onClick={() => onChange({ ...options, kind: "", volume: false })}>패턴 구조만 해제 ×</button>}
       </div>}
       </section>}
       {(options.kind || options.facts.length > 0) && <div className="pattern-option-row">
@@ -155,6 +185,7 @@ export function PatternFilterPanel({ options, onChange, legacyName, onClearLegac
       </div>}
       {legacyName && <p className="chart-legacy-selection">이전 링크의 대표분류: <strong>{legacyName}</strong> · 기존 우선순위를 그대로 적용합니다. <button type="button" onClick={onClearLegacy}>기존 분류 해제</button></p>}
       <button type="button" className="pattern-clear" onClick={() => { onChange({ ...DEFAULT_PATTERN_OPTIONS }); onClearLegacy?.(); }}>차트 조건 제한 없음</button>
+      <AnalysisBasisHelp />
       {scan && <PatternProgress scan={scan} matchCount={matchCount} />}
     </div>
   </details>;
@@ -170,20 +201,4 @@ export function PatternProgress({ scan, matchCount }: { scan: PatternScanProgres
       {scan.stale > 0 ? ` · ${scan.stale.toLocaleString()}종목은 10일 넘은 과거 자료입니다. 현재 시장 신호가 아닙니다.` : " · 실시간 아님"}</p>}
     {!scan.running && (!scan.ready || scan.errors > 0) && <button type="button" onClick={scan.resume}>사전 분석 다시 불러오기</button>}
   </section>;
-}
-
-export function PatternResult({ match, cautions = [] }: { match: PatternObservation; cautions?: string[] }) {
-  return <span className="pattern-result" data-pattern-kind={match.kind}>
-    <strong>{PATTERN_LABELS[match.kind]}</strong><span>{patternStageLabel(match)}</span>
-    <small>일봉 {displayPatternDate(match.asOf)} 기준</small>
-    {cautions.includes("EXTENDED") && <small className="chart-analysis-caution">주의: 이평선 이격 큼</small>}
-    {cautions.includes("VOLATILITY_EXPANSION") && <small className="chart-analysis-caution">주의: 변동성 큼</small>}
-  </span>;
-}
-
-export function ChartSetupResult({ setups, legacy, cautions = [] }: { setups: string[]; legacy: string; cautions?: string[] }) {
-  return <span className="pattern-result"><strong>{setups.map((setup) => SETUP_LABELS[setup]).filter(Boolean).join(" · ") || "기본 조건 미해당"}</strong>
-    <small>기존 점수 기준: {legacy}</small>
-    {cautions.includes("EXTENDED") && <small className="chart-analysis-caution">주의: 이평선 이격 큼</small>}
-  </span>;
 }

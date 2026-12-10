@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { normalizePublicLongTermBoard, normalizePublicLongTermTaxonomy, normalizePublicStockDetail } from "@shared/adapters/publicReadModels";
@@ -14,7 +14,8 @@ import { fetchStockChart, fetchStockDetail, fetchStockDisclosures } from "../../
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { PublicStockFullChartView } from "./PublicStockFullChartView";
 import { readScannerMatchContext } from "./scannerMatchContext";
-import { readPatternOptions, writePatternOptions, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { readPatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { readChartDisplay, writeChartDisplay, type ChartDisplayState } from "../../features/chartPatterns/analysisFindings";
 
 export function StockDetailPage() {
   const { code = "" } = useParams();
@@ -22,13 +23,20 @@ export function StockDetailPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const patternOptions = useMemo(() => readPatternOptions(searchParams), [searchParams]);
-  const [period, setPeriod] = useState<number>(() => patternOptions.lookback);
-  const changePatternOptions = (options: PatternOptions) => {
-    setSearchParams(writePatternOptions(new URLSearchParams(searchParams), options), { replace: true });
-    setPeriod(options.lookback);
+  const urlDisplay = useMemo(() => readChartDisplay(searchParams, patternOptions), [searchParams, patternOptions]);
+  const [display, setDisplay] = useState(urlDisplay);
+  // Native controlled inputs update immediately; URL navigation may be a React
+  // transition. Back/direct navigation still restores the persisted view state.
+  useEffect(() => { setDisplay(urlDisplay); }, [urlDisplay]);
+  const [period, setPeriod] = useState<number>(() => display.lookback);
+  const changeDisplay = (state: ChartDisplayState) => {
+    setDisplay(state);
+    setSearchParams(writeChartDisplay(new URLSearchParams(searchParams), state), { replace: true, state: location.state });
+    if (state.lookback !== display.lookback) setPeriod(state.lookback);
   };
-  // Retain the analysis history when the user changes the visible chart window.
-  const fetchedPeriod = patternOptions.kind || patternOptions.facts.length ? Math.max(period, patternOptions.lookback) : period;
+  // One bounded stock request supports every published window; item/visibility/
+  // viewport changes do not redownload the same static candle artifact.
+  const fetchedPeriod = 240;
   const detailQuery = useQuery({
     queryKey: ["public", "stock", code],
     queryFn: () => fetchStockDetail(code),
@@ -38,6 +46,8 @@ export function StockDetailPage() {
     queryKey: ["public", "stock-chart", code, fetchedPeriod],
     queryFn: () => fetchStockChart(code, fetchedPeriod),
     enabled: Boolean(code),
+    staleTime: 5 * 60_000,
+    retry: false,
   });
   const disclosureQuery = useQuery({
     queryKey: ["public", "stock-disclosures", code],
@@ -109,11 +119,15 @@ export function StockDetailPage() {
       <PublicStockFullChartView
         code={code}
         patternOptions={patternOptions}
-        onPatternOptionsChange={changePatternOptions}
+        display={display}
+        onDisplayChange={changeDisplay}
         scannerMatch={scannerMatch}
         detailData={detailQuery.data}
         detailError={detailQuery.isError}
         chart={chartQuery.data}
+        chartLoading={chartQuery.isPending}
+        chartError={chartQuery.isError || Boolean(chartQuery.data && !chartQuery.data.candles?.length)}
+        onChartRetry={() => { void chartQuery.refetch(); }}
         disclosures={disclosureQuery.data}
         industryPerformance={industryPerformance}
         anomalySummary={anomalyQuery.data}

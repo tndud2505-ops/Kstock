@@ -15,7 +15,8 @@ import { formatPublicChartCondition } from "@shared/utils/publicLabels";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
 import { KakaoAdFitChartBanner } from "../../app/KakaoAdFitChartBanner";
 import type { ScannerMatchContext } from "./scannerMatchContext";
-import { matchingPattern, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import type { PatternOptions } from "../../features/chartPatterns/patternPresentation";
+import { collectAnalysisFindings, displayedFinding, type ChartDisplayState } from "../../features/chartPatterns/analysisFindings";
 import { usePublishedPatternDetail } from "../../features/chartPatterns/usePublishedPatternDetail";
 import { observedPatternOverlay, PatternInspector } from "../../features/chartPatterns/PatternInspector";
 
@@ -170,11 +171,11 @@ const RAIL_HELP = {
       <p><strong>해석 제한</strong> 두 점수를 더하지 않으며 실시간 신호나 상승 확률이 아닙니다.</p>
     </>
   ),
-  chartType: "분류된 차트 유형에 부여한 점수입니다. 이동평균·ATR·거래량을 다시 합산하지 않습니다.",
+  chartType: "기존 우선순위로 정한 유형점수 산정 분류에 부여한 점수입니다. 전체 분석 결과의 대표 표시와는 별개이며, 대표를 바꿔도 이 점수는 바뀌지 않습니다. 이동평균·ATR·거래량을 다시 합산하지 않습니다.",
   trendStructure: "20·60일선 기울기와 이격, 눌림·반등 위치의 점수입니다. ATR과 거래량은 제외합니다.",
   stability: "14일 ATR과 5일/20일 평균 거래량 비율을 반영한 점수입니다. 거래량 비율은 1.2배에 가까울수록 높게 평가합니다.",
   shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
-  pattern: "현재 데이터로 충족한 차트 유형입니다. 미분류는 해당 유형 조건을 충족하지 않았거나 계산 자료가 부족한 경우입니다.",
+  pattern: "유형점수 계산에 사용한 기존 단일 분류입니다. 현재 범위에서 충족한 모든 항목은 차트 분석에서 확인합니다. 분류 미제공은 전체 분석의 해당 없음과 다릅니다.",
   gap20: "최근 종가가 20일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
   gap60: "최근 종가가 60일 이동평균선에서 얼마나 떨어져 있는지 본 값입니다.",
   atr14: "최근 14일 변동폭을 종가 대비 비율로 본 KSTOCK 내부 변동성 지표입니다.",
@@ -256,11 +257,15 @@ const RAIL_HELP = {
 export function PublicStockFullChartView({
   code,
   patternOptions,
-  onPatternOptionsChange,
+  display,
+  onDisplayChange,
   scannerMatch,
   detailData,
   detailError,
   chart,
+  chartLoading,
+  chartError,
+  onChartRetry,
   disclosures,
   industryPerformance,
   anomalySummary,
@@ -272,11 +277,15 @@ export function PublicStockFullChartView({
 }: {
   code: string;
   patternOptions: PatternOptions;
-  onPatternOptionsChange: (options: PatternOptions) => void;
+  display: ChartDisplayState;
+  onDisplayChange: (state: ChartDisplayState) => void;
   scannerMatch?: ScannerMatchContext | null;
   detailData: PublicStockDetail | null | undefined;
   detailError: boolean;
   chart: PublicStockChart | null | undefined;
+  chartLoading: boolean;
+  chartError: boolean;
+  onChartRetry: () => void;
   disclosures?: PublicStockDisclosurePayload | null;
   industryPerformance?: PublicStockIndustryPerformance | null;
   anomalySummary?: PublicAnomalySummary | null;
@@ -287,11 +296,22 @@ export function PublicStockFullChartView({
   onExit: () => void;
 }) {
   const detail = normalizePublicStockDetail(detailData);
-  const [patternVisible, setPatternVisible] = useState(true);
-  const publishedPattern = usePublishedPatternDetail(code, patternOptions, chart);
+  const publishedPattern = usePublishedPatternDetail(code, display, chart);
   const patternAnalysis = publishedPattern.analysis;
-  const overlayOptions = useMemo(() => ({ ...patternOptions, kind: patternOptions.kind || patternOptions.facts[0] || "" }), [patternOptions]);
-  const matchedPattern = useMemo(() => matchingPattern(patternAnalysis, overlayOptions), [patternAnalysis, overlayOptions]);
+  const findings = useMemo(() => collectAnalysisFindings(publishedPattern.row, display, {
+    loading: publishedPattern.indexLoading,
+    error: !publishedPattern.row && publishedPattern.error instanceof Error ? publishedPattern.error.message : undefined,
+    scannerAsOf: publishedPattern.index?.scanner_as_of, algorithm: publishedPattern.index?.algorithm_version,
+  }), [publishedPattern.row, publishedPattern.index, publishedPattern.indexLoading, publishedPattern.error, display]);
+  const target = displayedFinding(findings, display);
+  const matchedPattern = useMemo(() => {
+    const observation = target.observation;
+    if (!observation || patternAnalysis.status !== "ok" || chartError) return null;
+    return patternAnalysis.matches.find((match) => match.id === observation.id && match.kind === observation.kind
+      && match.stage === observation.stage && match.direction === observation.direction
+      && match.eventDate === observation.eventDate && match.knownAt === observation.knownAt
+      && match.breakoutDate === observation.breakoutDate) ?? null;
+  }, [patternAnalysis, target.observation, chartError]);
   const observedOverlay = useMemo(() => observedPatternOverlay(matchedPattern), [matchedPattern]);
   const candles = completeCandles(chart);
   const latest = candles[candles.length - 1];
@@ -306,6 +326,9 @@ export function PublicStockFullChartView({
     .sort((left, right) => disclosureDateKey(right.received_at).localeCompare(disclosureDateKey(left.received_at)))
     .slice(0, 8);
   const [infoOpen, setInfoOpen] = useState(true);
+  const [railTool, setRailTool] = useState<"analysis" | "info">("analysis");
+  const analysisToolButton = useRef<HTMLButtonElement>(null);
+  const closeAnalysisPanel = () => { setRailTool("info"); analysisToolButton.current?.focus(); };
   const [infoRailWidth, setInfoRailWidth] = useState(DEFAULT_INFO_RAIL_WIDTH);
   const [isInfoRailResizing, setIsInfoRailResizing] = useState(false);
   const [parameterSettings, setParameterSettings] = useState(
@@ -440,13 +463,14 @@ export function PublicStockFullChartView({
                 onPeriodChange={onPeriodChange}
                 availableWindows={[60, 120, 240]}
                 workspaceMode
-                patternOverlay={patternVisible ? observedOverlay : null}
+                patternOverlay={display.visible ? observedOverlay : null}
               />
             </>
           ) : (
-            <div className="stock-full-chart-loading">
-              <strong>일봉 차트 자료를 준비하고 있습니다</strong>
-              <span>차트에는 장 마감 후 확정된 일봉만 표시합니다.</span>
+            <div className="stock-full-chart-loading" role={chartError ? "alert" : "status"}>
+              <strong>{chartError ? "일봉 자료를 불러오지 못했습니다" : chartLoading ? "일봉 차트 자료를 준비하고 있습니다" : "차트를 표시할 일봉 자료가 부족합니다"}</strong>
+              <span>{chartError ? "저장된 일봉의 상태를 다시 확인해 주세요." : chartLoading ? "장 마감 후 확정된 일봉을 확인 중입니다." : `확인된 ${candles.length}봉 · 최소 ${MIN_RENDERABLE_CANDLES}봉 필요`}</span>
+              {chartError && <button type="button" onClick={onChartRetry}>일봉 다시 불러오기</button>}
             </div>
           )}
         </section>
@@ -476,8 +500,8 @@ export function PublicStockFullChartView({
         <aside className={`stock-full-chart-rail${infoOpen ? "" : " is-collapsed"}`} aria-label="KSTOCK 점수와 객관 지표">
           <div className="stock-full-chart-rail-header">
             <div className="stock-full-chart-rail-title">
-              <span>INFO</span>
-              <strong>종목 정보</strong>
+              <span>KSTOCK</span>
+              <strong>차트 도구·종목 정보</strong>
             </div>
             <button
               type="button"
@@ -494,11 +518,20 @@ export function PublicStockFullChartView({
 
           {infoOpen ? (
             <>
+              <nav className="stock-chart-tool-list" aria-label="상세 차트 도구">
+                <button type="button" ref={analysisToolButton} aria-expanded={railTool === "analysis"} aria-controls="stock-chart-analysis-panel" onClick={() => {
+                  setRailTool("analysis"); requestAnimationFrame(() => document.getElementById("stock-chart-analysis-panel")?.focus());
+                }}><span>차트 분석</span><small>{findings.items.length ? `${findings.items.length}개 항목` : "상태·도움말"} ›</small></button>
+                <button type="button" aria-expanded={railTool === "info"} aria-controls="stock-chart-info-panel" onClick={() => setRailTool("info")}><span>종목 정보</span><small>점수·지표·공시 ›</small></button>
+              </nav>
               <div id="stock-full-chart-rail-body" className="stock-full-chart-rail-body">
-          <PatternInspector options={overlayOptions} onChange={onPatternOptionsChange} analysis={patternAnalysis} match={matchedPattern} visible={patternVisible} onToggle={setPatternVisible} onRetry={publishedPattern.retry} />
+          {railTool === "analysis" ? <PatternInspector result={findings} display={display} onChange={onDisplayChange} search={patternOptions}
+            match={matchedPattern} facts={publishedPattern.facts} loading={!chartError && publishedPattern.loading}
+            error={chartError ? "표시 일봉을 확인할 수 없습니다" : !publishedPattern.loading && patternAnalysis.status === "invalid" ? patternAnalysis.reason : ""}
+            onRetry={() => { publishedPattern.retry(); if (chartError) onChartRetry(); }} onClose={closeAnalysisPanel} /> : <>
           {scannerMatch ? (
             <section className="stock-full-chart-section">
-              <div className="stock-full-chart-section-head"><h2>검색된 이유</h2></div>
+              <div className="stock-full-chart-section-head"><h2>검색에 선택한 조건</h2></div>
               <details>
                 <summary>{scannerMatch.conditions.join(" · ")}</summary>
                 <p>검색 당시 수치{scannerMatch.scannedAt ? ` · ${scannerMatch.scannedAt}` : ""}. 현재 상세 데이터와 기준 시점이 다를 수 있습니다.</p>
@@ -506,7 +539,7 @@ export function PublicStockFullChartView({
               </details>
             </section>
           ) : null}
-          <section className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
+          <section id="stock-chart-info-panel" className="stock-full-chart-score stock-full-chart-section stock-full-chart-section-score">
             <div className="stock-full-chart-section-head">
               <div>
                 <span>KSTOCK</span>
@@ -520,6 +553,7 @@ export function PublicStockFullChartView({
               rows={[
                 { key: "leader", label: helpLabel(`선행·후행 ${formatNumber(weights.lead_lag, 0)}%`, RAIL_HELP.leader), value: displayNumber(scores?.leadLagScore, 1) },
                 { key: "chart-type-score", label: helpLabel(`차트 유형 ${formatNumber(weights.chart_type, 0)}%`, RAIL_HELP.chartType), value: displayNumber(scores?.chartTypeScore, 1) },
+                { key: "pattern", label: helpLabel("유형점수 산정 분류", RAIL_HELP.pattern), value: pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : "분류 미제공" },
                 { key: "trend-structure-score", label: helpLabel(`추세·가격 위치 ${formatNumber(weights.trend_structure, 0)}%`, RAIL_HELP.trendStructure), value: displayNumber(scores?.trendStructureScore, 1) },
                 { key: "stability", label: helpLabel(`거래 품질 ${formatNumber(weights.quality, 0)}%`, RAIL_HELP.stability), value: displayNumber(scores?.qualityScore, 1) },
                 { key: "short-loan-penalty", label: helpLabel("공매도·대차 감점", RAIL_HELP.shortLoanPenalty), value: anomalyPenalty === null ? "미관측" : anomalyPenalty > 0 ? `-${formatNumber(anomalyPenalty, 1)}점` : "0.0점" },
@@ -537,7 +571,6 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { key: "pattern", label: helpLabel("유형", RAIL_HELP.pattern), value: pattern ? formatPublicChartCondition(pattern) || pattern.replace(/_/g, " ") : "미분류" },
                 { key: "gap20", label: helpLabel("20일선 거리", RAIL_HELP.gap20), value: displayNumber(detail?.gap20, 2) },
                 { key: "gap60", label: helpLabel("60일선 거리", RAIL_HELP.gap60), value: displayNumber(detail?.gap60, 2) },
                 ...(atr === null ? [] : [{ key: "atr14", label: helpLabel("14일 변동성(ATR)", RAIL_HELP.atr14), value: `${formatNumber(atr, 2)}%` }]),
@@ -629,6 +662,7 @@ export function PublicStockFullChartView({
               <p className="stock-full-chart-footnote">최근 공시 없음</p>
             )}
           </section>
+          </>}
               </div>
               <KakaoAdFitChartBanner stockCode={code} period={activePeriod} className="stock-full-chart-rail-ad" />
             </>

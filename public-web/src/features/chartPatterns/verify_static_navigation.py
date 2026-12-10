@@ -43,7 +43,8 @@ def run(base: str, data_root: Path, output: Path) -> dict:
             ready()
             assert counts() == {"indexes": 1, "candles": 0}, counts()
             panel = open_panel()
-            assert panel.locator(".pattern-help,.pattern-experimental").count() == 0
+            assert panel.locator(".pattern-experimental,.pattern-help[open]").count() == 0
+            assert panel.locator(".analysis-help-button").count() > 0
             assert page.locator(".scanner-public-control-shell > .pattern-progress").count() == 0
             report["checks"]["scanner_one_index_zero_candles"] = counts()
             page.locator('.scanner-data-table a[href*="shape=double_bottom"]').first.click()
@@ -94,7 +95,7 @@ def run(base: str, data_root: Path, output: Path) -> dict:
             page.route("**/data/chart-analysis.json", lambda r: r.fulfill(status=200, content_type="application/json", body="{}"))
             page.reload(wait_until="domcontentloaded")
             expect(page.locator(".pattern-progress [role=alert]")).to_contain_text("무결성")
-            assert page.locator(".pattern-result").count() == 0
+            assert page.locator('.chart-analysis-cell[data-state="ready"]').count() == 0
             assert counts()["candles"] == before["candles"]
             page.unroute("**/data/chart-analysis.json")
             panel = open_panel()

@@ -6,7 +6,10 @@ import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
 import { DEFAULT_PATTERN_OPTIONS, PATTERN_LABELS as CLASSIC_PATTERN_LABELS, SETUP_LABELS, hasChartSelection, readPatternOptions, writePatternOptions, matchingPattern, patternStageLabel, displayPatternDate, type PatternOptions } from "../../features/chartPatterns/patternPresentation";
 import { usePatternScan } from "../../features/chartPatterns/usePatternScan";
-import { PatternFilterPanel, PatternResult, ChartSetupResult } from "../../features/chartPatterns/PatternControls";
+import { PatternFilterPanel } from "../../features/chartPatterns/PatternControls";
+import { ChartAnalysisCell } from "../../features/chartPatterns/AnalysisResultView";
+import { collectAnalysisFindings, REPRESENTATIVE_RULE } from "../../features/chartPatterns/analysisFindings";
+import { useScannerReturnPosition } from "../../features/chartPatterns/useScannerReturnPosition";
 import { DailyLeadLagDataError } from "@shared/utils/dailyLeadLagScore";
 import { Panel } from "@shared/components/Panel";
 import { PublicControlShell } from "@shared/components/PublicControlShell";
@@ -1554,6 +1557,7 @@ export function ScannerPage() {
   const safePage = Math.min(currentPage, totalPages);
   const pageStart = (safePage - 1) * SCANNER_PAGE_SIZE;
   const visibleRows = filteredRows.slice(pageStart, pageStart + SCANNER_PAGE_SIZE);
+  useScannerReturnPosition(`${location.pathname}${location.search}${location.hash}`, visibleRows.length > 0 && (!chartSelectionActive || patternScan.ready));
   const pageNumbers = useMemo(() => {
     const windowStart = Math.max(1, Math.min(safePage - Math.floor(PAGE_NUMBER_WINDOW / 2), totalPages - PAGE_NUMBER_WINDOW + 1));
     const windowEnd = Math.min(totalPages, windowStart + PAGE_NUMBER_WINDOW - 1);
@@ -1602,11 +1606,11 @@ export function ScannerPage() {
     setComparisonRules((prev) => prev.filter((rule) => rule.origin !== "quick"));
   };
   const activeChips = [
-    ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "조합", tone: "chart" as const,
-      clear: () => setClassicPattern((prev) => ({ ...prev, setups: prev.setups.filter((value) => value !== setup) })) })),
+    classicPattern.kind ? { key: "classic-pattern", label: `${CLASSIC_PATTERN_LABELS[classicPattern.kind]} · ${classicPattern.lookback}봉 / 최근 ${classicPattern.recent}봉${classicPattern.volume ? " · 거래량 1.5배" : ""}`, sourceLabel: "패턴 구조", tone: "chart" as const, clear: () => setClassicPattern((prev) => ({ ...prev, kind: "", volume: false })) } : null,
     ...classicPattern.facts.map((fact) => ({ key: `fact-${fact}`, label: `${CLASSIC_PATTERN_LABELS[fact]} · ${classicPattern.lookback}봉`, sourceLabel: "추세·위치", tone: "chart" as const,
       clear: () => setClassicPattern((prev) => ({ ...prev, facts: prev.facts.filter((value) => value !== fact) })) })),
-    classicPattern.kind ? { key: "classic-pattern", label: `모양: ${CLASSIC_PATTERN_LABELS[classicPattern.kind]} · ${classicPattern.lookback}봉 / 최근 ${classicPattern.recent}봉${classicPattern.volume ? " · 거래량 1.5배" : ""}`, sourceLabel: "패턴", tone: "chart" as const, clear: () => setClassicPattern((prev) => ({ ...prev, kind: "", volume: false })) } : null,
+    ...classicPattern.setups.map((setup) => ({ key: `setup-${setup}`, label: SETUP_LABELS[setup], sourceLabel: "검색 조합", tone: "chart" as const,
+      clear: () => setClassicPattern((prev) => ({ ...prev, setups: prev.setups.filter((value) => value !== setup) })) })),
     groupKey ? { key: "group", label: `산업군: ${formatCategoryLabel(groupKey)}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setGroupKey("") } : null,
     deferredQuery ? { key: "query", label: `검색: ${query}`, sourceLabel: "종목", tone: "stock" as const, clear: () => setQuery("") } : null,
     patternName ? { key: "pattern", label: `이전 대표분류: ${formatPatternLabel(patternName)}`, sourceLabel: "호환", tone: "chart" as const, clear: () => setPatternName("") } : null,
@@ -1688,6 +1692,15 @@ export function ScannerPage() {
       ? `${matchedIndustryLabel} 산업군은 현재 종목검색 결과가 없습니다.`
       : scannerEmptyDescription;
   const stockDetailReturnLocation = `${location.pathname}${location.search}${location.hash}`;
+  const renderChartAnalysis = (row: PublicSignalRow) => {
+    const published = patternScan.publishedRows.get(row.code);
+    const result = collectAnalysisFindings(published, classicPattern, {
+      loading: patternScan.running || !snapshotMeta?.scanned_at,
+      error: !published && !patternScan.running && patternScan.message ? patternScan.message : undefined,
+      scannerAsOf: patternScan.index?.scanner_as_of, algorithm: patternScan.index?.algorithm_version,
+    });
+    return <ChartAnalysisCell name={row.name || row.code} result={result} search={classicPattern} facts={published?.facts} onRetry={patternScan.resume} />;
+  };
   const stockDetailState = (row: PublicSignalRow) => {
     const scoreContext = { rsScoreByCode: rsDisplayScoreByCode, chartTypeScoreByCode, totalScoreByCode: displayTotalScoreByCode, qualityScoreByCode };
     const values = metricRules.map((rule) => {
@@ -2069,7 +2082,7 @@ export function ScannerPage() {
           </details>
 
         <PatternFilterPanel options={classicPattern} onChange={setClassicPattern}
-          scan={chartSelectionActive && !snapshotQuery.isLoading ? patternScan : undefined} matchCount={filteredRows.length}
+          scan={!snapshotQuery.isLoading ? patternScan : undefined} matchCount={filteredRows.length}
           legacyName={patternName ? formatPatternLabel(patternName) : undefined} onClearLegacy={() => setPatternName("")} />
 
         <details
@@ -2337,7 +2350,7 @@ export function ScannerPage() {
           snapshotMeta={snapshotMeta}
           showStateColumn={false}
           showSnapshotStrip={false}
-          labels={{ code: "코드", name: "종목", state: "상태", total: currentPrimaryScoreLabel, pattern: "차트 유형" }}
+          labels={{ code: "코드", name: "종목", state: "상태", total: currentPrimaryScoreLabel, pattern: "차트 분석" }}
           tableClassName="data-table scanner-data-table"
           tableShellClassName="scanner-data-table-shell"
           enableColumnResize
@@ -2345,13 +2358,13 @@ export function ScannerPage() {
             code: "거래소 종목코드입니다. 종목명과 같은 상세 화면으로 연결됩니다.",
             name: "종목명과 공식 산업 분류를 함께 표시합니다.",
             total: "선행·후행, 차트 유형, 가격·거래 안정성을 가중 합산하고 공매도·대차 감점을 뺀 비교값입니다. 예: 기본 72.0점 - 감점 1.5점 = 70.5점.",
-            pattern: "최근 일봉의 가격 위치·추세·거래량 조건을 분류한 차트 유형입니다. 상승확률이나 매수 확정 신호는 아닙니다.",
+            pattern: REPRESENTATIVE_RULE,
           }}
-          columnWidths={{ code: 80, name: 128, total: 140, pattern: 124 }}
+          columnWidths={{ code: 80, name: 128, total: 140, pattern: 160 }}
           mobileVariant="decision"
           mobileRankOffset={pageStart}
           renderTotalHeader={renderSortHeader(userScore.customActive ? "user_score" : "total_score", currentPrimaryScoreLabel)}
-          renderPatternHeader={chartSelectionActive ? <span>차트 분석</span> : renderSortHeader("chart_type_score", "기존 대표분류")}
+          renderPatternHeader={<span>차트 분석</span>}
           renderCodeCell={(row) => <Link to={stockFullChartPath(row.code)} state={stockDetailState(row)}>{row.code}</Link>}
           renderNameCell={(row) => (
             <div className="cell-stack">
@@ -2379,6 +2392,7 @@ export function ScannerPage() {
                     rows={[
                       { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.lead_lag) },
                       { label: "차트 유형", value: weightedScoreDetail(chartTypeScoreByCode.get(row.code), normalizedMainWeights.chart_type) },
+                      { label: "유형점수 산정 분류", value: formatPatternLabel(primaryChartState(row)) },
                       { label: "추세·가격 위치", value: weightedScoreDetail(row.trend_structure_score, normalizedMainWeights.trend_structure) },
                       { label: "거래 품질", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                       { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
@@ -2399,50 +2413,8 @@ export function ScannerPage() {
               </ScannerHoverHint>
             );
           }}
-          renderPatternCell={(row) => {
-            const facts = patternScan.publishedRows.get(row.code)?.facts;
-            const matchedShape = matchingPattern(patternScan.results.get(row.code), { ...classicPattern, kind: classicPattern.kind || classicPattern.facts[0] || "" });
-            if (matchedShape) return <PatternResult match={matchedShape} cautions={facts?.cautions} />;
-            if (chartSelectionActive && facts) return <ChartSetupResult setups={facts.setups} legacy={formatPatternLabel(primaryChartState(row))} cautions={facts.cautions} />;
-            const patternMetrics = formatMetricParts([
-              { label: "유형점수", value: chartTypeScoreByCode.get(row.code) },
-            ]);
-            const structureSummary = rowStructureSummary(row);
-            const chartConditions = chartConditionsForRow(row).slice(0, 3).map(formatPublicChartCondition).filter(Boolean).join(" · ");
-            return (
-              <ScannerHoverHint
-                label="차트 유형 구성"
-                detail={(
-                  <ScannerScoreDetail
-                    title={formatPatternLabel(primaryChartState(row))}
-                    rows={[
-                      { label: "차트 유형 점수", value: `${formatNumber(chartTypeScoreByCode.get(row.code), 1)}점` },
-                      { label: "조건", value: chartConditions || "해당 없음" },
-                    ]}
-                  />
-                )}
-              >
-                <div className="cell-stack">
-                  <strong className="scanner-single-line">{formatCompactPatternLabel(primaryChartState(row))}</strong>
-                  {structureSummary || patternMetrics ? <span className="cell-subtle scanner-single-line">{structureSummary || patternMetrics}</span> : null}
-                </div>
-              </ScannerHoverHint>
-            );
-          }}
-          renderMobileSummary={(row) => {
-            const facts = patternScan.publishedRows.get(row.code)?.facts;
-            const matchedShape = matchingPattern(patternScan.results.get(row.code), { ...classicPattern, kind: classicPattern.kind || classicPattern.facts[0] || "" });
-            if (matchedShape) return <PatternResult match={matchedShape} cautions={facts?.cautions} />;
-            if (chartSelectionActive && facts) return <ChartSetupResult setups={facts.setups} legacy={formatPatternLabel(primaryChartState(row))} cautions={facts.cautions} />;
-            const primaryReason = (row.signal_reasons || []).map(formatPublicSignalReason).filter(Boolean)[0];
-            const structureSummary = rowStructureSummary(row);
-            return (
-              <>
-                <strong>{formatPatternLabel(primaryChartState(row))}</strong>
-                <small>{structureSummary || primaryReason || "분류 사유 미관측"}</small>
-              </>
-            );
-          }}
+          renderPatternCell={renderChartAnalysis}
+          renderMobileSummary={renderChartAnalysis}
           renderMobileBadge={(row) => {
             const appliedDeduction = anomalyPenalty(anomalyPenaltyByCode.get(row.code));
             const penaltySource = anomalyPenaltyByCode.get(row.code);
@@ -2502,7 +2474,7 @@ export function ScannerPage() {
                     : undefined}
                 />
                 <ScannerScoreDetail
-                  title={formatPatternLabel(primaryChartState(row))}
+                  title={`유형점수 산정 분류 · ${formatPatternLabel(primaryChartState(row))}`}
                   rows={[
                     { label: "차트 유형 점수", value: `${formatNumber(chartTypeScoreByCode.get(row.code), 1)}점` },
                     { label: "20일선 거리", value: typeof row.gap20 === "number" && Number.isFinite(row.gap20) ? `${formatNumber(row.gap20, 2)}%` : "미관측" },

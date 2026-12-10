@@ -573,6 +573,23 @@ account go-live until the AWS/Docker/real-account smoke is completed.
 
 ## Indicator Provenance Contract
 
+### Public chart-analysis presentation (2026-09-21)
+
+- Search selections, complete saved findings for one declared window, and the
+  detail's `view_*` state are separate. Category order is patterns, trend/location,
+  then numeric AND setups. Default and filtered rows share one representative plus
+  a full-findings entry point. `analysisFindings.ts` owns this read model, not a
+  second detector. Immutable detail coordinates still require OHLCV verification.
+- Existing help is available before filtering with keyboard/touch close and focus
+  return. One native dialog hosts full results; the detail's existing right rail
+  provides analysis and stock-info entry points without nested modals.
+- Numeric setups preserve the Python predicates and show explicit AND metadata.
+  Original score classifications remain in score explanations under
+  `유형점수 산정 분류`, not in the representative cell. Scores/trading are unchanged.
+- Scope, representative tie rules, partial-data states, diagram choices and QA:
+  `docs/research/classic-chart-patterns.md`. This change is UI-only: preserve the
+  deployed `data_hash`; do not run the exporter or deploy an AWS trading runtime.
+
 - Public ATR is shown only when `atr_definition` equals
   `wilder_true_range_14_v1`. It is Wilder True Range ATR14 divided by the latest
   completed daily close. Unversioned snapshots are hidden, not relabeled.

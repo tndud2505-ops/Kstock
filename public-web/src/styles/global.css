@@ -16465,6 +16465,9 @@ a.anomaly-hub-stock-link:hover strong {
   }
 
   .stock-full-chart-rail {
+    /* Below the chart, content must occupy normal document flow. A shrinking
+       desktop flex body can let the ad paint over long analysis explanations. */
+    display: block;
     overflow: visible;
     border-left: 0;
   }

@@ -933,9 +933,13 @@ class SharedPublicUiContractTest(unittest.TestCase):
         self.assertNotIn("pattern-experimental", inspector)
         for token in ("PATTERN_GROUPS.map", "<PatternSchematic", "패턴 분석 범위", "패턴 최근 확인", "패턴 진행 상태", "패턴 구조만 해제", "scanner-section-value"):
             self.assertIn(token, picker)
-        for token in ("봉 수 부족", "불러오기 실패", "scan.resume", "patternStageLabel(match)"):
+        for token in ("봉 수 부족", "불러오기 실패", "scan.resume"):
             self.assertIn(token, controls)
-        self.assertIn("<PatternHelp", inspector)
+        for token in ("<AnalysisHelpButton", "<AnalysisItemHelp", "<AnalysisBasisHelp"):
+            self.assertIn(token, picker)
+        for token in ("<AnalysisItemHelp", "<AnalysisBasisHelp", "patternStageLabel(match)", "display.visible", "result.groups", "검색에서 선택한 조건"):
+            self.assertIn(token, inspector)
+        self.assertNotIn("PATTERN_GROUPS", inspector)
         self.assertIn("observedPatternOverlay", inspector)
 
     def test_scanner_unifies_quick_choices_and_groups_themes_with_industries(self) -> None:

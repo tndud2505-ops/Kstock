@@ -7,6 +7,7 @@ type PublicInfoHintProps = {
   children: ReactNode;
   focusable?: boolean;
   touchEnabled?: boolean;
+  focusOnOpen?: boolean;
 };
 
 type ActivePublicInfoHint = {
@@ -77,18 +78,25 @@ function tooltipPosition(point: { x: number; y: number }) {
  * Public-only progressive help. Hover/focus previews the explanation, while a
  * click pins it until the user clicks outside, presses Escape, or clicks again.
  */
-export function PublicInfoHint({ label, detail, children, focusable = true, touchEnabled = true }: PublicInfoHintProps) {
+export function PublicInfoHint({ label, detail, children, focusable = true, touchEnabled = true, focusOnOpen = false }: PublicInfoHintProps) {
   const tooltipId = useId();
   const hintId = useId();
   const hintRef = useRef<HTMLSpanElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
   const [pinned, setPinned] = useState(false);
+  const returningFocus = useRef(false);
 
   const hide = () => {
+    const restore = focusOnOpen && tooltipRef.current?.contains(document.activeElement);
     setPinned(false);
     setPoint(null);
     closePublicInfoHint(hintId);
+    if (restore) {
+      returningFocus.current = true;
+      (hintRef.current?.querySelector<HTMLElement>("[data-public-info-trigger='true']") ?? hintRef.current)?.focus();
+      returningFocus.current = false;
+    }
   };
   const showAt = (x: number, y: number) => {
     setPoint({ x, y });
@@ -108,6 +116,9 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
   useEffect(() => {
     return () => closePublicInfoHint(hintId);
   }, [hintId]);
+  useEffect(() => {
+    if (pinned && focusOnOpen) tooltipRef.current?.focus();
+  }, [pinned, focusOnOpen]);
   const handleClick = (event: ReactMouseEvent<HTMLSpanElement>) => {
     if (!touchEnabled && isCoarsePointer()) return;
     const target = event.target as HTMLElement;
@@ -128,12 +139,17 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
           ref={tooltipRef}
           id={tooltipId}
           className={`public-info-tooltip${pinned ? " is-pinned" : ""}`}
-          role="tooltip"
+          role={pinned && focusOnOpen ? "dialog" : "tooltip"}
+          aria-label={pinned && focusOnOpen ? `${label} 도움말` : undefined}
           tabIndex={pinned ? 0 : undefined}
           data-pinned={pinned ? "true" : undefined}
           style={tooltipPosition(point)}
+          onKeyDown={(event) => {
+            if (focusOnOpen && event.key === "Escape") { event.stopPropagation(); hide(); }
+          }}
         >
           <strong>{label}</strong>
+          {pinned && focusOnOpen && <button type="button" className="public-info-close" onClick={hide} aria-label={`${label} 도움말 닫기`}>닫기 ×</button>}
           <div>{detail}</div>
         </div>,
         document.body,
@@ -157,6 +173,7 @@ export function PublicInfoHint({ label, detail, children, focusable = true, touc
         }}
         onClick={handleClick}
         onFocus={(event) => {
+          if (returningFocus.current) return;
           if (!touchEnabled && isCoarsePointer()) return;
           showFromElement(event.currentTarget);
         }}

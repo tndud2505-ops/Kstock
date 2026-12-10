@@ -7,6 +7,7 @@ import {
 
 export type ChartFacts = {
   source: Record<string, number | string | null>;
+  ma_status?: string | null; ma_status_source?: string;
   status: "ok" | "insufficient";
   setups: string[]; cautions: string[]; legacy_primary: string; legacy_projection_matches: boolean;
 };
