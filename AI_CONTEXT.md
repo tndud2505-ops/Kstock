@@ -6,8 +6,9 @@ The user stopped KSTOCK because server cost exceeded its revenue. Both trading
 engines are STOPPED (2 broker holdings remain unmanaged, 0 pending orders), all
 five N95 KSTOCK containers are stopped, and the boot unit and browser timer are
 disabled. Images, data, ledgers and settings are retained; USED PICK on the same
-host was not changed. The public site shows the shutdown notice beside the
-title and its data stays at the December 10 20:45 KST generation. Unmerged local
+host was not changed. The shutdown notice is on main (`ea56475d3`) but was not
+deployed: another user-requested chat removed the kstockclock.com Pages domains
+and turned off domain auto-renewal. Unmerged local
 work is preserved on `codex/backup-20261210/*` branches, not on main. See
 December 10 history for the restart path and the unverified old Lightsail cost.
 
