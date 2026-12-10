@@ -1270,6 +1270,15 @@ select {
   color: var(--warning);
 }
 
+.brand-service-stop {
+  margin: 0;
+  min-width: 0;
+  color: #d93025;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
 .brand-symbol {
   display: inline-flex;
   align-items: center;

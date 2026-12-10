@@ -135,6 +135,9 @@
   .public-shell .brand-mark { gap: 3px; font-size: 14px; font-weight: 800; color: #191f28; }
   .public-shell .brand-symbol { color: #3182f6; background: none; width: auto; height: auto; border-radius: 0; }
   .public-shell .brand-recent-data { font-size: 11px; color: var(--muted); align-items: end; }
+  .public-shell .public-header:has(.brand-service-stop) { height: auto; padding-top: 10px; padding-bottom: 8px; }
+  .public-shell .brand-block:has(.brand-service-stop) { flex-wrap: wrap; row-gap: 4px; }
+  .public-shell .brand-service-stop { order: 10; flex: 0 0 100%; font-size: 12px; }
   .public-shell .brand-page-summary,
   .public-shell .public-header > .public-parameter-settings { display: none; }
   .public-mobile-page-heading { display: block; flex: 1; padding: 0; margin: 0; font-size: 18px; line-height: 1.35; letter-spacing: -.04em; }

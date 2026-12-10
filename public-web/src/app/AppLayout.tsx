@@ -281,6 +281,7 @@ export function AppLayout() {
             </span>
             <span>Stock</span>
           </Link>
+          <p className="brand-service-stop" role="status">서버 비용에 비해 돈이 되지 않아서 서비스를 중지합니다</p>
           {mobilePageTitle ? <h1 className="public-mobile-page-heading">{mobilePageTitle}</h1> : null}
           <div className="brand-page-summary" ref={setSummaryTarget} aria-live="polite" />
           {recentDataAt && !isScannerRoute ? (
