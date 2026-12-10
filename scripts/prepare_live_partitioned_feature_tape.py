@@ -414,6 +414,7 @@ def _try_adopt_precomputed_transfer(
     daily_cache_root: Path,
     release_root: Path,
     partition_limit: int,
+    scan_snapshot_path: Path | None = None,
 ) -> dict[str, Any]:
     from scripts.public_feature_tape_handoff import (
         TRANSFER_ARCHIVE_NAME,
@@ -464,6 +465,7 @@ def _try_adopt_precomputed_transfer(
                 expected_source_commit=expected_source_commit,
                 active_universe_path=active_universe_path,
                 daily_cache_root=daily_cache_root,
+                scan_snapshot_path=scan_snapshot_path,
                 release_root=release_root,
                 selected_profile=build_default_shortterm_profile(
                     load_premarket_parameter_config()
@@ -604,6 +606,7 @@ def prepare_live_partitioned_feature_tape(
                     daily_cache_root=Path(daily_cache_root).resolve(),
                     release_root=releases,
                     partition_limit=partition_limit,
+                    scan_snapshot_path=scan_snapshot_path,
                 )
             except (OSError, RuntimeError, ValueError) as exc:
                 precomputed_transfer = {

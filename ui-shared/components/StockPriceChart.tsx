@@ -205,10 +205,13 @@ export function StockPriceChart({
   const [visibleCount, setVisibleCount] = useState(DEFAULT_VISIBLE);
   const [offsetFromEnd, setOffsetFromEnd] = useState(0);
   const [indicatorToggles, setIndicatorToggles] = useState(DEFAULT_INDICATOR_TOGGLES);
+  const [selectedCandleDate, setSelectedCandleDate] = useState<string | null>(null);
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
-  const dragStartRef = useRef<{ x: number; offset: number } | null>(null);
+  const chartSvgRef = useRef<SVGSVGElement | null>(null);
+  const dragStartRef = useRef<{ x: number; y: number; offset: number; moved: boolean } | null>(null);
   const chartView = useMemo(() => buildChartView(candles, chart, visibleCount, offsetFromEnd), [candles, chart, offsetFromEnd, visibleCount]);
   const latestCandle = chartView?.plotted[chartView.plotted.length - 1] ?? null;
+  const selectedCandle = chartView?.plotted.find((candle) => candle.date === selectedCandleDate) ?? null;
   const latestClose = numberOrNull(latestCandle?.close);
   const latestMovePct = closeMovePct(latestCandle);
   const maxVisible = Math.max(MIN_VISIBLE, Math.min(totalCandles || DEFAULT_VISIBLE, activePeriod || DEFAULT_VISIBLE));
@@ -246,6 +249,19 @@ export function StockPriceChart({
   }, [activePeriod, chart?.static_fallback, chartDataReady, onPeriodChange, supportedWindows]);
 
   useEffect(() => {
+    if (!selectedCandleDate) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedCandleDate(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selectedCandleDate]);
+
+  useEffect(() => {
+    if (selectedCandleDate && chartView && !selectedCandle) setSelectedCandleDate(null);
+  }, [chartView, selectedCandle, selectedCandleDate]);
+
+  useEffect(() => {
     const element = chartContainerRef.current;
     if (!element || !chartDataReady) return;
 
@@ -268,19 +284,61 @@ export function StockPriceChart({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!chartView) return;
-    dragStartRef.current = { x: event.clientX, offset: offsetFromEnd };
+    dragStartRef.current = { x: event.clientX, y: event.clientY, offset: offsetFromEnd, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const dragStart = dragStartRef.current;
     if (!dragStart || !chartView) return;
+    if (Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y) > 6) dragStart.moved = true;
     const bars = Math.round((dragStart.x - event.clientX) / Math.max(8, (WIDTH - PADDING.left - PADDING.right) / Math.max(1, chartView.shownCount)));
     setOffsetFromEnd(clamp(dragStart.offset + bars, 0, chartView.maxOffset));
   };
 
-  const stopDrag = () => {
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const dragStart = dragStartRef.current;
     dragStartRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (!dragStart || !chartView) return;
+
+    const dragged = dragStart.moved || Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y) > 6;
+    if (dragged) return;
+
+    const svg = chartSvgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    const chartX = ((event.clientX - rect.left) / rect.width) * WIDTH;
+    const chartY = ((event.clientY - rect.top) / rect.height) * HEIGHT;
+    const insidePlot = chartX >= PADDING.left
+      && chartX <= WIDTH - PADDING.right
+      && chartY >= PADDING.top
+      && chartY <= chartView.volumeBottom;
+
+    if (!insidePlot) {
+      setSelectedCandleDate(null);
+      return;
+    }
+
+    const plotWidth = WIDTH - PADDING.left - PADDING.right;
+    const targetIndex = clamp(Math.floor(((chartX - PADDING.left) / plotWidth) * chartView.shownCount), 0, chartView.shownCount - 1);
+    const target = chartView.plotted[targetIndex];
+    const priceHit = target
+      ? chartY >= target.highY - 10 && chartY <= target.lowY + 10
+      : false;
+    const volumeHit = target
+      ? chartY >= target.volumeY - 6 && chartY <= chartView.volumeBottom
+      : false;
+    if (!target || (!priceHit && !volumeHit)) {
+      setSelectedCandleDate(null);
+      return;
+    }
+    setSelectedCandleDate((prev) => prev === target.date ? null : target.date);
+  };
+
+  const stopDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    dragStartRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
 
   const toggleIndicator = (key: IndicatorToggleKey) => {
@@ -447,12 +505,12 @@ export function StockPriceChart({
         className="chart-stage rich-chart"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={stopDrag}
+        onPointerUp={handlePointerUp}
         onPointerCancel={stopDrag}
         aria-label="캔들 차트. 마우스휠로 확대 축소, 드래그로 좌우 이동할 수 있습니다."
       >
         {chartView ? (
-          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="chart-svg" role="img" aria-label={`${chart?.code || "종목"} 캔들 차트`}>
+          <svg ref={chartSvgRef} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="chart-svg" role="img" aria-label={`${chart?.code || "종목"} 캔들 차트`}>
             <line className="volume-separator" x1="0" y1={chartView.volumeTop - 8} x2={WIDTH} y2={chartView.volumeTop - 8} />
             {indicatorToggles.boxUpper && chartView.boxUpperY != null ? <line className="chart-box-upper" x1="0" y1={chartView.boxUpperY} x2={WIDTH} y2={chartView.boxUpperY} /> : null}
             {indicatorToggles.boxLower && chartView.boxLowerY != null ? <line className="chart-box-lower" x1="0" y1={chartView.boxLowerY} x2={WIDTH} y2={chartView.boxLowerY} /> : null}
@@ -464,7 +522,7 @@ export function StockPriceChart({
               const bodyTop = Math.min(candle.openY, candle.closeY);
               const bodyHeight = Math.max(Math.abs(candle.closeY - candle.openY), 1.5);
               return (
-                <g key={candle.date}>
+                <g key={candle.date} data-candle-date={candle.date}>
                   <line className={`candle-wick ${rising ? "candle-up" : "candle-down"}`} x1={candle.x} y1={candle.highY} x2={candle.x} y2={candle.lowY} />
                   <rect className={`candle-body ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={bodyTop} width={chartView.candleBodyWidth} height={bodyHeight} rx="1.4" />
                   <rect className={`volume-bar ${rising ? "candle-up" : "candle-down"}`} x={candle.x - chartView.candleBodyWidth / 2} y={candle.volumeY} width={chartView.candleBodyWidth} height={chartView.volumeBottom - candle.volumeY} rx="1.2" />
@@ -475,6 +533,7 @@ export function StockPriceChart({
             {indicatorToggles.ma20 && maPaths.ma20 ? <path className="ma-line ma20" d={maPaths.ma20} /> : null}
             {indicatorToggles.ma60 && maPaths.ma60 ? <path className="ma-line ma60" d={maPaths.ma60} /> : null}
             {indicatorToggles.ma120 && maPaths.ma120 ? <path className="ma-line ma120" d={maPaths.ma120} /> : null}
+            {selectedCandle ? <line className="selected-candle-guide" x1={selectedCandle.x} y1={PADDING.top} x2={selectedCandle.x} y2={chartView.volumeBottom} /> : null}
             <text className="chart-axis-label" x="8" y="18">
               {formatNumber(chartView.maxPrice, 0)}
             </text>
@@ -485,6 +544,30 @@ export function StockPriceChart({
               {dateLabel(chartView.lastDate)}
             </text>
           </svg>
+        ) : null}
+        {selectedCandle ? (
+          <div
+            className={`candle-detail-popover ${selectedCandle.x > WIDTH / 2 ? "is-left" : "is-right"}`}
+            role="dialog"
+            aria-label={`${dateLabel(selectedCandle.date)} 일봉 정보`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onPointerUp={(event) => event.stopPropagation()}
+          >
+            <div className="candle-detail-head">
+              <div>
+                <strong>{dateLabel(selectedCandle.date)}</strong>
+                <span>선택한 봉</span>
+              </div>
+              <button type="button" aria-label="선택한 봉 닫기" onClick={() => setSelectedCandleDate(null)}>×</button>
+            </div>
+            <dl className="candle-detail-grid">
+              <div><dt>시가</dt><dd>{formatNumber(selectedCandle.open, 0)}</dd></div>
+              <div><dt>종가</dt><dd>{formatNumber(selectedCandle.close, 0)}</dd></div>
+              <div><dt>고가</dt><dd>{formatNumber(selectedCandle.high, 0)}</dd></div>
+              <div><dt>저가</dt><dd>{formatNumber(selectedCandle.low, 0)}</dd></div>
+              <div><dt>거래량</dt><dd>{formatNumber(selectedCandle.volume, 0)}</dd></div>
+            </dl>
+          </div>
         ) : null}
       </div>
 

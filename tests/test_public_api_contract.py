@@ -1602,6 +1602,51 @@ class PublicApiContractTest(unittest.TestCase):
         rows = module._public_scan_rows_from_snapshot()
 
         self.assertEqual({row["code"]: row["total_score"] for row in rows}, {"000001": 10.0, "000002": 20.0})
+        self.assertEqual(rows.public_release["release_id"], "a" * 64)
+
+    def test_scan_endpoint_marks_only_the_release_that_produced_its_rows_verified(self) -> None:
+        spec = spec_from_file_location("kiwom_public_api_contract_snapshot_single_release_read", PUBLIC_API_PATH)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        release = {
+            "release_id": "a" * 64,
+            "snapshot_sha256": "b" * 64,
+        }
+        rows = module._PublicScanRows(
+            [
+                {
+                    "code": "000001",
+                    "name": "One",
+                    "group_key": "semiconductor",
+                    "total_score": 50.0,
+                    "scanned_at": "2026-08-19T10:04:58+09:00",
+                }
+            ],
+            public_release=release,
+        )
+        module._operator_longterm_board = lambda: {}
+        module._public_scan_rows_from_snapshot = lambda board=None: rows
+        module._delegate = lambda name: {
+            "ok": True,
+            "data": (
+                {"total_scanned": 1, "scanned_at": "2026-08-19T10:04:58+09:00"}
+                if name == "meta_snapshot"
+                else {}
+            ),
+        }
+        module._slice_public_scan_rows = lambda values, _meta=None: values
+        module.verify_public_scan_snapshot_release = lambda **_kwargs: (_ for _ in ()).throw(
+            AssertionError("scan endpoint must not re-read the release pointer")
+        )
+
+        payload = module.scan_snapshot()["data"]
+
+        self.assertTrue(payload["snapshot"]["public_release_verified"])
+        self.assertEqual(payload["snapshot"]["public_release_id"], "a" * 64)
+        self.assertEqual(payload["snapshot"]["public_release_sha256"], "b" * 64)
+        self.assertEqual([row["code"] for row in payload["rows"]], ["000001"])
 
     def test_public_scan_snapshot_endpoint_does_not_trim_larger_public_snapshot_to_smaller_default_meta(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_scan_snapshot_prefers_public_count", PUBLIC_API_PATH)

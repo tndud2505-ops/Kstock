@@ -794,6 +794,7 @@ def adopt_transfer_package(
     daily_cache_root: Path,
     release_root: Path,
     selected_profile: Mapping[str, Any],
+    scan_snapshot_path: Path | None = None,
     partition_limit: int = DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
     heavy_operation_lock_path: Path = ROOT / "tmp" / "partitioned_heavy_work.lock",
 ) -> dict[str, Any]:
@@ -812,6 +813,7 @@ def adopt_transfer_package(
     expected_scan_timestamp = _load_current_scan_timestamp(
         active_path,
         expected_codes=codes,
+        scan_snapshot_path=scan_snapshot_path,
     )
     if receipt.get("active_universe_artifact_id") != active["artifact_id"]:
         raise TransferPackageRejected("feature-tape active universe mismatch")
@@ -998,6 +1000,7 @@ def _parser() -> argparse.ArgumentParser:
     adopt.add_argument("--expected-source-commit", required=True)
     adopt.add_argument("--active-universe", type=Path, required=True)
     adopt.add_argument("--daily-cache-root", type=Path, required=True)
+    adopt.add_argument("--scan-snapshot", type=Path)
     adopt.add_argument("--release-root", type=Path, required=True)
     adopt.add_argument("--partition-limit", type=int, default=DEFAULT_AWS_PARTITION_UNIVERSE_COUNT)
     return parser
@@ -1047,6 +1050,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             expected_source_commit=args.expected_source_commit,
             active_universe_path=args.active_universe,
             daily_cache_root=args.daily_cache_root,
+            scan_snapshot_path=args.scan_snapshot,
             release_root=args.release_root,
             selected_profile=_default_profile(),
             partition_limit=args.partition_limit,

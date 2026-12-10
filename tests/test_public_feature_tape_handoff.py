@@ -305,6 +305,45 @@ def test_transfer_package_adopts_atomically_with_exact_contract(
     assert repeated["reused"] is True
 
 
+def test_transfer_adoption_rejects_mutable_scan_timestamp_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = _fixture(tmp_path, monkeypatch)
+    package = build_transfer_package(
+        tape_root=fixture["tape_root"],
+        output_dir=tmp_path / "package",
+        source_commit=TARGET_COMMIT,
+        input_id="b" * 64,
+        active_universe_path=fixture["active_path"],
+    )
+    immutable_scan = tmp_path / "immutable-scan.json"
+    immutable_scan.write_text(
+        json.dumps(
+            {
+                "schema_version": 3,
+                "scanned_at": "2026-08-18T10:04:58+09:00",
+                "items": [{"code": code} for code in reversed(_shadow()["codes"])],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(TransferPackageRejected, match="scan timestamp mismatch"):
+        adopt_transfer_package(
+            receipt_path=tmp_path / "package" / "transfer-receipt.json",
+            archive_path=tmp_path / "package" / "feature-tape.tar",
+            expected_source_commit=TARGET_COMMIT,
+            active_universe_path=fixture["active_path"],
+            daily_cache_root=fixture["daily_root"],
+            scan_snapshot_path=immutable_scan,
+            release_root=tmp_path / "releases",
+            selected_profile=_profile(),
+            partition_limit=2,
+            heavy_operation_lock_path=tmp_path / "adopt.lock",
+        )
+
+
 def test_live_preparation_consumes_inbox_without_changing_stage_contract(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

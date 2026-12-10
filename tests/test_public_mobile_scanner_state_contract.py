@@ -90,6 +90,29 @@ class PublicMobileScannerStateContractTest(unittest.TestCase):
         self.assertNotIn('role="application"', chart)
         self.assertIn('className="chart-svg" role="img"', chart)
 
+    def test_chart_candle_detail_opens_on_click_and_has_all_close_paths(self) -> None:
+        chart = STOCK_PRICE_CHART.read_text(encoding="utf-8")
+
+        for token in (
+            "selectedCandleDate",
+            "handlePointerUp",
+            "dragged",
+            "priceHit",
+            "volumeHit",
+            'event.key === "Escape"',
+            'aria-label="선택한 봉 닫기"',
+            'className={`candle-detail-popover',
+            "시가",
+            "종가",
+            "고가",
+            "저가",
+            "거래량",
+        ):
+            self.assertIn(token, chart)
+
+        self.assertIn("prev === target.date ? null : target.date", chart)
+        self.assertIn("setSelectedCandleDate(null)", chart)
+
     def test_navigation_detail_mobile_reveals_selected_methodology_content(self) -> None:
         methodology = METHODOLOGY_PAGE.read_text(encoding="utf-8")
 

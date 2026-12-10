@@ -142,6 +142,7 @@ def seal_public_scan_snapshot_release(
     release_root: Path,
     pointer_path: Path,
     expected_codes: Sequence[str],
+    activate_pointer: bool = True,
 ) -> dict[str, Any]:
     source = Path(source_path)
     if not source.is_file() or source.is_symlink():
@@ -179,39 +180,24 @@ def seal_public_scan_snapshot_release(
     observed_receipt = release / "receipt.json"
     if observed_snapshot.read_bytes() != raw or observed_receipt.read_bytes() != receipt_bytes:
         raise RuntimeError("public scan immutable release collision")
-    pointer = {
-        "schema_version": POINTER_SCHEMA_VERSION,
-        "release_id": receipt["release_id"],
-        "snapshot_sha256": receipt["snapshot_sha256"],
-        "snapshot_scanned_at": receipt["snapshot_scanned_at"],
-        "universe_count": receipt["universe_count"],
-        "membership_fingerprint": receipt["membership_fingerprint"],
-        "orders_authorized": False,
-    }
-    pointer_bytes = (
-        json.dumps(pointer, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
-    ).encode("utf-8")
-    _atomic_pointer_write(pointer_path, pointer_bytes)
-    return {**receipt, "snapshot_path": str(observed_snapshot)}
+    result = {**receipt, "snapshot_path": str(observed_snapshot)}
+    if not activate_pointer:
+        return result
+    return activate_public_scan_snapshot_release(
+        release_root=release_root,
+        pointer_path=pointer_path,
+        release_id=str(receipt["release_id"]),
+        expected_codes=expected_codes,
+    )
 
 
-def verify_public_scan_snapshot_release(
+def _verified_release_directory(
     *,
     release_root: Path,
-    pointer_path: Path,
-    expected_codes: Sequence[str] | None = None,
+    release_id: str,
+    expected_codes: Sequence[str] | None,
 ) -> dict[str, Any]:
     releases = Path(release_root).resolve()
-    pointer_file = Path(pointer_path)
-    if not pointer_file.is_file() or pointer_file.is_symlink():
-        raise RuntimeError("public scan release pointer is missing")
-    try:
-        pointer = json.loads(pointer_file.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError("public scan release pointer is invalid") from exc
-    if not isinstance(pointer, dict) or pointer.get("schema_version") != POINTER_SCHEMA_VERSION:
-        raise RuntimeError("public scan release pointer schema mismatch")
-    release_id = str(pointer.get("release_id") or "")
     if len(release_id) != 64 or any(character not in "0123456789abcdef" for character in release_id):
         raise RuntimeError("public scan release id is invalid")
     release = (releases / release_id).resolve()
@@ -229,8 +215,77 @@ def verify_public_scan_snapshot_release(
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError("public scan release receipt is invalid") from exc
     expected_receipt = _receipt(identity)
-    if receipt != expected_receipt:
+    if receipt != expected_receipt or expected_receipt["release_id"] != release_id:
         raise RuntimeError("public scan release receipt mismatch")
+    return {
+        **expected_receipt,
+        "codes": identity["codes"],
+        "snapshot_path": str(snapshot),
+    }
+
+
+def _pointer_for_release(release: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema_version": POINTER_SCHEMA_VERSION,
+        "release_id": release["release_id"],
+        "snapshot_sha256": release["snapshot_sha256"],
+        "snapshot_scanned_at": release["snapshot_scanned_at"],
+        "universe_count": release["universe_count"],
+        "membership_fingerprint": release["membership_fingerprint"],
+        "orders_authorized": False,
+    }
+
+
+def activate_public_scan_snapshot_release(
+    *,
+    release_root: Path,
+    pointer_path: Path,
+    release_id: str,
+    expected_codes: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    release = _verified_release_directory(
+        release_root=release_root,
+        release_id=release_id,
+        expected_codes=expected_codes,
+    )
+    pointer_bytes = (
+        json.dumps(
+            _pointer_for_release(release),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n"
+    ).encode("utf-8")
+    _atomic_pointer_write(pointer_path, pointer_bytes)
+    return verify_public_scan_snapshot_release(
+        release_root=release_root,
+        pointer_path=pointer_path,
+        expected_codes=expected_codes,
+    )
+
+
+def verify_public_scan_snapshot_release(
+    *,
+    release_root: Path,
+    pointer_path: Path,
+    expected_codes: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    pointer_file = Path(pointer_path)
+    if not pointer_file.is_file() or pointer_file.is_symlink():
+        raise RuntimeError("public scan release pointer is missing")
+    try:
+        pointer = json.loads(pointer_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("public scan release pointer is invalid") from exc
+    if not isinstance(pointer, dict) or pointer.get("schema_version") != POINTER_SCHEMA_VERSION:
+        raise RuntimeError("public scan release pointer schema mismatch")
+    release_id = str(pointer.get("release_id") or "")
+    expected_receipt = _verified_release_directory(
+        release_root=release_root,
+        release_id=release_id,
+        expected_codes=expected_codes,
+    )
     for field in (
         "release_id",
         "snapshot_sha256",
@@ -243,14 +298,13 @@ def verify_public_scan_snapshot_release(
             raise RuntimeError(f"public scan release pointer mismatch: {field}")
     return {
         **expected_receipt,
-        "codes": identity["codes"],
-        "snapshot_path": str(snapshot),
     }
 
 
 __all__ = [
     "POINTER_SCHEMA_VERSION",
     "SCHEMA_VERSION",
+    "activate_public_scan_snapshot_release",
     "public_scan_snapshot_paths",
     "seal_public_scan_snapshot_release",
     "verify_public_scan_snapshot_release",

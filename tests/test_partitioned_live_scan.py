@@ -99,7 +99,10 @@ def test_partitioned_scan_creates_daily_report_parent_before_children(
     assert result == {"ok": True, "child_count": 2}
 
 
-def test_partition_snapshots_merge_to_one_global_ranking(tmp_path: Path) -> None:
+def test_partition_snapshots_merge_to_one_global_ranking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(partitioned_scan, "ROOT", tmp_path)
     weights = RecommendationWeights(rs=45, pattern=40, quality=15)
     first = RecommendationSnapshot(
         scanned_at="2026-08-12T09:10:00+09:00",
@@ -119,13 +122,14 @@ def test_partition_snapshots_merge_to_one_global_ranking(tmp_path: Path) -> None
     for code in ("000001", "000002", "000003", "000004"):
         (cache / f"{code}.pkl").write_bytes(b"sealed-test-cache")
 
+    output = tmp_path / "cache" / "latest_scan.json"
     result = merge_partition_snapshots(
         paths,
         expected_codes=["000001", "000002", "000003", "000004"],
-        output_path=tmp_path / "latest_scan.json",
+        output_path=output,
         cache_root=cache,
     )
-    merged = load_snapshot_json(tmp_path / "latest_scan.json")
+    merged = load_snapshot_json(output)
 
     assert merged is not None
     assert [row.code for row in merged.items] == ["000003", "000002", "000004", "000001"]
@@ -154,9 +158,10 @@ def test_partition_snapshots_merge_to_one_global_ranking(tmp_path: Path) -> None
         )
 
 
-def test_partitioned_scan_seals_release_before_mutable_output_publish(
+def test_partitioned_scan_activates_release_after_mutable_output_publish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(partitioned_scan, "ROOT", tmp_path)
     scanned_at = "2026-08-19T10:04:58+09:00"
     weights = RecommendationWeights(rs=45, pattern=40, quality=15)
     child = RecommendationSnapshot(
@@ -169,7 +174,8 @@ def test_partitioned_scan_seals_release_before_mutable_output_publish(
     cache = tmp_path / "daily"
     cache.mkdir()
     (cache / "000001.pkl").write_bytes(b"sealed-test-cache")
-    output = tmp_path / "latest_scan.json"
+    output = tmp_path / "cache" / "latest_scan.json"
+    output.parent.mkdir()
     output.write_text('{"old": true}\n', encoding="utf-8")
     pointer = tmp_path / "cache" / "public_scan_snapshot.release.json"
     real_replace = partitioned_scan.os.replace
@@ -189,5 +195,104 @@ def test_partitioned_scan_seals_release_before_mutable_output_publish(
         cache_root=cache,
     )
 
-    assert observed_pointer_before_publish is True
+    assert observed_pointer_before_publish is False
+    assert pointer.is_file()
     assert result["public_scan_release_id"]
+
+
+def test_mutable_output_publish_failure_cannot_activate_public_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(partitioned_scan, "ROOT", tmp_path)
+    scanned_at = "2026-08-19T10:04:58+09:00"
+    child = RecommendationSnapshot(
+        scanned_at=scanned_at,
+        weights=RecommendationWeights(rs=45, pattern=40, quality=15),
+        items=[_row("000001", 50, "a")],
+    )
+    child_path = tmp_path / "part-0.json"
+    save_snapshot_json(child, child_path)
+    cache = tmp_path / "daily"
+    cache.mkdir()
+    (cache / "000001.pkl").write_bytes(b"sealed-test-cache")
+    output = tmp_path / "cache" / "latest_scan.json"
+    pointer = tmp_path / "cache" / "public_scan_snapshot.release.json"
+    real_replace = partitioned_scan.os.replace
+
+    def rejected_publish(source: Path | str, target: Path | str) -> None:
+        if Path(target) == output:
+            raise OSError("simulated mutable publish failure")
+        real_replace(source, target)
+
+    monkeypatch.setattr(partitioned_scan.os, "replace", rejected_publish)
+    with pytest.raises(OSError, match="simulated mutable publish failure"):
+        merge_partition_snapshots(
+            [child_path],
+            expected_codes=["000001"],
+            output_path=output,
+            cache_root=cache,
+        )
+
+    assert not pointer.exists()
+
+
+def test_noncanonical_scan_output_cannot_activate_public_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(partitioned_scan, "ROOT", tmp_path)
+    scanned_at = "2026-08-19T10:04:58+09:00"
+    child = RecommendationSnapshot(
+        scanned_at=scanned_at,
+        weights=RecommendationWeights(rs=45, pattern=40, quality=15),
+        items=[_row("000001", 50, "a")],
+    )
+    child_path = tmp_path / "part-0.json"
+    save_snapshot_json(child, child_path)
+    cache = tmp_path / "daily"
+    cache.mkdir()
+    (cache / "000001.pkl").write_bytes(b"sealed-test-cache")
+
+    result = merge_partition_snapshots(
+        [child_path],
+        expected_codes=["000001"],
+        output_path=tmp_path / "cache" / "candidate.json",
+        cache_root=cache,
+    )
+
+    assert result["public_scan_release_id"] is None
+    assert not (tmp_path / "cache" / "public_scan_snapshot.release.json").exists()
+
+
+def test_symlink_alias_of_canonical_scan_cannot_activate_public_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(partitioned_scan, "ROOT", tmp_path)
+    child = RecommendationSnapshot(
+        scanned_at="2026-08-19T10:04:58+09:00",
+        weights=RecommendationWeights(rs=45, pattern=40, quality=15),
+        items=[_row("000001", 50, "a")],
+    )
+    child_path = tmp_path / "part-0.json"
+    save_snapshot_json(child, child_path)
+    cache = tmp_path / "daily"
+    cache.mkdir()
+    (cache / "000001.pkl").write_bytes(b"sealed-test-cache")
+    canonical = tmp_path / "cache" / "latest_scan.json"
+    canonical.parent.mkdir()
+    canonical.write_text('{"old": true}\n', encoding="utf-8")
+    alias = tmp_path / "cache" / "latest_scan_alias.json"
+    try:
+        alias.symlink_to(canonical)
+    except OSError as exc:
+        pytest.skip(f"file symlink is unavailable: {exc}")
+
+    result = merge_partition_snapshots(
+        [child_path],
+        expected_codes=["000001"],
+        output_path=alias,
+        cache_root=cache,
+    )
+
+    assert result["public_scan_release_id"] is None
+    assert canonical.read_text(encoding="utf-8") == '{"old": true}\n'
+    assert not (tmp_path / "cache" / "public_scan_snapshot.release.json").exists()
