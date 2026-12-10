@@ -253,8 +253,8 @@ response on the same combined account ledger.
 
 At the same equity, the curve's uncapped policy limits are 200,000 / 600,000 /
 800,000 KRW at strengths 25 / 75 / 100. They are not the executable daily
-limits. From zero exposure, the effective 60-session ramp caps are 50,000 /
-about 183,333 / about 233,333 KRW, respectively. Holdings and working BUY
+limits. From zero exposure, the 40-session soft paces are 75,000 /
+300,000 / 400,000 KRW, respectively. Holdings and working BUY
 reservations are subtracted first;
 the executable cap is the minimum of the policy limit, target divided by ramp
 sessions, remaining target gap, and ceiling room. The target-gap term closes

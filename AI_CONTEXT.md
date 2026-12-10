@@ -63,10 +63,9 @@ Code and explicit user-approved decisions win when a document disagrees.
   base and stops new BUYs when exact remaining strategy capital is at or below
   `500,000 KRW`. Holdings at average cost and working BUY reservations consume
   that capital. Broker orderable cash remains the independent hard ceiling, and
-  score, RR, stop, time, position, daily/rolling risk, and order-authority gates
-  remain unchanged. The `seed_50m` capital profile preserves the existing
-  `seed_15m_fast` defensive six-position overlay; it does not extend that
-  overlay to non-seed profiles.
+  score, RR, stop, time, daily money and order-authority gates remain unchanged.
+  The ready funded `seed_50m` profile uses the capacity described above;
+  without that ready profile, the legacy defensive six-position overlay remains.
 - The default private Linux execution composition is
   `kiwoom_rest_live_general`. The one-symbol/one-share REST pilot and Windows
   OpenAPI Gateway are rollback/diagnostic lanes, not the normal provider story.
