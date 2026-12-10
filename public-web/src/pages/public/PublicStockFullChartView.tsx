@@ -29,6 +29,16 @@ function displayQuantity(value: unknown) {
   return numeric === null ? "미관측" : `${formatInteger(numeric)}주`;
 }
 
+function displayShortFlow(ratio: unknown, quantity: unknown) {
+  const ratioValue = numberValue(ratio);
+  const quantityValue = numberValue(quantity);
+  const values = [
+    ratioValue === null ? null : `${formatNumber(ratioValue, 2)}%`,
+    quantityValue === null ? null : `${formatInteger(quantityValue)}주`,
+  ].filter((value): value is string => value !== null);
+  return values.length ? values.join(" · ") : "미관측";
+}
+
 function displayPrice(value: unknown) {
   const numeric = numberValue(value);
   return numeric === null ? "미관측" : `${formatNumber(numeric, 0)}원`;
@@ -138,6 +148,10 @@ export function PublicStockFullChartView({
   const loanRow = (anomalySummary?.loan_pressure || []).find((row) => row.code === code);
   const shortTradeRatio = shortRow?.short_trade_ratio ?? riskRow?.short_trade_ratio ?? detail?.short_trade_ratio;
   const shortTradeQuantity = shortRow?.short_trade_qty ?? riskRow?.short_trade_qty;
+  const shortTradeRatio5d = shortRow?.short_trade_ratio_5d ?? riskRow?.short_trade_ratio_5d;
+  const shortTradeQuantity5d = shortRow?.short_trade_qty_5d ?? riskRow?.short_trade_qty_5d;
+  const shortTradeRatio20d = shortRow?.short_trade_ratio_20d ?? riskRow?.short_trade_ratio_20d;
+  const shortTradeQuantity20d = shortRow?.short_trade_qty_20d ?? riskRow?.short_trade_qty_20d;
   const loanChange = loanRow?.loan_change_5d_pct ?? riskRow?.loan_change_5d_pct ?? detail?.loan_change_5d_pct;
   const loanBalance = loanRow?.loan_balance ?? riskRow?.loan_balance;
   const anomalyAsOfDate = anomalySummary?.snapshot?.as_of_date || detail?.anomaly_as_of_date;
@@ -274,14 +288,16 @@ export function PublicStockFullChartView({
             </div>
             <RailRows
               rows={[
-                { label: "당일 공매도 비중", value: displayNumber(shortTradeRatio, 2, "%"), muted: numberValue(shortTradeRatio) === null },
-                { label: "당일 공매도 수량", value: displayQuantity(shortTradeQuantity), muted: numberValue(shortTradeQuantity) === null },
+                { label: "당일 체결 비중 · 수량", value: displayShortFlow(shortTradeRatio, shortTradeQuantity), muted: numberValue(shortTradeRatio) === null && numberValue(shortTradeQuantity) === null },
+                { label: "5일 평균 · 누적", value: displayShortFlow(shortTradeRatio5d, shortTradeQuantity5d), muted: numberValue(shortTradeRatio5d) === null && numberValue(shortTradeQuantity5d) === null },
+                { label: "20일 평균 · 누적", value: displayShortFlow(shortTradeRatio20d, shortTradeQuantity20d), muted: numberValue(shortTradeRatio20d) === null && numberValue(shortTradeQuantity20d) === null },
+                { label: "공매도 순보유잔고", value: "추후 제공", muted: true },
                 { label: "대차잔고 5일 변화", value: displaySignedPercent(loanChange), muted: numberValue(loanChange) === null },
                 { label: "현재 대차잔고", value: displayQuantity(loanBalance), muted: numberValue(loanBalance) === null },
                 { label: "분류", value: detail?.group_key ? formatPublicIndustryLabel(detail.group_key) : "미분류" },
               ]}
             />
-            <p className="stock-full-chart-footnote">대차잔고는 공매도 대기 물량과 다릅니다. 미관측 값은 0으로 바꾸지 않습니다.</p>
+            <p className="stock-full-chart-footnote">5·20일 비중은 거래일 평균, 수량은 기간 체결량 합계입니다. 대차잔고는 공매도 순보유잔고가 아닙니다.</p>
           </section>
         </aside>
       </div>

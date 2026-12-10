@@ -522,6 +522,10 @@ class PublicAnomalyContractTest(unittest.TestCase):
         self.assertIn("수량 미집계", workspace)
         self.assertIn("shortWindowDetail(row.short_trade_ratio_5d, row.short_trade_qty_5d, 5)", workspace)
         self.assertIn("shortWindowDetail(row.short_trade_ratio_20d, row.short_trade_qty_20d, 20)", workspace)
+        self.assertIn("netShortBalancePendingDetail", workspace)
+        self.assertIn("공매도 잔고", workspace)
+        self.assertIn("공매도 순보유잔고", workspace)
+        self.assertIn("KRX 공식 공매도 순보유잔고 수집 경로 검증 후 제공", workspace)
         self.assertIn("실제 공매도 예정 물량이나 순공매도잔고가 아님", workspace)
         self.assertNotIn("anomaly-weight-controls", workspace)
         self.assertNotIn("updateRiskWeight", workspace)
@@ -574,6 +578,8 @@ class PublicAnomalyContractTest(unittest.TestCase):
             "20일 공매도",
             "대차 5일",
             "공매도 수량",
+            "공매도 순보유잔고",
+            "추후 제공",
             "anomaly-mobile-observation-strip",
             'aria-label="주요 공매도·대차 관측값"',
             "연구용 방어 감점 · 매도 신호 아님",

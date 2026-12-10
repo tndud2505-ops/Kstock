@@ -225,6 +225,10 @@ function shortWindowDetail(
   );
 }
 
+function netShortBalancePendingDetail() {
+  return metricDetail("추후 제공", "KRX 공식 공매도 순보유잔고 수집 경로 검증 후 제공");
+}
+
 function loanChangeDetail(row: PublicAnomalyRiskRow) {
   const change = formatOptional(row.loan_change_5d_pct, formatSignedPercent);
   const balance = loanBalanceLabel(row.loan_balance);
@@ -278,6 +282,11 @@ function observationItems(row: PublicAnomalyRiskRow): AnomalyObservationItem[] {
       value: `${formatInteger(row.short_trade_qty)}주`,
       detail: metricDetail(`${formatInteger(row.short_trade_qty)}주`, "당일 실제 체결된 공매도 수량"),
     } : null,
+    {
+      label: "공매도 순보유잔고",
+      value: "추후 제공",
+      detail: netShortBalancePendingDetail(),
+    },
     hasNumber(row.loan_balance) ? {
       label: "대차잔고",
       value: `${formatInteger(row.loan_balance)}주`,
@@ -741,6 +750,7 @@ export function PublicAnomalyWorkspace({
                   <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio" activeKey={sortKey} direction={sortDirection} label="당일 공매도" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio5d" activeKey={sortKey} direction={sortDirection} label="5일 공매도" onSort={handleSort} /></th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="shortRatio20d" activeKey={sortKey} direction={sortDirection} label="20일 공매도" onSort={handleSort} /></th>
+                  <th scope="col" className="is-numeric">공매도 잔고</th>
                   <th scope="col" className="is-numeric"><SortButton sortKey="loanChange" activeKey={sortKey} direction={sortDirection} label="대차 5일" onSort={handleSort} /></th>
                 </tr>
               </thead>
@@ -781,6 +791,11 @@ export function PublicAnomalyWorkspace({
                         <span>{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</span>
                       </AnomalyMetricHint>
                     </td>
+                    <td className="is-numeric anomaly-raw-cell is-unavailable">
+                      <AnomalyMetricHint label="공매도 순보유잔고" detail={netShortBalancePendingDetail()}>
+                        <strong>추후 제공</strong>
+                      </AnomalyMetricHint>
+                    </td>
                     <td className="is-numeric anomaly-raw-cell">
                       <AnomalyMetricHint label="대차 5일" detail={loanChangeDetail(row)}>
                         <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong>
@@ -810,6 +825,8 @@ export function PublicAnomalyWorkspace({
                       <span><small>5일</small> <strong>{formatOptional(row.short_trade_ratio_5d, (value) => `${formatNumber(value, 2)}%`)}</strong><small className="anomaly-mobile-quantity">{shortQuantityLabel(row.short_trade_qty_5d) || "수량 미집계"}</small></span>
                       <i aria-hidden="true">·</i>
                       <span><small>20일</small> <strong>{formatOptional(row.short_trade_ratio_20d, (value) => `${formatNumber(value, 2)}%`)}</strong><small className="anomaly-mobile-quantity">{shortQuantityLabel(row.short_trade_qty_20d) || "수량 미집계"}</small></span>
+                      <i aria-hidden="true">·</i>
+                      <span><small>잔고</small> <strong>추후 제공</strong></span>
                       <i aria-hidden="true">·</i>
                       <span><small>대차</small> <strong>{formatOptional(row.loan_change_5d_pct, formatSignedPercent)}</strong></span>
                     </span>

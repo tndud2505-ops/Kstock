@@ -37,8 +37,12 @@
 - Long-term page is explicitly research-only.
 - Stock detail chart is readable on desktop and mobile.
 - Full-chart moving-average gaps retain signed percent units, and an observed
-  anomaly fixture renders both executed short-sale quantity and current
-  lending balance on desktop and 390px mobile without horizontal overflow.
+  anomaly fixture renders same-day, 5-session, and 20-session short-sale ratios
+  and quantities plus current lending balance on desktop and 390px mobile
+  without horizontal overflow.
+- Full-chart and `/anomaly` desktop/mobile views label official net short
+  position balance as `추후 제공`; they never present short-sale trade volume
+  or lending balance as that balance.
 - Both `ui-fast` and sealed `full` browser profiles execute those full-chart
   assertions; an HTTP-only route probe is not sufficient.
 - Console has no relevant errors.

@@ -38,10 +38,16 @@ Core public pages should be treated as product surfaces, not operator tools:
   or percent unit.
 - Full-chart short-sale and lending quantities come from the same validated
   `/api/anomaly/summary` snapshot already used by `/anomaly`. Render executed
-  short-sale quantity and current lending balance in shares, keep missing
-  observations as unavailable rather than zero, and state that lending balance
-  is not the same as short-sale waiting volume. This display does not change
-  the KSTOCK score, penalty, recommendation, or execution logic.
+  short-sale flow as same-day ratio/quantity, recent 5-session average
+  ratio/cumulative quantity, and recent 20-session average ratio/cumulative
+  quantity. Render current lending balance separately in shares and keep
+  missing observations unavailable rather than zero.
+- Public full-chart and `/anomaly` surfaces reserve a read-only `추후 제공`
+  slot for official KRX net short position balance. Do not derive that balance
+  from executed short-sale quantity or lending balance; expose real values only
+  after the official collection path and field semantics are verified. These
+  displays do not change the KSTOCK score, penalty, recommendation, or
+  execution logic.
 - Methodology/help: plain-language explanation of scores and fields.
 
 Canonical route rules:
