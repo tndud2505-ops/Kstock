@@ -156,6 +156,7 @@ class RecommendationService:
                 rs_scoring_version=r.rs_scoring_version,
                 lead_lag_status=r.lead_lag_status,
                 lead_lag_days=r.lead_lag_days,
+                lead_lag_evidence=dict(r.lead_lag_evidence) if r.lead_lag_evidence is not None else None,
                 rs_gap=r.rs_gap,
                 rs_value=r.rs_value,
                 leader_code=r.leader_code,

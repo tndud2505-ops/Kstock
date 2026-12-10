@@ -364,3 +364,79 @@ def test_numpy_pair_helpers_preserve_legacy_correlation_and_full_result() -> Non
     actual = asdict(_analysis(inputs))
     with patch.object(leadlag, "_correlation", reference_correlation), patch.object(leadlag, "_short_term_response_delta", reference_response):
         assert asdict(_analysis(inputs)) == actual
+
+
+def test_direction_counts_describe_selected_bounded_sample_without_changing_correlation() -> None:
+    from dataclasses import replace
+    from shared.models.rs import public_lead_lag_evidence
+
+    # Older nonzero matches must not refill zeros in the last eight finite pairs.
+    aligned_leader = np.array([
+        0.08, -0.09, 0.07, -0.04, 0.02, np.nan, 0.0,
+        0.03, -0.02, 1e-14, -0.01, 0.01, 0.02,
+    ])
+    aligned_follower = np.array([
+        0.09, -0.10, 0.08, -0.01, 0.005, 0.02, 0.01,
+        -0.0, 0.003, 2e-14, -0.04, 0.06, np.inf,
+    ])
+    leader_returns = np.r_[aligned_leader, 8.0, 9.0]
+    follower_returns = np.r_[-8.0, -9.0, aligned_follower]
+    dates = pd.bdate_range("2026-01-01", periods=len(leader_returns))
+
+    def member(code: str, returns: np.ndarray) -> leadlag._MemberData:
+        return leadlag._MemberData(
+            code=code,
+            name=code,
+            close=pd.Series(100.0, index=dates),
+            volume=pd.Series(100_000.0, index=dates),
+            adjusted_return=pd.Series(returns, index=dates),
+            eligible=True,
+            observation_ratio=1.0,
+            volume_observation_ratio=1.0,
+            adjusted_return_20d=None,
+            adjusted_return_60d=None,
+            volume_ratio_5_20=1.2,
+        )
+
+    leader = member("LEAD", leader_returns)
+    follower = member("FOLLOW", follower_returns)
+    config = RsLeadLagConfig(correlation_lookback=8, lag_sessions=(2,))
+    raw = leadlag._raw_pair(
+        "industry", leader, follower,
+        calendar_end=dates[-1], leader_event_positions=(), config=config,
+    )
+    pair = leadlag._score_pairs([raw])[0]
+    expected_leader = np.array([-0.04, 0.02, 0.0, 0.03, -0.02, 1e-14, -0.01, 0.01])
+    expected_follower = np.array([-0.01, 0.005, 0.01, 0.0, 0.003, 2e-14, -0.04, 0.06])
+    expected_correlation = round(float(np.corrcoef(expected_leader, expected_follower)[0, 1]), 6)
+
+    assert pair.optimal_lag == 2
+    assert pair.sample_count == 8
+    assert pair.direction_observation_count == 6
+    assert pair.direction_match_count == 5
+    assert np.isclose(pair.lag_correlation, expected_correlation, atol=1e-6)
+    assert abs(pair.lag_correlation - 5 / 6) > 0.1
+    evidence = public_lead_lag_evidence(asdict(pair))
+    assert evidence["direction_observation_count"] == 6
+    assert evidence["direction_match_count"] == 5
+
+    # Even actionable scoring must ignore these optional display counts.
+    actionable = replace(raw, sample_sufficient=True, historical_criteria_met=True, stable=True)
+    scored = asdict(leadlag._score_pairs([actionable])[0])
+    without_counts = asdict(leadlag._score_pairs([replace(
+        actionable, direction_observation_count=None, direction_match_count=None,
+    )])[0])
+    assert scored["follower_score"] is not None
+    for key in ("direction_observation_count", "direction_match_count"):
+        scored.pop(key)
+        without_counts.pop(key)
+    assert scored == without_counts
+
+    no_lag = leadlag._raw_pair(
+        "industry", member("FLAT", np.zeros(len(dates))), follower,
+        calendar_end=dates[-1], leader_event_positions=(), config=config,
+    )
+    no_lag_pair = leadlag._score_pairs([no_lag])[0]
+    assert no_lag_pair.optimal_lag is None
+    assert no_lag_pair.direction_observation_count is None
+    assert no_lag_pair.direction_match_count is None

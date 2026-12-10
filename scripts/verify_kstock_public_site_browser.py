@@ -1016,119 +1016,6 @@ def _verify_mobile_score_visibility(page: Any, checks: dict[str, Any]) -> None:
     }
 
 
-def _observe_ad_layout(page: Any, expected: list) -> dict[str, Any]:
-    # Read the parent DOM once. Locator.bounding_box() can wait on an iframe's
-    # execution context even when its outer element is already visible.
-    observed = page.evaluate("""() => {
-        const boxes = selector => [...document.querySelectorAll(selector)].map(el => {
-            const r = el.getBoundingClientRect();
-            return {x: r.x, width: r.width, height: r.height};
-        });
-        return {
-            usable: document.documentElement.clientWidth,
-            units: [...document.querySelectorAll('ins.kakao_ad_area')].map(el =>
-                ['data-ad-unit', 'data-ad-width', 'data-ad-height'].map(key => el.getAttribute(key))),
-            frame: boxes('.public-chart-ad-frame')
-        };
-    }""")
-    warnings = []
-    if observed["units"] != expected:
-        warnings.append("ad unit selection differs from expected device layout")
-    for kind, dimensions in (
-        ("frame", (int(expected[0][1]), int(expected[0][2])) if expected else None),
-    ):
-        boxes = observed[kind]
-        if len(boxes) != int(dimensions is not None):
-            warnings.append(f"{kind}: optional ad count differs")
-        if dimensions:
-            for box in boxes:
-                if (abs(box["width"] - dimensions[0]) > 4
-                        or abs(box["height"] - dimensions[1]) > 4
-                        or box["x"] < -4
-                        or box["x"] + box["width"] > observed["usable"] + 4):
-                    warnings.append(f"{kind}: optional ad geometry differs")
-    return {"observed": observed, "warnings": warnings}
-
-
-def _ad_probe_step(page: Any, deadline: float, action: Callable, *args: Any, **kwargs: Any) -> Any:
-    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise PlaywrightTimeoutError("optional ad matrix exhausted the shared browser-check time budget")
-    page.set_default_timeout(max(1, min(20_000, int(remaining * 1000))))
-    if "timeout" in kwargs:
-        kwargs["timeout"] = max(1, min(kwargs["timeout"], int(remaining * 1000)))
-    return action(*args, **kwargs)
-
-
-def _verify_adfit_devices(browser: Any, base_url: str, code: str, *, timeout_ms: int = 20_000) -> dict[str, Any]:
-    """Exercise real React selection without requesting paid ad impressions."""
-    desktop = ["DAN-Uv3alcRAev4IbHur", "728", "90"]
-    rail = ["DAN-nAlLQwAbcgXEhRnk", "160", "600"]
-    mobile = ["DAN-BSqyibr7MQgFxk0p", "320", "50"]
-    profiles = [
-        ("pc", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", 0, False),
-        ("touch-pc", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Win32", 10, False),
-        ("android-tablet", "Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36", "Linux armv8l", 5, True),
-        ("ipad-desktop-ua", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15", "MacIntel", 5, True),
-        ("iphone", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", "iPhone", 5, True),
-    ]
-    results = {}
-    deadline = time.monotonic() + timeout_ms / 1000
-    for name, ua, platform, touch, is_mobile in profiles:
-        context = browser.new_context(viewport={"width": 1440, "height": 1000}, user_agent=ua)
-        context.add_init_script("""Object.defineProperties(navigator, {
-            platform: {value: %s}, maxTouchPoints: {value: %s},
-            userAgentData: {value: {mobile: false}}
-        });""" % (json.dumps(platform), touch))
-        context.route("**/kas/static/ba.min.js", lambda route: route.fulfill(
-            status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */"))
-        page = context.new_page()
-        page.set_default_timeout(20_000)
-        def step(action: Callable, *args: Any, **kwargs: Any) -> Any:
-            return _ad_probe_step(page, deadline, action, *args, **kwargs)
-        records = []
-        try:
-            for path in ("/", f"/stocks/{code}"):
-                step(page.goto, base_url.rstrip("/") + path, wait_until="domcontentloaded")
-                step(page.locator(".chart-stock-legend" if path != "/" else "#scanner-search-input").wait_for, state="attached")
-                for width in (1280, 1024, 1023, 390, 320, 319, 1280):
-                    entering_sheet = page.viewport_size["width"] > 900 and width <= 900
-                    step(page.set_viewport_size, {"width": width, "height": 1000})
-                    if path != "/":
-                        if entering_sheet:
-                            # React closes the rail when the responsive sheet activates.
-                            # Wait for that transition before deciding whether to reopen it.
-                            step(page.wait_for_function, "() => document.querySelector('.stock-full-chart-rail')?.classList.contains('is-collapsed')")
-                        trigger = page.get_by_role("button", name="종목정보" if width <= 900 else "정보 패널 열기", exact=True)
-                        if step(trigger.get_attribute, "aria-expanded") != "true":
-                            step(trigger.click)
-                    expected = ([mobile] if width >= 320 else []) if is_mobile else (
-                        [rail] if path == "/" and width >= 1024 else [desktop] if width >= 728 else [])
-                    # ResizeObserver and React commit the selection asynchronously.
-                    step(page.wait_for_function, """expected => {
-                        const units = [...document.querySelectorAll('ins.kakao_ad_area')].map(el =>
-                            ['data-ad-unit', 'data-ad-width', 'data-ad-height'].map(key => el.getAttribute(key)));
-                        return JSON.stringify(units) === JSON.stringify(expected);
-                    }""", arg=expected)
-                    records.append({"path": path, "width": width, "units": expected,
-                                    **step(_observe_ad_layout, page, expected)})
-                # No-fill reclaims the actual layout space for either device bucket.
-                if step(page.locator("ins.kakao_ad_area").count):
-                    step(page.evaluate, """() => { const el = document.querySelector('ins.kakao_ad_area');
-                        window.__qaAdContainer = el.closest('aside');
-                        window[el.getAttribute('data-ad-onfail')](el); }""")
-                    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-                    try:
-                        step(page.wait_for_function, "() => window.__qaAdContainer.getBoundingClientRect().height <= 4", timeout=2000)
-                    except PlaywrightTimeoutError:
-                        records[-1]["warnings"].append("optional no-fill ad space was not reclaimed within its bounded observation")
-            results[name] = records
-        finally:
-            context.close()
-    return results
-
-
 def verify_site(
     *,
     base_url: str,
@@ -1174,8 +1061,6 @@ def verify_site(
     with sync_playwright() as playwright:
         browser = _launch_browser(playwright)
         context = browser.new_context(viewport={"width": 1440, "height": 1000})
-        context.route("**/kas/static/ba.min.js", lambda route: route.fulfill(
-            status=200, content_type="application/javascript", body="/* AdFit QA: no network ads */"))
         page = context.new_page()
         page.set_default_timeout(timeout_ms)
         page.on("request", lambda request: requests.append(request.url))
@@ -1204,21 +1089,6 @@ def verify_site(
             console_errors.append(message.text)
         page.on("console", observe_console)
         try:
-            print("Browser smoke: optional ad device matrix", file=sys.stderr, flush=True)
-            try:
-                checks["adfit_device_separation"] = _verify_adfit_devices(browser, base_url, str(search_row["code"]), timeout_ms=timeout_ms)
-            except PlaywrightTimeoutError as exc:
-                # This optional device/resize matrix must not block daily data.
-                # Primary navigation, mobile drawer/overlap and API boundaries
-                # below still run and still fail closed on unusable content.
-                checks["adfit_device_separation"] = {"completed": False, "error": str(exc),
-                                                      "traceback": traceback.format_exc()}
-                warnings.append("optional ad device matrix timed out; core page checks still required")
-            else:
-                ad_warning_count = sum(len(record["warnings"])
-                                       for records in checks["adfit_device_separation"].values() for record in records)
-                if ad_warning_count:
-                    warnings.append(f"optional ad layout observations: {ad_warning_count}; see adfit_device_separation")
             print("Browser smoke: core page/search/filter checks", file=sys.stderr, flush=True)
             page.goto(base_url.rstrip("/") + "/", wait_until="domcontentloaded")
             search = page.locator("#scanner-search-input")

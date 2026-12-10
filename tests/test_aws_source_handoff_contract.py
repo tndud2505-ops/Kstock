@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,88 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AwsSourceHandoffContractTests(unittest.TestCase):
+    def test_projection_admission_checks_both_authorities_and_source_trees(self) -> None:
+        from scripts import aws_public_source_snapshot as snapshot
+
+        bash = 'C:/Program Files/Git/bin/bash.exe' if os.name == 'nt' else shutil.which('bash')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            git = lambda *args: snapshot.run(['git', '-C', str(root), *args])
+            git('init', '-q', '-b', 'main')
+            git('config', 'user.name', 'Fixture')
+            git('config', 'user.email', 'fixture@example.invalid')
+            git('config', 'core.autocrlf', 'false')
+            (root / 'public-web').mkdir()
+            (root / 'public-web/page.txt').write_text('old public')
+            (root / 'private.py').write_text('old private')
+            (root / 'scripts').mkdir()
+            (root / 'scripts/aws_public_source_snapshot.py').write_bytes(
+                (ROOT / 'scripts/aws_public_source_snapshot.py').read_bytes())
+            git('add', '.')
+            git('commit', '-qm', 'baseline')
+            baseline = git('rev-parse', 'HEAD')
+            (root / 'public-web/page.txt').write_text('approved public')
+            (root / 'private.py').write_text('new private')
+            git('commit', '-qam', 'approved main')
+            approved = git('rev-parse', 'HEAD')
+            bundle = root / 'main.bundle'
+            git('bundle', 'create', str(bundle), 'main')
+            prepared = root / 'tmp/public-ui-source-fixture/apply'
+            prepared.mkdir(parents=True)
+            proof = snapshot.prepare_source(root, bundle, 'refs/heads/main', approved,
+                baseline, prepared, public_projection=True)
+            revision = proof['effective_commit']
+            self.assertNotEqual(revision, approved)
+            self.assertNotEqual(subprocess.run(['git', '-C', str(root), 'cat-file', '-e', revision],
+                                               capture_output=True).returncode, 0)
+            snapshot.verify_runtime_projection(root, revision, approved)
+
+            store = ['git', f'--git-dir={proof["git_dir"]}', '-c', 'user.name=Fixture',
+                     '-c', 'user.email=fixture@example.invalid']
+            tree = snapshot.run(store + ['show', '-s', '--format=%T', revision])
+            def commit(tree, message, parent=baseline):
+                return snapshot.run(store + ['commit-tree', tree, '-p', parent], data=message + '\n')
+            unrelated = commit(tree, 'unrelated authority')
+            invalid = [
+                ('unknown', commit(tree, 'ordinary unrelated commit')),
+                ('unparseable', commit(tree, f'Public projection of {approved[:9]}; private runtime retained at {baseline}')),
+                ('missing authority', commit(tree, f'Public projection of {"f" * 40}; private runtime retained at {baseline}')),
+                ('approved not ancestor', commit(tree, f'Public projection of {unrelated}; private runtime retained at {baseline}')),
+                ('private not ancestor', commit(tree, f'Public projection of {approved}; private runtime retained at {unrelated}', unrelated)),
+                ('wrong parent', commit(tree, f'Public projection of {approved}; private runtime retained at {baseline}', approved)),
+                ('public mismatch', commit(git('rev-parse', f'{baseline}^{{tree}}'),
+                    f'Public projection of {approved}; private runtime retained at {baseline}')),
+                ('private mismatch', commit(git('rev-parse', f'{approved}^{{tree}}'),
+                    f'Public projection of {approved}; private runtime retained at {baseline}')),
+                ('missing projection', 'e' * 40),
+            ]
+            for name, candidate in invalid:
+                with self.subTest(name=name), self.assertRaises(RuntimeError):
+                    snapshot.verify_runtime_projection(root, candidate, approved)
+
+            # Exercise both actual shell callers against the isolated object store.
+            if bash:
+                source = (ROOT / 'scripts/run_aws_source_handoff.sh').read_text()
+                start = source.index('for service in "${!current_runtime_revisions[@]}"; do')
+                admission = source[start:source.index('\ncheckout_source_preserving_public_data() {', start)]
+                deploy = (ROOT / 'scripts/run_aws_deploy_harness.sh').read_text()
+                start = deploy.index('source_handoff_runtime_revision_is_acceptable() {')
+                predicate = deploy[start:deploy.index('\n}\n', start) + 3]
+                script = '''set -euo pipefail
+python3() { "$PYTHON_FIXTURE" "$@"; }
+declare -A current_runtime_revisions=([morning-pipeline]="$1")
+target_commit="$2"
+source_handoff_marker_owned=1
+deployed_commit="$2"
+''' + admission + '\n' + predicate + '''
+source_handoff_runtime_revision_is_acceptable "$1" morning-pipeline
+if source_handoff_runtime_revision_is_acceptable "$1" trading-api; then exit 98; fi
+'''
+                result = subprocess.run([bash, '-c', script, 'fixture', revision, approved], cwd=root,
+                    env={**os.environ, 'PYTHON_FIXTURE': sys.executable.replace('\\', '/')},
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_closed_caller_pipe_cannot_interrupt_transaction_logging(self) -> None:
         bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")
         if not bash or not Path(bash).is_file():

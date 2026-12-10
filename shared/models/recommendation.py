@@ -189,6 +189,7 @@ class RecommendationRowData:
     days_since_price_cross_below_ma20: int | None = None
     recent_large_drop_pct_20d: float | None = None
     recent_large_drop_pct_60d: float | None = None
+    lead_lag_evidence: dict[str, object] | None = None
 
 
 @dataclass

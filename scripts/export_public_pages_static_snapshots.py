@@ -42,6 +42,7 @@ from scripts.verify_public_data_quality import (  # noqa: E402
 )
 from scripts.export_trading_parameter_defaults import export_parameter_defaults  # noqa: E402
 from shared.models import RecommendationWeights  # noqa: E402
+from shared.models.rs import public_lead_lag_evidence  # noqa: E402
 from shared.analysis.chart_factors import SCORE_MODEL_VERSION
 from scripts.public_chart_history import INDICATOR_HISTORY_BARS, with_indicator_history
 
@@ -365,6 +366,7 @@ def _apply_runtime_profile_to_scan(
         if not isinstance(raw_row, dict):
             raise RuntimeError("scan snapshot contains a non-object row")
         row = dict(raw_row)
+        row["lead_lag_evidence"] = public_lead_lag_evidence(row.get("lead_lag_evidence"))
         row["anomaly_risk_penalty"] = compute_anomaly_risk_penalty(
             row.get("short_sale_risk_score"), row.get("loan_risk_score"),
             anomaly_risk_score=row.get("anomaly_risk_score"),

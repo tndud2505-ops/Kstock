@@ -1,4 +1,5 @@
 import { PageMeta } from "../../app/PageMeta";
+import { PageTitleWithMascot } from "../../app/SignatureMascot";
 
 export function DisclaimerPage() {
   return (
@@ -7,7 +8,7 @@ export function DisclaimerPage() {
         title="투자 유의사항 | K Stock"
         description="K Stock의 투자 유의사항, 정보 한계, 주문 기능 부재를 안내합니다."
       />
-      <h1>투자 유의사항</h1>
+      <PageTitleWithMascot title="투자 유의사항" pose="disclaimer" />
       <p>
         K Stock의 화면과 데이터는 공개 시장 정보를 정리한 참고 자료이며 투자 권유가 아닙니다. 표시되는 점수, 순위, 차트 상태, 산업군 흐름은
         매수·매도·수익을 보장하지 않습니다.

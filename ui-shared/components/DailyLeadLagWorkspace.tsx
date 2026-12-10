@@ -1,8 +1,9 @@
 import { LEAD_LAG_SCORE_HELP } from "../utils/publicChartScoreHelp";
-import { leadLagExplanation, LEAD_LAG_FORMULA } from "../utils/publicScoreExplanation";
-import { ScoreExplanationRows, PublicScoreExplanation } from "./PublicScoreExplanation";
+import { leadLagExplanation } from "../utils/publicScoreExplanation";
+import { ScoreExplanationRows } from "./PublicScoreExplanation";
 import { MobileResearchRow } from "./MobileResearchRow";
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { LeadLagRelationshipDetails, type LeadLagChartLoader } from "./LeadLagRelationshipDetails";
 import type { PublicSignalRow } from "../types/publicSignals";
 import { DAILY_LEAD_LAG_SCORE_VERSION } from "../utils/dailyLeadLagScore";
 import { PublicInfoHint } from "./PublicInfoHint";
@@ -27,18 +28,17 @@ const mobileSortLabels: Record<SortKey, string> = {
   name: "종목",
   industry: "업종",
   leader: "선행주",
-  lag: "시차",
+  lag: "과거 간격",
   status: "현재 단계",
-  score: "관계점수",
+  score: "비교점수",
 };
 
 const DAILY_LEAD_LAG_COLUMNS: ResizableColumnSpec[] = [
   { key: "code", initialWidth: 80, minWidth: 68, maxWidth: 180 },
-  { key: "stock", initialWidth: 144, minWidth: 128, maxWidth: 320 },
-  { key: "industry", initialWidth: 204, minWidth: 150, maxWidth: 420 },
-  { key: "leader", initialWidth: 144, minWidth: 126, maxWidth: 320 },
-  { key: "lag", initialWidth: 96, minWidth: 88, maxWidth: 240 },
+  { key: "leader", initialWidth: 180, minWidth: 140, maxWidth: 320 },
+  { key: "stock", initialWidth: 224, minWidth: 180, maxWidth: 420 },
   { key: "status", initialWidth: 144, minWidth: 112, maxWidth: 280 },
+  { key: "lag", initialWidth: 96, minWidth: 88, maxWidth: 240 },
   { key: "score", initialWidth: 112, minWidth: 100, maxWidth: 280 },
 ];
 
@@ -162,13 +162,25 @@ function SortHeader({ sortKey, activeKey, direction, children, onSort }: {
   </button>;
 }
 
-export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, error, onRetry }: {
-  rows: PublicSignalRow[]; initialSearch?: string; isLoading?: boolean; error?: boolean; onRetry?: () => void;
+function LeadLagMobileRow({ row, sortKey, loadChart }: { row: PublicSignalRow; sortKey: SortKey; loadChart?: LeadLagChartLoader }) {
+  const [open, setOpen] = useState(false);
+  return <MobileResearchRow name={row.name || row.code} code={row.code}
+    value={<>{scoreFor(row)?.toFixed(1) ?? "미관측"}{sortKey !== "score" ? <small className="mobile-research-value-label">비교점수</small> : null}</>} valueLabel="비교점수 · 일치율 아님"
+    secondary={<>{isLeader(row) ? "기준 종목" : `${leaderLabel(row)} → ${row.name} · 과거 ${lagLabel(row)}`}</>}
+    status={statusLabel(row)} onOpenChange={setOpen}>
+    <p className="lead-lag-mobile-industry">{industryLabel(row)} · {statusLabel(row)} · {isLeader(row) ? "기준주" : `과거 ${lagLabel(row)}`}</p>
+    {open && <LeadLagRelationshipDetails row={row} loadChart={loadChart} />}
+  </MobileResearchRow>;
+}
+
+export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, error, onRetry, loadChart }: {
+  rows: PublicSignalRow[]; initialSearch?: string; isLoading?: boolean; error?: boolean; onRetry?: () => void; loadChart?: LeadLagChartLoader;
 }) {
   const [search, setSearch] = useState(initialSearch);
   const [sortKey, setSortKey] = useState<SortKey>(initialSortKey);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialDirection);
   const [pageIndex, setPageIndex] = useState(0);
+  const [expandedCode, setExpandedCode] = useState<string | null>(null);
   const compatibleRows = useMemo(() => rows.filter((row) => row.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION), [rows]);
   const selected = useMemo(() => compatibleRows.filter((row) => (
     `${row.code} ${row.name} ${row.group_key} ${row.rs_group_key} ${row.leader_code} ${row.leader_name}`.toLowerCase().includes(search.trim().toLowerCase())
@@ -226,6 +238,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
       onResetWidth={() => resizable.resetWidth(columnKey)}
     >
       <SortHeader sortKey={sort} activeKey={sortKey} direction={sortDirection} onSort={handleSort}>{label}</SortHeader>
+      {columnKey === "score" && <small className="lead-lag-score-caption">일치율 아님</small>}
     </ResizableTableHeader>;
   };
 
@@ -239,7 +252,7 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
           {Object.entries(mobileSortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <button type="button" onClick={() => setSortDirection((current) => current === "asc" ? "desc" : "asc")}>{sortDirection === "asc" ? "오름차순" : "내림차순"}</button>
-      </div><PublicInfoHint label="관계점수" detail={DAILY_LEAD_LAG_HELP.score}>ⓘ</PublicInfoHint></div>}
+      </div><PublicInfoHint label="비교점수 · 일치율 아님" detail={DAILY_LEAD_LAG_HELP.score}>ⓘ</PublicInfoHint></div>}
     />
     {isLoading ? <p role="status">자료를 불러오는 중입니다.</p> : error ? <div role="status"><p>선행·후행 자료를 불러오지 못했습니다.</p>{onRetry && <button type="button" onClick={onRetry}>다시 불러오기</button>}</div> : !compatibleRows.length ? <p role="status">선행·후행 관계 자료를 준비 중입니다.</p> : !selected.length ? <p role="status">검색 조건에 맞는 종목이 없습니다.</p> : <>
       <div className="daily-lead-lag-table daily-lead-lag-desktop" data-screen="lead-lag-desktop">
@@ -247,37 +260,23 @@ export function DailyLeadLagWorkspace({ rows, initialSearch = "", isLoading, err
           <colgroup>{DAILY_LEAD_LAG_COLUMNS.map((column) => <col key={column.key} style={{ width: resizable.widthFor(column.key) }} />)}</colgroup>
           <thead><tr>
             <ResizableTableHeader columnKey="code" label="코드" help="거래소 종목코드입니다." width={resizable.widthFor("code")} onResizeStart={(event) => resizable.startResize("code", event)} onResizeKeyDown={(event) => resizable.handleResizeKeyDown("code", event)} onResetWidth={() => resizable.resetWidth("code")} />
-            {renderHeader("stock", "name", "종목")}
-            {renderHeader("industry", "industry", "업종")}
-            {renderHeader("leader", "leader", "선행주")}
-            {renderHeader("lag", "lag", "시차")}
-            {renderHeader("status", "status", "현재 단계")}
-            {renderHeader("score", "score", "관계점수")}
-          </tr></thead><tbody>{visibleRows.map((row) => <tr key={row.code}>
+            {renderHeader("leader", "leader", "먼저 움직인 종목")}
+            {renderHeader("stock", "name", "비교 종목")}
+            {renderHeader("status", "status", "현재 상태")}
+            {renderHeader("lag", "lag", "과거 간격")}
+            {renderHeader("score", "score", "비교점수")}
+          </tr></thead><tbody>{visibleRows.map((row) => <Fragment key={row.code}><tr className={expandedCode === row.code ? "is-relationship-open" : undefined}>
             <td className="ranking-code"><a href={`/stocks/${row.code}`}>{row.code}</a></td>
-            <td><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a></div></td>
-            <td>{industryLabel(row)}</td>
-            <td>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</td>
-            <td className="is-numeric">{lagLabel(row)}</td>
+            <td>{isLeader(row) ? "기준 종목" : row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}{!isLeader(row) && row.leader_code && <span className="lead-lag-pair-arrow" aria-hidden="true">→</span>}</td>
+            <td><div className="lead-lag-stock-and-toggle"><div className="rs-table-stock"><a href={`/stocks/${row.code}`}>{row.name}</a><small>{industryLabel(row)}</small></div><button type="button" className="lead-lag-expand" aria-expanded={expandedCode === row.code} aria-controls={`lead-lag-relationship-${row.code}`} aria-label={`${row.name} 과거 차트·관계 근거 ${expandedCode === row.code ? "접기" : "펼치기"}`} onClick={() => setExpandedCode(current => current === row.code ? null : row.code)}>{expandedCode === row.code ? "⌃" : "⌄"}</button></div></td>
             <td>{statusLabel(row)}</td>
+            <td className="is-numeric">{lagLabel(row)}</td>
             <td className="is-numeric daily-lead-lag-score"><PublicInfoHint label="선행·후행 점수 근거" detail={<div className="scanner-score-detail"><ScoreExplanationRows rows={leadLagExplanation(row)} /></div>}><strong>{scoreFor(row)?.toFixed(1) ?? "—"}</strong></PublicInfoHint></td>
-          </tr>)}</tbody>
+          </tr>{expandedCode === row.code && <tr className="lead-lag-expanded-row"><td colSpan={DAILY_LEAD_LAG_COLUMNS.length} id={`lead-lag-relationship-${row.code}`}><LeadLagRelationshipDetails row={row} loadChart={loadChart} /></td></tr>}</Fragment>)}</tbody>
         </table>
       </div>
       <div className="daily-lead-lag-mobile" data-screen="lead-lag-mobile">
-        {visibleRows.map((row) => <MobileResearchRow key={row.code} name={row.name || row.code}
-          value={<>{scoreFor(row)?.toFixed(1) ?? "미관측"}{sortKey !== "score" ? <small className="mobile-research-value-label">관계점수</small> : null}</>} valueLabel="관계점수"
-          secondary={<>{leaderLabel(row)} {isLeader(row) ? "기준주" : `선행 · ${lagLabel(row)}`}</>}
-          status={statusLabel(row)} action={<a href={`/stocks/${row.code}`}>상세 차트 <span aria-hidden="true">→</span></a>}>
-          <dl className="mobile-research-metrics">
-            <div><dt>종목코드</dt><dd>{row.code}</dd></div>
-            <div><dt>업종</dt><dd>{industryLabel(row)}</dd></div>
-            <div><dt><PublicInfoHint label="선행주" detail={DAILY_LEAD_LAG_HELP.leader}>선행주 ⓘ</PublicInfoHint></dt><dd>{row.leader_code ? <a href={`/stocks/${row.leader_code}`}>{leaderLabel(row)}</a> : leaderLabel(row)}</dd></div>
-            <div><dt><PublicInfoHint label="시차" detail={DAILY_LEAD_LAG_HELP.lag}>시차 ⓘ</PublicInfoHint></dt><dd>{lagLabel(row)}</dd></div>
-            <div><dt><PublicInfoHint label="현재 단계" detail={DAILY_LEAD_LAG_HELP.status}>현재 단계 ⓘ</PublicInfoHint></dt><dd>{statusLabel(row)}</dd></div>
-          </dl>
-          <PublicScoreExplanation title="선행·후행 점수 근거" rows={leadLagExplanation(row)} detail={LEAD_LAG_FORMULA} />
-        </MobileResearchRow>)}
+        {visibleRows.map((row) => <LeadLagMobileRow key={row.code} row={row} sortKey={sortKey} loadChart={loadChart} />)}
       </div>
       <PublicPagination pageIndex={safePage} pageCount={pageCount} onSelect={setPageIndex} label="선행·후행 페이지 이동" />
     </>}

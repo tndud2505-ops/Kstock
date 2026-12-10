@@ -1,3 +1,5 @@
+import type { PublicLeadLagEvidence } from "./publicSignals";
+
 export type PublicBoxStatus = "observed" | "not_formed" | "insufficient_data" | "unavailable";
 
 export type PublicStockCandle = {
@@ -97,6 +99,7 @@ export type PublicStockDetail = {
   similarity?: number | null;
   lead_lag_status?: string | null;
   lead_lag_days?: number | null;
+  lead_lag_evidence?: PublicLeadLagEvidence | null;
   quality_score?: number | null;
   short_sale_risk_score?: number | null;
   loan_risk_score?: number | null;

@@ -8,12 +8,13 @@ const number = (value: number | null | undefined, suffix = "점") => typeof valu
 export const LEAD_LAG_FORMULA = "선행 = 현재 강도 × 50% + 과거 선행관계 × 50%. 후행 = 과거 관계 × 70% + 현재 반응 × 30%. 유효한 두 점수 중 높은 하나를 반영합니다.";
 export const LEAD_LAG_STATUS: Record<string, string> = { leader: "선행주", waiting: "후행 대기", reaction_start: "후행 반응 시작", caught_up: "후행 반응 완료", relationship_departed: "관계 이탈", relationship_unconfirmed: "관계 미확인", insufficient_sample: "표본 부족" };
 
-export function leadLagExplanation(row: Partial<Pick<PublicSignalRow, "lead_lag_status" | "leader_name" | "leader_code" | "lead_lag_days" | "lead_lag_score" | "rs_score" | "atr" | "vol_ratio" | "short_trade_ratio" | "short_trade_ratio_5d" | "short_trade_ratio_20d" | "short_trade_value_ratio" | "short_trade_value_40d_multiple" | "loan_change_5d_pct" | "anomaly_risk_scoring_version">>): ScoreExplanationRow[] {
+export function leadLagExplanation(row: Partial<Pick<PublicSignalRow, "code" | "lead_lag_evidence" | "lead_lag_status" | "leader_name" | "leader_code" | "lead_lag_days" | "lead_lag_score" | "rs_score" | "atr" | "vol_ratio" | "short_trade_ratio" | "short_trade_ratio_5d" | "short_trade_ratio_20d" | "short_trade_value_ratio" | "short_trade_value_40d_multiple" | "loan_change_5d_pct" | "anomaly_risk_scoring_version">>): ScoreExplanationRow[] {
   const neutral = ["relationship_unconfirmed", "insufficient_sample"].includes(row.lead_lag_status ?? "");
+  const evidence = row.lead_lag_evidence?.follower_code === row.code && row.lead_lag_evidence?.leader_code === row.leader_code && row.lead_lag_status !== "leader" ? row.lead_lag_evidence : null;
   return [
     { label: "현재 관계", value: LEAD_LAG_STATUS[row.lead_lag_status ?? ""] ?? "자료 없음" },
     { label: "기준 종목·시차", value: `${row.leader_name || row.leader_code || "자료 없음"}${row.lead_lag_days ? ` · ${row.lead_lag_days}거래일` : ""}` },
-    { label: "선행 / 후행 개별 점수", value: "자료 없음 · 현재 공개 자료에는 최종 관계점수만 제공됩니다." },
+    { label: "선행 / 후행 개별 점수", value: evidence ? `선행 ${number(evidence.leader_role_score)} / 후행 ${number(evidence.follower_role_score)}` : "자료 없음 · 현재 공개 자료에는 최종 관계점수만 제공됩니다." },
     { label: "현재 반영", value: neutral ? "관계 미확인·표본 부족 → 중립 50.0점" : row.lead_lag_score == null && row.rs_score == null ? "자료 없음 · 현재 합산에는 0.0점 반영" : number(row.lead_lag_score ?? row.rs_score) },
   ];
 }

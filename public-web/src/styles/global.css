@@ -10340,67 +10340,8 @@ body.is-table-column-resizing {
   background: #fff;
 }
 
-.public-chart-ad-container.is-empty {
-  display: none;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-}
-
 .public-list-ad-container {
-  /* Center native creatives across shell padding when the viewport can fit them. */
-  --ad-native-width: 320px;
-  width: max(100%, var(--ad-native-width));
-  margin-inline: min(0px, calc((100% - var(--ad-native-width)) / 2));
   padding-block: 8px;
-}
-
-.public-list-ad-container.is-desktop {
-  --ad-native-width: 728px;
-}
-
-@media (min-width: 1024px) {
-  .public-body.has-adfit-rail:has(.public-adfit-banner:not(.is-empty)) {
-    grid-template-columns: 4.7rem minmax(0, 1fr) 160px;
-  }
-
-  .public-adfit-banner {
-    position: sticky;
-    top: 1rem;
-    width: 160px;
-    margin-top: 1.25rem;
-    padding: 0;
-    border: 0;
-    align-self: start;
-  }
-}
-
-.public-chart-ad-badge {
-  position: absolute;
-  left: 4px;
-  top: 4px;
-  display: inline-block;
-  color: var(--muted);
-  font-size: 0.65rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  opacity: 0.7;
-}
-
-.public-chart-ad-frame {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 320px;
-  height: 50px;
-  flex: 0 0 320px;
-  background: var(--surface);
-}
-
-@media (max-width: 359px) {
-  .public-chart-ad-badge {
-    display: none;
-  }
 }
 
 .public-footer-brand {

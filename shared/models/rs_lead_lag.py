@@ -129,6 +129,9 @@ class RsLeadLagPair:
     correlation_60: float | None = None
     correlation_120: float | None = None
     event_cars_3d: tuple[float, ...] = ()
+    # Display-only direction counts from the selected lag's bounded sample.
+    direction_observation_count: int | None = None
+    direction_match_count: int | None = None
 
 
 @dataclass(frozen=True)

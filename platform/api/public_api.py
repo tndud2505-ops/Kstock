@@ -23,6 +23,7 @@ from domains.universe.active_universe import (
 from domains.universe.symbol_exclusion_policy import public_data_exclusion_codes
 from domains.universe.tradable_core import tradable_core_membership_identity
 from scripts.public_scan_snapshot_release import verify_public_scan_snapshot_release
+from shared.models.rs import public_lead_lag_evidence
 
 _API_SERVER_PATH = Path(__file__).with_name("api_server.py")
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -321,6 +322,7 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "rs_scoring_version",
     "lead_lag_status",
     "lead_lag_days",
+    "lead_lag_evidence",
     "quality_score",
     "short_sale_risk_score",
     "loan_risk_score",
@@ -561,6 +563,8 @@ def _strip_public_placeholder_copy(value: Any) -> Any:
 def _public_signal_row(item: dict[str, Any]) -> dict[str, Any]:
     repaired = _strip_private_public_keys(_repair_public_payload(item))
     row = {field: repaired.get(field) for field in _PUBLIC_SIGNAL_ROW_FIELDS if field in repaired}
+    if "lead_lag_evidence" in row:
+        row["lead_lag_evidence"] = public_lead_lag_evidence(row["lead_lag_evidence"])
     if isinstance(row.get("chart_factor_evidence"), dict):
         row["chart_factor_evidence"] = {key: value for key, value in row["chart_factor_evidence"].items()
             if key in {"policy", "window", "asOf", "status", "reason", "chartScore", "trendScore",
@@ -1461,7 +1465,11 @@ def anomaly_summary() -> Any:
 @app.get("/api/stocks/{code}", summary="Get stock detail")
 def get_stock(code: str) -> Any:
     repaired = _strip_private_public_keys(_repair_public_payload(_delegate("get_stock", code=code)))
-    return _strip_public_placeholder_copy(repaired)
+    cleaned = _strip_public_placeholder_copy(repaired)
+    source, detail = _unwrap_ok(repaired), _unwrap_ok(cleaned)
+    if isinstance(source, dict) and isinstance(detail, dict) and "lead_lag_evidence" in source:
+        detail["lead_lag_evidence"] = public_lead_lag_evidence(source["lead_lag_evidence"])
+    return cleaned
 
 
 @app.get("/api/stocks/{code}/disclosures", summary="Get official stock disclosures")

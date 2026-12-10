@@ -130,6 +130,24 @@ class PublicApiContractTest(unittest.TestCase):
         module = module_from_spec(spec)
         spec.loader.exec_module(module)
 
+        evidence = {
+            "leader_code": "000660", "follower_code": "042700", "optimal_lag": 2,
+            "lag_correlation": 0.731234, "valid_event_count": 9, "sample_count": 118,
+            "mean_car_3d": 1.25, "positive_car_ratio": 0.666667,
+            "relation_confirmed": True, "status": "waiting", "spread_zscore": None,
+            "lag_correlations": {"1": 0.34, "2": 0.731234, "3": None},
+            "reverse_lag_correlations": {"1": 0.12, "2": -0.04},
+            "schema_version": 1, "as_of_date": "2026-10-06",
+            "correlation_lookback": 120, "stability_lookback": 60, "event_car_sessions": 3,
+            "positive_event_count": 6, "leader_role_score": 0.0, "follower_role_score": 80.0,
+        }
+        raw_evidence = {
+            **evidence, "account_id": "must-not-leak", "broker_debug": {"password": "must-not-leak"},
+            "follower_score": {"credential": "must-not-leak"}, "correlation_60": float("nan"),
+            "lag_correlations": {**evidence["lag_correlations"], "broker_debug": {"password": "must-not-leak"},
+                                 "4": {"credential": "must-not-leak"}, "5": True},
+        }
+        expected_evidence = {**evidence, "correlation_60": None}
         row = module._public_signal_row(
             {
                 "code": "042700",
@@ -150,6 +168,7 @@ class PublicApiContractTest(unittest.TestCase):
                 "atr": 4.9788,
                 "atr_definition": "wilder_true_range_14_v1",
                 "lead_lag_score": 80.0,
+                "lead_lag_evidence": raw_evidence,
                 "chart_type_score": 85.0,
                 "trend_structure_score": 91.25,
                 "score_model_version": "candidate-four-factor-v1",
@@ -180,6 +199,36 @@ class PublicApiContractTest(unittest.TestCase):
         self.assertEqual(row["score_model_version"], "candidate-four-factor-v1")
         self.assertNotIn("account_id", row)
         self.assertEqual(row["chart_factor_evidence"], {"status": "ok", "asOf": "20261006", "chartScore": 50})
+        self.assertEqual(row["lead_lag_evidence"], expected_evidence)
+        self.assertIsNone(module._public_signal_row({"lead_lag_evidence": [raw_evidence]})["lead_lag_evidence"])
+        self.assertIsNone(module._public_signal_row({"lead_lag_evidence": {"lag_correlations": "invalid"}})["lead_lag_evidence"])
+        self.assertNotIn("lead_lag_evidence", module._public_signal_row({"code": "legacy"}))
+        module._delegate = lambda *_args, **_kwargs: {
+            "ok": True, "data": {"code": row["code"], "lead_lag_evidence": raw_evidence},
+        }
+        self.assertEqual(module.get_stock(row["code"])["data"]["lead_lag_evidence"], expected_evidence)
+
+        from unittest.mock import Mock
+        from scripts.export_public_pages_static_snapshots import (
+            _apply_runtime_profile_to_scan, _reuse_existing_public_detail,
+        )
+        exported = _apply_runtime_profile_to_scan(
+            {"rows": [{**row, "lead_lag_evidence": raw_evidence}]},
+            {"shortterm": {"score": {"outer": {"lead_lag": 45, "chart_type": 10,
+                                                 "trend_structure": 30, "quality": 15},
+                                     "anomaly_max_penalty": 10}},
+             "selection": {"effective_profile_id": "test-profile"}},
+        )
+        self.assertEqual(exported["rows"][0]["lead_lag_evidence"], expected_evidence)
+        old_detail = Mock()
+        old_detail.is_file.return_value = True
+        old_detail.read_text.return_value = json.dumps({
+            "code": row["code"], "lead_lag_evidence": {"sample_count": 1},
+            "last_event_summary": "official filing",
+        })
+        detail = _reuse_existing_public_detail(old_detail, row)
+        self.assertEqual(detail["lead_lag_evidence"], expected_evidence)
+        self.assertEqual(detail["last_event_summary"], "official filing")
 
     def test_public_direct_signal_routes_keep_daily_rows_and_quarantine_non_daily_rows(self) -> None:
         spec = spec_from_file_location("kiwom_public_api_contract_daily_signal_payload", PUBLIC_API_PATH)

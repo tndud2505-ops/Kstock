@@ -3,9 +3,9 @@ import { hasPriceGeometry, type SearchChartEvidence } from "./searchChartEvidenc
 import { displayPatternDate, PATTERN_LABELS, type PatternKind } from "./patternPresentation";
 import { PatternSchematic } from "./PatternControls";
 
-export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf, help }: {
+export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, onShowOnly, asOf, help }: {
   item: SearchChartEvidence; checked: boolean; onToggle: (visible: boolean) => void;
-  onSelectDate?: (id: string, date: string) => void; asOf: string; help?: ReactNode;
+  onSelectDate?: (id: string, date: string) => void; onShowOnly?: () => void; asOf: string; help?: ReactNode;
 }) {
   const drawable = hasPriceGeometry(item);
   const patternId = item.id.replace(/^analysis:/, "").replace(/^pattern:/, "");
@@ -27,6 +27,7 @@ export function SearchEvidenceRow({ item, checked, onToggle, onSelectDate, asOf,
         <span className="search-result-disclosure-icon" aria-hidden="true"><span>＋</span><span>−</span></span>
       </summary>
       <div className="search-result-expanded">
+        {drawable && onShowOnly && <div className="search-result-display-actions"><button type="button" onClick={onShowOnly}>이 조건만 보기</button></div>}
         <p className="search-result-current">{summary}</p>
         {item.matchedDates && item.matchedDates.length > 1 && <label className="search-result-date">{dateLabel}
           <select aria-label={`${item.label} ${dateLabel}`} value={item.selectedDate} onChange={event => onSelectDate?.(item.id, event.target.value)}>

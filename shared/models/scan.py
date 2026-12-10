@@ -142,6 +142,7 @@ class MainRowData:
     market_risk_off_score: float = 0.0
     context_weakening_score: float = 0.0
     group_peer_count: int = 0
+    lead_lag_evidence: dict[str, Any] | None = None
 
 
 @dataclass

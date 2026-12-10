@@ -5,25 +5,47 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
+import sys
 import tarfile
 
 PUBLIC_PREFIXES = ('public-web/', 'docs/', 'tests/', 'project-communication/', 'wiki/')
 PUBLIC_FILES = frozenset({
-    'AI_CONTEXT.md', 'ui-shared/components/StockPriceChart.tsx',
+    'AI_CONTEXT.md', 'AGENTS.md', 'CLAUDE.md', 'ui-shared/components/StockPriceChart.tsx',
+    # Imported chart presentation styles must travel with the public UI.
+    'ui-shared/components/StockPriceChart.css', 'ui-shared/styles/stockDetailV2.css',
+    'ui-shared/components/ChartIndicatorPane.tsx',
+    'ui-shared/components/ChartIndicatorControls.tsx',
+    'ui-shared/components/chartIndicators.css',
+    'ui-shared/components/chartTimeframe.ts',
+    'ui-shared/components/chartIndicators.ts', 'ui-shared/components/rsiSearchHistory.ts',
     'ui-shared/components/StockIndustryPerformance.tsx',
     'scripts/run_test_suite.py', 'config/wiki_code_rag_scenarios.json',
     'scripts/export_public_pages_static_snapshots.py',
-    'scripts/precompute_public_chart_analysis.py', 'scripts/precompute_public_chart_analysis.mjs',
-    'scripts/public_search_history.py', 'scripts/quarantine_public_pages_dist.py',
+    # Export-only turnover observations; never updates shared scoring caches.
+    'scripts/public_daily_trade_values.py',
+    'scripts/precompute_public_chart_analysis.py', 'scripts/precompute_public_period_patterns.mjs', 'scripts/precompute_public_period_patterns.py', 'scripts/backfill_public_chart_history.py', 'scripts/precompute_public_chart_analysis.mjs',
+    'scripts/public_search_history.py', 'scripts/public_search_artifact.py', 'scripts/quarantine_public_pages_dist.py',
     'scripts/run_linux_morning_pipeline.py', 'scripts/verify_chart_analysis.py',
     'scripts/verify_kstock_public_site_browser.py', 'scripts/public_release_source.py',
     'scripts/aws_public_source_snapshot.py', 'scripts/run_aws_public_source_handoff.py',
     'domains/market_data/kiwoom_rest_client.py', 'domains/market_data/public_chart_history.py',
+    # Read-only company facts collected by the existing public daily pipeline.
+    'domains/market_data/public_company_fundamentals.py',
+    'scripts/refresh_public_company_fundamentals.py',
+    'domains/market_data/public_company_financials.py',
+    'scripts/refresh_public_company_financials.py',
+    'scripts/export_public_stock_disclosures.py',
+    'scripts/refresh_public_stock_disclosures.py',
     'scripts/refresh_public_chart_history.py', 'scripts/run_linux_autotrade_scheduler.py',
     'scripts/public_static_release_receipt.py', 'scripts/verify_public_data_quality.py',
     'scripts/sync_kstock_public_bundle.py', 'shared/testing/suite_catalog.py',
     'scripts/run_kstock_site_harness.ps1',
+    'scripts/build_public_pages_bundle.ps1', 'scripts/deploy_public_pages_bundle.ps1',
+    'scripts/run_sealed_dist_browser_smoke.py', 'scripts/invoke_sealed_dist_browser_smoke.ps1',
+    'scripts/resolve_public_release_validation_profile.py',
+    'scripts/seal_public_pages_dist.py',
     'scripts/verify_sealed_public_preview.py',
     'scripts/run_bounded_public_upload.mjs',
     'ui-shared/styles/chartSeries.css',
@@ -35,12 +57,23 @@ PUBLIC_FILES = frozenset({
     'ui-shared/components/PublicAnomalyWorkspace.tsx',
     'ui-shared/components/PublicStockDetailWorkspace.tsx',
     'ui-shared/components/PublicControlShell.tsx',
+    'ui-shared/components/PublicInfoHint.tsx',
     'ui-shared/components/ScannerResultsTable.tsx',
     # Browser-only comparison controls/types; no execution consumer imports these.
-    'ui-shared/components/PublicParameterSettings.tsx',
+    'ui-shared/components/PublicParameterSettings.tsx', 'ui-shared/components/ScannerPublicOverview.tsx',
     'ui-shared/utils/publicParameterSettings.ts',
+    # Browser explanation strings/formatting, not an execution scoring authority.
+    'ui-shared/utils/publicScoreExplanation.ts',
+    'ui-shared/utils/publicMetricHelp.ts',
+    # Optional public observation fields and their read-only browser projections.
+    'ui-shared/adapters/publicReadModels.ts',
+    'ui-shared/types/publicAnomaly.ts', 'ui-shared/types/publicLongterm.ts',
+    'ui-shared/types/publicSignals.ts', 'ui-shared/types/publicStocks.ts',
     'ui-shared/types/chartComparison.ts', 'ui-shared/utils/publicChartScoreHelp.ts',
     'ui-shared/components/chartViewport.test.mjs', 'ui-shared/components/chartViewport.ts',
+    'ui-shared/components/chartCaptionLayout.ts', 'ui-shared/components/chartCaptionLayout.test.mjs',
+    # Selected-price display arithmetic; no scoring or execution consumer.
+    'ui-shared/utils/chartMeasurement.ts', 'ui-shared/utils/chartMeasurement.test.mjs',
 })
 
 
@@ -53,9 +86,57 @@ def run(args, *, cwd=None, data=None) -> str:
 
 
 def validate_public_paths(paths: list[str]) -> None:
-    forbidden = [p for p in paths if p not in PUBLIC_FILES and not p.startswith(PUBLIC_PREFIXES)]
+    forbidden = [p for p in paths if not is_public_path(p)]
     if forbidden:
         raise RuntimeError('Not a public-only source change; ordinary approved source handoff required: ' + ', '.join(forbidden[:12]))
+
+
+def is_public_path(path: str) -> bool:
+    # Agent skill notes are documentation that other chats commit between
+    # releases; nothing under .agents is imported or built. Executable files
+    # there remain private-source changes.
+    return (path in PUBLIC_FILES or path.startswith(PUBLIC_PREFIXES)
+            or (path.startswith('.agents/skills/') and path.endswith('.md')))
+
+
+def verify_runtime_projection(project_root: Path, revision: str, target: str) -> None:
+    """Read projection objects without merging/fetching them into production main."""
+    if any(not re.fullmatch(r'[0-9a-f]{40}', value) for value in (revision, target)):
+        raise RuntimeError('Exact runtime and target commits are required')
+    stores = [None, *sorted((project_root / 'tmp').glob('*/import.git')),
+              *sorted((project_root / 'tmp').glob('*/*/import.git'))]
+    for store in stores:
+        git = ['git', '--no-replace-objects', '-C', str(project_root)]
+        if store is not None:
+            if store.is_symlink() or not store.is_dir():
+                continue
+            git += [f'--git-dir={store.resolve()}']
+        available = subprocess.run(git + ['cat-file', '-e', f'{revision}^{{commit}}'],
+                                   capture_output=True, timeout=15)
+        if available.returncode:
+            continue
+        message = run(git + ['show', '-s', '--format=%B', revision])
+        match = re.fullmatch(r'Public projection of ([0-9a-f]{40}); private runtime retained at ([0-9a-f]{40})', message)
+        if not match:
+            raise RuntimeError('Unknown runtime projection')
+        approved, baseline = match.groups()
+        for ancestor in (approved, baseline):
+            if run(git + ['rev-parse', '--verify', f'{ancestor}^{{commit}}']) != ancestor:
+                raise RuntimeError('Missing projection authority commit')
+            run(git + ['merge-base', '--is-ancestor', ancestor, target])
+        if run(git + ['show', '-s', '--format=%P', revision]) != baseline:
+            raise RuntimeError('Projection parent differs from retained private source')
+        # Compare all public paths, including additions, deletions and modes.
+        # Check the private half as well: a message alone is never authority.
+        for source, public in ((approved, True), (baseline, False)):
+            result = subprocess.run(git + ['diff', '--no-ext-diff', '--no-textconv',
+                '--no-renames', '--name-only', '-z', source, revision, '--'],
+                capture_output=True, check=True, timeout=30)
+            if any(is_public_path(os.fsdecode(path)) == public
+                   for path in result.stdout.split(b'\0') if path):
+                raise RuntimeError('Runtime projection source paths differ from recorded authority')
+        return
+    raise RuntimeError('Runtime projection commit is unavailable')
 
 
 def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, baseline: str, directory: Path, *, public_projection: bool = False) -> dict:
@@ -79,7 +160,7 @@ def prepare_source(project_root: Path, bundle: Path, ref: str, target: str, base
     if public_projection:
         # Install public paths from approved main while keeping all other blobs
         # byte-for-byte at the active runtime. Never label this mixed tree as main.
-        retained = [p for p in paths if p not in PUBLIC_FILES and not p.startswith(PUBLIC_PREFIXES)]
+        retained = [p for p in paths if not is_public_path(p)]
         paths = [p for p in paths if p not in retained]
         environment = dict(os.environ, GIT_INDEX_FILE=str(directory / 'projection.index'),
                            GIT_AUTHOR_NAME='Kstock public publisher', GIT_AUTHOR_EMAIL='publisher@localhost',
@@ -143,3 +224,12 @@ def prepare_identity(git_dir: Path, source: Path, target: str, baseline: str, di
                'private_source_unchanged':True, 'changed_paths':paths}
     (identity/'public-source.json').write_text(json.dumps(payload,indent=2)+'\n',encoding='utf-8')
     return identity
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 4 or sys.argv[1] != '--verify-runtime-projection':
+        raise SystemExit('Usage: aws_public_source_snapshot.py --verify-runtime-projection REVISION TARGET')
+    try:
+        verify_runtime_projection(Path.cwd(), sys.argv[2], sys.argv[3])
+    except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
+        raise SystemExit('Runtime projection refused: ' + str(exc)) from None

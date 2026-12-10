@@ -67,6 +67,8 @@ class _RawPair:
     sample_sufficient: bool
     historical_criteria_met: bool
     stable: bool
+    direction_observation_count: int | None = None
+    direction_match_count: int | None = None
 
 
 def _finite(value: Any) -> float | None:
@@ -212,6 +214,23 @@ def _relative_volume_ratio(
     return _rounded(numerator / denominator)
 
 
+def _paired_window(
+    leader: pd.Series,
+    follower: pd.Series,
+    *,
+    lag: int,
+    lookback: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Align and bound finite pairs before any display-only zero exclusion."""
+    leader_values = leader.to_numpy(dtype=float, copy=False)
+    follower_values = follower.to_numpy(dtype=float, copy=False)
+    if lag:
+        leader_values = leader_values[:-lag]
+        follower_values = follower_values[lag:]
+    valid = np.isfinite(leader_values) & np.isfinite(follower_values)
+    return leader_values[valid][-lookback:], follower_values[valid][-lookback:]
+
+
 def _correlation(
     leader: pd.Series,
     follower: pd.Series,
@@ -219,14 +238,9 @@ def _correlation(
     lag: int,
     lookback: int,
 ) -> tuple[float | None, int]:
-    leader_values = leader.to_numpy(dtype=float, copy=False)
-    follower_values = follower.to_numpy(dtype=float, copy=False)
-    if lag:
-        leader_values = leader_values[:-lag]
-        follower_values = follower_values[lag:]
-    valid = np.isfinite(leader_values) & np.isfinite(follower_values)
-    leader_values = leader_values[valid][-lookback:]
-    follower_values = follower_values[valid][-lookback:]
+    leader_values, follower_values = _paired_window(
+        leader, follower, lag=lag, lookback=lookback,
+    )
     count = int(leader_values.size)
     if count < 8:
         return None, count
@@ -396,6 +410,23 @@ def _raw_pair(
         reverse_correlations[lag] = reverse
 
     optimal_lag, lag_correlation = _best_positive_lag(lag_correlations)
+    direction_observation_count = None
+    direction_match_count = None
+    if optimal_lag is not None:
+        leader_values, follower_values = _paired_window(
+            leader.adjusted_return,
+            follower.adjusted_return,
+            lag=optimal_lag,
+            lookback=config.correlation_lookback,
+        )
+        # Zeros stay in Pearson's sample; display counts never refill older pairs.
+        direction_observation_count = int(np.count_nonzero(
+            (leader_values != 0) & (follower_values != 0)
+        ))
+        direction_match_count = int(np.count_nonzero(
+            ((leader_values > 0) & (follower_values > 0))
+            | ((leader_values < 0) & (follower_values < 0))
+        ))
     sample_count = lag_sample_counts.get(optimal_lag, 0) if optimal_lag is not None else max(lag_sample_counts.values(), default=0)
     reverse_values = [value for value in reverse_correlations.values() if _finite(value) is not None]
     reverse_max = max(reverse_values) if reverse_values else None
@@ -489,6 +520,8 @@ def _raw_pair(
         sample_sufficient=sample_sufficient,
         historical_criteria_met=historical_criteria_met,
         stable=bool(stable),
+        direction_observation_count=direction_observation_count,
+        direction_match_count=direction_match_count,
     )
 
 
@@ -592,6 +625,8 @@ def _score_pairs(raw_pairs: list[_RawPair]) -> list[RsLeadLagPair]:
                 correlation_60=raw.correlation_60,
                 correlation_120=raw.correlation_120,
                 event_cars_3d=raw.event_cars_3d,
+                direction_observation_count=raw.direction_observation_count,
+                direction_match_count=raw.direction_match_count,
             )
         )
     return scored
