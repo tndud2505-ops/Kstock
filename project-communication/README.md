@@ -1,5 +1,7 @@
 # Project Communication
 
+- [선행·후행 관계 근거](kstock-lead-lag-evidence.html): 2026-11-16 로컬 구현, 실측 지표 의미와 이미지 시안. 배포 보류.
+
 Last rechecked: 2026-10-07 KST
 
 The whole-system and short-term guides describe the October7 shared geometric
@@ -52,6 +54,11 @@ Split only when one of these becomes true:
 
 These are the current operator-facing communication entrypoints:
 
+- `kstock-feature-evolution.html`
+  - audience: public-site owner / operator
+  - role: daily hands-on TradingView comparison, Aside chart-use recipes,
+    harness comparison and recommendations; initial candidates are not
+    claims of completed product features.
 - `kstock-operations-data-trading-handbook.html`
   - audience: operator / reviewer / future maintainer
   - role: canonical whole-system handbook for server lifecycle, data

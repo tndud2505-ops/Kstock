@@ -351,6 +351,7 @@
         <section data-group="데이터" data-tab="append와 복구">
           <div class="eyebrow">06 · Lifecycle</div>
           <h2>재기동은 전체 재수집이 아니라 재사용·부분 복구가 기본이다</h2>
+          <p class="tiny">로컬 원시 자료는 <code>Kstock/.local-data</code>에 모아 Git·Docker 빌드에서 제외합니다. 예전 <code>KIWOM_Data</code> 경로는 같은 자료로 연결되어 기존 실행 경로와 기록 링크가 계속 열립니다. 로그·복구 근거와 미저장 코드는 보존하고, 확인된 중복 사본·생성 캐시만 정리합니다.</p>
           <div class="flow four">
             <div class="flow-step"><strong>캐시 검사</strong>날짜·행 수·가격·파일 파싱 확인</div>
             <div class="flow-step"><strong>정상</strong>같은 완료 장이면 그대로 <code>reused</code></div>

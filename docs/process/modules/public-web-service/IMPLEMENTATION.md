@@ -1,5 +1,17 @@
 # Public Web Service Implementation Notes
 
+## October20 downloaded UI review
+
+Period-box line and measurement labels include their 20/40/60-session period.
+Latest inclusive price bounds share one presentation only when both verified
+marks have the same date and close; source search rules, historical events and
+missing evidence remain separate. Search-result disclosures offer a single-
+condition view, with the existing all-visible control restoring the full view.
+Recommendation explanations reuse saved setup proof alongside the selected
+preset; classifiers, thresholds and scores are unchanged. Mobile detail uses
+two toolbar rows so all three information-panel entry points remain visible.
+See October20 daily history for validation and publication status.
+
 ## October17 shared long-term industry definition
 
 `config/industry_groups.json` is shared by the public reader, route generator and
@@ -1476,3 +1488,92 @@ October17 route generation adds populated comparison parents from the shared map
 Raw legacy research-taxonomy keys without a current reader resolution are not
 published as empty industry shells or sitemap links. Verified auto/insurance/ship
 aliases retain their official-member definition, including automotive parts sales.
+
+## November 16 — lead/lag relationship evidence (local implementation; no deployment)
+
+The public `/rs` table now opens a same-row past-price comparison and a relationship
+evidence pane. The chart joins common observed dates, rebases real closes to100,
+and stops at the evidence/snapshot date. It never shifts a stock's dates, fills a
+missing price or projects a future response. Mobile uses the existing disclosure
+row and loads charts only after opening it.
+
+The optional `lead_lag_evidence` field travels from the selected follower pair in
+`domains/rs/daily_lead_lag_score.py` through RS/scan/recommendation models,
+snapshot save/load, API projection and the existing static export. It carries
+lag/reverse correlations, actual event counts and positive relative-return ratio,
+60/120-window correlations and calculation context. The evidence date comes from
+that industry's observed calendar, so another industry's extra session cannot
+change an unchanged group's cached display evidence. No role selection, formula,
+score, threshold, order permission or strategy behavior was changed.
+
+A winning leader/self row has no follower-pair evidence. Missing older evidence
+stays missing, and mismatched displayed pair identities are not rendered.
+The public projector keeps only known scalar and numeric lag-map fields. Existing
+snapshots remain readable; a subsequent ordinary scan/export is needed to supply
+new metadata across the public universe. A published comparison score is not a
+match percentage or success probability; positive event response means positive
+cumulative industry-adjusted return over the configured following sessions.
+
+Read-only verification used the November16 morning public bundle and hash-checked
+full history through November13 for all31 members of the official
+`기타 전문 도매업` cohort. Recomputed score/leader/lag matched every published
+cohort row. Homecast→Daewon Media reproduced93.42 points/4sessions,
+lag correlation0.206007, recent60 correlation0.290572 and11 positive events out
+of15. The image concept's evidence numbers are explicitly layout examples.
+
+Operator explanation: `project-communication/kstock-lead-lag-evidence.html`.
+Verification: focused backend/persistence/public projection/cache checks11 passed;
+frontend evidence and existing score/chart explanation checks40 passed. The broader
+cache/replay weight-effect test also fails with the pre-change adapter loaded
+from HEAD; it is not changed or weakened by this feature. UI typecheck/build and
+desktop/mobile interaction results are recorded in November16 daily history.
+Rollback is a revert of the feature's owned presentation and optional-field
+propagation changes; saved snapshots need no destructive migration.
+
+The user explicitly prohibited deployment. Production/main publication is
+deferred because a main push can trigger the existing AWS handoff workflow.
+No deployment command, production scan or runtime activation belongs to this task.
+
+### Same-day simplification — illustrative lag and one correlation value
+
+The user's follow-up asks for a simpler default: a schematic rise separated by the
+row's observed trading-session lag, alongside the actual selected-pair lag
+correlation. The schematic is explicitly labeled as an explanation, not actual
+prices or a prediction; its shape does not encode correlation strength. It is
+not a generated historical event or a future response date. Missing pair evidence
+remains unavailable. No formula, score or trading behavior changes.
+
+Actual common-date prices, the date slider and detailed evidence remain in
+`실제 과거 차트·상세 근거`. Price requests begin only after that disclosure opens.
+Desktop and390px mobile views, disclosure and actual-date selection were checked;
+the existing40 frontend checks and UI typecheck/build passed. The focused source
+restraint scan found no card wrappers; text findings include intentional chart
+labels, accessibility names and evidence in the closed disclosure. No new tests
+or management checkpoints. Deployment remains prohibited.
+
+
+### Direction observations as the default explanation
+
+The user could not interpret a lag correlation as a count, so the default row
+expansion now shows the illustrative lag diagram plus actual direction counts.
+Correlation remains in the detailed disclosure. The two optional display fields
+`direction_observation_count` and `direction_match_count` use the selected lag's
+same finite, last-lookback paired sample as Pearson correlation. Only afterward,
+pairs with either industry-adjusted return exactly zero are excluded; older pairs
+do not refill the denominator. A match means both positive or both negative.
+No conversion from correlation to a percentage or count is used. These counts do
+not enter role selection, confirmation, weights, scoring or order behavior.
+
+For Homecast→Daewon Media, the120 selected pairs yield112 non-flat observations:
+56 same direction,56 opposite,8 excluded. Correlation remains0.206007. An independent
+raw-history calculation matched all28 available follower-pair counts; scores and
+lags matched all31 published cohort rows. Older snapshots without the optional
+counts display unavailable rather than an estimate. A subsequent ordinary scan
+supplies these fields through the existing evidence/persistence/public pipeline.
+
+Verification:21 existing-domain/daily checks (including one added count case),
+40 frontend checks, UI typecheck/build, desktop/mobile main flow and the missing
+count path. The count case lives in the existing registered test file rather than
+adding another catalog entry. Management points +0/−0, new tests +1. No deployment.
+
+

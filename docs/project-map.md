@@ -7,6 +7,13 @@ type, read the listed docs, then inspect only the relevant code paths.
 
 ## Root Entry Points
 
+- `.agents/skills/kstock-feature-evolution/SKILL.md`: daily 09:00 KST public-site
+  hands-on feature comparison and recommendation workflow. Evidence/decisions
+  live in `docs/research/tradingview-feature-evolution.md`, dated reports in
+  `docs/research/feature-evolution/`; `scripts/run_kstock_feature_agent.py`
+  prepares local context and collects direct Aside observations. Reuses the
+  canonical site harness for comparison; detailed-chart recipes live in the skill references.
+
 - `README.md`: human bootstrap and new-machine setup entrypoint. Use it for
   Windows workstation reproduction, launcher map, env-template handoff, and
   docs/workbench onboarding after clone.
@@ -207,10 +214,12 @@ type, read the listed docs, then inspect only the relevant code paths.
   `C:\DeVelop\Common_Knowledge_Vault`
   for reusable stock-market and UI/UX knowledge that should not become
   project truth by default.
-- External sibling raw data layer:
-  `C:\DeVelop\KIWOM_Data`
+- Local raw data layer, excluded from Git and Docker builds:
+  `C:\DeVelop\Kstock\.local-data`
   for trade logs, screenshots, CSV/JSON, and large review artifacts that
   should be linked from notes rather than copied into durable docs.
+  The hidden `C:\DeVelop\KIWOM_Data` junction preserves existing paths to the
+  same files. Keep the tracked `data/` source directory separate.
 
 ## Task Routing
 
@@ -565,7 +574,7 @@ Rules:
 - Use `C:\DeVelop\Common_Knowledge_Vault` for reusable cross-project stock or
   UI knowledge. Do not treat it as active KIWOM truth until a project note,
   review, or decision promotes the lesson internally.
-- Use `C:\DeVelop\KIWOM_Data` for raw evidence. Durable notes should link to
+- Use `C:\DeVelop\Kstock\.local-data` for raw evidence. Durable notes should link to
   it instead of copying raw logs into repo-tracked memory.
 - Keep completed planning artifacts out of the main reading path. Preserve any
   durable lesson in core docs or daily history, then delete the standalone

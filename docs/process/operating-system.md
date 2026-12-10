@@ -153,11 +153,17 @@ The project now uses three knowledge layers:
   - reusable stock-market knowledge
   - reusable UI and UX knowledge
   - review methods, papers, and case studies inside each domain
-- Raw data layer: `C:\DeVelop\KIWOM_Data`
+- Raw data layer: `C:\DeVelop\Kstock\.local-data` (excluded from Git and Docker builds)
   - trade logs
   - screenshots
   - market CSV or JSON
   - replay and review raw outputs
+
+The old `C:\DeVelop\KIWOM_Data` path is a hidden compatibility junction to the
+same local directory. Preserve it for historical receipts, existing commands and
+scheduled work; do not create another raw-data copy. The tracked `data/` folder
+contains source code and must not be merged with raw artifacts. This local
+filesystem arrangement does not change server data paths or trading behavior.
 
 Trust rule:
 
@@ -417,7 +423,7 @@ For wiki and Obsidian overlay notes:
   `10_*` through `70_*`
 - put reusable cross-project knowledge in
   `C:\DeVelop\Common_Knowledge_Vault`
-- keep raw logs, screenshots, and large evidence in `C:\DeVelop\KIWOM_Data`
+- keep raw logs, screenshots, and large evidence in `C:\DeVelop\Kstock\.local-data`
 - keep day-by-day, decision-by-decision, and review-by-review records in their
   own `docs/` record layers instead of rewriting them into wiki prose
 
@@ -495,6 +501,24 @@ project knowledge base.
 - If a skill or routing candidate clearly meets its promotion threshold,
   automatically raise a promotion suggestion in the current review or final
   response, but still require explicit approval before promotion.
+
+## Local file retention
+
+Use `C:\DeVelop\Kstock` as the permanent local checkout. Use an isolated worktree
+only when concurrent edits or a sealed build require it. At handoff, keep the
+source in Git, preserve any needed evidence at its established path, and remove
+the temporary checkout after confirming the job has ended and its work is
+recoverable. Keep the main checkout and the shared test environment available.
+
+Reuse one existing scratch folder per task or producer. Keep one accepted local
+output per purpose at a stable path and remove redundant drafts once the final
+file is verified. Ordinary development and preview logs older than 30 days can
+be removed at task completion when the producer has stopped and no incident or
+active record depends on them. Use the existing producer or release process to
+keep the recovery evidence it needs. Preserve distinct order and market records,
+active seals, rollback inputs, and unique work. Judge duplicates by content or
+confirmed reproducibility. Keep bulky retained evidence in `.local-data` and
+link to it from durable notes.
 
 ## Document Cleanup Rule
 
@@ -574,3 +598,20 @@ report_format:
 ```
 
 Subagents must not revert or overwrite unrelated changes.
+
+## Daily Public Feature Evolution
+
+The latest 2026-10-20 user correction makes the daily 09:00 Asia/Seoul workflow
+hands-on TradingView research, KSTOCK comparison and recommendations. It does
+not automatically implement or publish. First learn reliable Aside operation
+of TradingView, especially detailed charts, and record verified recipes for reuse.
+Its owner remains the existing Codex heartbeat. Project instructions live in
+`.agents/skills/kstock-feature-evolution/`, including its local TradingView
+playbook. Aside selection belongs to the existing global
+`superpowers-aggressive-operator` Browser Research Routing. Category/candidate
+memory is `docs/research/tradingview-feature-evolution.md` and daily reports are
+in `docs/research/feature-evolution/`. Reuse these records. Read-only comparison
+uses the existing site harness and distinguishes source from sealed previews.
+Any later requested implementation follows the ordinary project release rules.
+Keep the daily schedule active and remove completed temporary follow-ups.
+Operator guide: `project-communication/kstock-feature-evolution.html`.

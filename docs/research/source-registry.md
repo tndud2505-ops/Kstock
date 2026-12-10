@@ -13,6 +13,17 @@ official and primary sources. Record source quality in review docs.
 
 ## Official Sources
 
+### TradingView product comparison
+
+- Product features: https://www.tradingview.com/features/
+- Help Center: https://www.tradingview.com/support/
+- Official product changes: https://www.tradingview.com/blog/en/
+- Use for product capability definitions, not profitability evidence or permission
+  to redistribute market data. Check KRX coverage and plan/access limits separately.
+- Current comparison and decisions: [feature evolution](tradingview-feature-evolution.md).
+- Daily workflow: `.agents/skills/kstock-feature-evolution/SKILL.md`; source collection
+  uses verified Aside REPL/MCP or an explicitly reported native-tool fallback.
+
 ### Classic chart-pattern education (verified 2026-09-19)
 
 - Fidelity Investments official webinar PDF:

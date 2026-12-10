@@ -12,7 +12,7 @@ source_paths:
   - docs/process/operating-system.md
 related_data_paths:
   - C:\DeVelop\Common_Knowledge_Vault
-  - C:\DeVelop\KIWOM_Data
+  - C:\DeVelop\Kstock\.local-data
 ---
 
 # Knowledge Layers
@@ -63,7 +63,11 @@ This layer is reference-only. It must not directly override KIWOM strategy, exec
 
 ## 3. Raw Data Layer
 
-Path: `C:\DeVelop\KIWOM_Data`
+Path: `C:\DeVelop\Kstock\.local-data` (excluded from Git and Docker builds)
+
+`C:\DeVelop\KIWOM_Data` is a hidden compatibility junction to these same files.
+Existing evidence links and commands continue to work. The tracked `data/`
+directory holds source code and is separate from raw artifacts.
 
 Use it for:
 

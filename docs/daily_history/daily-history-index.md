@@ -1,6 +1,31 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-10-17
+- [2026-12-05 — 로컬 작업 폴더와 보관 기준 정리](2026-12-05.md)에 삭제한 작업 폴더·데이터 사본·개발 로그와 보관 기준을 기록했다.
+
+- [2026-11-18 — R 배포 종료·정리 기록 main 반영 완료](2026-11-18.md): 최종 배포의 실제 종료 후 보류를 해제하고, 폴더 정리의 코드·문서 커밋을 최신 main과 통합했다. 원격 이력 보존을 확인하고 완료 확인 예약을 제거했다.
+
+- [2026-11-17 — 저장 공간 복구·비교 화면·로컬 폴더 통합](2026-11-17.md): 운영 복구와 R 화면의 실제 반영/대기 상태를 기록했다. 원시 자료를 Kstock 내부로 통합하고, Git 이력이 보존된 작업 폴더와 내용이 같은 데이터·생성 캐시를 정리했다. 미저장 소스와 유일한 복구·거래 근거는 보존했다.
+
+- [2026-11-16 — 관계 근거 UI와 작업 폴더 통합, 배포 보류](2026-11-16.md): 관계 근거 검증, 최종 봉봉이·광고·필요 도구 통합, 외부 작업 공간 정리와 복구 위치.
+- [2026-11-14 — 최종 자사 광고 작업](2026-11-14.md): 기존 최종 변경과 게시 기록 보존.
+- [2026-11-13 — 마스코트·배포 도구 기록](2026-11-13.md): 기존 게시·복구·검증 기록 보존.
+- [2026-11-12 — 봉봉이 최종 자산](2026-11-12.md): 승인된 마스코트와 생성 원본 기록 보존.
+
+Last updated: 2026-12-05
+
+- [2026-10-26 — 구간 측정·봉 선택 배포와 로그축 비교](2026-10-26.md): 기존 승인 배포 기록 보존. Aside 로그축 실제 전환·원복과 KSTOCK 선형축 비교. ADX/DMI·분할 차트는 별도 구현, 최종 배포 전.
+
+- [2026-10-25 — 관심목록 실사용 비교와 완료 기능 원장 정리](2026-10-25.md): Aside 기존 목록 전환·원복, KSTOCK 운영/봉인 비교, 별표 관심목록 최소 제안. 구현·배포 없음.
+
+
+- [2026-10-24 — MACD·BBW 검색·이미지 패치 내역 정식 배포](2026-10-24.md): 서버 최신 자료의 전체 검증과 공개 publisher 반영, 실제 운영 PC/모바일 확인 완료. 도움말·실제 이미지 패치 내역·하네스를 기능 완료 절차로 지정. 다음 일·주·월 전환은 Aside 실사용 추천만 완료.
+
+
+- [2026-10-23 — Aside 결과 열 비교·기능 목록 누적](2026-10-23.md): RSI 열 실제 정렬·원복과 KSTOCK 검색→상세 원값 비교, 선택한 검색 지표 표시 추천, 오전 예약 미실행 근거 및 누적 원장·playbook 갱신.
+
+- [2026-10-21 — RSI·패치 내역 배포와 일일 비교](2026-10-21.md): 운영 화면 검증 및 Aside RSI 기간 편집·원복 확인. 기간 설정은 이미 지원하며 다음 조사 범주는 검색 결과 선택 열.
+
+- [2026-10-20 — public recovery, UI corrections and feature agent](2026-10-20.md): Engine observations, exporter recovery, UI evidence and daily09:00 TradingView/Aside public feature evolution agent; latest agent scope is recommendations only, with local Aside detailed-chart recipes and browser routing in the existing global agent instructions; implementation/publication statuses recorded separately.
 
 - [2026-10-17 — AdFit laptop placement and reporting verification](2026-10-17.md): Right rail from1024px, confirmed report metrics and mobile-report evidence limits.
 - [2026-10-16 — market-open runtime and public publisher recovery](2026-10-16.md): Separate engine observations and sealed publication/browser timeout recovery.

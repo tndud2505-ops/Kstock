@@ -1,0 +1,11 @@
+{
+  "status": "상세 JSON 추가 보존 미완료",
+  "reason": "실행환경 exec-server transport disconnected. 9개 분할 중 첫 조각(여는 중괄호)만 저장된 뒤 중단됨. 실제 관측 행은 이 파일에 저장되지 않음.",
+  "original_fragment": "{\n__QA_APPEND_MARKER__",
+  "complete_report": "KSTOCK_20261114_174428_KST_full_review.md",
+  "complete_report_verified": "HOME 451줄 전체 재읽기 완료, 운영 387행 상세표 포함",
+  "canonical_status": "Library 정본 v69 유지. 새 버전 저장은 prepare_uploads 단계 실패.",
+  "local_candidate_status": "592744391바이트 병합 후보 생성·보존 검증 후 실행환경 연결 단절로 재접근 불가. 삭제 또는 파일 손실 자체는 확인되지 않음.",
+  "rename_note": "파일 이름 변경은 도구에서 비활성화되어 이름을 바꾸지 못함. 이 상태 설명으로 미완료를 명시함.",
+  "do_not_treat_as_complete_data": true
+}

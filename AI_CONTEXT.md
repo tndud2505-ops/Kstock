@@ -1,5 +1,40 @@
 # KIWOM AI Context
 
+## November17 — local folders consolidated; unique evidence preserved
+
+Local raw evidence now lives in `C:/DeVelop/Kstock/.local-data`, excluded from
+Git and Docker builds by code commit `db6eb9c92`. The old `C:/DeVelop/KIWOM_Data`
+path is one hidden compatibility junction to the same files, preserving existing
+commands and evidence links. Keep tracked `data/` source code separate.
+The external `Kstock-wt` checkout was recycled with its branch retained; three
+clean internal worktrees were removed with all source refs retained. Five fully
+SHA-256-matched duplicate data payloads (3,459,989,098 bytes) and 3,031 source-backed
+bytecode files were recycled. Canonical payloads and parent receipts remain;
+five local junctions preserve the duplicate paths. Unique source, accepted
+concepts, trading/market/recovery evidence and pending UI work are preserved.
+A preview lock caused a partial move; it was completed after closing only that
+HTTP preview, then the same port4276 preview was restored. Both4275/anomaly and
+4276 return200. Protected release-file identity and sample hashes match through
+old and new roots. See November17 history for receipts. Cleanup introduced no
+runtime deployment or new test/timer. On November18 the R release owner completed
+its jobs and released main after final record faada58ac. Cleanup code db6eb9c92
+and docs bd579f7af are included in remote main through merge b92dc08fb, preserving
+the completed source/UI changes. The temporary cleanup heartbeat was deleted;
+see November18 history for Git completion.
+
+## November16 — local worktree consolidation; no deployment
+
+Use `C:/DeVelop/Kstock` as the working project. Final Bongbong assets and the
+approved house-ad code are present here, preserving existing dirty chart/UI work.
+Necessary handoff helper changes and the narrow UI-release admission fix were
+integrated without importing new execution/long-term risk domains or running them.
+The external mascot/deploy-harness/house-ad/UI-fix worktrees were removed after
+preserving source refs and moving temporary release/recovery evidence to
+`C:/DeVelop/KIWOM_Data/worktree-consolidation/2026-11-16`.
+The verified test Python now lives at `tmp/.testvenv/Scripts/python.exe`; use it
+with `-m pytest`. Source branches and archived receipts remain recoverable.
+See November16 daily history for scope and checks. No main push or deployment.
+
 ## October20 — engine verification; public recovery in progress
 
 Both short-term strategies are enabled; live cycles advance without sync/price

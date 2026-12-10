@@ -1,0 +1,54 @@
+# KSTOCK 2026-11-20 12:05 KST 일봉 상태 양성 실제 차트 대조
+
+- 상태 선택지가 실제 제공된 일봉 12×6=72뿐이며, 양성53개(각 첫 종목) 정확 상태의 검색→상세 패널→실제 렌더 스크린샷 시각→같은 건수 복귀까지 모두 확인. 이 중 46개는 본 추기 12:00–12:04의 아래 상세 시각, 앞서 W확인·박스 5개·상승깃발 실패 총7개 확인. 19개는 결과0이라 해당 회차 상세・그림 불가, 나머지 자료부족12는 공개 선택지 미제공. 오늘 전부 검색하지 않은 유형/상태를 0건으로 바꿔쓰지 않음.
+- 형태 명칭과 방향 분리 실증: 디지틀조선033130 상승삼각형 '하방 이탈' 11/18 종가1,680원 < 1,682.83원, −30.5점. 서연탑메탈019770 하락삼각형 '상방 돌파' 11/09 종가3,325원 > 3,286원, +26.5점. 강원랜드035250 후보는 상/하 기준 두 값을 안내하고 현재 유효 가감점 없음. 요구한 원래 식의 적합도·최근성·보강 원식은 다시 미검증.
+- 실패/예측 이름 혼동 개선: 케이피티유054410 하락 페넌트는 반대 방향 상방 먼저 통과로 11/17에 종료, 종가1,992 >1,980, 기여 없음. 포니링크064800 역머리어깨의 오른쪽 어깨/머리 라벨은 차트에서 이동한 텍스트와 가이드가 교차하여 패널을 보기 전 혼동 가능. 각 형태와 상태 구별은 표·그림 조합으로 확인, 계산 전체를 통과 처리하지 않음.
+- 같은 종목은 여러 조건에 해당하지만 날짜·조건·패널·오버레이가 다르면 별개 차트로 확인한 명단. 영속 변경 없음. 다음은 주·월봉 양성 개별 상태 시각과 남아있는 계약 범위.
+
+## 신규 독립 상태증거(형태/상태/UTC 관측시각/종목)
+- double_bottom forming 03:00:07.365 013990
+- double_bottom returned 03:00:10.340 175140
+- double_bottom failed 03:00:13.343 347000
+- double_bottom reached 03:00:16.342 419120
+- double_top forming 03:00:36.009 029780
+- double_top confirmed 03:00:38.670 277070
+- double_top returned 03:00:41.351 051360
+- double_top failed 03:00:43.977 053030
+- double_top reached 03:00:46.775 003550
+- double_top expired 03:00:50.119 018310
+- head_shoulders forming 03:01:08.070 126560
+- head_shoulders confirmed 03:01:10.384 047080
+- head_shoulders failed 03:01:12.992 093520
+- head_shoulders reached 03:01:15.370 041650
+- head_shoulders expired 03:01:18.298 299660
+- inverse_head_shoulders forming 03:01:35.050 004990
+- inverse_head_shoulders confirmed 03:01:37.309 064800
+- inverse_head_shoulders failed 03:01:39.668 104200
+- ascending_triangle forming 03:01:55.876 035250
+- ascending_triangle confirmed 03:01:58.813 033130
+- ascending_triangle returned 03:02:01.761 188040
+- ascending_triangle failed 03:02:04.443 419120
+- ascending_triangle reached 03:02:07.039 004410
+- ascending_triangle expired 03:02:10.451 000640
+- descending_triangle forming 03:02:25.238 008260
+- descending_triangle confirmed 03:02:28.755 019770
+- descending_triangle returned 03:02:32.189 267980
+- descending_triangle failed 03:02:35.799 056190
+- descending_triangle reached 03:02:39.076 059210
+- descending_triangle expired 03:02:42.189 019770
+- symmetrical_triangle forming 03:03:02.825 053800
+- symmetrical_triangle confirmed 03:03:06.655 013580
+- symmetrical_triangle returned 03:03:10.268 054930
+- symmetrical_triangle failed 03:03:14.020 000810
+- symmetrical_triangle reached 03:03:17.147 069510
+- symmetrical_triangle expired 03:03:20.323 258610
+- bear_flag forming 03:03:36.053 139130
+- bear_flag confirmed 03:03:38.573 228760
+- bear_flag returned 03:03:41.242 052300
+- bear_flag failed 03:03:43.732 014130
+- bear_flag expired 03:03:46.427 389020
+- bear_pennant confirmed 03:04:01.651 007210
+- bear_pennant returned 03:04:04.178 041960
+- bear_pennant failed 03:04:06.587 054410
+- bear_pennant expired 03:04:09.169 036630
+- range forming 03:04:13.842 001630
