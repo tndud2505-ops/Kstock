@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-09-08
+Last updated: 2026-09-09 KST
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -141,11 +141,11 @@ type, read the listed docs, then inspect only the relevant code paths.
   `/autotrade`, with short-term engine operations and the embedded long-term
   engine lane under `src/pages/operator/`. It does not own duplicate scanner,
   anomaly, RS, simulation, long-term research, or stock-detail routes.
-- `public-web/`: public read-only React web frontend for scanner, RS
-  leaderboard, simulation, long-term, anomaly/short-selling, methodology,
+- `public-web/`: public read-only React web frontend for scanner, lead/lag
+  relationships, long-term, anomaly/short-selling, methodology,
   policy, and stock-detail product surfaces. `/anomaly` is enabled and accepts
-  only a validated fresh Kiwoom REST snapshot; `/news` remains hidden and
-  returns a real 404. Default dev runtime is
+  only a validated fresh Kiwoom REST snapshot; `/news` and the removed
+  `/simulation` return a real404. Default dev runtime is
   `127.0.0.1:5174`, and it should talk only to the public API runtime on
   `127.0.0.1:8100`. Cloudflare Pages receives only explicitly valid route
   shells plus a top-level `404.html`; `_redirects` owns permanent aliases but
@@ -171,7 +171,7 @@ type, read the listed docs, then inspect only the relevant code paths.
   contracts used by `public-web`, plus generic presentation primitives reused
   by the local `/autotrade` console. It must not import account, order, Gateway,
   broker, risk, or autotrade modules. Public scanner/recommendation display,
-  anomaly summary, RS leaderboard, simulation replay, methodology, long-term
+  anomaly summary, lead/lag relationships, methodology, long-term
   research, and stock chart route ownership stays in `public-web`.
 - `tests/`: Python unit, regression, contract, UI-source, operations, and
   tooling tests. Use `scripts/run_test_suite.py`; do not use broad
@@ -239,7 +239,7 @@ Likely code:
 - `tests/test_trade_plan_logic.py`
 - `tests/test_intraday_execution_strategy.py`
 
-### Short-Term Simulation / Replay / Public Summary
+### Internal Short-Term Simulation / Replay And Public Retirement
 
 Read first:
 
@@ -259,9 +259,9 @@ Likely code:
 - `scripts/run_partitioned_internal_parameter_shadow.py`
 - `scripts/run_test_suite.py` (`leadlag` bundle)
 - `platform/api/public_api.py`
-- `public-web/src/pages/public/SimulationPage.tsx`
-- `ui-shared/api/publicSimulationApi.ts`
-- `ui-shared/types/publicSimulation.ts`
+- `scripts/generate_candidate_score_deployment_profile.py`
+- `domains/strategy_parameters/deployment_profile.py`
+- `scripts/verify_kstock_public_site_browser.py`
 - `tests/test_shortterm_simulation_service.py`
 - `tests/test_public_api_contract.py`
 
@@ -272,8 +272,9 @@ Useful review tools:
 
 Rules:
 
-- Keep the public simulation surface explicitly replay-only and read-only.
-- Do not let simulation UI work imply live-trading readiness or predictive claims.
+- Public simulation routes, APIs, workers and replay publishers are removed.
+- Keep the internal Python engines available for future offline validation;
+  do not restore their public publishing or weekly-selection authority implicitly.
 
 ### Read-Only Market Data / Public Morning Pipeline
 

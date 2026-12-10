@@ -170,3 +170,35 @@ active detail normalization/rendering; scanner trend column/filter/sort parity;
 legacy settings cleanup; then connected relation context and accurate help.
 These UI repairs remain **unimplemented** in this review turn. Backend rollout
 success and readiness must not be reported as completion of those repairs.
+
+## Follow-up implementation and deployment completed
+
+The historical review above is superseded by the subsequent approved repair.
+Source167f8f04 fixed score transport/ATR identity, common browser totals, filtering,
+sorting, four-factor detail/desktop display, preference migration and public cap0.
+Its real startup publication finished09:54:16 KST. A separate mobile rendering
+check found that a zero-height information body let the ad cover factor rows.
+CSS-only source2f0a62018 fixes that layout; the browser regression now checks
+actual topmost visibility, not only DOM text. Cached publication completed10:07:56
+after a canonical re-export against the new seal, without repeating REST collection.
+
+Unmocked production validation checked the exact released assets,1983 four-term
+totals, scanner/detail custom parity, stable quality under outer-weight changes,
+separate type/trend, default50/10/25/15 after asynchronous defaults loaded,
+desktop/mobile interaction,12 relationship and18 anomaly sort directions, URL
+restoration and simulation404. Browser private-runtime writes were zero.
+Disclosure404s remain optional-data warnings, not fabricated public evidence.
+
+At10:02 the user's no-trade report correctly corresponded to a STOPPED engine
+behind this deployment's brakes. Final guarded activation subsequently passed.
+At10:10:51 the real engine was RUNNING, cycle OK, live context48, pending0 and
+deployment brakes released, with all source/seal/candidate/consumer identities
+current. Resumed cycles still made0 BUY actions because all3 actionable candidates
+were blocked by the existing shared BUY monetary caps. This is not a claim of
+zero account cash, nor permission to increase limits. Weight, amount, risk and
+SELL authority remain separate; no test order or cap waiver was performed.
+
+Current evidence: `ui-parity-production-browser.json`,
+`production-four-factor-ui.json`, `ui-parity-runtime-consumers.json`,
+`ui-parity-resumed-cycle.json`, `ui-parity-resumed-buy-budget.json` and
+`production-four-factor-*.png` in the external evidence directory above.

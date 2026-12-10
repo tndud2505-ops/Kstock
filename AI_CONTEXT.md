@@ -2,39 +2,43 @@
 
 Last updated: 2026-09-09 KST
 
-## Current warning: public surface integration is incomplete
+## Current: public parity deployed; engine running; BUY budget still applies
 
-Follow-up implementation is now in this worktree, not yet redeployed: scanner
-trend column, shared effective score/filter/sort/detail, versioned ATR transport,
-legacy preference cleanup and corrected help. Public defaults now project the
-execution anomaly cap (currently0) while explicit browser overrides remain local.
-This UI-alignment release must retain the user's50/10/25/15 numeric selection.
-Use the existing handoff with `--retain-candidate-weights`: it still attempts
-GPT review, preserves a validated previous selection and its original evidence,
-and rebinds the seal to the new source. Normal source releases still select GPT
-weights unless retention is explicitly requested. Final publication/activation
-and unmocked browser verification remain pending; do not report them complete.
+AWS and Cloudflare now use source
+`2f0a62018c3ef59d5a71a05ba37491dbea5a6a97`. The user's50/10/25/15 selection and
+live/public default anomaly cap0 are preserved. Scanner, detail and settings
+separate all four factors; common effective scoring controls filtering/sorting,
+ATR provenance is transported, and mobile detail scores no longer sit under
+the advertisement. Unmocked production browser checks, all1983 published totals,
+12 relationship and18 anomaly sorting directions, URL state and simulation404
+passed. Optional missing disclosure data remains a non-blocking warning.
 
-The07:22–07:32 KST user-requested review found real public UI/data-contract gaps:
-unversioned ATR is dropped before custom quality calculation (44.7→99.3 without
-changing quality weights), active stock detail labels legacy pattern64.2 as
-chart type instead of85.0 and omits trend, desktop scanner omits trend, and
-custom settings/filter/sort/detail meanings diverge. Prior complete-UI claims
-were too broad. No UI repair/redeployment was performed in that review turn.
-See `docs/strategy_reviews/2026-09-09-four-factor-surface-engine-review.md`.
+At10:10:51 KST on September9, the actual real engine was RUNNING, latest cycle OK,
+live context48, no stalled cycle/error, zero pending orders and all four services
+healthy. Deployment-owned brakes were released and normal schedules remained
+enabled. Source/model/decision data/seal/candidate/consumer identity agrees;
+runtime/public fingerprint is
+`887213cc908875863f46e79cfbf279cafbade13676756385b965cde1ea90ff1b` and deployment
+seal is `bd824b5300d6492d7287d59521a75412f8b413cb1aa50317edb07b71f80fc1d5`.
 
-The user delegated bounded weight decisions without further preference questions.
-Maintain the valid50/10/25/15 seal and live anomaly cap0. The September9 KST
-read-only follow-up verified08:20 profile application and08:40:16 automatic start.
-At08:55 the real engine was active, with fresh successful cycles/live sync,
-matching source/seal/candidate/consumer identities and zero pending orders.
-PAUSED meant the ordinary pre09:15 BUY wait, not a stopped engine. All four
-services were healthy; morning data was ready. The completed one-shot `kstock`
-automation was deleted; server schedules remain unchanged. Public UI repairs
-remain unimplemented. Do not confuse those gaps with private candidate values
-or relax order gates.
+Do not confuse running with a guaranteed trade. The resumed cycle had484
+candidates,3 actionable candidates and0 BUY actions: all3 were rejected by
+`Shared BUY hard caps have no room for one share.` This is separate from the
+deployment stop observed at10:02. It is a shared purchase-budget admission
+reason, not evidence that account cash is zero. No budget, sizing, risk or SELL
+rule was changed or waived. Further limit-policy changes are not authorized by
+this score/UI rollout.
 
-## Four-factor release — deployed and consumers verified
+The mobile-only follow-up used the verified existing scan: guarded source
+handoff, locked canonical re-export, genuine static receipt, `deploy_cached`,
+then guarded activation. The genuine09:54 startup receipt was not forged or
+relabelled. A prior-brake refusal was resolved by completing normal activation,
+not by deleting/adopting brakes manually. GPT selection remains the validated
+September8 decision retained after generation failure; no fresh proposal is claimed.
+No task-created automation remains. See the September9 daily record and
+`docs/strategy_reviews/2026-09-09-four-factor-surface-engine-review.md`.
+
+## Earlier four-factor schema deployment (historical)
 
 The user approved replacing candidate weights with lead_lag/chart_type/
 trend_structure/quality (45/10/30/15 safety defaults), local GPT selection for

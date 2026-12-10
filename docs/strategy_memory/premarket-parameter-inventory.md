@@ -2,7 +2,7 @@
 
 Last updated: 2026-09-09 KST
 
-status: `four_factor_deployment_profile_pending_release`
+status: `four_factor_deployment_profile_applied`
 
 ## Approved candidate-score override
 
@@ -10,6 +10,8 @@ The candidate outer weights are now `lead_lag / chart_type / trend_structure /
 quality`, initially45/10/30/15. Each GPT deployment proposal uses five-point steps,
 sums100, and stays within30–55 /5–25 /20–45 /10–25. The score model is
 `candidate-four-factor-v1`; legacy three-factor records remain read-only history.
+The September9 KST deployed seal selects50/10/25/15; see the daily receipt for
+source/evidence identity. The initial45/10/30/15 remains the safety default.
 Quality uses ATR/volume only, trend uses MA slopes/distances/location, and chart
 type is category-only. Short/loan remains a separate deduction capped at0 live.
 

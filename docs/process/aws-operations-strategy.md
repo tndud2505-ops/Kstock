@@ -7,12 +7,13 @@ Last updated: 2026-09-09 KST
 The approved target has four services: public-api, trading-api, morning-pipeline,
 trading-scheduler. `public-research-scheduler` is retired. Earlier five-service,
 public replay and automatic weekly-weight passages below describe the old release.
-Source `6ae39db5e5fd65fae94ad717402215c182cdd61d` passed the four-service handoff,
-Cloudflare publication and guarded activation on2026-09-09 KST, with matched pending
-receipts and zero deployment-window submissions. At03:34 the API consumers and
-candidate cache matched the source-bound50/10/25/15 seal; deployment brakes were
-released and normal schedules preserved. See the September9 daily record for
-receipts, one explicitly quarantined old chart and non-blocking cleanup warnings.
+Current source `2f0a62018c3ef59d5a71a05ba37491dbea5a6a97` passed the four-service
+handoff, Cloudflare publication and guarded activation on2026-09-09 KST. The
+10:10:51 observation verified real RUNNING/OK, live context48, matched runtime,
+public and candidate identities, zero pending orders and released deployment
+brakes.50/10/25/15 and live/public default cap0 are unchanged. Shared BUY budget
+checks still rejected3 actionable candidates; operation is not a promise of fills.
+See the September9 daily record for exact receipts and cleanup warnings.
 
 Before08:20, `verify-automatic-premarket` can confirm only the scheduled next run.
 Do not present that receipt alone as actual consumer agreement. Inspect the trading
@@ -245,6 +246,21 @@ Do not use `deploy_cached` to migrate score semantics: it cannot generate new sc
 Do not synthesize or copy success receipts. The existing pipeline must write its
 own verified receipt consumed by the normal scheduler. A source-only healthy stack
 does not prove four-factor cache or Cloudflare deployment completion.
+
+For a subsequent CSS-only source correction after a genuine current successful
+startup, a new source-bound seal still needs a matching public parameter identity.
+First complete any earlier staged activation before another source handoff; a
+prior-brake refusal is not permission to delete or adopt its markers manually.
+After the new guarded stage, hold the existing runtime-recreation lock and the
+pipeline lock while the canonical static exporter re-exports the verified scan
+through `morning-pipeline` with order flags forced off. Write the actual static
+file-hash receipt through `scripts.public_static_release_receipt`, release the
+inner pipeline lock, then run `deploy_cached --deploy` with the inherited outer
+runtime lock. The cached harness reacquires its own pipeline lock, validates,
+builds once, seals and uploads. Finish with normal guarded activation.
+Leave the genuine startup receipt untouched; cached publication has its own
+receipt. This path cannot replace fresh collection for changed scoring semantics
+or stale input evidence, and cannot manufacture failed-publication resume proof.
 
 ### Preserved private research worker (automatic selection suspended)
 

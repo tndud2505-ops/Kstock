@@ -2,9 +2,11 @@
 
 Last updated: 2026-09-09 KST
 
-## Approved four-factor deployment contract — implementation, not yet live
+## Approved four-factor deployment contract — deployed
 
 This section supersedes older three-factor and weekly-selection descriptions.
+The September9 KST deployment/consumer receipts confirm source `6ae39db5` and
+effective50/10/25/15; the table below lists safety defaults, not the selected profile.
 
 | Component | Responsibility | Initial weight | GPT bounds |
 | --- | --- | ---: | ---: |
@@ -43,18 +45,21 @@ and parameter evaluation remain for future offline validation. This temporary GP
 policy is not a backtested edge. Rollback restores source, matching seal and runtime
 images together under the existing BUY fence and broker/local reconciliation.
 
-## Pending daily lead/lag score migration (not deployed)
+## Deployed daily lead/lag score component
 
-The approved local replacement changes only the RS recommendation component to
+The deployed replacement changes only the RS recommendation component to
 `industry-lead-lag-daily-role-max-v1`. It uses daily official-industry peer
-relationships, not realtime price reactions or a separate entry engine. `rs_score`
-remains the wire slot; legacy gap/similarity parameters no longer affect it.
-Training varies the outer score weight; internal temporal weights are fixed.
+relationships, not realtime price reactions or a separate entry engine. The new
+contract uses `lead_lag_score`; `rs_score` remains a legacy compatibility slot.
+Legacy gap/similarity parameters no longer affect it. Internal temporal weights
+are fixed; offline training may vary outer weights but automatic weekly selection
+is suspended under the source-deployment policy above.
 Unconfirmed relations contribute zero without creating a new entry veto.
 Existing setup, SELL, cash, order-count and broker/readiness checks still decide
-execution. The older defaults/receipts below describe historical runtime, not proof
-that this migration is active. Fresh artifacts, retraining and bounded capacity
-validation are required before deployment. Rollback source and matching artifacts
+execution. Current deployment and consumer evidence is recorded in the September9
+daily history; older defaults/receipts below are historical. Retraining and
+out-of-sample benefit remain unproven and are not claimed by this temporary policy.
+Rollback source and matching artifacts
 together; an old profile or replay must not be relabelled as the new model.
 
 ## Scope

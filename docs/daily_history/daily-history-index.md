@@ -1,10 +1,12 @@
 # KIWOM Daily History Index
 
-Last updated: 2026-09-08
+Last updated: 2026-09-09 KST
 
 Use this index before reading individual daily files.
 
 ## Recent Feature Timeline
+
+- [2026-09-09](2026-09-09.md): Deployed four-factor scoring and daily lead/lag on AWS/Cloudflare at `6ae39db5`. The sealed50/10/25/15 profile and real consumers match; live short/loan penalty remains0, weekly selection is paused, and08:20 validates the deployed seal. Removed public simulation and its service/publishers while retaining internal Python research. Four services healthy, deployment orders0, normal schedules restored. Public scanner1983/detail1982 with one explicitly quarantined old chart; R2 cleanup deferred until rollback references expire. Profitability is not established.
 
 - [2026-09-08](2026-09-08.md): Activated `88aaf9733` with the 50m / 30-40m holdings-capacity policy and local funding UI. Ready short/long capacity is bounded at24/16; current staged increase gives target36.25m and22/16 slots. Cash, single-order1m, daily caps and SELL protections remain. Root/main UI builds, 249 integration and255 safety tests plus leadlag235 passed (overlapping suites). New daily-model study/artifacts and coherent source integration remain pending; preserve dirty work and deployed ancestry before enabling GitHub handoff.
 

@@ -1,6 +1,6 @@
 # Trading Operations Strategy
 
-Last updated: 2026-09-04
+Last updated: 2026-09-09 KST
 
 ## Meaning
 
@@ -22,7 +22,7 @@ implementation belongs in
 
 | KST | Event | Order meaning |
 |---|---|---|
-| 08:20 | Runtime parameter profile | Automatically prepares or reuses the dated short/long runtime profile, activates it while stopped or stages it for the next cycle while running; missing/stale/corrupt/non-promotable input becomes the complete checked-in fallback. No manual parameter approval and no order authority |
+| 08:20 | Deployed profile identity/apply | Derives the dated short/long runtime profile from the source-bound four-factor seal, activates while stopped or stages for the next cycle while running. Missing/mismatched seal blocks new BUY and clears consumers; no weekly search, manual parameter switch or order authority |
 | 08:40 | Short-term engine start/recovery | Reconciles account, positions, and working orders; no pre-09:15 new buy |
 | 09:01-09:10 | Long-term next-session execution | Separate broker live opt-in only; current-price limit BUY, stable action ID, reconciliation gates, and the current account-proportional daily/5/20-session shared BUY caps |
 | 09:15 | Normal short-term BUY window opens | Pullback, breakout, and rebound may trade only after all runtime gates |
@@ -44,29 +44,27 @@ The runtime audit separates current obligation from the next scheduled event.
 
 - The full premarket parameter profile is required from 08:20 through the
   15:20 new-entry boundary. WebShell validates, activates or stages the dated
-  profile and falls back as one complete short/long snapshot for invalid input.
+  profile from the current deployment seal. Invalid seal identity cannot authorize
+  BUY through a checked-in or legacy three-factor fallback.
   Candidate scoring and candidate-level thresholds consume it; WebShell also
   calls the execution applicator, which forwards the same short-term/allocation
   values to RiskService. Parameter application grants no order authority and
   submits no order.
-- The active harness compares exactly 37 outer-weight profiles on the latest
-  63 completed sessions: all 36 positive 10-point combinations plus the exact
-  checked-in 45/40/15 baseline. There is no later fold, validation window, or
-  holdout gate in this active rule.
+- Weekly37-profile selection is suspended. The retained offline harness is not
+  the authority for08:20. Every Git source release attempts a local bounded GPT
+  proposal from completed-session market evidence; data-only publication does not.
 - The 2026-07-31 decision retires the manual 3-month parameter approval lane.
-  The scheduler applies an automatically validated all-lane profile or the
-  complete checked-in fallback. This removes the parameter switch, not broker,
+  The current scheduler applies the valid source-bound all-lane profile and fails
+  closed for missing/mismatched identity. This removes the parameter switch, not broker,
   account, reconciliation, BUY-pause, price, or order-preflight safety gates.
 - A live CTX feed is required only during 09:00-15:20. `STALE` after the
   market is expected while the engine remains active for account and position
   reconciliation.
 - Preclose freshness is required only during 14:40-15:20. The immutable
   decision deadline remains 15:15.
-- A complete winner is applied only when its objective is strictly greater
-  than the exact baseline objective. The winner and baseline may both be
-  negative. Ties, worse objectives, incomplete evidence, or identity mismatch
-  use the complete fallback. This is relative historical fit, not proof of
-  future profit.
+- GPT failure preserves the prior valid selection and its original evidence,
+  rebound to the new source. Without a valid matching-schema seal, source release
+  is blocked. This temporary ranking policy does not establish backtested edge.
 - The 16:20 public refresh is always reported separately and never satisfies a
   trading-clock requirement.
 - Long-term scheduling and long-term live-order authority are separate fields.
@@ -75,24 +73,22 @@ The runtime audit separates current obligation from the next scheduled event.
 
 ## 1. Premarket Parameters
 
-- The 08:20 parameter contract is automatic. It prepares one dated short/long
-  `runtime_profile:*`, validates search-domain values and cross-field
-  constraints, applies both promoted lanes atomically, or falls back both lanes
+- The08:20 parameter contract is automatic. It validates the source-bound seal
+  and dated short/long `runtime_profile:*`, including source/model/data identity,
+  bounded five-point weights and cross-field constraints, then applies both lanes
   atomically. No parameter application grants order authority or may force SELL.
-- Weekly live selection searches only short-term RS/pattern/quality outer
-  weights. Score internals, minimum score, minimum RR, activity caps, anomaly,
-  long-term, allocation, risk, and order settings remain checked-in defaults.
-- The complete 37-profile ledger and exact baseline identity determine
-  eligibility. The best candidate must beat the baseline objective strictly;
-  absolute negativity does not itself reject it.
-- The daily 08:20 event selects a validated profile, derives market strength
+- GPT selects only `lead_lag/chart_type/trend_structure/quality` outer weights.
+  Minimum score, minimum RR, activity caps, anomaly, long-term, allocation, risk
+  and order settings remain checked-in defaults. Short/loan live penalty stays0.
+- The daily08:20 event validates the deployed profile. Separately, allocation
+  derives market strength
   from market/breadth/context risk, scales targets from account net equity, and
   stores one atomic snapshot.
 - Market strength uses a five-session EMA. Target exposure may move at most
   2.5 percentage points per session, and a display profile is held for at least
   three sessions.
-- Missing, stale, corrupt, or non-promotable profile input restores the complete
-  checked-in fallback. Readiness failure zeroes BUY caps, clears policy and the
+- Missing, corrupt or mismatched deployment identity cannot be promoted from a
+  legacy profile. Identity/readiness failure zeroes BUY caps, clears policy and the
   consumer-current marker, and makes real start fail closed. Stored candidate
   profile data alone is not live-application evidence.
 - The former manual recommendation-weight approval is superseded. Broker and

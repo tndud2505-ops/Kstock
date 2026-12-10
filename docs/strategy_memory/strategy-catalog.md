@@ -2,7 +2,7 @@
 
 Last updated: 2026-09-09 KST
 
-## Current override: four-factor source-deployment policy (not deployed)
+## Current override: four-factor source-deployment policy (deployed)
 
 The September9 continuation supersedes earlier public replay/weekly-weight plans.
 Candidate ranking uses lead_lag, chart_type, trend_structure and quality with
@@ -15,7 +15,9 @@ This is a temporary ranking policy, not evidence of profitability.
 
 The public simulation page/API/replay/R2 publishers are removed; internal Python
 simulation and feature-tape generation remain. Implementation and deployment
-status are separate: see `docs/daily_history/2026-09-09.md` for remaining evidence,
+status are separate: the September9 KST AWS/Cloudflare receipts confirm source
+`6ae39db5e5fd65fae94ad717402215c182cdd61d`, four healthy services and matching
+50/10/25/15 runtime/candidate consumers. See `docs/daily_history/2026-09-09.md`,
 `shortterm-autotrade-runtime-guide.md` for score meaning, and
 `../process/aws-operations-strategy.md` for the four-service rollback transition.
 
@@ -34,7 +36,7 @@ and live trust boundaries, and
 Detailed short-term runtime and execution flow lives in
 `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`.
 
-## Daily leader/follower recommendation component — local migration, not deployed
+## Daily leader/follower recommendation component — deployed, edge unproven
 
 ### Agreed contract and evidence routing
 
@@ -57,7 +59,9 @@ Detailed short-term runtime and execution flow lives in
 현재 확인 범위: 일별 고정 점수 캐시와 API/테이프 일관성은 로컬 검증됐고,
 AWS 이틀치 전체 종목 점수 재사용은 실측했다. 별도 1년치 연구는 8월 31일
 사본으로 시작했으나 완료를 확인하지 않았다. 현재 자료 복구, 연구 결과의
-기존 채택 경로 연결, 새 모델의 소스·자료·프로필 배포는 미완료다.
+기존 채택 경로 연결은 이번 정책의 적용 조건이 아니다. 새 모델의 소스·자료·
+프로필 배포와 실제 소비자 일치는 9월 9일 KST 영수증으로 확인했다.
+과거 연구의 미완료와 수익성 미검증은 그대로 남으며, 주간 자동선택은 중지했다.
 현재 실행 상태는 [agent_state.json](agent_state.json)과
 [최근 기록](../daily_history/daily-history-index.md)을 읽고 실제 증거를 확인한다.
 연구 보고서의 `promotion_allowed=false`를 문서 합의만으로 바꾸지 않는다.
@@ -66,8 +70,8 @@ AWS 이틀치 전체 종목 점수 재사용은 실측했다. 별도 1년치 연
 - Model identity: `industry-lead-lag-daily-role-max-v1`. Within official-industry peers, use 1–5-session lag/reverse correlations, next-three-session event CAR and 60/120-session stability. One score is the maximum of a valid selected leader role and confirmed waiting/reaction-start follower roles; no additive role bonus or old RS term. Unconfirmed/insufficient relations contribute zero, not a new hard BUY veto.
 - Training and browser/Python replay consume the same scalar, with fixed internals and adjustable outer weights. Every historical score is refit from that close's data prefix; current membership replay is still not historical membership evidence. Legacy gap/similarity columns stay null. Old learned profiles, replay bases and public summaries cannot silently cross this model boundary.
 - Fixed-factor reuse is implemented locally in `domains/rs/daily_lead_lag_cache.py`: cache each official-industry/date calculation using normalized trailing input, membership, configuration and calculation source identity. A hit is the same dated calculation, not today's score copied backward. Candidate ranking, entry/exit and capital replay still run for each outer-weight profile. Corrections invalidate affected factors; corrupt/unwritable entries recompute without granting order authority. Fixed historical 54-peer/two-session evidence: cold 12.341s, warm 0.762s with exact uncached parity; this is not full-universe optimization speed or AWS memory evidence.
-- Status: local implementation/verification; full-universe data rebuild, actual retraining, out-of-sample benefit and capacity validation pending. The earlier role-bonus study failed promotion and is not evidence for this replacement. Measured synthetic fit cost was about 0.95s for 20 peers and 6.93s for 60 peers on the local host; this does not establish AWS capacity. Do not activate the full daily/PIT pipeline on AWS without bounded capacity evidence.
-- Existing entry setups, SELL, cash/position/count limits, readiness and broker authority remain separate. Rollback requires reverting this scoped migration with its matching old data/profile artifacts; never mix old scores with the new identity. No AWS/Cloudflare deploy or broker action was performed.
+- Status: deployed recommendation component. The real AWS1983-row scan, public publication and profile consumers were verified; this is not retraining, historical-PIT validation or out-of-sample benefit. The earlier role-bonus study failed promotion and is not evidence for this replacement. Earlier synthetic and bounded capacity observations remain historical measurements, not profitability evidence.
+- Existing entry setups, SELL, cash/position/count limits, readiness and broker authority remain separate. Rollback requires matching source/data/profile artifacts; never mix old scores with the new identity. AWS/Cloudflare deployment and guarded activation completed with zero deployment-window orders; see the dated receipt, not older migration notes.
 
 ## Status Legend
 
