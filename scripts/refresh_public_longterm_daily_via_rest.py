@@ -26,6 +26,7 @@ from domains.universe.symbol_exclusion_policy import (
 )
 from scripts.market_data_lifecycle import (
     assess_daily_cache,
+    assess_daily_frame,
     latest_completed_session_date,
     prune_quarantine,
     quarantine_daily_cache,
@@ -280,7 +281,7 @@ def _is_insufficient_history_error(message: str) -> bool:
     return "ka10081 returned insufficient daily rows" in normalized
 
 
-def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int) -> bool:
+def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int, target_as_of: str) -> bool:
     """Keep an unavailable/delisted symbol exportable without inventing REST data.
 
     The tracked public chart is only a fallback for symbols that Kiwoom
@@ -292,6 +293,16 @@ def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int)
     if not chart_path.is_file():
         return False
     try:
+        datetime.strptime(target_as_of, "%Y%m%d")
+        if cache_path.is_symlink():
+            return False
+        def cache_revision():
+            if not cache_path.exists():
+                return None
+            value = cache_path.stat()
+            return value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns
+
+        original_revision = cache_revision()
         payload = json.loads(chart_path.read_text(encoding="utf-8-sig"))
         candles = payload.get("candles") if isinstance(payload, dict) else None
         if not isinstance(candles, list):
@@ -310,16 +321,52 @@ def _seed_cache_from_public_chart(code: str, cache_path: Path, *, min_rows: int)
         if len(frame) < min_rows:
             return False
         frame["date"] = frame["date"].astype(str).str.strip()
+        frame = frame.loc[frame["date"] <= target_as_of].copy()
         for field in ("open", "high", "low", "close", "volume"):
             frame[field] = pd.to_numeric(frame[field], errors="coerce")
         frame = frame.dropna(subset=["date", "close"]).drop_duplicates("date", keep="last")
         frame = frame.sort_values("date").reset_index(drop=True)
         if len(frame) < min_rows:
             return False
+        if assess_daily_frame(frame, target_as_of=str(frame["date"].iloc[-1]), min_rows=min_rows).state != "reused":
+            return False
+        if cache_path.exists():
+            # A public chart is a bounded projection, not authority to truncate
+            # or reprice a longer provider history. Preserve every existing row
+            # and auxiliary column; extend only after exact OHLCV overlap.
+            try:
+                cached = pd.read_pickle(cache_path)
+            except Exception:
+                return False  # The caller owns corrupt-cache quarantine.
+            if not isinstance(cached, pd.DataFrame) or cached.empty or "date" not in cached:
+                return False
+            cached = cached.copy()
+            cached["date"] = cached["date"].astype(str).str.strip()
+            if assess_daily_frame(cached, target_as_of=str(cached["date"].iloc[-1]), min_rows=1).state != "reused":
+                return False
+            fields = ["open", "high", "low", "close", "volume"]
+            original = cached.set_index("date")
+            projected = frame.set_index("date")
+            overlap = original.index.intersection(projected.index)
+            if overlap.empty:
+                return False
+            left = original.loc[overlap, fields].apply(pd.to_numeric, errors="coerce")
+            right = projected.loc[overlap, fields].apply(pd.to_numeric, errors="coerce")
+            if (left != right).any().any():
+                return False
+            additional = frame.loc[~frame["date"].isin(cached["date"])]
+            if additional.empty:
+                return True  # Leave original bytes/mtime and full history intact.
+            frame = pd.concat([cached, additional], ignore_index=True).sort_values("date").reset_index(drop=True)
+            if assess_daily_frame(frame, target_as_of=str(frame["date"].iloc[-1]), min_rows=min_rows).state != "reused":
+                return False
         temporary = cache_path.with_name(f".{cache_path.name}.{uuid.uuid4().hex}.tmp")
         temporary.parent.mkdir(parents=True, exist_ok=True)
         try:
             frame.to_pickle(temporary)
+            current_revision = cache_revision()
+            if cache_path.is_symlink() or current_revision != original_revision:
+                return False
             os.replace(temporary, cache_path)
         finally:
             temporary.unlink(missing_ok=True)
@@ -434,7 +481,7 @@ def main() -> int:
             except Exception as exc:
                 error = _redacted_error(exc, client)
                 if _is_insufficient_history_error(error):
-                    fallback_seeded = _seed_cache_from_public_chart(code, cache_path, min_rows=args.min_rows)
+                    fallback_seeded = _seed_cache_from_public_chart(code, cache_path, min_rows=args.min_rows, target_as_of=args.end_date)
                     public_chart_fallback += int(fallback_seeded)
                     insufficient_history.append(
                         {

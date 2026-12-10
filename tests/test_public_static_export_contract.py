@@ -223,7 +223,7 @@ def _simulation_summary_fixture(
     meta = {
         "base_id": base_id,
         "simulation_logic_version": "shortterm-pit-next-open-v2",
-        "rs_scoring_version": "official-industry-laggard-follow-pit-v2",
+        "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
         "universe_id": "public_scan_common_equity_v1",
         "universe_count": universe_count,
         "membership_fingerprint": membership_fingerprint,
@@ -237,8 +237,8 @@ def _simulation_summary_fixture(
             12 if anomaly_history_mode == "derived_unverified_scored" else 0
         ),
         "replay_row_count": universe_count,
-        "rs_component_row_count": universe_count,
-        "rs_component_coverage_ratio": 1.0,
+        "rs_component_row_count": 0,
+        "rs_component_coverage_ratio": 0.0,
         "snapshot_scanned_at": scanned_at,
         "simulation_filter_version": 3,
         "raw_row_count": universe_count,
@@ -369,8 +369,8 @@ def _simulation_base_fixture(
                         "total_score": 50.0,
                         "pattern_score": 40.0,
                         "rs_score": 70.0,
-                        "rs_gap": 10.0,
-                        "similarity": 0.5,
+                        "rs_gap": None,
+                        "similarity": None,
                         "quality_score": 60.0,
                         "gap20": 1.5,
                         "gap60": 2.0,
@@ -565,10 +565,13 @@ def _write_static_fixture(
             "rs_score": 40 + index,
             "leader_code": codes[-1],
             "leader_name": f"Stock {len(codes)}",
-            "leader_rs_value": float(len(codes)),
-            "rs_value": float(index),
-            "rs_gap": float(len(codes) - index),
-            "similarity": 0.5,
+            "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
+            "lead_lag_status": "leader" if code == codes[-1] else "waiting",
+            "lead_lag_days": None if code == codes[-1] else 2,
+            "leader_rs_value": None,
+            "rs_value": None,
+            "rs_gap": None,
+            "similarity": None,
             "quality_score": 30 + index,
             "pattern_score": 20 + index,
             "signal_reasons": ["validated fixture reason"],
@@ -705,8 +708,8 @@ def _write_static_fixture(
         "snapshot_scanned_at": scanner_as_of,
         "replay_count": len(codes),
         "replay_row_count": len(codes),
-        "rs_component_row_count": len(codes),
-        "rs_component_coverage_ratio": 1.0,
+        "rs_component_row_count": 0,
+        "rs_component_coverage_ratio": 0.0,
         "anomaly_history_row_count": simulation_meta["anomaly_history_row_count"],
     }
 
@@ -1091,10 +1094,13 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
             "rs_score": 40 + index,
             "leader_code": codes[-1],
             "leader_name": f"Stock {len(codes)}",
-            "leader_rs_value": float(len(codes)),
-            "rs_value": float(index),
-            "rs_gap": float(len(codes) - index),
-            "similarity": 0.5,
+            "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
+            "lead_lag_status": "leader" if code == codes[-1] else "waiting",
+            "lead_lag_days": None if code == codes[-1] else 2,
+            "leader_rs_value": None,
+            "rs_value": None,
+            "rs_gap": None,
+            "similarity": None,
             "quality_score": 30 + index,
             "pattern_score": 20 + index,
             "signal_reasons": ["validated fixture reason"],
@@ -1149,8 +1155,8 @@ def test_successful_export_replaces_old_anomaly_with_validated_rest_snapshot(tmp
                         "total_score": 50.0,
                         "pattern_score": 40.0,
                         "rs_score": 70.0,
-                        "rs_gap": 10.0,
-                        "similarity": 0.5,
+                        "rs_gap": None,
+                        "similarity": None,
                         "quality_score": 60.0,
                         "gap20": 1.5,
                         "gap60": 2.0,
@@ -1341,8 +1347,8 @@ def test_linux_export_keeps_full_simulation_replay_server_side(tmp_path: Path) -
                         "total_score": 50.0,
                         "pattern_score": 40.0,
                         "rs_score": 70.0,
-                        "rs_gap": 10.0,
-                        "similarity": 0.5,
+                        "rs_gap": None,
+                        "similarity": None,
                         "quality_score": 60.0,
                         "gap20": 1.5,
                         "gap60": 2.0,
@@ -1667,10 +1673,42 @@ def test_weight_grid_progress_resumes_after_a_failed_combination(tmp_path: Path)
         timeout=1,
     )
     assert result["ok"] is True
-    assert len(resumed_calls) == 1 + len(_candidate_grid_weights()) - 2
+    # Revalidate one existing combination against the current replay before
+    # trusting the other completed rows; the rest still resumes in place.
+    assert len(resumed_calls) == 2 + len(_candidate_grid_weights()) - 2
     completed_progress = json.loads(progress_path.read_text(encoding="utf-8"))
     assert completed_progress["attempt_count"] == 2
     assert completed_progress["timing"]["completed_count"] == len(_candidate_grid_weights())
+
+
+def test_weight_grid_same_scan_rechecks_calculation_before_reusing_complete_progress(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location("public_grid_identity_recheck", PYTHON_EXPORT_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    scanned_at, codes = _iso_now(), ("000001", "000002")
+    identity = "a" * 64
+    calls = []
+
+    def fetch(_base, endpoint, _timeout):
+        calls.append(endpoint)
+        if endpoint == "/api/scan/snapshot":
+            return {"scanned_at": scanned_at, "rows": [{"code": code} for code in codes]}
+        summary = _simulation_summary_fixture(scanned_at, codes)
+        summary["filters"].update(window="3m", top_n=5)
+        summary["meta"]["simulation_calculation_identity"] = identity
+        return summary
+
+    module._fetch_json = fetch
+    module.refresh_weight_grid_cache(project_root=tmp_path, api_base="http://public-api.test", timeout=1)
+    calls.clear()
+    module.refresh_weight_grid_cache(project_root=tmp_path, api_base="http://public-api.test", timeout=1)
+    assert len(calls) == 2  # Scan and one actual current replay, not all profiles.
+    identity = "b" * 64
+    calls.clear()
+    module.refresh_weight_grid_cache(project_root=tmp_path, api_base="http://public-api.test", timeout=1)
+    assert len(calls) == 1 + len(_candidate_grid_weights())
+    progress = json.loads((tmp_path / "tmp/public_shortterm_weight_grid_3m.progress.json").read_text())
+    assert progress["meta"]["simulation_calculation_identity"] == identity
 
 def test_public_research_weight_grid_is_stable_and_complete() -> None:
     spec = importlib.util.spec_from_file_location(
@@ -1948,12 +1986,15 @@ def test_validator_accepts_the_shared_short_loan_penalty_in_scan_score() -> None
                 "primary_chart_state": "WEAK_MIXED",
                 "scanned_at": scanned_at,
                 "rs_score": 60.0,
-                "rs_gap": 1.0,
-                "rs_value": 5.0,
-                "similarity": 0.5,
+                "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
+                "lead_lag_status": "leader",
+                "lead_lag_days": None,
+                "rs_gap": None,
+                "rs_value": None,
+                "similarity": None,
                 "leader_code": "000001",
                 "leader_name": "Stock 1",
-                "leader_rs_value": 5.0,
+                "leader_rs_value": None,
                 "pattern_score": 50.0,
                 "quality_score": 40.0,
                 "anomaly_risk_penalty": 8.0,
@@ -2615,7 +2656,31 @@ def test_simulation_quality_accepts_reused_tape_for_same_latest_session() -> Non
     )
 
 
-def test_simulation_quality_accepts_safe_public_replay_after_market_session_advances() -> None:
+def test_simulation_quality_rejects_legacy_rs_formula() -> None:
+    validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
+    spec = importlib.util.spec_from_file_location(
+        "legacy_rs_simulation_quality_test", validator_path,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    codes = ("000001", "000002")
+    payload = _simulation_summary_fixture("2026-07-02T16:00:00+09:00", codes)
+    payload["meta"]["rs_scoring_version"] = "official-industry-laggard-follow-pit-v2"
+
+    with pytest.raises(module.QualityError, match=r"simulation\.meta\.rs_scoring_version mismatch"):
+        module._validate_simulation(
+            payload,
+            strict_freshness=True,
+            expected_universe_codes=set(codes),
+            expected_snapshot_scanned_at="2026-07-02T16:00:00+09:00",
+            expected_latest_session=date(2026, 7, 2),
+            expected_weights=_checked_in_score_weights(),
+        )
+
+
+@pytest.mark.parametrize("scanner_session", [date(2026, 7, 3), date(2026, 8, 3)])
+def test_simulation_quality_accepts_safe_public_replay_after_market_session_advances(scanner_session) -> None:
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location(
         "stale_incremental_simulation_quality_test",
@@ -2641,18 +2706,22 @@ def test_simulation_quality_accepts_safe_public_replay_after_market_session_adva
         payload,
         strict_freshness=True,
         expected_universe_codes=set(codes),
-        expected_snapshot_scanned_at="2026-07-03T16:00:00+09:00",
-        expected_latest_session=date(2026, 7, 3),
+        expected_snapshot_scanned_at=f"{scanner_session.isoformat()}T16:00:00+09:00",
+        expected_latest_session=scanner_session,
         expected_weights=_checked_in_score_weights(),
     )
 
     assert warnings == [
         "public simulation uses a sealed prior-session replay: "
-        "simulation=20260702 scanner=20260703 lag_days=1"
+        f"simulation=20260702 scanner={scanner_session:%Y%m%d} "
+        f"lag_days={(scanner_session - date(2026, 7, 2)).days}"
     ]
 
 
-def test_simulation_quality_rejects_prior_session_replay_with_order_authority() -> None:
+@pytest.mark.parametrize("orders_authorized,scanner_session", [
+    (True, date(2026, 7, 3)), (False, date(2026, 7, 1)),
+])
+def test_simulation_quality_rejects_prior_session_replay_with_order_authority(orders_authorized, scanner_session) -> None:
     validator_path = ROOT / "scripts" / "verify_public_data_quality.py"
     spec = importlib.util.spec_from_file_location(
         "unsafe_incremental_simulation_quality_test",
@@ -2668,8 +2737,8 @@ def test_simulation_quality_rejects_prior_session_replay_with_order_authority() 
     )
     payload["meta"].update(
         {
-            "orders_authorized": True,
-            "shadow_only": False,
+            "orders_authorized": orders_authorized,
+            "shadow_only": not orders_authorized,
             "static_replay": True,
         }
     )
@@ -2683,7 +2752,7 @@ def test_simulation_quality_rejects_prior_session_replay_with_order_authority() 
             strict_freshness=True,
             expected_universe_codes=set(codes),
             expected_snapshot_scanned_at="2026-07-03T16:00:00+09:00",
-            expected_latest_session=date(2026, 7, 3),
+            expected_latest_session=scanner_session,
             expected_weights=_checked_in_score_weights(),
         )
 

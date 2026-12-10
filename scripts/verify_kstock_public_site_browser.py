@@ -137,21 +137,9 @@ def _choose_search_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _choose_rs_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    candidates: list[tuple[float, dict[str, Any]]] = []
-    for row in rows:
-        gap = _finite(row.get("rs_gap"))
-        similarity = _finite(row.get("similarity"))
-        if gap is None or similarity is None:
-            continue
-        gap_component = min(100.0, max(0.0, gap))
-        similarity_component = min(100.0, max(0.0, similarity * 100 if abs(similarity) <= 1 else similarity))
-        candidates.append((abs(gap_component - similarity_component), row))
-    if not candidates:
-        raise RuntimeError("scan snapshot has no row with both rs_gap and similarity")
-    difference, selected = max(candidates, key=lambda item: item[0])
-    if difference < 0.2:
-        raise RuntimeError("RS raw components do not provide an observable weight-change candidate")
-    return selected
+    if not rows or any(row.get("rs_scoring_version") != "industry-lead-lag-daily-role-max-v1" for row in rows):
+        raise RuntimeError("daily lead-lag data must be rebuilt before UI verification")
+    return max(rows, key=lambda row: float(row.get("rs_score") or 0.0))
 
 
 def _choose_chart_fixture(data_root: Path, rows: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -274,6 +262,13 @@ WORKER_TRACE_SCRIPT = r"""
     };
     worker.addEventListener("message", (event) => {
       const message = event.data;
+      if (message?.ok === false && message?.type !== "superseded") {
+        window.__kstockHarnessWorkerTrace.push({
+          direction: "from", id: message.id, type: "error", ok: false,
+          message: String(message.message || "Simulation Worker failed"),
+        });
+        return;
+      }
       if (message?.type === "initialized" || message?.type === "initialized-preview") {
         window.__kstockHarnessWorkerTrace.push({
           direction: "from",
@@ -306,7 +301,11 @@ WORKER_TRACE_SCRIPT = r"""
 
 
 def _trace(page: Any) -> list[dict[str, Any]]:
-    return page.evaluate("() => window.__kstockHarnessWorkerTrace || []")
+    rows = page.evaluate("() => window.__kstockHarnessWorkerTrace || []")
+    errors = [row for row in rows if row.get("type") == "error"]
+    if errors:
+        raise RuntimeError(f"simulation Worker failed: {str(errors[-1].get('message') or 'unknown')[:1000]}")
+    return rows
 
 
 def _latest_trace(page: Any, *, direction: str, message_type: str) -> dict[str, Any] | None:
@@ -633,42 +632,17 @@ def _verify_ui_fast_surfaces(
     rs_table.wait_for(state="visible")
     rs_text = rs_table.locator("thead").inner_text()
     for label in (
-        "리더종목",
-        "최고 추종 종목",
-        "리더 대비 20일 수익률 격차",
-        "리더와 일간수익률 상관",
+        "선행 기준주",
+        "상태",
+        "선행·후행 점수",
+        "관찰 시차",
     ):
         if label not in rs_text:
             raise RuntimeError(f"RS table is missing explicit leader-relative label: {label}")
     if page.locator(".public-control-settings").count() != 0:
         raise RuntimeError("RS page still renders a page-level settings slot")
-    explicit_pair = None
-    for table_row in rs_table.locator("tbody tr").all():
-        cells = table_row.locator("td")
-        if cells.count() < 3:
-            continue
-        leader_cell = cells.nth(1).inner_text()
-        follower_cell = cells.nth(2).inner_text()
-        leader_code_match = re.search(r"\b(\d{6})\b", leader_cell)
-        follower_code_match = re.search(r"\b(\d{6})\b", follower_cell)
-        if not leader_code_match or not follower_code_match:
-            continue
-        leader_code = leader_code_match.group(1)
-        follower_code = follower_code_match.group(1)
-        if leader_code == follower_code:
-            continue
-        by_code = {str(row.get("code") or ""): row for row in rows}
-        leader_row = by_code.get(leader_code) or {}
-        follower_row = by_code.get(follower_code) or {}
-        if str(leader_row.get("leader_code") or "") != leader_code:
-            continue
-        if str(follower_row.get("leader_code") or "") != leader_code:
-            continue
-        explicit_pair = {"leader_code": leader_code, "follower_code": follower_code}
-        break
-    if explicit_pair is None:
-        raise RuntimeError("RS summary has no explicit leader / different best-follower pair")
-    checks["rs_leader_copy"] = {"headers": rs_text.splitlines(), **explicit_pair}
+    checks["rs_leader_copy"] = {"headers": rs_text.splitlines(), "model": "industry-lead-lag-daily-role-max-v1"}
+
 
 def verify_site(
     *,
@@ -768,43 +742,22 @@ def verify_site(
             ).first
             rs_display.wait_for(state="visible")
             initial_rs = _number_from_text(rs_display.inner_text())
+            total_display = page.locator(".scanner-data-table tbody tr", has_text=str(rs_row["code"])).first.locator("td:nth-child(3)")
+            initial_total_text = total_display.inner_text()
 
             page.get_by_role("button", name="기준 설정").click()
-            page.locator("details.public-parameter-group", has_text="RS 산식").locator("summary").click()
-            gap_control = page.locator('input[aria-label="20일 수익률 격차"]')
-            similarity_control = page.locator('input[aria-label="일간수익률 상관"]')
-            gap_control.wait_for(state="visible")
-            _set_range(gap_control, 100)
-            _set_range(similarity_control, 0)
-            expected_gap_score = _score_component(rs_row, "rs_gap")
-            gap_only_score = _wait_for(
-                lambda: (
-                    value
-                    if abs((value := _number_from_text(rs_display.inner_text())) - expected_gap_score) <= 0.11
-                    else None
-                ),
-                detail="gap-only RS score",
-            )
-            _set_range(gap_control, 0)
-            _set_range(similarity_control, 100)
-            expected_similarity_score = _score_component(rs_row, "similarity")
-            similarity_only_score = _wait_for(
-                lambda: (
-                    value
-                    if abs((value := _number_from_text(rs_display.inner_text())) - expected_similarity_score) <= 0.11
-                    else None
-                ),
-                detail="similarity-only RS score",
-            )
-            if abs(gap_only_score - similarity_only_score) < 0.1:
-                raise RuntimeError("RS controls did not produce an observable score change")
+            page.locator("details.public-parameter-group").filter(has=page.locator("summary", has_text="후보 종합점수")).locator("summary").click()
+            control = page.locator('input[aria-label="선행·후행"]')
+            control.wait_for(state="visible")
+            _set_range(control, 100)
+            _wait_for(lambda: float(control.input_value()) >= 99.9, detail="daily lead-lag outer weight")
+            _wait_for(lambda: "사용자 점수" in total_display.inner_text(), detail="daily lead-lag outer weight consumer application")
+            if abs(_number_from_text(rs_display.inner_text()) - initial_rs) > 0.1:
+                raise RuntimeError("outer weight must not mutate the daily lead-lag component")
             checks["rs_parameter_recompute"] = {
-                "code": rs_row["code"],
-                "initial": initial_rs,
-                "gap_only": gap_only_score,
-                "similarity_only": similarity_only_score,
-                "raw_rs_gap": rs_row["rs_gap"],
-                "raw_similarity": rs_row["similarity"],
+                "code": rs_row["code"], "daily_score": initial_rs,
+                "outer_weight_applied": True, "legacy_inner_controls": False,
+                "total_before": initial_total_text, "total_after": total_display.inner_text(),
             }
             page.get_by_role("button", name="기본값으로 초기화").click()
 

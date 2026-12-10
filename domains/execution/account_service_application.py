@@ -21,10 +21,16 @@ class AccountSnapshot:
 
 
 class AccountService:
-    def __init__(self, client: KiwoomSessionPort | Any, account_no: str | None = None, password: str = "") -> None:
+    def __init__(
+        self, client: KiwoomSessionPort | Any, account_no: str | None = None,
+        password: str = "", *, account_numbers: list[str] | None = None,
+    ) -> None:
         self.client = client
         self.account_no = account_no
         self.password = password
+        # A single read bundle may reuse its freshly queried account identity.
+        # Ordinary/long-lived services still resolve against the client each time.
+        self._account_numbers = tuple(account_numbers) if account_numbers is not None else None
         self.last_snapshot_error: str | None = None
 
     def _strict_query_errors(self) -> bool:
@@ -34,7 +40,11 @@ class AccountService:
         )
 
     def _resolve_account_no(self) -> str | None:
-        accounts = self.client.get_account_numbers()
+        accounts = (
+            list(self._account_numbers)
+            if self._account_numbers is not None
+            else self.client.get_account_numbers()
+        )
         hint = str(self.account_no or "").strip()
         append_jsonl_debug(
             "account_service",

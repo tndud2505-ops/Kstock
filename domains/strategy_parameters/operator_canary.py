@@ -21,6 +21,11 @@ from domains.strategy_parameters.runtime_profile import (
 
 POLICY_SCHEMA_VERSION = "internal-parameter-canary-policy-v2"
 CANARY_CONTRACT_VERSION = "relative-winner-internal-weights-canary-v2"
+CANARY_RISK_LIMITS = {
+    "maximum_positions": 4,
+    "maximum_new_buys_per_day": 1,
+    "maximum_new_buys_per_cycle": 1,
+}
 _POLICY_KEYS = {
     "schema_version",
     "enabled",
@@ -62,12 +67,7 @@ def _validate_policy_payload(payload: Any) -> dict[str, Any]:
         != "weekly_internal_weights_strict_relative_winner_canary"
     ):
         raise ValueError("internal canary approval scope mismatch")
-    expected_limits = {
-        "maximum_positions": 4,
-        "maximum_new_buys_per_day": 1,
-        "maximum_new_buys_per_cycle": 1,
-    }
-    if any(payload.get(key) != value for key, value in expected_limits.items()):
+    if any(payload.get(key) != value for key, value in CANARY_RISK_LIMITS.items()):
         raise ValueError("internal canary risk limits are invalid")
     drawdown = _finite(payload.get("maximum_absolute_drawdown_pct"))
     if drawdown is None or not 0.0 < drawdown <= 20.0:
@@ -238,9 +238,7 @@ def build_operator_canary_promotion_report(
     shortterm = deepcopy(candidate)
     shortterm.update(
         {
-            "maximum_positions": 4,
-            "maximum_new_buys_per_day": 1,
-            "maximum_new_buys_per_cycle": 1,
+            **CANARY_RISK_LIMITS,
             "profile_id": f"operator-canary:{candidate_fingerprint[:16]}",
         }
     )
@@ -272,11 +270,7 @@ def build_operator_canary_promotion_report(
         "orders_authorized": False,
         "operator_canary": {
             **evidence,
-            "risk_limits": {
-                "maximum_positions": 4,
-                "maximum_new_buys_per_day": 1,
-                "maximum_new_buys_per_cycle": 1,
-            },
+            "risk_limits": dict(CANARY_RISK_LIMITS),
             "selected_result": deepcopy(result),
         },
         "automatic_promotion": {

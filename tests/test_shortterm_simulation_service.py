@@ -21,7 +21,7 @@ from domains.recommendation.simulation_service import (
     build_shortterm_simulation_summary,
     summarize_shortterm_simulation_base,
 )
-from domains.rs.rs_logic_domain import compute_rs_groups
+from domains.rs.daily_lead_lag_score import compute_daily_lead_lag_groups as compute_rs_groups
 from shared.models import SymbolMeta
 from shared.testing.strategy_replay import ReplayResult, ReplayRow, replay_dataframe
 
@@ -360,8 +360,10 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
 
         self.assertNotEqual(replay_by_code["SIM001"][shared_dates[0]], 5.0)
         self.assertNotEqual(replay_by_code["SIM002"][shared_dates[0]], 95.0)
-        self.assertGreater(len({replay_by_code["SIM001"][date] for date in shared_dates}), 1)
-        self.assertGreater(len({replay_by_code["SIM002"][date] for date in shared_dates}), 1)
+        # Product group labels are not statistical peer evidence. Without an
+        # official industry, these symbols cannot manufacture a relationship.
+        self.assertEqual({replay_by_code["SIM001"][date] for date in shared_dates}, {0.0})
+        self.assertEqual({replay_by_code["SIM002"][date] for date in shared_dates}, {0.0})
 
     def test_precomputed_base_replays_can_be_reused_without_recomputing_strategy_rows(self) -> None:
         replay = ReplayResult(
@@ -745,7 +747,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         self.assertEqual(default_summary["trade_rows"][0]["code"], "SIM001")
         self.assertEqual(chart_focus_summary["trade_rows"][0]["code"], "SIM002")
 
-    def test_rs_component_weights_recompute_same_day_ranking(self) -> None:
+    def test_legacy_rs_internal_weights_cannot_change_daily_role_score(self) -> None:
         replay_by_code = {
             "SIM001": ReplayResult(
                 code="SIM001",
@@ -755,7 +757,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
                         "20250101", 100.0,
                         signal_state="BULLISH_CANDIDATE", setup="breakout",
                         total_score=60.0, group_key="semiconductor",
-                        rs_score=1.0, rs_gap=80.0, similarity=0.1,
+                        rs_score=1.0, rs_gap=None, similarity=None,
                         pattern_score=60.0, quality_score=60.0,
                     ),
                     _row(
@@ -772,7 +774,7 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
                         "20250101", 100.0,
                         signal_state="BULLISH_CANDIDATE", setup="breakout",
                         total_score=60.0, group_key="semiconductor",
-                        rs_score=99.0, rs_gap=20.0, similarity=0.9,
+                        rs_score=99.0, rs_gap=None, similarity=None,
                         pattern_score=60.0, quality_score=60.0,
                     ),
                     _row(
@@ -810,9 +812,9 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
 
         first_rows = {item["code"]: item["rows"][0] for item in base["replays"]}
         self.assertEqual(base["schema_version"], 5)
-        self.assertEqual(first_rows["SIM001"]["rs_gap"], 80.0)
-        self.assertEqual(first_rows["SIM002"]["similarity"], 0.9)
-        self.assertEqual(baseline["trade_rows"][0]["code"], "SIM001")
+        self.assertIsNone(first_rows["SIM001"]["rs_gap"])
+        self.assertIsNone(first_rows["SIM002"]["similarity"])
+        self.assertEqual(baseline["trade_rows"][0]["code"], "SIM002")
         self.assertEqual(similarity_focus["trade_rows"][0]["code"], "SIM002")
         self.assertEqual(
             similarity_focus["filters"]["rs_score_parameters"],

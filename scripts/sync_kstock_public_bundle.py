@@ -141,8 +141,10 @@ def sync_bundle(
         raise RuntimeError("source base URL must be an absolute HTTP(S) URL")
     target = data_root.resolve()
     parent = target.parent
-    staging = parent / f".data-remote-staging-{uuid.uuid4().hex}"
-    backup = parent / f".data-remote-backup-{uuid.uuid4().hex}"
+    # Tape descendants already contain long SHA names. Short atomic siblings
+    # keep Windows worktrees within the same path budget as the final bundle.
+    staging = parent / f".s-{uuid.uuid4().hex[:8]}"
+    backup = parent / f".b-{uuid.uuid4().hex[:8]}"
     staging.mkdir(parents=True, exist_ok=False)
     swapped = False
     try:

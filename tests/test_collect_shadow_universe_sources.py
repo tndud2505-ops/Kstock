@@ -50,6 +50,14 @@ def test_kiwoom_normalizer_excludes_non_stock_markets() -> None:
     assert audit["000001"]["last_price"] == 2_000.0
 
 
+def test_kiwoom_industry_metadata_survives_research_source_normalization() -> None:
+    rows, _ = collector.normalize_kiwoom_master_rows([
+        {"code": "000001", "name": "sample", "marketName": "거래소", "upName": "  official   industry  "},
+    ])
+    assert rows[0]["industry"] == "official industry"
+    assert "group_key" not in rows[0]
+
+
 def test_history_metrics_are_sealed_to_selection_session() -> None:
     frame = pd.DataFrame(
         [

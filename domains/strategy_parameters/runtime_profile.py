@@ -1294,6 +1294,13 @@ def _allowed_semantic_profile_values(
         for path, value in _flatten_profile_values(profile).items():
             allowed.setdefault(path, set()).add(_semantic_value_key(value))
     if lane == "shortterm":
+        from domains.strategy_parameters.operator_canary import CANARY_RISK_LIMITS
+
+        # The approved smaller canary remains valid when funded capacity grows.
+        # This never permits a limit above an operator's configured default.
+        for field, value in CANARY_RISK_LIMITS.items():
+            if value <= lane_default[field]:
+                allowed.setdefault(field, set()).add(_semantic_value_key(value))
         trade_search = config.get("shortterm", {}).get("trade", {}).get("search", {})
         for field in (
             "maximum_positions",
@@ -1386,6 +1393,8 @@ def validate_runtime_profile(
         if not isinstance(item, dict) or not isinstance(item.get("profile"), dict):
             raise ValueError(f"runtime parameter {lane} profile is missing.")
         actual = profile_fingerprint(item["profile"])
+        if lane == "shortterm" and item["profile"].get("rs_scoring_version") != "industry-lead-lag-daily-role-max-v1":
+            raise ValueError("shortterm lead-lag scoring model mismatch; rebuild learned profile")
         if str(item.get("profile_fingerprint") or "") != actual:
             raise ValueError(f"runtime parameter {lane} profile fingerprint does not match.")
         _validate_lane_profile_semantics(

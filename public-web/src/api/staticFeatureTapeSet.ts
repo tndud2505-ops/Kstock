@@ -180,6 +180,7 @@ async function parseDescriptor(value: unknown): Promise<PublicFeatureTapeSetDesc
     "set_id", "active_universe_artifact_id", "source_shadow_artifact_fingerprint",
     "universe_count", "membership_fingerprint", "session_count", "row_count",
     "partition_count", "partition_semantics", "objects", "descriptor_id",
+    ...(Object.prototype.hasOwnProperty.call(row, "feature_tape_schema_version") ? ["feature_tape_schema_version"] : []),
   ], "feature tape set descriptor");
   const descriptorId = hex(row.descriptor_id, "feature tape set descriptor id");
   const body = { ...row };
@@ -190,6 +191,8 @@ async function parseDescriptor(value: unknown): Promise<PublicFeatureTapeSetDesc
     || row.delivery !== DELIVERY
     || row.public_simulation_only !== true
     || row.orders_authorized !== false
+    || (row.feature_tape_schema_version !== undefined
+      && !["shortterm-feature-tape-v1", "shortterm-feature-tape-v2"].includes(String(row.feature_tape_schema_version)))
     || row.partition_semantics !== "storage_only_global_session_reducer_required"
   ) throw new Error("Feature tape set descriptor identity mismatch");
   const setId = hex(row.set_id, "feature tape set id");
@@ -265,6 +268,7 @@ async function parseSetManifest(
     || body.partition_semantics !== "storage_only_global_session_reducer_required"
     || body.universe_count !== descriptor.universe_count
     || body.ordered_codes_sha256 !== descriptor.membership_fingerprint
+    || body.feature_tape_schema_version !== descriptor.feature_tape_schema_version
   ) throw new Error("Feature tape set manifest contract mismatch");
   const partitions = body.partitions;
   if (!Array.isArray(partitions) || partitions.length !== descriptor.partition_count) {

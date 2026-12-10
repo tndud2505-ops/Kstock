@@ -77,7 +77,7 @@ def partition_live_universe_rows(
             if industry
             else f"unclassified_{code}"
         )
-        partition_inputs.append({**row, "code": code, "group_key": rs_group_key})
+        partition_inputs.append({**row, "code": code, "rs_group_key": rs_group_key})
     planned_partitions = partition_symbol_metadata_by_group(
         partition_inputs,
         partition_limit=partition_limit,

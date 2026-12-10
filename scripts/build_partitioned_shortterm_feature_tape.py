@@ -44,6 +44,7 @@ from domains.recommendation.shortterm_feature_tape_set import (
 )
 from domains.recommendation.simulation_service import (
     build_shortterm_simulation_base,
+    simulation_calculation_identity,
     validate_shortterm_simulation_base_identity,
 )
 from domains.risk.premarket_parameter_policy import (
@@ -53,6 +54,7 @@ from domains.strategy_parameters.profile_search import (
     build_default_shortterm_profile,
 )
 from domains.universe.shadow_universe import verify_shadow_universe
+from domains.rs.daily_lead_lag_cache import calculation_identity
 RECEIPT_SCHEMA_VERSION = "partitioned-shortterm-feature-tape-build-v1"
 INCREMENTAL_RECEIPT_SCHEMA_VERSION = "partitioned-shortterm-feature-tape-build-v2"
 RECEIPT_SCHEMA_VERSIONS = (
@@ -217,6 +219,21 @@ def _sha256(value: bytes | Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def current_daily_tape_inputs(tape_root: Path, daily_cache_root: Path) -> dict[str, Any]:
+    """Compare actual daily bytes, not only dates, before exact tape reuse."""
+    manifest = read_feature_tape_set_manifest(Path(tape_root) / "manifest.json")
+    session = str(manifest["sessions"][-1])
+    prefixes = []
+    for partition in manifest["partitions"]:
+        child = read_feature_tape_manifest(Path(tape_root) / partition["path"])
+        frames = {code: _read_daily_frame(Path(daily_cache_root), code, as_of=session,
+                                         allow_later_sessions=True) for code in child["codes"]}
+        prefixes.append(_daily_prefix_fingerprint(frames, through_session=session))
+    return {"daily_score_calculation_identity": calculation_identity(),
+            "simulation_calculation_identity": simulation_calculation_identity(),
+            "daily_partition_prefix_fingerprints": prefixes}
+
+
 def _progress(stage: str, **values: Any) -> None:
     print(
         json.dumps(
@@ -370,6 +387,14 @@ def resolve_shadow_symbol_metadata(
         group_key = str(reference.get("group_key") or "").strip()
         if not group_key:
             group_key = f"unclassified_{code}"
+        rs_group_key = str(reference.get("rs_group_key") or "").strip()
+        industry = re.sub(r"\s+", " ", str(reference.get("industry") or "").strip())
+        if not rs_group_key and industry:
+            rs_group_key = f"industry:{industry}"
+        if rs_group_key and not rs_group_key.startswith(("industry:", "unclassified_")) and rs_group_key != "other":
+            raise ValueError("partitioned feature-tape official rs_group_key is invalid")
+        if not rs_group_key or rs_group_key == "other":
+            rs_group_key = f"unclassified_{code}"
             unclassified.append(code)
         name = str(selected.get("name") or reference.get("name") or code).strip()
         if not name or len(name) > 200 or len(group_key) > 100:
@@ -379,6 +404,7 @@ def resolve_shadow_symbol_metadata(
                 "code": code,
                 "name": name,
                 "group_key": group_key,
+                "rs_group_key": rs_group_key,
                 "rs_score": 0.0,
             }
         )
@@ -404,7 +430,9 @@ def partition_symbol_metadata_by_group(
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for raw in symbol_meta:
         row = dict(raw)
-        group_key = str(row.get("group_key") or "").strip()
+        # Storage boundaries must never divide the official comparison peers.
+        # Display/product groups are unrelated to the temporal score formula.
+        group_key = str(row.get("rs_group_key") or f"unclassified_{row['code']}").strip()
         if not group_key:
             raise ValueError("partitioned feature-tape group is missing")
         groups[group_key].append(row)
@@ -628,6 +656,9 @@ def _global_contract(
     )
     first_identity = child_manifests[0]["base_identity"]
     first_meta = child_manifests[0]["simulation_meta"]
+    if any(child["simulation_meta"].get("simulation_calculation_identity")
+           != first_meta.get("simulation_calculation_identity") for child in child_manifests):
+        raise ValueError("partitioned simulation calculations are mixed")
     identity = {
         "base_id": base_id,
         "schema_version": int(first_identity["schema_version"]),
@@ -643,6 +674,12 @@ def _global_contract(
     replay_rows = sum(int(row["simulation_meta"]["replay_row_count"]) for row in child_manifests)
     rs_rows = sum(int(row["simulation_meta"]["rs_component_row_count"]) for row in child_manifests)
     meta = {
+        "simulation_calculation_identity": first_meta.get("simulation_calculation_identity"),
+        "replay_input_window": first_meta.get("replay_input_window"),
+        "replay_input_fingerprints": {
+            code: value for child in child_manifests
+            for code, value in child["simulation_meta"].get("replay_input_fingerprints", {}).items()
+        },
         **{
             field: first_meta[field]
             for field in (
@@ -780,12 +817,15 @@ def build_partitioned_shortterm_feature_tape(
                     through_session=as_of,
                 )
             )
+            score_cache_stats = {}
             base = build_shortterm_simulation_base(
                 snapshot_rows=snapshot_rows,
                 load_daily_df=lambda code, frames=partition_frames: frames[code],
                 max_window="1y",
                 anomaly_history_by_code=None,
+                score_cache_stats=score_cache_stats,
             )
+            _progress("daily_score_cache", partition_index=index, **score_cache_stats)
             _attach_shadow_meta(
                 base,
                 snapshot_scanned_at=snapshot_scanned_at,
@@ -855,6 +895,8 @@ def build_partitioned_shortterm_feature_tape(
             "metadata_audit": metadata_audit,
             "source_selection_session": source_selection_session,
             "daily_cache_as_of": as_of,
+            "daily_score_calculation_identity": calculation_identity(),
+            "simulation_calculation_identity": simulation_calculation_identity(),
             "daily_partition_prefix_fingerprints": daily_prefix_fingerprints,
             "set_id": set_manifest["set_id"],
             "set_manifest_sha256": _sha256((staging / "manifest.json").read_bytes()),
@@ -900,6 +942,7 @@ def increment_partitioned_shortterm_feature_tape(
     partition_limit: int = DEFAULT_AWS_PARTITION_UNIVERSE_COUNT,
     block_session_count: int = DEFAULT_BLOCK_SESSION_COUNT,
     heavy_operation_lock_path: Path = DEFAULT_HEAVY_OPERATION_LOCK,
+    history_validation_only: bool = False,
 ) -> dict[str, Any]:
     if re.fullmatch(r"[0-9]{8}", str(new_session or "")) is None:
         raise ValueError("partitioned feature-tape incremental session is invalid")
@@ -966,14 +1009,22 @@ def increment_partitioned_shortterm_feature_tape(
         or previous_set.get("ordered_codes_sha256")
         != shadow.get("membership_fingerprint")
         or not previous_session
-        or previous_session >= new_session
+        or previous_session > new_session
+        or (previous_session == new_session and not history_validation_only)
+        or (history_validation_only and previous_session != new_session)
     ):
         raise ValueError("partitioned feature-tape incremental predecessor is invalid")
     previous_sessions = [str(value) for value in previous_set.get("sessions") or []]
+    calculation_changed = (
+        previous_body.get("daily_score_calculation_identity") != calculation_identity()
+        or previous_body.get("simulation_calculation_identity") != simulation_calculation_identity()
+    )
+    historical_score_changed = False
     if not previous_sessions or previous_sessions[-1] != previous_session:
         raise ValueError("partitioned feature-tape incremental calendar is invalid")
-    retained_sessions = previous_sessions[-(MAX_TAPE_SESSION_COUNT - 1) :]
-    sessions = [*retained_sessions, new_session]
+    retained_limit = MAX_TAPE_SESSION_COUNT if history_validation_only else MAX_TAPE_SESSION_COUNT - 1
+    retained_sessions = previous_sessions[-retained_limit:]
+    sessions = retained_sessions if history_validation_only else [*retained_sessions, new_session]
     expected_partition_codes = [
         [str(row["code"]) for row in partition]
         for partition in expected_partitions
@@ -1072,7 +1123,7 @@ def increment_partitioned_shortterm_feature_tape(
             }
             if any(
                 len(frame) < 2
-                or str(frame["date"].iloc[-2]) != previous_session
+                or str(frame["date"].iloc[-1 if history_validation_only else -2]) != previous_session
                 for frame in partition_frames.values()
             ):
                 raise ValueError(
@@ -1097,7 +1148,7 @@ def increment_partitioned_shortterm_feature_tape(
                 max_window="1y",
                 anomaly_history_by_code=None,
                 target_sessions=(
-                    {previous_session, new_session}
+                    set(retained_sessions) | {new_session}
                     if prefix_changed
                     else {new_session}
                 ),
@@ -1108,6 +1159,7 @@ def increment_partitioned_shortterm_feature_tape(
                 source_row_count=len(partition),
             )
             computed_rows = list(_iter_base_tape_rows(latest_base))
+            computed_by_key = {(str(row["session"]), str(row["code"])): row for row in computed_rows}
             latest_rows = [
                 row for row in computed_rows if str(row.get("session") or "") == new_session
             ]
@@ -1135,6 +1187,10 @@ def increment_partitioned_shortterm_feature_tape(
                 if str(row["session"]) not in retained_session_set:
                     continue
                 retained_count += 1
+                if prefix_changed:
+                    updated = computed_by_key.get((str(row["session"]), str(row["code"])))
+                    if updated is None or row.get("rs_score") != updated.get("rs_score"):
+                        historical_score_changed = True
                 if row.get("rs_gap") is not None and row.get("similarity") is not None:
                     retained_rs_count += 1
                 if str(row.get("session") or "") == previous_session:
@@ -1382,6 +1438,9 @@ def increment_partitioned_shortterm_feature_tape(
             }
             simulation_meta = {
                 **dict(previous_manifest["simulation_meta"]),
+                **{key: latest_base["meta"][key] for key in (
+                    "simulation_calculation_identity", "replay_input_window", "replay_input_fingerprints"
+                )},
                 "base_id": base_id,
                 "snapshot_scanned_at": snapshot_scanned_at,
                 "replay_row_count": replay_row_count,
@@ -1412,6 +1471,8 @@ def increment_partitioned_shortterm_feature_tape(
                         yield rebased_row
                 yield from latest_rows
 
+            if history_validation_only:
+                continue
             child_root = partition_root / f"part-{index:04d}"
             child_manifest = write_feature_tape(
                 child_root,
@@ -1428,6 +1489,18 @@ def increment_partitioned_shortterm_feature_tape(
             del latest_base
             del latest_rows
             del partition_frames
+
+        if history_validation_only:
+            shutil.rmtree(staging)
+            return {"history_validated": True, "orders_authorized": False}
+
+        # Complete every partition's price/history validation before a rebase
+        # request can leave this function. An early exception could mask an
+        # unsafe corporate-action correction in a later partition.
+        if calculation_changed or historical_score_changed:
+            raise IncrementalTapeLineageIncompatibleError(
+                "daily/simulation calculation or historical scores changed; cached rebase required"
+            )
 
         global_symbol_meta = sorted(
             (
@@ -1484,6 +1557,8 @@ def increment_partitioned_shortterm_feature_tape(
             "group_aligned_partitions": True,
             "metadata_audit": metadata_audit,
             "daily_cache_as_of": new_session,
+            "daily_score_calculation_identity": calculation_identity(),
+            "simulation_calculation_identity": simulation_calculation_identity(),
             "daily_partition_prefix_fingerprints": daily_prefix_fingerprints,
             "daily_prefix_drift_audits": prefix_drift_audits,
             "operator_confirmed_price_scales": {

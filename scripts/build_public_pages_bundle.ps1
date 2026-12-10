@@ -112,9 +112,10 @@ if ($profileExitCode -ne 0) {
 $profileDecision = $profileOutput | Select-Object -Last 1 | ConvertFrom-Json
 $effectiveValidationProfile = [string]$profileDecision.effective_profile
 if ($ValidationProfile -eq "ui-fast" -and $effectiveValidationProfile -eq "full") {
+    $sensitivePaths = @($profileDecision.sensitive_paths)
     Write-Warning (
-        "Sensitive public data/calculation paths changed; validation profile was promoted from ui-fast to full. paths={0}" -f `
-            (@($profileDecision.sensitive_paths) -join ",")
+        "Sensitive public data/calculation paths changed; validation profile was promoted from ui-fast to full. count={0} sample={1}" -f `
+            $sensitivePaths.Count, (($sensitivePaths | Select-Object -First 8) -join ",")
     )
 }
 

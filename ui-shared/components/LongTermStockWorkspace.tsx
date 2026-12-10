@@ -1072,7 +1072,7 @@ export function LongTermStockWorkspace({
                 {rsIndustryHref ? (
                   <div className="longterm-stock-comparison-actions">
                     <a className="longterm-row-action longterm-stock-comparison-link" href={rsIndustryHref}>
-                      RS 보기
+                      선행·후행 보기
                     </a>
                   </div>
                 ) : null}

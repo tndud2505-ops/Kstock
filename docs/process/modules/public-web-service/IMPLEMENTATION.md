@@ -23,8 +23,9 @@ Core public pages should be treated as product surfaces, not operator tools:
 
 - Home or main page: scanner-first service entry point.
 - Scanner: stock/code/category search, score rows, and stock detail entry.
-- RS: relative-strength comparison at `/rs`.
+- 선행·후행: `/rs` now consumes `industry-lead-lag-daily-role-max-v1`: official-industry-adjusted daily returns, 1–5-session lag/reverse correlations, event next-three-session reaction and 60/120-session stability. The existing RS score slot holds one maximum eligible leader/follower role score, not legacy gap/correlation plus a bonus. Internal temporal weights are fixed; users and training adjust its outer recommendation weight. Old gap/similarity sliders are removed and browser settings use `kiwom.dailyLeadLagSettings.v1`. Old snapshots, learned profiles and replay summaries cannot be presented as the new model. Fresh full-universe artifacts and training/capacity evidence remain pending; no deployment or order-rule change is claimed.
 - Simulation: short-term replay and weight/range validation at `/simulation`.
+  - Compatibility receipt fields `rs_component_row_count` and `rs_component_coverage_ratio` still count legacy gap/similarity raw inputs. Their zero value is expected for the daily scalar model, not evidence of zero analyzed scores or failed collection. Do not use them to admit the obsolete internal RS weight search.
 - Long-term: industry list at `/longterm` and industry detail at `/longterm/:industry`.
 - Short-selling/anomaly: REST-backed lending and short-sale summary at `/anomaly`.
 - Stock detail: `/stocks/:code` directly renders the full daily-chart workspace

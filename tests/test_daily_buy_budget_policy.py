@@ -337,3 +337,27 @@ def test_strategy_lane_usage_does_not_double_count_other_lane() -> None:
         now=NOW,
         strategy_scope="longterm",
     )["committed_krw"] == 300_000.0
+
+
+def test_legacy_engine_buys_consume_lane_budget_without_rewriting_journal() -> None:
+    rows = [
+        dict(ts=NOW.isoformat(), action="BUY", reason="rule_engine_buy",
+             qty=8, filled_qty=8, fill_price=100_000, status="FILLED"),
+        dict(ts=NOW.isoformat(), action="BUY", reason="rule_engine_buy",
+             qty=2, submitted_price=100_000, status="SUBMITTED", fill_pending=True),
+        dict(ts=NOW.isoformat(), action="BUY", reason="rule_engine_buy",
+             metadata={"strategy_scope": "longterm"}, qty=1, filled_qty=1,
+             fill_price=100_000, status="FILLED"),
+    ]
+    limits = shared_buy_budget_limits(rows, daily_cap_krw=2_000_000, now=NOW,
+                                     strategy_scope="shortterm", strategy_share_ratio=0.6)
+    assert limits["periods"]["daily"]["lane_committed_krw"] == 1_000_000
+    assert limits["effective_remaining_krw"] == 200_000
+    assert all("strategy_scope" not in row for row in rows)
+    rows.append(dict(ts=NOW.isoformat(), action="BUY", reason="rule_engine_buy",
+                     qty=5, filled_qty=5, fill_price=100_000, status="FILLED"))
+    limits = shared_buy_budget_limits(rows, daily_cap_krw=2_000_000, now=NOW,
+                                     strategy_scope="shortterm", strategy_share_ratio=0.6)
+    assert limits["periods"]["daily"]["total_remaining_krw"] == 400_000
+    assert limits["periods"]["daily"]["lane_committed_krw"] == 1_500_000
+    assert limits["effective_remaining_krw"] == 0

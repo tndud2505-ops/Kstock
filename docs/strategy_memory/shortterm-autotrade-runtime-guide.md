@@ -1,6 +1,20 @@
 # Short-Term Autotrade Runtime Guide
 
-Last updated: 2026-09-04
+Last updated: 2026-09-07
+
+## Pending daily lead/lag score migration (not deployed)
+
+The approved local replacement changes only the RS recommendation component to
+`industry-lead-lag-daily-role-max-v1`. It uses daily official-industry peer
+relationships, not realtime price reactions or a separate entry engine. `rs_score`
+remains the wire slot; legacy gap/similarity parameters no longer affect it.
+Training varies the outer score weight; internal temporal weights are fixed.
+Unconfirmed relations contribute zero without creating a new entry veto.
+Existing setup, SELL, cash, order-count and broker/readiness checks still decide
+execution. The older defaults/receipts below describe historical runtime, not proof
+that this migration is active. Fresh artifacts, retraining and bounded capacity
+validation are required before deployment. Rollback source and matching artifacts
+together; an old profile or replay must not be relabelled as the new model.
 
 ## Scope
 

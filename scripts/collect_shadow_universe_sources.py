@@ -163,6 +163,9 @@ def normalize_kiwoom_master_rows(
             "name": str(raw.get("name") or code).strip() or code,
             "market": market,
         }
+        industry = " ".join(str(raw.get("upName") or "").split())
+        if industry:
+            rows_by_code[code]["industry"] = industry
         audit_by_code[code] = {
             "list_count": _number(raw.get("listCount")),
             "last_price": _number(raw.get("lastPrice")),

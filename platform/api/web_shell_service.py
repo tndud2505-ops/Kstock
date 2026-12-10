@@ -66,14 +66,13 @@ from domains.recommendation.scoring_logic_domain import (
 )
 from domains.recommendation.strategy_runtime_version import next_runtime_generation, runtime_metadata, strategy_code_version
 from domains.universe.tradable_core import load_tradable_core_codes, tradable_core_count
-from domains.risk.risk_service_application import RiskService
+from domains.risk.risk_service_application import FUNDED_MAX_OPEN_POSITIONS, RiskService
 from domains.risk.daily_buy_budget_policy import daily_buy_budget_usage_today
 from domains.risk.premarket_parameter_policy import (
     build_premarket_parameter_policy,
     derive_market_strength,
 )
-from domains.rs.rs_logic_domain import LaggardConfig
-from domains.rs.rs_logic_domain import compute_rs_follow_score
+from domains.rs.daily_lead_lag_score import DAILY_LEAD_LAG_SCORE_VERSION
 from domains.rs.rs_service_application import RSService
 from domains.scan.market_data_collector_infra import MarketDataCollector
 from domains.scan.scan_service_application import ScanService
@@ -108,7 +107,7 @@ _AUTOTRADE_SUMMARY_CACHE_TTL_SEC = 10.0
 _AUTOTRADE_SUMMARY_CACHE_ACTIVE_TTL_SEC = 2.0
 _ACTIVE_CYCLE_STALL_THRESHOLD_SEC = 180.0
 # Keep the live CTX watch universe compact because Gateway quotes are still fetched per symbol.
-_LIVE_WATCH_SET_LIMIT = 32
+_LIVE_WATCH_SET_LIMIT = 48
 _CONTEXT_WATCH_SET_LIMIT = _LIVE_WATCH_SET_LIMIT
 _CONTEXT_WATCH_GROUP_SAMPLE = 2
 _CONTEXT_MARKET_PROXY_CODES = ("069500", "229200")
@@ -427,7 +426,7 @@ def _candidate_weight_result_is_live_eligible(result: Any | None) -> bool:
         and str(result.get("signal_price_cutoff") or "") == "close"
         and str(result.get("price_basis") or "") == "next_session_open"
         and str(result.get("simulation_logic_version") or "") == "shortterm-pit-next-open-v2"
-        and str(result.get("rs_scoring_version") or "") == "official-industry-laggard-follow-pit-v2"
+        and str(result.get("rs_scoring_version") or "") == "industry-lead-lag-daily-role-max-v1"
         and str(result.get("anomaly_history_mode") or "") == "point_in_time_scored"
     )
 
@@ -602,7 +601,7 @@ def _bounded_runtime_shortterm_profile(
         "maximum_positions",
         fallback=12,
         minimum=1,
-        maximum=12,
+        maximum=FUNDED_MAX_OPEN_POSITIONS,
     )
     shortterm["maximum_new_buys_per_day"] = bounded_count(
         "maximum_new_buys_per_day",
@@ -1500,6 +1499,11 @@ def _strategy_capital_policy_trace(
         pending_orders=pending_orders,
     )
     errors.extend(str(error) for error in commitments.get("errors") or [])
+    shortterm_commitments = _exact_strategy_capital_commitments(
+        positions=[row for row in (positions if isinstance(positions, list) else []) if isinstance(row, dict) and is_shortterm_owned(row, include_unscoped=True)],
+        pending_orders=[row for row in (pending_orders if isinstance(pending_orders, list) else []) if isinstance(row, dict) and is_shortterm_owned(row, include_unscoped=True)],
+    )
+    errors.extend(str(error) for error in shortterm_commitments.get("errors") or [])
     ready = bool(not errors and planning_capital is not None and stop_floor is not None)
     deployed = float(commitments.get("deployed_capital_krw") or 0.0)
     remaining = (
@@ -1531,6 +1535,7 @@ def _strategy_capital_policy_trace(
             "working_buy_reservations_krw"
         ),
         "strategy_deployed_capital_krw": round(deployed, 4),
+        "shortterm_deployed_capital_krw": shortterm_commitments.get("deployed_capital_krw"),
         "strategy_remaining_capital_krw": round(remaining, 4),
         "stop_new_buys_at_or_below_krw": (
             round(float(stop_floor), 4) if stop_floor is not None else None
@@ -1595,6 +1600,10 @@ def _reserve_strategy_capital_for_cycle(
             ),
         }
     )
+    if "shortterm_deployed_capital_krw" in trace:
+        result["shortterm_deployed_capital_krw"] = round(
+            float(trace["shortterm_deployed_capital_krw"] or 0.0) + reservation, 4,
+        )
     return result
 
 
@@ -4931,6 +4940,7 @@ class WebShellService:
             or cached.get("daily_overlay_fingerprint")
             != runtime_context.get("daily_overlay_fingerprint")
             or cached.get("anomaly_risk_scoring_version") != ANOMALY_RISK_SCORING_VERSION
+            or cached.get("rs_scoring_version") != DAILY_LEAD_LAG_SCORE_VERSION
             or cached.get("source_scan_complete") is not source_scan_complete
             or cached.get("source_universe_membership_fingerprint")
             != source_universe_membership_fingerprint
@@ -4943,27 +4953,18 @@ class WebShellService:
         candidate_limit = max(int(limit or 0), bullish_available, 100)
         rows = get_top_recommendations(n=candidate_limit, signal_filter="bullish", path=snapshot_path)
         weights_model = _candidate_score_weights_model(candidate_score_weights)
-        rs_parameters = (
-            shortterm_profile.get("rs_parameters")
-            if isinstance(shortterm_profile.get("rs_parameters"), dict)
-            else {}
+        scoring_model_mismatch = any(
+            getattr(row, "rs_scoring_version", None) != DAILY_LEAD_LAG_SCORE_VERSION
+            or getattr(row, "rs_gap", None) is not None
+            or getattr(row, "similarity", None) is not None
+            for row in rows
         )
+        if scoring_model_mismatch:
+            # Keep state/held-position monitoring available, but expose no BUY
+            # candidates from an incompatible scan. Never relabel old RS values.
+            rows = []
+            source_scan_complete = False
         for row in rows:
-            if (
-                getattr(row, "rs_gap", None) is not None
-                and getattr(row, "similarity", None) is not None
-            ):
-                row.rs_score = compute_rs_follow_score(
-                    rs_gap=getattr(row, "rs_gap", None),
-                    similarity=getattr(row, "similarity", None),
-                    trend_score=getattr(row, "trend_score", None),
-                    is_leader=bool(getattr(row, "is_leader", False)),
-                    gap_weight=float(rs_parameters.get("gap_weight", 70.0)),
-                    similarity_weight=float(
-                        rs_parameters.get("similarity_weight", 30.0)
-                    ),
-                    score_max=float(rs_parameters.get("score_max", 100.0)),
-                )
             row.quality_score = compute_quality_score(
                 atr=getattr(row, "atr", None),
                 gap20=getattr(row, "gap20", None),
@@ -5022,6 +5023,8 @@ class WebShellService:
             "candidate_score_weights": candidate_score_weights,
             "anomaly_risk_weights": anomaly_risk_weights,
             "anomaly_risk_scoring_version": ANOMALY_RISK_SCORING_VERSION,
+            "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
+            "scoring_model_mismatch": scoring_model_mismatch,
             "candidate_score_weights_applied_at": state.get("candidate_score_weights_applied_at"),
             "candidate_score_source": candidate_score_source,
             "runtime_parameter_profile_status": runtime_context[
@@ -5150,24 +5153,9 @@ class WebShellService:
         collector = MarketDataCollector(client)
         runtime_context = self._runtime_context_for_consumers()
         shortterm_profile = runtime_context["shortterm_profile"]
-        rs_parameters = dict(
-            shortterm_profile.get("rs_parameters") or {}
-        )
-        rs_config = LaggardConfig(
-            w_gap=float(rs_parameters.get("gap_weight", 70.0)),
-            w_sim=float(
-                rs_parameters.get("similarity_weight", 30.0)
-            ),
-            score_max=float(
-                rs_parameters.get("score_max", 100.0)
-            ),
-        )
-        try:
-            rs_service = RSService(rs_config)
-        except TypeError:
-            rs_service = RSService()
-            setattr(rs_service, "cfg", rs_config)
-            setattr(rs_service, "config", rs_config)
+        # Daily lead/lag internals are fixed; learned outer weights are applied
+        # by the recommendation consumer, not by legacy gap/similarity config.
+        rs_service = RSService()
         try:
             recommendation_service = RecommendationService(
                 quality_scoring_parameters=shortterm_profile.get(
@@ -5439,19 +5427,26 @@ class WebShellService:
             for raw_code in collected:
                 code = _normalize_symbol_code(raw_code)
                 item = reference_by_code[code]
+                if (getattr(item, "rs_scoring_version", None) != DAILY_LEAD_LAG_SCORE_VERSION
+                    or getattr(item, "rs_gap", None) is not None
+                    or getattr(item, "similarity", None) is not None):
+                    raise RuntimeError("Preclose daily lead/lag reference is incompatible; rebuild full scan")
                 by_code[code] = RSItem(
                     code=code,
                     name=str(getattr(item, "name", code) or code),
-                    group_key=str(getattr(item, "group_key", "") or ""),
-                    leader_code=None,
-                    leader_name=None,
+                    group_key=str(getattr(item, "rs_group_key", "") or ""),
+                    leader_code=getattr(item, "leader_code", None),
+                    leader_name=getattr(item, "leader_name", None),
                     rs_value=None,
                     rs_gap=None,
-                    similarity=_safe_number(getattr(item, "similarity", None), 4),
+                    similarity=None,
                     trend_score=None,
                     total_score=_safe_number(getattr(item, "rs_score", None), 4),
-                    is_leader=False,
-                    is_laggard_candidate=False,
+                    rs_scoring_version=getattr(item, "rs_scoring_version", None),
+                    lead_lag_status=getattr(item, "lead_lag_status", None),
+                    lead_lag_days=getattr(item, "lead_lag_days", None),
+                    is_leader=bool(getattr(item, "is_leader", False)),
+                    is_laggard_candidate=bool(getattr(item, "is_laggard_candidate", False)),
                     notes=["preserved_from_full_common_core_snapshot"],
                 )
             return RSComputedData(groups=[], by_code=by_code)
@@ -6728,6 +6723,7 @@ class WebShellService:
                     "ok": True,
                     "status": "runtime_profile_applied",
                     "session_ready": True,
+                    "rs_scoring_version": context["shortterm_profile"].get("rs_scoring_version"),
                     "profile_status": context["profile_status"],
                     "profile_fingerprint": context[
                         "profile_fingerprint"
@@ -6767,6 +6763,7 @@ class WebShellService:
                 "ok": True,
                 "status": "staged",
                 "apply_status": "pending_cycle_boundary",
+                "rs_scoring_version": context["shortterm_profile"].get("rs_scoring_version"),
                 "profile_status": context["profile_status"],
                 "profile_fingerprint": context["profile_fingerprint"],
                 "fallback_used": context["fallback_used"],
@@ -8788,7 +8785,10 @@ class WebShellService:
             server_gubun = self.client.get_server_gubun() if connected and hasattr(self.client, "get_server_gubun") else ""
         except Exception:
             server_gubun = ""
-        account_service = AccountService(self.client, account_no=account_hint, password=password)
+        account_service = AccountService(
+            self.client, account_no=account_hint, password=password,
+            account_numbers=accounts,
+        )
         resolved_account_no = account_service.resolve_account_no() if connected else None
 
         snapshot_dict: dict[str, Any] | None = None
@@ -12758,6 +12758,10 @@ class WebShellService:
                     if mode == "real"
                     else None
                 ),
+                strategy_shortterm_deployed_capital=(
+                    strategy_capital_policy.get("shortterm_deployed_capital_krw")
+                    if mode == "real" else None
+                ),
                 strategy_remaining_capital=(
                     strategy_capital_policy.get(
                         "strategy_remaining_capital_krw"
@@ -14713,6 +14717,17 @@ class WebShellService:
             "premarket_parameter_policy_status": premarket_parameter_policy_status,
             "premarket_parameter_policy_error": premarket_parameter_policy_error,
             "runtime_parameter_consumer_application": consumer_application,
+            "runtime_rs_scoring_version": (
+                state["active_shortterm_parameter_profile"].get("rs_scoring_version")
+                if isinstance(state.get("active_shortterm_parameter_profile"), dict)
+                else None
+            ),
+            "runtime_parameter_profile_fingerprint": state.get("runtime_parameter_profile_fingerprint"),
+            "runtime_parameter_profile_status": state.get("runtime_parameter_profile_status"),
+            "runtime_parameter_profile_source": state.get("runtime_parameter_profile_source"),
+            "runtime_parameter_profile_fallback_used": state.get("runtime_parameter_profile_fallback_used"),
+            "runtime_parameter_profile_fallback_reasons": state.get("runtime_parameter_profile_fallback_reasons"),
+            "runtime_parameter_profile_applied_at": state.get("runtime_parameter_profile_applied_at"),
             "runtime_parameter_consumers_current": bool(
                 self._runtime_parameter_consumers_current(state)
             ),

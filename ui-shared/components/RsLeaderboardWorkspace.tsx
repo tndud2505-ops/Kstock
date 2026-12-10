@@ -172,7 +172,7 @@ function rsScoreDetail(row: RsDisplayRow, settings: PublicRsScoreSettings) {
   if (row.leaderGap === null || row.similarityToLeader === null) {
     return (
       <>
-        <p><strong>{formatNumber(row.rsScore, 1)}점</strong>: 수집 당시 저장된 후발연동 점수입니다.</p>
+        <p><strong>{formatNumber(row.rsScore, 1)}점</strong>: 수집 당시 저장된 후행 연동 점수입니다.</p>
         <p>현재 스냅샷에 20일 수익률 격차 원자료가 없어 화면에서 다시 계산하지 않았습니다. 시장 대비 상대강도·상승확률이 아닙니다.</p>
       </>
     );
@@ -215,27 +215,27 @@ function rsSimilarityDetail(row: RsDisplayRow) {
   return (
     <>
       <p><strong>{value}</strong>: 리더와 이 종목의 겹치는 일간수익률 최대 64개로 계산한 피어슨 상관계수입니다.</p>
-      <p>차트 모양 유사도·상승확률이 아닙니다. 음수 상관은 후발연동 점수 계산에서 0점으로 처리됩니다.</p>
+      <p>차트 모양 유사도·상승확률이 아닙니다. 음수 상관은 후행 연동 점수 계산에서 0점으로 처리됩니다.</p>
     </>
   );
 }
 
 function rsMemberCountDetail(count: number) {
-  return <p><strong>{formatInteger(count)}개</strong>: 현재 공통 종목군에서 이 업종의 RS 계산에 포함된 종목 수입니다.</p>;
+  return <p><strong>{formatInteger(count)}개</strong>: 현재 공통 종목군에서 이 업종의 선행·후행 계산에 포함된 종목 수입니다.</p>;
 }
 
 function rsLeaderDetail(row: RsDisplayRow) {
   if (row.rsValue === null) {
     return (
       <>
-        <p><strong>{row.name}</strong>{row.explicitLeaderCode ? ": 공개 데이터에 명시된 리더종목입니다." : ": 구형 데이터의 리더 식별값으로 복원한 종목입니다."}</p>
+        <p><strong>{row.name}</strong>{row.explicitLeaderCode ? ": 공개 데이터에 명시된 선행 기준주입니다." : ": 구형 데이터의 리더 식별값으로 복원한 종목입니다."}</p>
         <p>현재 스냅샷에는 리더의 20일 수익률 원자료가 없어 수익률 순위를 화면에서 다시 만들지 않습니다.</p>
       </>
     );
   }
   return (
     <>
-      <p><strong>{row.name}</strong>{`: 같은 업종에서 20일 수익률 ${formatNumber(row.rsValue, 1)}%로 가장 높은 리더종목입니다.`}</p>
+      <p><strong>{row.name}</strong>{`: 같은 업종에서 20일 수익률 ${formatNumber(row.rsValue, 1)}%로 가장 높은 선행 기준주입니다.`}</p>
       <p>20일 수익률이 같으면 종목코드 문자열이 큰 종목을 선택합니다.</p>
     </>
   );
@@ -407,21 +407,21 @@ export function RsLeaderboardWorkspace({
 
   const groupSortLabels = groupSortDirectionLabels(groupSortKey, groupSortDirection);
   const mobileSortControls = (
-    <div className="rs-mobile-sort-controls" aria-label="RS 업종 정렬">
+    <div className="rs-mobile-sort-controls" aria-label="선행·후행 업종 정렬">
       <label>
         <span>정렬 기준</span>
         <select
           value={groupSortKey}
-          aria-label="RS 업종 정렬 기준"
+          aria-label="선행·후행 업종 정렬 기준"
           onChange={(event) => handleGroupSort(event.target.value as RsGroupSortKey)}
         >
-          <option value="rs">후발연동 점수</option>
+          <option value="rs">후행 연동 점수</option>
           <option value="gap">격차</option>
           <option value="similarity">상관</option>
           <option value="memberCount">종목 수</option>
           <option value="industry">업종명</option>
-          <option value="leader">리더종목</option>
-          <option value="follower">최고 추종 종목</option>
+          <option value="leader">선행 기준주</option>
+          <option value="follower">후행 비교주</option>
         </select>
       </label>
       <button
@@ -439,8 +439,8 @@ export function RsLeaderboardWorkspace({
       {canAdjustRsFormula
         ? `산식 원자료 ${formatInteger(rsRawComponentCount)} / ${formatInteger(rows.length)}종목 · 재계산 적용`
         : rsRawComponentCount === 0
-          ? "RS 원자료가 없어 저장된 후발연동 점수를 표시합니다. 상단 기준 설정은 현재 결과에 적용하지 않습니다."
-          : `산식 원자료 ${formatInteger(rsRawComponentCount)} / ${formatInteger(rows.length)}종목 · 일부 누락은 저장된 후발연동 점수를 표시합니다.`}
+          ? "선행·후행 원자료가 없어 저장된 후행 연동 점수를 표시합니다. 상단 기준 설정은 현재 결과에 적용하지 않습니다."
+          : `산식 원자료 ${formatInteger(rsRawComponentCount)} / ${formatInteger(rows.length)}종목 · 일부 누락은 저장된 후행 연동 점수를 표시합니다.`}
     </p>
   );
 
@@ -448,7 +448,7 @@ export function RsLeaderboardWorkspace({
     return (
       <Panel title="" hideHeader className="rs-page-panel">
         <div className="rs-loading-shell" role="status" aria-live="polite">
-          <strong>후발연동 점수를 계산하는 중입니다.</strong>
+          <strong>후행 연동 점수를 계산하는 중입니다.</strong>
           <p>리더 대비 20일 수익률 격차와 리더와의 일간수익률 상관을 사용합니다.</p>
         </div>
       </Panel>
@@ -458,7 +458,7 @@ export function RsLeaderboardWorkspace({
   if (!rows.length) {
     return (
       <Panel title="" hideHeader className="rs-page-panel">
-        <EmptyState title="표시할 RS 데이터가 없습니다" description="현재 스냅샷에서 후발연동 점수를 계산할 수 없습니다." />
+        <EmptyState title="표시할 선행·후행 데이터가 없습니다" description="현재 스냅샷에서 후행 연동 점수를 계산할 수 없습니다." />
       </Panel>
     );
   }
@@ -478,8 +478,8 @@ export function RsLeaderboardWorkspace({
             meta={(
               <div className="rs-toolbar-meta">
                 <PublicInfoHint
-                  label="후발연동 기준"
-                  detail="리더 대비 20일 수익률 격차와 리더와의 일간수익률 상관을 함께 반영합니다. 시장 대비 상대강도나 상승확률은 아닙니다."
+                  label="후행 연동 기준"
+                  detail="선행 기준주는 업종 내 20일 수익률 1위입니다. 후행 연동은 수익률 격차·동시 상관 비교이며, 시간차나 상승확률을 예측하지 않습니다."
                 >
                   <span>{settingSummary(effectiveRsSettings)}</span>
                 </PublicInfoHint>
@@ -515,16 +515,16 @@ export function RsLeaderboardWorkspace({
           <>
             <div className="rs-section-label">
               <strong>상단 요약</strong>
-              <span>업종 리더와 최고 추종 종목</span>
+              <span>선행 기준주와 후행 비교주</span>
             </div>
             <div className="rs-table-shell rs-table-shell-top">
               <table className="rs-table">
                 <thead>
                   <tr>
                     <th><RsTableSortButton label="업종" active={groupSortKey === "industry"} direction={groupSortDirection} onClick={() => handleGroupSort("industry")} /></th>
-                    <th><RsTableSortButton label="리더종목" active={groupSortKey === "leader"} direction={groupSortDirection} onClick={() => handleGroupSort("leader")} /></th>
-                    <th><RsTableSortButton label="최고 추종 종목" active={groupSortKey === "follower"} direction={groupSortDirection} onClick={() => handleGroupSort("follower")} /></th>
-                    <th><RsTableSortButton label="후발연동 점수" active={groupSortKey === "rs"} direction={groupSortDirection} onClick={() => handleGroupSort("rs")} /></th>
+                    <th><RsTableSortButton label="선행 기준주" active={groupSortKey === "leader"} direction={groupSortDirection} onClick={() => handleGroupSort("leader")} /></th>
+                    <th><RsTableSortButton label="후행 비교주" active={groupSortKey === "follower"} direction={groupSortDirection} onClick={() => handleGroupSort("follower")} /></th>
+                    <th><RsTableSortButton label="후행 연동 점수" active={groupSortKey === "rs"} direction={groupSortDirection} onClick={() => handleGroupSort("rs")} /></th>
                     <th><RsTableSortButton label="리더 대비 20일 수익률 격차" active={groupSortKey === "gap"} direction={groupSortDirection} onClick={() => handleGroupSort("gap")} /></th>
                     <th><RsTableSortButton label="리더와 일간수익률 상관" active={groupSortKey === "similarity"} direction={groupSortDirection} onClick={() => handleGroupSort("similarity")} /></th>
                     <th><RsTableSortButton label="종목 수" active={groupSortKey === "memberCount"} direction={groupSortDirection} onClick={() => handleGroupSort("memberCount")} /></th>
@@ -552,7 +552,7 @@ export function RsLeaderboardWorkspace({
                       </td>
                       <td>
                         <div className="rs-table-stock">
-                          <RsMetricHint label="리더종목" detail={rsLeaderDetail(item.leaderRow)}>
+                          <RsMetricHint label="선행 기준주" detail={rsLeaderDetail(item.leaderRow)}>
                             <strong>{item.leaderRow.name}</strong>
                           </RsMetricHint>
                           <span>{item.leaderRow.code}</span>
@@ -566,7 +566,7 @@ export function RsLeaderboardWorkspace({
                       </td>
                       <td className="rs-table-strength">
                         {item.topFollowerRow ? (
-                          <RsMetricHint label="후발연동 점수" detail={rsScoreDetail(item.topFollowerRow, effectiveRsSettings)}>
+                          <RsMetricHint label="후행 연동 점수" detail={rsScoreDetail(item.topFollowerRow, effectiveRsSettings)}>
                             <strong>{formatNumber(item.topFollowerRow.rsScore, 1)}</strong>
                           </RsMetricHint>
                         ) : "-"}
@@ -595,7 +595,7 @@ export function RsLeaderboardWorkspace({
                 </tbody>
               </table>
             </div>
-            <div className="rs-mobile-list rs-mobile-group-list" role="list" aria-label="업종별 RS 요약">
+            <div className="rs-mobile-list rs-mobile-group-list" role="list" aria-label="업종별 선행·후행 요약">
               {filteredGroups.map((item) => (
                 <article
                   key={`mobile-${item.groupKey}`}
@@ -610,7 +610,7 @@ export function RsLeaderboardWorkspace({
                     onClick={() => selectGroup(item.groupKey)}
                   >
                     <strong>{item.groupLabel}</strong>
-                    <small>{`리더 ${item.leaderRow.name} · 최고 추종 ${item.topFollowerRow?.name || "없음"}`}</small>
+                    <small>{`선행 ${item.leaderRow.name} · 후행 비교 ${item.topFollowerRow?.name || "없음"}`}</small>
                   </button>
                   {publicControls ? (
                     <>
@@ -623,7 +623,7 @@ export function RsLeaderboardWorkspace({
                                   <strong>{member.name}</strong>
                                   <span>{member.code}</span>
                                   <small>{`${member.code === member.leaderCode ? "리더 · " : ""}격차 ${formatGap(member.leaderGap) || "미관측"} · 상관 ${formatSimilarity(member.similarityToLeader) || "미관측"}`}</small>
-                                  <b aria-label={`후발연동 점수 ${formatNumber(member.rsScore, 1)}`}>{formatNumber(member.rsScore, 1)}</b>
+                                  <b aria-label={`후행 연동 점수 ${formatNumber(member.rsScore, 1)}`}>{formatNumber(member.rsScore, 1)}</b>
                                 </a>
                               </li>
                             ))}
@@ -634,9 +634,9 @@ export function RsLeaderboardWorkspace({
                     </>
                   ) : (
                     <>
-                      <span className="rs-mobile-metric"><small>리더종목</small><strong>{item.leaderRow.name}</strong></span>
-                      <span className="rs-mobile-metric"><small>최고 추종</small><strong>{item.topFollowerRow?.name || "없음"}</strong></span>
-                      <span className="rs-mobile-metric"><small>후발연동</small>{item.topFollowerRow ? <RsMetricHint label="후발연동 점수" detail={rsScoreDetail(item.topFollowerRow, effectiveRsSettings)}><strong>{formatNumber(item.topFollowerRow.rsScore, 1)}</strong></RsMetricHint> : <strong>-</strong>}</span>
+                      <span className="rs-mobile-metric"><small>선행 기준주</small><strong>{item.leaderRow.name}</strong></span>
+                      <span className="rs-mobile-metric"><small>후행 비교</small><strong>{item.topFollowerRow?.name || "없음"}</strong></span>
+                      <span className="rs-mobile-metric"><small>후행 연동</small>{item.topFollowerRow ? <RsMetricHint label="후행 연동 점수" detail={rsScoreDetail(item.topFollowerRow, effectiveRsSettings)}><strong>{formatNumber(item.topFollowerRow.rsScore, 1)}</strong></RsMetricHint> : <strong>-</strong>}</span>
                       <span className="rs-mobile-metric"><small>리더 대비 격차</small>{item.topFollowerRow ? <RsMetricHint label="리더 대비 20일 수익률 격차" detail={rsGapDetail(item.topFollowerRow)}><strong>{formatGap(item.topFollowerRow.leaderGap) || "미관측"}</strong></RsMetricHint> : <strong>-</strong>}</span>
                       <span className="rs-mobile-metric"><small>리더와 상관</small>{item.topFollowerRow ? <RsMetricHint label="리더와 일간수익률 상관" detail={rsSimilarityDetail(item.topFollowerRow)}><strong>{formatSimilarity(item.topFollowerRow.similarityToLeader) || "미관측"}</strong></RsMetricHint> : <strong>-</strong>}</span>
                       <span className="rs-mobile-metric"><small>종목</small><RsMetricHint label="종목 수" detail={rsMemberCountDetail(item.memberCount)}><strong>{formatInteger(item.memberCount)}</strong></RsMetricHint></span>
@@ -658,7 +658,7 @@ export function RsLeaderboardWorkspace({
                       <tr>
                         <th>순위</th>
                         <th><RsTableSortButton label="종목" active={memberSortKey === "name"} direction={memberSortDirection} onClick={() => handleMemberSort("name")} /></th>
-                        <th><RsTableSortButton label="후발연동 점수" active={memberSortKey === "rs"} direction={memberSortDirection} onClick={() => handleMemberSort("rs")} /></th>
+                        <th><RsTableSortButton label="후행 연동 점수" active={memberSortKey === "rs"} direction={memberSortDirection} onClick={() => handleMemberSort("rs")} /></th>
                         <th><RsTableSortButton label="리더 대비 20일 수익률 격차" active={memberSortKey === "gap"} direction={memberSortDirection} onClick={() => handleMemberSort("gap")} /></th>
                         <th><RsTableSortButton label="리더와 일간수익률 상관" active={memberSortKey === "similarity"} direction={memberSortDirection} onClick={() => handleMemberSort("similarity")} /></th>
                       </tr>
@@ -674,7 +674,7 @@ export function RsLeaderboardWorkspace({
                             </div>
                           </td>
                           <td className="rs-member-score">
-                            <RsMetricHint label="후발연동 점수" detail={rsScoreDetail(item, effectiveRsSettings)}><strong>{formatNumber(item.rsScore, 1)}</strong></RsMetricHint>
+                            <RsMetricHint label="후행 연동 점수" detail={rsScoreDetail(item, effectiveRsSettings)}><strong>{formatNumber(item.rsScore, 1)}</strong></RsMetricHint>
                           </td>
                           <td className="rs-member-score">
                             <RsMetricHint label="리더 대비 20일 수익률 격차" detail={rsGapDetail(item)}>{formatGap(item.leaderGap) || "미관측"}</RsMetricHint>
@@ -687,7 +687,7 @@ export function RsLeaderboardWorkspace({
                     </tbody>
                   </table>
                 </div>
-                {!publicControls ? <div className="rs-mobile-list rs-mobile-member-list" role="list" aria-label={`${selectedGroup.groupLabel} RS 종목`}>
+                {!publicControls ? <div className="rs-mobile-list rs-mobile-member-list" role="list" aria-label={`${selectedGroup.groupLabel} 선행·후행 종목`}>
                   {selectedMembers.map((item, index) => (
                     <article
                       key={`mobile-${selectedGroup.groupKey}-${item.code}`}
@@ -699,8 +699,8 @@ export function RsLeaderboardWorkspace({
                         <strong>{item.name}</strong><small>{`${item.code}${item.code === item.leaderCode ? " · 리더" : ""}`}</small>
                       </a>
                       <span className="rs-mobile-metric">
-                        <small>후발연동</small>
-                        <RsMetricHint label="후발연동 점수" detail={rsScoreDetail(item, effectiveRsSettings)}><strong>{formatNumber(item.rsScore, 1)}</strong></RsMetricHint>
+                        <small>후행 연동</small>
+                        <RsMetricHint label="후행 연동 점수" detail={rsScoreDetail(item, effectiveRsSettings)}><strong>{formatNumber(item.rsScore, 1)}</strong></RsMetricHint>
                       </span>
                       <span className="rs-mobile-context">
                         <RsMetricHint label="리더 대비 20일 수익률 격차" detail={rsGapDetail(item)}><small>{`리더 대비 격차 ${formatGap(item.leaderGap) || "미관측"}`}</small></RsMetricHint>

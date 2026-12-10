@@ -5,6 +5,7 @@ import pickle
 from datetime import date, timedelta
 from pathlib import Path
 
+from domains.rs.daily_lead_lag_score import DAILY_LEAD_LAG_SCORE_VERSION
 from domains.strategy_parameters.evidence_adapters import (
     build_longterm_point_in_time_evidence,
     load_longterm_point_in_time_observations,
@@ -111,6 +112,9 @@ def test_public_shortterm_base_adapter_uses_next_open_and_intraday_target(
     source.write_text(
         json.dumps(
             {
+                "meta": {
+                    "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
+                },
                 "replays": [
                     {
                         "code": "000001",
@@ -120,6 +124,8 @@ def test_public_shortterm_base_adapter_uses_next_open_and_intraday_target(
                                 "close": 100,
                                 "trade_side": "long",
                                 "rs_score": 70,
+                                "rs_gap": None,
+                                "similarity": None,
                                 "pattern_score": 60,
                                 "quality_score": 50,
                                 "stop_loss": 95,
@@ -157,6 +163,8 @@ def test_public_shortterm_base_adapter_uses_next_open_and_intraday_target(
     assert row["outcome_contract"] == "bounded_stop_target_then_close"
     assert row["same_bar_collision_policy"] == "stop_first"
     assert row["portfolio_lifecycle_replayed"] is False
+    assert row["rs_scoring_version"] == DAILY_LEAD_LAG_SCORE_VERSION
+    assert row["rs_score"] == 70.0
     assert row["rs_gap"] is None
     assert row["similarity"] is None
     assert row["short_trade_ratio"] is None
@@ -169,6 +177,9 @@ def test_public_shortterm_base_adapter_uses_stop_first_on_same_bar_collision(
     source.write_text(
         json.dumps(
             {
+                "meta": {
+                    "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
+                },
                 "replays": [
                     {
                         "code": "000002",
@@ -178,6 +189,8 @@ def test_public_shortterm_base_adapter_uses_stop_first_on_same_bar_collision(
                                 "close": 100,
                                 "trade_side": "long",
                                 "rs_score": 70,
+                                "rs_gap": None,
+                                "similarity": None,
                                 "pattern_score": 60,
                                 "quality_score": 50,
                                 "stop_loss": 95,
@@ -212,6 +225,9 @@ def test_public_shortterm_base_adapter_honors_bounded_holding_window(
     source.write_text(
         json.dumps(
             {
+                "meta": {
+                    "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
+                },
                 "replays": [
                     {
                         "code": "000003",
@@ -221,6 +237,8 @@ def test_public_shortterm_base_adapter_honors_bounded_holding_window(
                                 "close": 100,
                                 "trade_side": "long",
                                 "rs_score": 70,
+                                "rs_gap": None,
+                                "similarity": None,
                                 "pattern_score": 60,
                                 "quality_score": 50,
                                 "stop_loss": 95,
@@ -280,7 +298,12 @@ def test_public_shortterm_base_adapter_limits_observations_to_latest_sessions(
         }
 
     source = tmp_path / "latest-window.json"
-    payload = {"replays": [replay("000001", 5), replay("000002", 4)]}
+    payload = {
+        "meta": {
+            "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
+        },
+        "replays": [replay("000001", 5), replay("000002", 4)],
+    }
     source.write_text(
         json.dumps(payload),
         encoding="utf-8",
@@ -302,7 +325,7 @@ def test_public_shortterm_base_adapter_limits_observations_to_latest_sessions(
     assert {row["session"] for row in limited} == set(selected_sessions[:-1])
 
 
-def test_public_shortterm_base_adapter_preserves_scoring_components_and_provenance(
+def test_public_shortterm_base_adapter_preserves_scalar_score_and_provenance(
     tmp_path: Path,
 ) -> None:
     rows = []
@@ -319,8 +342,8 @@ def test_public_shortterm_base_adapter_preserves_scoring_components_and_provenan
                 "rs_score": 70,
                 "pattern_score": 60,
                 "quality_score": 50,
-                "rs_gap": 64,
-                "similarity": 0.72,
+                "rs_gap": None,
+                "similarity": None,
                 "atr": 1.5,
                 "gap20": 2.0,
                 "gap60": 4.0,
@@ -334,6 +357,7 @@ def test_public_shortterm_base_adapter_preserves_scoring_components_and_provenan
         json.dumps(
             {
                 "meta": {
+                    "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
                     "anomaly_history_mode": "derived_unverified_scored",
                 },
                 "replays": [{"code": "000004", "rows": rows}],
@@ -372,9 +396,10 @@ def test_public_shortterm_base_adapter_preserves_scoring_components_and_provenan
     assert observation["rebound_from_20d_low_pct"] is not None
     assert observation["vol_ratio_5_20"] == 1.2
     assert observation["quality_raw_components_available"] is True
-    assert observation["rs_gap"] == 64
-    assert observation["similarity"] == 0.72
-    assert observation["rs_raw_components_available"] is True
+    assert observation["rs_score"] == 70.0
+    assert observation["rs_gap"] is None
+    assert observation["similarity"] is None
+    assert observation["rs_raw_components_available"] is False
     assert observation["short_trade_ratio"] == 22
     assert observation["short_trade_ratio_5d"] == 20
     assert observation["short_trade_ratio_20d"] == 18

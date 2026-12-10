@@ -137,7 +137,7 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, objec
             "name": f"stock-{int(code)}",
             "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
             "group_key": f"group-{int(code) % 2}",
-            "industry": "test",
+            "industry": f"test-{int(code) % 2}",
             "sub_industry": None,
             "is_etf": False,
         }

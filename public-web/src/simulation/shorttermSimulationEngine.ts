@@ -1,3 +1,4 @@
+import { dailyLeadLagScore, requireDailyLeadLagModel } from "../../../ui-shared/utils/dailyLeadLagScore.js";
 import type {
   PublicQualityDetailWeights,
   PublicUserScorePreset,
@@ -231,19 +232,8 @@ function customQualityScore(row: PublicSimulationReplayRow, weights: PublicQuali
   return observedWeight > 0 ? roundHalfEven(clamp(weighted / observedWeight), 2) : 0;
 }
 
-function rsFollowScore(row: PublicSimulationReplayRow, parameters: PublicRsScoreParameters) {
-  const gap = finiteOrNull(row.rs_gap);
-  const similarity = finiteOrNull(row.similarity);
-  if (gap === null || similarity === null) return finiteOrNull(row.rs_score) ?? 0;
-  const totalWeight = Math.max(0, parameters.gap_weight) + Math.max(0, parameters.similarity_weight);
-  const scoreMax = clampScore(parameters.score_max);
-  if (totalWeight <= 0 || scoreMax <= 0) return 0;
-  const similarityUnit = Math.abs(similarity) > 1 ? similarity / 100 : similarity;
-  const raw = (
-    clamp(gap) * Math.max(0, parameters.gap_weight)
-    + clamp(similarityUnit * 100) * Math.max(0, parameters.similarity_weight)
-  ) / totalWeight;
-  return roundHalfEven(clamp(raw, 0, scoreMax), 1);
+function rsFollowScore(row: PublicSimulationReplayRow, _parameters: PublicRsScoreParameters) {
+  return dailyLeadLagScore(row);
 }
 
 function entryScore(row: PublicSimulationReplayRow, config: ScoreConfig) {
@@ -567,6 +557,7 @@ function summarizeModel(trades: CompletedTrade[], dates: string[], rowsByCode: M
 }
 
 export function summarizeShorttermSimulationBase(base: PublicShorttermSimulationBase, query: PublicSimulationQuery = {}): PublicShorttermSimulationSummary {
+  requireDailyLeadLagModel(base.meta.rs_scoring_version);
   const window = normalizeWindow(query.window);
   const industry = String(query.industry || "all").trim() || "all";
   const symbolCodes = normalizeSymbolCodes(query.symbol_codes);

@@ -22,7 +22,7 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_unhealthy_scheduler_bootstrap_requires_exact_afterhours_quiescence(self) -> None:
+    def test_unhealthy_scheduler_bootstrap_requires_paused_fresh_account_evidence(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(
             encoding="utf-8"
         )
@@ -34,15 +34,15 @@ class AwsSourceHandoffContractTests(unittest.TestCase):
             function_start,
         )
         function_text = content[function_start:function_end]
-        self.assertIn('time(8, 20) <= now.time().replace(tzinfo=None) <= time(15, 45)', function_text)
+        self.assertNotIn('time(8, 20)', function_text)
         self.assertIn('fetch("/api/strategy/health")', function_text)
         self.assertIn('fetch("/api/gateway/status")', function_text)
         self.assertIn('fetch("/api/autotrade/control-state")', function_text)
-        self.assertIn('type(live_open) is int', function_text)
-        self.assertIn('type(pending) is int', function_text)
-        self.assertIn('type(working) is int', function_text)
-        self.assertIn('strategy.get("is_engine_active") is False', function_text)
-        self.assertIn('control.get("is_engine_active") is False', function_text)
+        self.assertIn('strategy.get("new_buys_paused") is True', function_text)
+        self.assertIn('control.get("new_buys_paused") is True', function_text)
+        self.assertIn('prepared.get("account_queries_complete") is True', function_text)
+        self.assertIn('prepared.get("open_orders") == []', function_text)
+        self.assertIn('not 0 <= age <= 180', function_text)
 
     def test_handoff_brakes_before_checkout_and_restores_on_failure(self) -> None:
         content = (ROOT / "scripts" / "run_aws_source_handoff.sh").read_text(

@@ -7,6 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from domains.rs.daily_lead_lag_score import DAILY_LEAD_LAG_SCORE_VERSION
 from domains.strategy_parameters.evaluation_harness import (
     _anomaly_score,
     build_walk_forward_folds,
@@ -52,6 +53,7 @@ def _short_row(
         "session": session,
         "code": code,
         "rs_score": rs,
+        "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
         "pattern_score": pattern,
         "quality_score": quality,
         "anomaly_risk_score": 0,
@@ -98,9 +100,9 @@ def _canonical_shortterm_base() -> dict:
     dates = [f"202601{day:02d}" for day in range(2, 10)]
     replays = []
     anomaly_history = []
-    for code, rs_gap, similarity, pattern, drift in (
-        ("000001", 80.0, 0.1, 40.0, 2.0),
-        ("000002", 20.0, 0.9, 90.0, -1.0),
+    for code, rs_score, pattern, drift in (
+        ("000001", 80.0, 40.0, 2.0),
+        ("000002", 40.0, 90.0, -1.0),
     ):
         rows = []
         anomaly_rows = []
@@ -117,9 +119,9 @@ def _canonical_shortterm_base() -> dict:
                     "trade_setup": "breakout" if active else "none",
                     "trade_side": "long" if active else "",
                     "pattern_score": pattern,
-                    "rs_score": 50.0,
-                    "rs_gap": rs_gap,
-                    "similarity": similarity,
+                    "rs_score": rs_score,
+                    "rs_gap": None,
+                    "similarity": None,
                     "quality_score": 60.0,
                     "atr": 1.0,
                     "gap20": 1.5,
@@ -150,7 +152,10 @@ def _canonical_shortterm_base() -> dict:
         ],
         "replays": replays,
         "anomaly_history": anomaly_history,
-        "meta": {"anomaly_history_mode": "derived_unverified_scored"},
+        "meta": {
+            "anomaly_history_mode": "derived_unverified_scored",
+            "rs_scoring_version": DAILY_LEAD_LAG_SCORE_VERSION,
+        },
     }
 
 
@@ -230,8 +235,8 @@ def test_canonical_shortterm_profile_scores_exactly_63_union_sessions() -> None:
                 "trade_side": "",
                 "pattern_score": 0,
                 "rs_score": 0,
-                "rs_gap": 0,
-                "similarity": 0,
+                "rs_gap": None,
+                "similarity": None,
                 "quality_score": 0,
                 "atr": 1,
                 "gap20": 1.5,
@@ -276,8 +281,8 @@ def test_canonical_shortterm_profile_accepts_an_exact_explicit_session_slice() -
                 "trade_side": "",
                 "pattern_score": 0,
                 "rs_score": 0,
-                "rs_gap": 0,
-                "similarity": 0,
+                "rs_gap": None,
+                "similarity": None,
                 "quality_score": 0,
                 "atr": 1,
                 "gap20": 1.5,
@@ -771,6 +776,7 @@ def test_shortterm_harness_consumes_inner_score_and_anomaly_parameters() -> None
         ),
         "rs_gap": 10,
         "similarity": 0.8,
+        "rs_scoring_version": None,
         "pattern_name": "TIGHT_BASE",
         "ma_status": "BULLISH",
         "slope20": 0.10,
@@ -907,7 +913,7 @@ def test_buy_activity_replay_changes_daily_limit_without_claiming_cycle_parity()
     strong_result = evaluate_shortterm_buy_activity_profile(rows, strong)
     neutral_result = evaluate_shortterm_buy_activity_profile(rows, neutral)
 
-    assert strong_result["trade_count"] == 4  # Concurrent research positions remain separately capped.
+    assert strong_result["trade_count"] == 5  # Funded capacity no longer truncates the strong daily ceiling.
     assert neutral_result["trade_count"] == 3
     assert strong_result["buy_activity_replay"]["sessions"] == [
         {

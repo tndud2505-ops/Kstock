@@ -268,8 +268,9 @@ def _pipeline_artifacts_ready(
     max_age_minutes: float,
     full_required_stages: tuple[str, ...],
     cache_only_required_stages: tuple[str, ...],
+    artifacts_finished_at: object | None = None,
 ) -> tuple[bool, str, dict[str, Any]]:
-    finished_at = status.get("finished_at")
+    finished_at = artifacts_finished_at if artifacts_finished_at is not None else status.get("finished_at")
     age = _age_minutes(finished_at, now=now)
     if age is None or age > max_age_minutes:
         return False, f"pipeline result is stale: age_minutes={age}", status
@@ -391,8 +392,25 @@ def _trading_data_success(
         and status.get("ok") is False
         and failed_stage in PUBLIC_SITE_FAILURE_STAGES
     )
-    if not pipeline_ok and not public_site_only_failure:
+    public_site_in_progress = bool(
+        str(status.get("status") or "") == "running"
+        and status.get("ok") is False
+        and str(status.get("current_stage") or "") in PUBLIC_SITE_FAILURE_STAGES
+        and status.get("cache_only_contract") is None
+    )
+    if not pipeline_ok and not public_site_only_failure and not public_site_in_progress:
         return False, f"pipeline did not reach the trading-data checkpoint: {status.get('status') or 'unknown'}", status
+    artifacts_finished_at = None
+    if public_site_in_progress:
+        stages = status.get("stages")
+        checkpoint = stages.get("longterm_research") if isinstance(stages, dict) else None
+        artifacts_finished_at = checkpoint.get("finished_at") if isinstance(checkpoint, dict) else None
+        completed_at = _parse_timestamp(artifacts_finished_at)
+        if completed_at is None or completed_at > now:
+            return False, "completed trading-data checkpoint time is missing or in the future", status
+        # The public build/upload is still running. Use the actual collection
+        # completion for freshness, without marking the pipeline finished.
+        # The shared validator still checks every required stage and live input.
     ready, reason, status = _pipeline_artifacts_ready(
         status,
         status_path,
@@ -401,9 +419,12 @@ def _trading_data_success(
         max_age_minutes=max_age_minutes,
         full_required_stages=FULL_TRADING_DATA_REQUIRED_STAGES,
         cache_only_required_stages=CACHE_ONLY_TRADING_DATA_REQUIRED_STAGES,
+        artifacts_finished_at=artifacts_finished_at,
     )
     if not ready:
         return ready, reason, status
+    if public_site_in_progress:
+        return True, "fresh trading data is ready; public site publication is still running", status
     if public_site_only_failure:
         return (
             True,
@@ -553,6 +574,15 @@ def _run_pipeline(
         )
     )
     resume_evidence_path = status_path.with_suffix(".resume.json")
+    if resume_after_collection:
+        from scripts.run_linux_morning_pipeline import _validate_collection_resume_started_at
+
+        # Use the consumer's existing bound before selecting reuse. An expired
+        # prior run needs normal collection, not a predictably rejected resume.
+        try:
+            _validate_collection_resume_started_at(previous_status.get("started_at"))
+        except RuntimeError:
+            resume_after_collection = False
     if resume_after_collection:
         _write_json_atomic(resume_evidence_path, previous_status)
     command = [
@@ -1136,6 +1166,12 @@ class LinuxAutotradeScheduler:
         allow_terminal_recovery: bool = False,
         force: bool = False,
     ) -> bool | None:
+        # During an owned source transition the old image sees the new Git
+        # checkout. Defer without replacing valid collection/resume evidence
+        # with a transient dirty-source preflight failure.
+        transition = self.root / "tmp" / "prebuild_image_tag_restore.required"
+        if transition.exists() or transition.is_symlink():
+            return None
         reused_startup = self._reuse_startup_as_post_close(event, now)
         if reused_startup is not None:
             return reused_startup
@@ -1408,6 +1444,7 @@ class LinuxAutotradeScheduler:
         health_checked: bool = False,
         gateway_snapshot: Mapping[str, Any] | None = None,
         require_prepare: bool = False,
+        request_timeout_seconds: float = 1200,
     ) -> None:
         """Refresh private account/order/position caches without persisting payloads here."""
         if not _truthy(os.environ.get("KIWOM_LINUX_AUTOTRADE_ENABLED")):
@@ -1507,7 +1544,7 @@ class LinuxAutotradeScheduler:
                     "POST",
                     self._trading_api_url(endpoint),
                     payload={},
-                    timeout_seconds=1200,
+                    timeout_seconds=request_timeout_seconds,
                 )
             )
             ready = (
@@ -1747,6 +1784,22 @@ class LinuxAutotradeScheduler:
                 )
             )
             if bool(state.get("is_engine_active")):
+                if (
+                    gateway.get("financial_snapshot_ready") is False
+                    or gateway.get("account_resolved") is False
+                    or gateway.get("last_gateway_error")
+                    or gateway.get("last_error")
+                    or gateway.get("error")
+                ):
+                    # An active engine still needs read-only account recovery.
+                    # Reuse the existing cooldown; never restart it or retry an order.
+                    self._refresh_private_account(
+                        now, pipeline_ok=ready, health_checked=True,
+                        gateway_snapshot=gateway, require_prepare=True,
+                        request_timeout_seconds=60,
+                    )
+                    if self._record_autotrade_pause(now):
+                        return
                 pipeline_pause_reason = "public_trading_data_not_ready"
                 pipeline_pause_source = "linux_autotrade_scheduler"
                 pipeline_pause_action = "unchanged"

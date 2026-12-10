@@ -23,7 +23,7 @@ const FIXED_ROUTE_METADATA = {
   },
   "/anomaly": { title: "공매도·대차 데이터 | K Stock", description: "한국 주식의 공개 공매도·대차 관측값을 종목별로 비교합니다." },
   "/simulation": { title: "종목검색 시뮬레이션 | K Stock", description: "종목 선별 조건을 과거 구간에 적용한 공개 시뮬레이션 결과를 비교합니다." },
-  "/rs": { title: "업종별 주식 비교 | K Stock", description: "업종별 리더와 종목 간 20일 수익률 격차·일간 상관을 비교합니다." },
+  "/rs": { title: "선행·후행 종목 비교 | K Stock", description: "공식 업종 내 일봉 기준 1~5거래일 선행·후행 관계와 점수를 비교합니다." },
   "/longterm": { title: "국내 주식 업종 분석 | K Stock", description: "국내 주식 업종별 흐름과 전환 상태를 비교하고 같은 업종의 종목을 확인합니다." },
   "/methodology": { title: "한국 주식 종목 분석 기준 | K Stock", description: "K Stock의 종목 검색·비교, 산업군 분석, 시뮬레이션 기준과 해석 제한을 안내합니다." },
   "/about": { title: "K Stock 소개", description: "K Stock의 한국 주식 공개 데이터 검색·비교 서비스와 제공 범위를 소개합니다." },

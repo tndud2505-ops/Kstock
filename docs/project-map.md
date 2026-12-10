@@ -1,6 +1,6 @@
 # KIWOM Project Map
 
-Last updated: 2026-07-31
+Last updated: 2026-09-08
 
 Use this map to avoid blind repository-wide exploration. Start with the task
 type, read the listed docs, then inspect only the relevant code paths.
@@ -245,12 +245,19 @@ Read first:
 
 - `docs/strategy_memory/shortterm-autotrade-runtime-guide.md`
 - `docs/strategy_memory/strategy-catalog.md`
+- `docs/process/task-validation-matrix.md` (daily leadlag agreement bundle)
+- `docs/process/aws-operations-strategy.md` (cache lifecycle and separate adoption/publication)
 - `docs/process/modules/web-frontend/ROLE.md`
 - `docs/process/modules/public-web-service/IMPLEMENTATION.md`
 
 Likely code:
 
 - `domains/recommendation/simulation_service.py`
+- `domains/rs/daily_lead_lag_score.py`
+- `domains/rs/daily_lead_lag_cache.py`
+- `scripts/build_partitioned_shortterm_feature_tape.py`
+- `scripts/run_partitioned_internal_parameter_shadow.py`
+- `scripts/run_test_suite.py` (`leadlag` bundle)
 - `platform/api/public_api.py`
 - `public-web/src/pages/public/SimulationPage.tsx`
 - `ui-shared/api/publicSimulationApi.ts`

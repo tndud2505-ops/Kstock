@@ -128,6 +128,7 @@ class IntradayExecutionStrategyTests(unittest.TestCase):
             self.assertLess(preclose["qty"], regular["qty"])
             self.assertTrue(preclose.get("preclose_entry"))
             journal_row = preclose_service.order_store.list_recent(1)[0]
+            self.assertEqual(journal_row["strategy_scope"], "shortterm")
             self.assertEqual(journal_row["entry_reason"], "preclose_current_price_rerank")
             self.assertEqual(journal_row["preclose_decision_id"], "pcr_test")
             self.assertEqual(journal_row["preclose_rank"], 1)

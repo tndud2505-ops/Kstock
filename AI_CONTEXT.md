@@ -1,6 +1,17 @@
 # KIWOM AI Context
 
-Last updated: 2026-09-05
+Last updated: 2026-09-08
+
+Current rollout: source7ce31a42c is staged across five healthy AWS services and
+publicly deployed (September8 19:47 KST). Production and local4275 consume the
+same daily lead/lag model,45/40/15 defaults and sealed manifest. Full browser
+replay plus desktop/mobile search passed. Published details total1,982 after
+quarantining082640; historical replay remains1,983 symbols through August31.
+Whole-history/canonical comparison completed;40/50/10 is a research candidate
+for future session preparation, not today's applied profile. Short-term remains
+STOPPED, common BUY fences retained and activation timer disabled. Existing
+long-term configuration is preserved; the normal collector resumed. Read
+`docs/daily_history/2026-09-08.md` for receipts and limitations.
 
 ## Purpose
 
@@ -22,7 +33,47 @@ Read in this order:
 
 Code and explicit user-approved decisions win when a document disagrees.
 
+For the September daily lead/lag agreements, start at
+`docs/strategy_memory/strategy-catalog.md` (Agreed contract and evidence routing),
+then `docs/process/task-validation-matrix.md` (Daily leadlag agreement bundle).
+`python scripts/run_test_suite.py leadlag` reuses existing regression tests;
+it is neither training, deployment nor order authorization. The wiki flow routes
+to these owners instead of maintaining another independent operating policy.
+
 ## Current Product And Runtime Shape
+
+- Deployed daily model: the recommendation RS slot now uses daily temporal
+  leader/follower scoring (`industry-lead-lag-daily-role-max-v1`), not a new
+  realtime entry engine. Fixed internals, adjustable outer weight; snapshots,
+  preclose reuse, official-peer partitions, training and browser replay must
+  preserve the same model identity. Older RS descriptions below are historical.
+  Source/artifact deployment and actual consumer verification completed; this
+  is not a claim of profitable live performance or current-session OOS evidence.
+- Local compute reuse now persists date/official-industry factors in
+  `cache/daily_lead_lag`; identical inputs reuse scores, while outer-weight
+  candidates still rerun trades and capital accounting. Tape preparation checks
+  source prefixes and calculation identities, including same-session repairs.
+  Public API static/in-memory base and summary reuse now also checks consumed
+  OHLCV/symbol metadata and transitive calculation identities, with daily-file
+  revisions memoizing the input check. API replay is cut off at the scan's KST
+  date. The complete historical bootstrap and AWS/public rollout are recorded
+  in September8 history; historical data ends August31, not September8.
+- The isolated one-year historical bootstrap hit its eight-hour timeout at
+  observed AWS 2026-09-08 07:54:04 KST (exit124, no OOM), before completing its
+  first partition. It preserved13,779 fixed-factor cache entries but produced
+  no final tape or weight-validation result. The study ends August31 with all
+  members and no synthetic bars; it has no live promotion/deployment authority.
+  Live histories were separately restored from verified older backups without
+  inventing missing provider dates. See September8 history and external receipts.
+- Observed AWS September8 KST normalization reached `13.125.31.116` on exact
+  hotfix `dd49a536cd67be26a41deb8d2ed7c466599ae30d`. Five services are healthy;
+  the existing guarded activation verified positions/pending/profile consumers
+  and released its owned brakes. At08:47 the private audit had ready/live-orders
+  yes with ordinary pre09:15 PAUSED; current intraday claims need fresh evidence.
+  The public resume reused completed collection and uploaded at08:44:02, with
+  actual manifest/scan/profile projection verified. It still uses legacy RS.
+  The local new model is not deployed. See `docs/daily_history/2026-09-08.md`;
+  retain the older September7 review as history, not current runtime status.
 
 - `KIWOMWEB` is the private/local trading-engine console. Its only active route
   is `/autotrade`; every unknown local path redirects there. Scanner, anomaly,
@@ -49,14 +100,23 @@ Code and explicit user-approved decisions win when a document disagrees.
 
 ## Current Trading And Safety Truth
 
+- September 8 holdings-capacity implementation: the 50m planning base targets
+  30-40m combined stock exposure in favorable strength 75-100, with a 40-session
+  soft pace. The ready seed_50m lane derives funded short-term slots up to 24;
+  long-term capacity is 16. The 20-session BUY caps now support that pace.
+  Actual cash and the 1m single-BUY ceiling remain unchanged. Short-term sizing
+  uses its own cost/reservations, not long-term exposure; combined cash/target
+  checks still include both. The watch set has room for 40 holdings plus pending
+  orders. These are capacity settings, not guaranteed fills or returns. See the
+  September 8 daily-history deployment receipt for actual activation status.
+
 - Real short-term execution now uses a fixed `50,000,000 KRW` strategy-planning
   base and stops new BUYs when exact remaining strategy capital is at or below
   `500,000 KRW`. Holdings at average cost and working BUY reservations consume
   that capital. Broker orderable cash remains the independent hard ceiling, and
-  score, RR, stop, time, position, daily/rolling risk, and order-authority gates
-  remain unchanged. The `seed_50m` capital profile preserves the existing
-  `seed_15m_fast` defensive six-position overlay; it does not extend that
-  overlay to non-seed profiles.
+  score, RR, stop, time, daily money and order-authority gates remain unchanged.
+  The ready funded `seed_50m` profile uses the capacity described above;
+  without that ready profile, the legacy defensive six-position overlay remains.
 - The default private Linux execution composition is
   `kiwoom_rest_live_general`. The one-symbol/one-share REST pilot and Windows
   OpenAPI Gateway are rollback/diagnostic lanes, not the normal provider story.
@@ -86,9 +146,11 @@ Code and explicit user-approved decisions win when a document disagrees.
   promote itself. A separate, explicitly user-approved internal-weight canary
   runs Sunday at 21:00 on one sealed replay of at most 1,000 symbols, after the
   public pipelines. The current sample contains 946 symbols; that observed
-  count is not a separate configured requirement. It searches outer, RS
-  gap/similarity, and quality component
-  weights, then opens the sealed OOS receipt. Non-positive development
+  count is not a separate configured requirement. The legacy RS canary searched
+  outer, gap/similarity and quality weights. In the pending daily lead/lag model,
+  gap/similarity are retired inputs and the temporal formula stays fixed; outer
+  and existing quality research remain separate. Its sealed OOS/promotion lane
+  is not the isolated partitioned study's authority. Non-positive development
   evidence may still open the OOS under the recorded operator approval, but
   live packaging now requires the candidate to have strictly higher net return
   and objective than the exact checked-in baseline, with no worse drawdown, on

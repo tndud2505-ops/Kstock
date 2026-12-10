@@ -21,6 +21,7 @@ from domains.risk.risk_logic_domain import (
 
 _KST = timezone(timedelta(hours=9))
 _HARD_MAX_OPEN_POSITIONS = 12
+FUNDED_MAX_OPEN_POSITIONS = 24
 _HARD_MAX_DAILY_NEW_POSITIONS = 8
 _HARD_MAX_NEW_BUYS_PER_CYCLE = 4
 _FALLBACK_MINIMUM_RISK_REWARD = 1.5
@@ -35,7 +36,7 @@ class RiskConfig:
     daily_loss_limit: float = 300000.0
     max_daily_trade_actions: int = 20
     max_group_positions: int = 2
-    max_open_positions: int = 12
+    max_open_positions: int = FUNDED_MAX_OPEN_POSITIONS
     max_daily_new_positions: int = 8
     max_new_buys_per_cycle: int = 4
     minimum_risk_reward: float = 1.5
@@ -70,6 +71,7 @@ class RiskConfig:
     runtime_rolling_5_session_buy_cap_krw: float = 0.0
     runtime_rolling_20_session_buy_cap_krw: float = 0.0
     runtime_shortterm_share_ratio: float = 0.0
+    runtime_target_position_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -114,7 +116,7 @@ class RiskService:
     def __init__(self, config: RiskConfig | None = None) -> None:
         self.config = config or RiskConfig()
         self._hard_max_open_positions = min(
-            _HARD_MAX_OPEN_POSITIONS,
+            FUNDED_MAX_OPEN_POSITIONS,
             max(1, int(self.config.max_open_positions)),
         )
         self._hard_max_daily_new_positions = min(
@@ -234,6 +236,16 @@ class RiskService:
             and 0.0 <= target_ratio <= 1.0
             and 0.0 <= shortterm_share_ratio <= 1.0
         )
+        funded_count = int(finite(allocation.get("shortterm_target_position_count"), 0))
+        self.config.runtime_target_position_count = (
+            min(funded_count, self._hard_max_open_positions)
+            if allocation_active and orders_ready is True and 0 < funded_count <= FUNDED_MAX_OPEN_POSITIONS
+            else 0
+        )
+        self.config.max_open_positions = bounded_count(
+            "maximum_positions", fallback=_HARD_MAX_OPEN_POSITIONS, minimum=1,
+            hard_ceiling=(self._hard_max_open_positions if self.config.runtime_target_position_count else min(self._hard_max_open_positions, _HARD_MAX_OPEN_POSITIONS)),
+        )
         self.config.runtime_allocation_active = allocation_active
         self.config.runtime_total_daily_new_buy_cap_krw = (
             max(0.0, hard_buy_krw)
@@ -298,6 +310,7 @@ class RiskService:
                 6,
             ),
             "maximum_positions": int(self.config.max_open_positions),
+            "target_position_count": self.config.runtime_target_position_count,
             "maximum_new_buys_per_day": int(
                 self.config.max_daily_new_positions
             ),
@@ -409,7 +422,7 @@ class RiskService:
                 max_group_positions=max(int(self.config.max_group_positions), 3),
                 max_open_positions=min(
                     int(self.config.max_open_positions),
-                    _HARD_MAX_OPEN_POSITIONS,
+                    self._position_limit("seed_50m"),
                 ),
                 max_daily_new_positions=min(
                     int(self.config.max_daily_new_positions),
@@ -431,6 +444,14 @@ class RiskService:
             cash_reserve_pct=0.03,
             position_pct_multiplier=1.0,
             position_pct_cap=0.12,
+        )
+
+    def _position_limit(self, capital_profile_name: str) -> int:
+        return min(
+            self._hard_max_open_positions,
+            self.config.max_open_positions
+            if capital_profile_name == "seed_50m" and self.config.runtime_target_position_count > 0
+            else _HARD_MAX_OPEN_POSITIONS,
         )
 
     def assess_market_regime(
@@ -455,11 +476,11 @@ class RiskService:
             and str(capital_profile_name or "").strip() in _FAST_SEED_CAPITAL_PROFILES
         )
         effective_position_limit = (
-            self._hard_max_open_positions
+            self._position_limit(capital_profile_name)
             if fast_seed_profile
             else min(
                 int(self.config.max_open_positions),
-                self._hard_max_open_positions,
+                self._position_limit(capital_profile_name),
             )
         )
         effective_cycle_ceiling = (
@@ -497,7 +518,9 @@ class RiskService:
                 0
                 if risk_off
                 else min(
-                    max(0, int(target_position_count)),
+                    max(0, int(self.config.runtime_target_position_count))
+                    if runtime_allocation_active and capital_profile_name == "seed_50m" and self.config.runtime_target_position_count > 0
+                    else max(0, int(target_position_count)),
                     effective_position_limit,
                     self._hard_max_open_positions,
                 )
@@ -925,7 +948,7 @@ class RiskService:
                 profile,
                 max_open_positions=max(
                     int(profile.max_open_positions),
-                    int(self._hard_max_open_positions),
+                    int(self._position_limit(profile.name)),
                 ),
             )
         market_regime = self.assess_market_regime(

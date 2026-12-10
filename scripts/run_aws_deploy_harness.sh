@@ -6,6 +6,7 @@ SCOPE="${2:-}"
 LIVE_REQUIREMENT="${3:-}"
 stage_only=0
 activate_staged=0
+manual_activation=0
 if [[ "$MODE" == "full" ]]; then
   if [[ -n "$SCOPE" && "$SCOPE" != "--require-live-orders" ]]; then
     echo "Usage: $0 full [--require-live-orders]" >&2
@@ -19,10 +20,11 @@ elif [[ "$MODE" == "quick" ]]; then
     exit 2
   fi
 elif [[ "$MODE" == "stage-only" ]]; then
-  if [[ -n "$SCOPE" || -n "$LIVE_REQUIREMENT" ]]; then
-    echo "Usage: $0 stage-only" >&2
+  if [[ ( -n "$SCOPE" && "$SCOPE" != "--no-auto-activate" ) || -n "$LIVE_REQUIREMENT" ]]; then
+    echo "Usage: $0 stage-only [--no-auto-activate]" >&2
     exit 2
   fi
+  [[ "$SCOPE" == "--no-auto-activate" ]] && manual_activation=1
   stage_only=1
   SCOPE="private"
 elif [[ "$MODE" == "activate-staged" ]]; then
@@ -246,6 +248,11 @@ disable_staged_activation_timer_for_restage() {
 }
 
 install_staged_activation_timer() {
+  if [[ "$manual_activation" -eq 1 ]]; then
+    disable_staged_activation_timer_for_restage || return 1
+    echo "staged_activation=manual_required brakes=retained"
+    return 0
+  fi
   [[ -f "$staged_activation_service_source" ]]
   [[ -f "$staged_activation_timer_source" ]]
   if ! sudo install -m 644 "$staged_activation_service_source" \
@@ -454,14 +461,18 @@ authenticated_source_handoff_trading_scheduler_is_safe() {
       return 0
     fi
   done
-  timeout --kill-after=5s 30s docker exec -i "$container" python - <<'PY'
+  # Admission is based on fresh broker evidence under the existing BUY pause.
+  # The normal handoff still quiesces engines and reconciles exact pre/post state.
+  timeout --kill-after=5s 90s docker exec -i "$container" python - <<'PY'
 import json
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timezone
+from pathlib import Path
 from urllib.request import Request, urlopen
 
-KST = timezone(timedelta(hours=9))
-now = datetime.now(KST)
-if now.weekday() < 5 and time(8, 20) <= now.time().replace(tzinfo=None) <= time(15, 45):
+scheduler = json.loads(Path("/app/tmp/linux_trading_orchestrator.last.json").read_text())
+heartbeat = datetime.fromisoformat(str(scheduler.get("heartbeat_at") or "").replace("Z", "+00:00"))
+age = (datetime.now(timezone.utc) - heartbeat).total_seconds()
+if scheduler.get("status") != "running" or scheduler.get("ok") is not True or not 0 <= age <= 180:
     raise SystemExit(1)
 
 
@@ -478,31 +489,48 @@ def fetch(path):
     return payload
 
 
-strategy = fetch("/api/strategy/health")
-gateway = fetch("/api/gateway/status")
-control = fetch("/api/autotrade/control-state")
-live_open = gateway.get("live_open_orders_count")
-pending = control.get("pending_orders_count")
-working = control.get("working_live_orders_count")
-safe = bool(
-    gateway.get("connected") is True
-    and (
-        gateway.get("account_resolved") is True
-        or str(gateway.get("resolved_account_no") or "").strip()
+def paused_and_no_pending():
+    strategy = fetch("/api/strategy/health")
+    control = fetch("/api/autotrade/control-state")
+    return bool(
+        strategy.get("new_buys_paused") is True
+        and control.get("new_buys_paused") is True
+        and all(type(control.get(key)) is int and control[key] == 0
+                for key in ("pending_orders_count", "working_live_orders_count"))
     )
-    and gateway.get("financial_snapshot_ready") is True
-    and type(live_open) is int
-    and live_open == 0
-    and str(strategy.get("engine_state") or "").upper() == "STOPPED"
-    and strategy.get("is_engine_active") is False
-    and str(control.get("engine_state") or "").upper() == "STOPPED"
-    and control.get("is_engine_active") is False
-    and type(pending) is int
-    and pending == 0
-    and type(working) is int
-    and working == 0
+
+
+if not paused_and_no_pending():
+    raise SystemExit(1)
+gateway = fetch("/api/gateway/status")
+account = str(gateway.get("resolved_account_no") or "").strip()
+if gateway.get("connected") is not True or not account:
+    raise SystemExit(1)
+request = Request(
+    "http://trading-api:8200/api/account/prepare",
+    data=b"{}", headers={"Content-Type": "application/json"}, method="POST",
 )
-raise SystemExit(0 if safe else 1)
+with urlopen(request, timeout=45) as response:
+    envelope = json.loads(response.read().decode("utf-8"))
+prepared = envelope.get("data") if envelope.get("ok") is True else None
+if not isinstance(prepared, dict):
+    raise SystemExit(1)
+safe = bool(
+    prepared.get("prepare_completed") is True
+    and prepared.get("account_queries_complete") is True
+    and prepared.get("connected") is True
+    and prepared.get("financial_snapshot_ready") is True
+    and prepared.get("auth_status") == "ready"
+    and prepared.get("server_mode") == "real"
+    and str(prepared.get("resolved_account_no") or "").strip() == account
+    and not prepared.get("last_error")
+    and not prepared.get("sync_errors")
+    and not prepared.get("reconciliation_required")
+    and all(isinstance(prepared.get(key), list)
+            for key in ("holdings", "open_orders", "order_history"))
+    and prepared.get("open_orders") == []
+)
+raise SystemExit(0 if safe and paused_and_no_pending() else 1)
 PY
 }
 

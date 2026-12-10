@@ -281,7 +281,7 @@ function buildGroupEntries(baseMembers: BaseEntry[], settings: PublicRsScoreSett
       : explicitLeaderStrength ?? numeric(member.storedRsScore);
     const leaderStrengthLabel = member.rsValue !== null || explicitLeaderStrength !== null
       ? "20일 수익률"
-      : "저장 RS";
+      : "저장 선행·후행";
     return {
       ...member,
       rsScore,

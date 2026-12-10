@@ -49,13 +49,13 @@ function detailHelpLabel(label: string, detail: ReactNode) {
 }
 
 const STOCK_DETAIL_HELP = {
-  totalScore: "리더 추종, 차트 유형, 안정성 등 공개된 구성요소를 합산한 종목 비교용 점수입니다. 매수·매도 추천이 아닙니다.",
-  relative: "같은 계산 구간에서 산업군 리더 흐름을 얼마나 따라가는지 본 KSTOCK 비교값입니다.",
+  totalScore: "선행·후행, 차트 유형, 안정성 등 공개된 구성요소를 합산한 종목 비교용 점수입니다. 매수·매도 추천이 아닙니다.",
+  relative: "일봉에서 업종조정 수익률의 1~5거래일 시차와 이후 반응을 비교한 점수입니다. 실시간 신호나 상승확률은 아닙니다.",
   shortLoanPenalty: "공매도 거래량·거래대금과 대차잔고 흐름을 KSTOCK 기준으로 환산한 방어적 감점입니다. 매도 신호가 아닙니다.",
   industry: "종목의 현재 산업군 분류입니다. 기타/미분류 종목은 산업군 비교 차트를 생략합니다.",
   pattern: "이동평균선, 박스권, 회복 흐름 같은 가격 패턴을 종목 비교용으로 정리한 값입니다.",
   close: "최신 장 마감 기준 종가입니다. 배당을 포함한 총수익률 값이 아닙니다.",
-  scoreEvidence: "리더 추종과 안정성 등 공개된 구성요소를 합산한 비교점수입니다.",
+  scoreEvidence: "선행·후행과 안정성 등 공개된 구성요소를 합산한 비교점수입니다.",
   chartEvidence: "차트 유형, 이동평균선 거리, 박스권 조건을 묶어 현재 가격 흐름을 설명합니다.",
   foreignAverage: "외국인 기간 총매수대금 ÷ 기간 총매수수량입니다. 실제 보유 평단가가 아닙니다.",
   stability: "14일 ATR, 거래량, 중기 이동평균선과의 거리 등 공개 가격·거래 지표로 본 안정성 비교값입니다.",
@@ -276,7 +276,7 @@ export function PublicStockDetailWorkspace({
   );
   const metricItems: StockDetailMetricItem[] = [];
   if (!publicControls && numberValue(detail?.total_score) !== null) metricItems.push({ key: "total-score", label: detailHelpLabel("종합 점수", STOCK_DETAIL_HELP.totalScore), value: formatNumber(detail?.total_score, 1), accent: true });
-  if (!publicControls && numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: detailHelpLabel("상대 위치", STOCK_DETAIL_HELP.relative), value: formatNumber(detail?.rs_score, 1) });
+  if (!publicControls && numberValue(detail?.rs_score) !== null) metricItems.push({ key: "rs-score", label: detailHelpLabel("선행·후행", STOCK_DETAIL_HELP.relative), value: formatNumber(detail?.rs_score, 1) });
   if (!publicControls && (numberValue(detail?.anomaly_risk_penalty) ?? 0) > 0) {
     metricItems.push({
       key: "anomaly-risk",
@@ -387,7 +387,7 @@ export function PublicStockDetailWorkspace({
               label: "종합",
               value: numberValue(detail.total_score) !== null ? formatNumber(detail.total_score, 1) : "—",
               detail: formatDetailMetricParts([
-                  { label: "리더 추종", value: detail.rs_score },
+                  { label: "선행·후행", value: detail.rs_score },
                 { label: "안정성", value: detail.quality_score },
               ]),
             }

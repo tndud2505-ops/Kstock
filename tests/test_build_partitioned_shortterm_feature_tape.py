@@ -52,6 +52,28 @@ from scripts.prepare_live_partitioned_feature_tape import (
 from scripts.verify_public_data_quality import _validate_simulation_feature_tape_set
 
 
+def test_daily_lead_lag_partition_keeps_official_peers_not_display_groups() -> None:
+    references = [
+        {"code": "000001", "group_key": "display-a", "rs_group_key": "industry:chips"},
+        {"code": "000002", "group_key": "display-b", "rs_group_key": "industry:chips"},
+        {"code": "000003", "group_key": "display-a", "rs_group_key": "industry:banks"},
+        {"code": "000004", "group_key": "display-b", "industry": "banks"},
+    ]
+    metadata, audit = partitioned_builder_module.resolve_shadow_symbol_metadata(
+        references, metadata_references=[references],
+    )
+    assert audit["classified_count"] == 4
+    partitions = partition_symbol_metadata_by_group(metadata, partition_limit=2)
+    assert {frozenset(row["code"] for row in part) for part in partitions} == {
+        frozenset({"000001", "000002"}), frozenset({"000003", "000004"}),
+    }
+    missing, audit = partitioned_builder_module.resolve_shadow_symbol_metadata(
+        references, metadata_references=[[{"code": row["code"], "group_key": "same-display"} for row in references]],
+    )
+    assert len({row["rs_group_key"] for row in missing}) == 4
+    assert audit["unclassified_count"] == 4
+
+
 def test_corporate_action_history_rounding_is_proportional_and_hard_capped() -> None:
     matches = partitioned_builder_module._is_scaled_history_price_match
 
@@ -190,10 +212,10 @@ def test_partitioned_builder_preserves_groups_and_verifies_global_rows(tmp_path:
     for code in shadow["codes"]:
         _write_daily(cache_root, code)
     metadata = [
-        {"code": "000001", "name": "one", "group_key": "alpha"},
-        {"code": "000002", "name": "two", "group_key": "beta"},
-        {"code": "000003", "name": "three", "group_key": "beta"},
-        {"code": "000004", "name": "four", "group_key": "alpha"},
+        {"code": "000001", "name": "one", "group_key": "alpha", "industry": "alpha"},
+        {"code": "000002", "name": "two", "group_key": "beta", "industry": "beta"},
+        {"code": "000003", "name": "three", "group_key": "beta", "industry": "beta"},
+        {"code": "000004", "name": "four", "group_key": "alpha", "industry": "alpha"},
     ]
     destination = tmp_path / "result"
 
@@ -252,6 +274,13 @@ def test_partitioned_builder_preserves_groups_and_verifies_global_rows(tmp_path:
     )
     legacy_base = json.loads(legacy_base_path.read_text(encoding="utf-8"))
     legacy_identity = validate_shortterm_simulation_base_identity(legacy_base)
+    assert legacy_base["meta"]["simulation_calculation_identity"] == manifest["global_simulation_meta"]["simulation_calculation_identity"]
+    assert set(legacy_base["meta"]["replay_input_fingerprints"]) == set(shadow["codes"])
+    assert legacy_base["meta"]["replay_input_fingerprints"] == {
+        code: value
+        for partition in manifest["partitions"]
+        for code, value in json.loads((destination / partition["path"] / "manifest.json").read_text(encoding="utf-8"))["simulation_meta"]["replay_input_fingerprints"].items()
+    }
     assert materialized["materialized"] is True
     assert legacy_identity["base_id"] == manifest["global_base_identity"]["base_id"]
     assert legacy_identity["canonical_payload_sha256"] == materialized[
@@ -390,6 +419,7 @@ def test_default_aws_partition_geometry_bounds_1985_symbols() -> None:
             "code": f"{index:06d}",
             "name": f"stock-{index}",
             "group_key": f"group-{index % 23:02d}",
+            "rs_group_key": f"industry:group-{index % 23:02d}",
             "rs_score": 0.0,
         }
         for index in range(1, 1_986)
@@ -465,7 +495,7 @@ def test_explicit_rebase_repairs_noncanonical_history_without_overwrite(
             "name": f"stock-{int(code)}",
             "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
             "group_key": f"group-{int(code) % 2}",
-            "industry": "test",
+            "industry": f"test-{int(code) % 2}",
             "sub_industry": None,
             "is_etf": False,
         }
@@ -572,7 +602,7 @@ def test_live_preparation_packages_one_global_set_without_order_authority(
             "name": f"stock-{int(code)}",
             "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
             "group_key": f"group-{int(code) % 2}",
-            "industry": "test",
+            "industry": f"test-{int(code) % 2}",
             "sub_industry": None,
             "is_etf": False,
         }
@@ -913,7 +943,7 @@ def _build_live_preparation_fixture(
             "name": f"stock-{int(code)}",
             "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
             "group_key": f"group-{int(code) % 2}",
-            "industry": "test",
+            "industry": f"test-{int(code) % 2}",
             "sub_industry": None,
             "is_etf": False,
         }
@@ -943,6 +973,47 @@ def _build_live_preparation_fixture(
         root / "public",
         root / "descriptor.json",
     )
+
+
+def test_same_session_correction_rebuilds_once_then_reuses(tmp_path, monkeypatch):
+    root = tmp_path.parent / "same-day-score-cache"
+    root.mkdir()
+    shadow, candidate, active_root, daily_root, release_root, public_root, descriptor = _build_live_preparation_fixture(root, monkeypatch)
+    common = dict(active_universe_path=active_root / "current.json", daily_cache_root=daily_root,
+                  release_root=release_root, public_data_root=public_root, descriptor_path=descriptor, partition_limit=2)
+    bootstrap = dict(build_policy="bootstrap", confirmed_active_universe_artifact_id=candidate["artifact_id"],
+                     confirmed_expensive_full_build=True)
+    initial = prepare_live_partitioned_feature_tape(**common, **bootstrap)
+    with monkeypatch.context() as patched:
+        patched.setattr(live_tape_module, "build_partitioned_shortterm_feature_tape", lambda **kwargs: pytest.fail("unchanged tape rebuilt"))
+        assert prepare_live_partitioned_feature_tape(**common)["tape_root"] == initial["tape_root"]
+    path = daily_root / f"{shadow['codes'][0]}.pkl"
+    frame = pd.read_pickle(path)
+    frame.loc[frame.index[-5], "volume"] *= 1.1
+    frame.to_pickle(path)
+    with pytest.raises(ValueError, match="bootstrap inputs changed"):
+        prepare_live_partitioned_feature_tape(**common, **bootstrap)
+    with pytest.raises(ValueError, match="reuse-only cannot rebuild"):
+        prepare_live_partitioned_feature_tape(**common, build_policy="reuse-only")
+    repaired = prepare_live_partitioned_feature_tape(**common)
+    assert repaired["recovery_mode"] == "automatic_same_session_cached_rebase"
+    assert repaired["rebased"] is True and repaired["orders_authorized"] is False
+    assert Path(initial["tape_root"]).is_dir()
+    with monkeypatch.context() as patched:
+        patched.setattr(live_tape_module, "build_partitioned_shortterm_feature_tape", lambda **kwargs: pytest.fail("repaired tape rebuilt"))
+        assert prepare_live_partitioned_feature_tape(**common)["tape_root"] == repaired["tape_root"]
+    # The same-day cache repair must not bypass existing price-scale safety.
+    frame.loc[:, ["open", "high", "low", "close"]] *= 0.6
+    frame.to_pickle(path)
+    with pytest.raises(ValueError, match="price scale is not allowed"):
+        prepare_live_partitioned_feature_tape(**common)
+    assert Path(repaired["tape_root"]).is_dir()
+    frame.loc[:, ["open", "high", "low", "close"]] /= 0.6
+    frame.loc[frame.index[-1], "close"] *= 0.7
+    frame.to_pickle(path)
+    with pytest.raises(ValueError, match="price scale is not uniform"):
+        prepare_live_partitioned_feature_tape(**common)
+    assert Path(repaired["tape_root"]).is_dir()
 
 
 def test_live_preparation_catches_up_multiple_missing_sessions_in_order(
@@ -1154,7 +1225,7 @@ def test_daily_increment_rebases_only_allowed_uniform_corporate_action_prices(
             "name": f"stock-{int(code)}",
             "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
             "group_key": f"group-{int(code) % 2}",
-            "industry": "test",
+            "industry": f"test-{int(code) % 2}",
             "sub_industry": None,
             "is_etf": False,
         }
@@ -1458,7 +1529,7 @@ def test_unsealed_full_generation_is_adopted_once_then_increments_unattended(
             "name": f"stock-{int(code)}",
             "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
             "group_key": f"group-{int(code) % 2}",
-            "industry": "test",
+            "industry": f"test-{int(code) % 2}",
             "sub_industry": None,
             "is_etf": False,
         }
@@ -1588,7 +1659,7 @@ def test_typescript_loader_merges_packaged_partitions_before_simulation(
             "name": f"stock-{int(code)}",
             "market": "KOSPI" if int(code) % 2 else "KOSDAQ",
             "group_key": f"group-{int(code) % 2}",
-            "industry": "test",
+            "industry": f"test-{int(code) % 2}",
             "sub_industry": None,
             "is_etf": False,
         }

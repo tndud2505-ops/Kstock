@@ -265,6 +265,8 @@ def _multi_block_fixture(tmp_path: Path) -> dict[str, object]:
     for row in tape_rows:
         row["pattern_score"] = 100.0
         row["quality_score"] = 100.0
+        row["rs_gap"] = None
+        row["similarity"] = None
     simulation_meta = _simulation_meta(
         [code],
         row_count=len(sessions),
@@ -274,9 +276,12 @@ def _multi_block_fixture(tmp_path: Path) -> dict[str, object]:
     symbol_meta = [
         {"code": code, "name": "stock-000001", "group_key": "other", "rs_score": 1e-7}
     ]
+    identity = _identity([code])
+    identity["rs_scoring_version"] = "industry-lead-lag-daily-role-max-v1"
+    simulation_meta["rs_scoring_version"] = identity["rs_scoring_version"]
     manifest = write_feature_tape(
         destination,
-        base_identity=_identity([code]),
+        base_identity=identity,
         simulation_meta=simulation_meta,
         codes=[code],
         symbol_meta=symbol_meta,
@@ -318,7 +323,7 @@ def _multi_block_fixture(tmp_path: Path) -> dict[str, object]:
     return {
         "manifest": (destination / "manifest.json").read_text(encoding="utf-8"),
         "expected_tape_id": manifest["tape_id"],
-        "expected_base_identity": _identity([code]),
+        "expected_base_identity": identity,
         "source_base": source_base,
         "blocks": {
             block["path"]: base64.b64encode(
@@ -715,5 +720,5 @@ def test_typescript_decoder_selects_recent_block_without_loading_earlier_blocks(
         f"202601{day:02d}" for day in range(2, 23)
     ]
     assert observed["providerMetadata"]["meta"]["replay_row_count"] == 22
-    assert observed["selectedRsGap"] == 0.0
+    assert observed["selectedRsGap"] is None
     assert observed["providerSummary"] == observed["legacySummary"]

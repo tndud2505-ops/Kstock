@@ -10,6 +10,7 @@ import { ScannerResultsTable } from "@shared/components/ScannerResultsTable";
 import { WorkspaceSection } from "@shared/components/WorkspaceSection";
 import { WorkspaceSectionHeader } from "@shared/components/WorkspaceSectionHeader";
 import { WorkspaceTabBar } from "@shared/components/WorkspaceTabBar";
+import { DAILY_LEAD_LAG_SCORE_VERSION } from "@shared/utils/dailyLeadLagScore";
 import { EmptyState } from "../../components/common/EmptyState";
 import { Panel } from "../../components/common/Panel";
 import { StatusBadge } from "../../components/common/StatusBadge";
@@ -34,6 +35,7 @@ import { getAutoTradeOperatorSummary } from "../../utils/autotradeOperatorSummar
 import { getAutoTradeScanStatusMeta } from "../../utils/autotradeScanStatus";
 import { localizeSystemReason } from "../../utils/localizeSystemReason";
 import { LongTermEnginePanel } from "./LongTermEnginePanel";
+import { PortfolioFundingOverview } from "./PortfolioFundingOverview";
 
 type AutoTradeTab = "watch" | "recommendations" | "buyReview" | "blocked" | "positions" | "orders";
 type BusyAction = "connect" | "prepare" | "window" | "refresh" | "reset" | "logout" | "scan" | "start" | "stop" | "liveOrders" | "longtermStart" | "longtermStop" | "longtermClose" | "longtermOrders";
@@ -171,20 +173,20 @@ function anomalyWeightsKey(weights?: Partial<AutoTradeAnomalyRiskWeights> | null
 }
 
 function premarketPolicyStatusLabel(status?: string | null, fallbackUsed = false) {
-  if (fallbackUsed || status === "fallback_ready" || status === "fallback_preview") return "안전 기본값 적용";
-  if (status === "ready") return "장전 자동 설정 완료";
+  if (fallbackUsed || status === "fallback_ready" || status === "fallback_preview") return "안전 기본값 준비";
+  if (status === "ready") return "엔진 적용 확인 중";
   if (status === "automatic_preview") return "장전 자동 설정 미리보기";
   if (status === "blocked_readiness") return "계좌·시장 준비 대기";
   if (status === "config_error") return "설정 검증 실패";
   return "상태 확인 중";
 }
 
-function weightOptimizationStatusLabel(status?: string | null) {
+function weightOptimizationStatusLabel(status?: string | null, runtimeApplied = false) {
   if (
     status === "runtime_profile_applied"
     || status === "already_active_profile"
     || status === "runtime_consumers_restored"
-  ) return "런타임 프로필 적용 완료";
+  ) return runtimeApplied ? "런타임 프로필 적용 완료" : "엔진 적용 확인 중";
   if (status === "ok") return "검증 완료";
   if (status === "running") return "시뮬레이션 실행 중";
   if (status === "staged") return "다음 장 적용 대기";
@@ -230,7 +232,7 @@ function longtermRebalanceLabel(value?: string | null) {
 
 function weightsLabel(weights?: Partial<AutoTradeScoreWeights> | null) {
   const safe = normalizeScoreWeights(weights);
-  return `RS ${safe.rs} · 패턴 ${safe.pattern} · 품질 ${safe.quality}`;
+  return `선행·후행 ${safe.rs} · 패턴 ${safe.pattern} · 품질 ${safe.quality}`;
 }
 
 function formatNumber(value?: number | null, digits = 1) {
@@ -1979,26 +1981,16 @@ export function AutoTradePage() {
       : `추천 ${formatNumber(regimeDeploymentParameters.recommendation_min_score, 0)}점 이상`,
   ].join(" · ");
   const candidateBasisScannedAt = currentState.candidate_snapshot_scanned_at || currentState.snapshot_scanned_at;
-  const weightOptimizationResult = currentState.last_candidate_weight_optimization_result ?? null;
-  const weightOptimizationMetrics = weightOptimizationResult?.selected_metrics ?? null;
-  const weightOptimizationStatus = String(currentState.last_candidate_weight_optimization_status || "").toLowerCase();
-  const runtimeProfileResultStatus = String(
-    weightOptimizationResult?.apply_status
-      || weightOptimizationResult?.status
-      || weightOptimizationStatus,
-  ).toLowerCase();
+  const storedWeightOptimizationResult = currentState.last_candidate_weight_optimization_result ?? null;
+  const weightOptimizationResult = storedWeightOptimizationResult?.rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION
+    ? storedWeightOptimizationResult : null;
+  const weightOptimizationStatus = String(weightOptimizationResult ? currentState.last_candidate_weight_optimization_status || "" : "").toLowerCase();
   const premarketPolicyStatus = String(currentState.premarket_parameter_policy_status || "").toLowerCase();
-  const runtimeProfileApplied = [
-    weightOptimizationStatus,
-    runtimeProfileResultStatus,
-  ].some((status) => [
-    "runtime_profile_applied",
-    "already_active_profile",
-    "runtime_consumers_restored",
-  ].includes(status)) || Boolean(
-    premarketParameterPolicy?.parameter_application?.parameter_profile_applied
-      && !["automatic_preview", "fallback_preview", "staged", "config_error", "blocked_readiness"].includes(premarketPolicyStatus),
-  );
+  const runtimeProfileApplied = currentState.runtime_parameter_consumers_current === true
+    && currentState.runtime_rs_scoring_version === DAILY_LEAD_LAG_SCORE_VERSION;
+  const weightOptimizationMetrics = !runtimeProfileApplied
+    || weightOptimizationResult?.profile_fingerprint === currentState.runtime_parameter_profile_fingerprint
+    ? weightOptimizationResult?.selected_metrics ?? null : null;
   const runtimeProfileStatus = String(
     currentState.runtime_parameter_profile_status
       || weightOptimizationResult?.profile_status
@@ -2022,6 +2014,7 @@ export function AutoTradePage() {
     : null;
   const weightOptimizationStatusText = weightOptimizationStatusLabel(
     runtimeProfileApplied ? "runtime_profile_applied" : weightOptimizationStatus,
+    runtimeProfileApplied,
   );
   const weightOptimizationReasonText = weightOptimizationReasonLabel(weightOptimizationResult?.reason);
   const automaticPromotionStatusText = runtimeProfileApplied
@@ -2035,8 +2028,8 @@ export function AutoTradePage() {
       : weightOptimizationResult?.promotion_eligible === false
         ? `자동 승격 보류${weightOptimizationReasonText ? ` · ${weightOptimizationReasonText}` : ""}`
         : `자동 승격 상태 미제공 · 안전 기준 유지${weightOptimizationReasonText ? ` · ${weightOptimizationReasonText}` : ""}`;
-  const displayedOptimizationWeights = weightOptimizationResult?.selected_weights
-    || (runtimeProfileApplied ? appliedCandidateScoreWeights : null);
+  const displayedOptimizationWeights = runtimeProfileApplied
+    ? appliedCandidateScoreWeights : weightOptimizationResult?.selected_weights;
   const weightOptimizationMetricText = weightOptimizationMetrics
     ? `수익 ${formatSignedNumber(weightOptimizationMetrics.cumulative_return_pct, 2)}% · MDD ${formatSignedNumber(weightOptimizationMetrics.max_drawdown_pct, 2)}% · 거래 ${formatNumber(weightOptimizationMetrics.trade_count, 0)}`
     : runtimeProfileApplied
@@ -2048,6 +2041,8 @@ export function AutoTradePage() {
         weightOptimizationMetricText,
         runtimeProfileReference ? `프로필 ${runtimeProfileReference}` : null,
       ].filter(Boolean).join(" · ")
+    : storedWeightOptimizationResult && !weightOptimizationResult
+      ? "이전 기준 결과 · 새 기준 검증 대기"
     : currentState.last_candidate_weight_optimization_error || weightOptimizationResult?.error
       ? localizeReason(currentState.last_candidate_weight_optimization_error || weightOptimizationResult?.error)
       : null;
@@ -2072,7 +2067,7 @@ export function AutoTradePage() {
         ? `자동 검증 미통과 · 안전 기본값 적용${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
         : "자동 검증 통과 · 단기·장기 점수·진입 프로필 적용"
       : premarketParameterPolicy?.fallback_used
-        ? `자동 검증 미통과 · 안전 기본값 적용${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
+        ? `자동 검증 미통과 · 안전 기본값 준비${premarketFallbackReasonText ? ` · ${premarketFallbackReasonText}` : ""}`
         : premarketParameterPolicy?.atomic_application?.all_required_parameters_present
           ? "자동 검증 통과 · 단기·장기 점수·진입 프로필 설정"
           : "자동 검증 상태 확인 중";
@@ -2947,7 +2942,6 @@ export function AutoTradePage() {
   const liveUpdateDetail = latestConsoleDataAt
     ? `화면 수신 ${formatDateTime(new Date(latestConsoleDataAt).toISOString())} · 엔진 ${formatNumber(livePollIntervalMs / 1_000, 1)}초 · 상세 ${formatNumber(summaryPollIntervalMs / 1_000, 0)}초`
     : "첫 상태 수신 대기";
-  const strategyCapitalPolicy = currentState.strategy_capital_policy ?? null;
   const operationalOrders = currentState.operational_order_summary ?? null;
   const executionLimits = currentState.execution_limits ?? null;
   const contextWatchCount = currentState.context_watch_count ?? currentState.live_watch_set?.count ?? displayWatchBoard.length;
@@ -2964,12 +2958,6 @@ export function AutoTradePage() {
       : summary
         ? `상위 ${formatNumber(Math.min(30, derivedCandidates.length), 0)}개 중 통과 ${formatNumber(displayBuyReviewCandidates.length, 0)}`
         : "통과 집계 대기";
-  const strategyCapitalValue = strategyCapitalPolicy?.enabled
-    ? `${formatNumber(strategyCapitalPolicy.strategy_remaining_capital_krw, 0)} / ${formatNumber(strategyCapitalPolicy.strategy_planning_capital_krw, 0)}원`
-    : "실거래 기준 대기";
-  const strategyCapitalDetail = strategyCapitalPolicy?.enabled
-    ? `신규매수 중단 ${formatNumber(strategyCapitalPolicy.stop_new_buys_at_or_below_krw, 0)}원 · 실제 가능 ${formatNumber(strategyCapitalPolicy.executable_cash_krw, 0)}원`
-    : "전략 계획자금은 실거래 상태에서 계산";
   const dailyBudgetReady = dailyBuyBudget.cap_krw != null;
   const dailyBudgetBasis = dailyBuyBudget.reason
     ? localizeReason(dailyBuyBudget.reason)
@@ -3003,7 +2991,6 @@ export function AutoTradePage() {
     ["모니터링", `${formatNumber(contextLiveCount, 0)} / ${formatNumber(contextWatchCount, 0)}개`, `CTX ${runtimeTokenLabel(currentState.context_feed_status)} · 후보 ${formatNumber(candidateSnapshotCount, 0)} · ${actionableCandidateDetail}`, ["LIVE", "READY"].includes(contextFeedStatus) ? "positive" : "warning"],
     ["CTX 위험 방어", `${contextBrakeChecked ? "ON" : "OFF"} · ${contextRiskSummary.label}`, `${ctxTopRiskDetail} · 주문 추격 진행률 아님`, contextRiskSummary.tone],
     ["오늘 거래", orderSummaryValue, orderSummaryDetail, operationalOrders?.rejected_or_failed || blockedOrderAttempts ? "warning" : "info"],
-    ["전략자금", strategyCapitalValue, strategyCapitalDetail, strategyCapitalPolicy?.new_buys_allowed === false ? "warning" : "info"],
     ["신규매수 한도", dailyBudgetValue, `${dailyBudgetBasis} · ${cycleBuyCapDetail}`, dailyBuyBudget.regime_name === "risk_off" || !dailyBudgetReady ? "warning" : "info"],
     ["추천 가중치", summary && runtimeProfileApplied ? weightsLabel(appliedCandidateScoreWeights) : "적용 확인 중", `${premarketPolicyStatusText} · ${candidateAppliedAtText}`, premarketPolicyHasIssue || !runtimeProfileApplied ? "warning" : "info"],
   ] as const;
@@ -3108,6 +3095,7 @@ export function AutoTradePage() {
             </div>
           ))}
         </div>
+        <PortfolioFundingOverview state={currentState} positions={positions} />
         <div className="autotrade-policy-strip" role="note">
           <span>{operatorPolicyLine}</span>
         </div>
@@ -3230,7 +3218,7 @@ export function AutoTradePage() {
                 <p className="autotrade-section-meta-support">{scanSummaryInlineText || "실시간 후보, 감시, 차단, 보유 기록을 한 화면에서 봅니다."}</p>
               </WorkspaceMetaPanel>
 
-              <WorkspaceMetaPanel tone={premarketPolicyHasIssue || anomalyRiskWeightDirty ? "warning" : "info"} className="autotrade-section-meta-panel autotrade-score-basis-panel">
+              <WorkspaceMetaPanel tone={!runtimeProfileApplied || premarketPolicyHasIssue || anomalyRiskWeightDirty ? "warning" : "info"} className="autotrade-section-meta-panel autotrade-score-basis-panel">
                 <div className="autotrade-score-basis-grid">
                   <div className="autotrade-score-basis-controls">
                     <p className="autotrade-section-meta-line">
@@ -3239,10 +3227,10 @@ export function AutoTradePage() {
                       <span>{premarketPolicyStatusText}</span>
                     </p>
                     <p className="autotrade-section-meta-support">
-                      {regimeLabel(premarketParameterPolicy?.selected_regime)} · 장세 강도 {formatNumber(premarketParameterPolicy?.market_strength, 1)} · {weightsLabel(appliedCandidateScoreWeights)}
+                      {regimeLabel(premarketParameterPolicy?.selected_regime)} · 장세 강도 {formatNumber(premarketParameterPolicy?.market_strength, 1)} · {runtimeProfileApplied ? weightsLabel(appliedCandidateScoreWeights) : "새 기준 적용 확인 중"}
                     </p>
                     <p className="autotrade-section-meta-support">
-                      적용 {candidateAppliedAtText} · 스캔 {formatDateTime(candidateBasisScannedAt)} · 후보 {formatNumber(currentState.candidate_snapshot_count ?? currentState.candidate_count, 0)}
+                      {runtimeProfileApplied ? `적용 ${candidateAppliedAtText}` : "적용 대기"} · 스캔 {formatDateTime(candidateBasisScannedAt)} · 후보 {formatNumber(currentState.candidate_snapshot_count ?? currentState.candidate_count, 0)}
                     </p>
                   </div>
 

@@ -761,9 +761,28 @@ def _allocation_with_amounts(
     )
     shortterm_target_krw = target_krw * shortterm_share
     longterm_target_krw = target_krw - shortterm_target_krw
+    # Size the existing position limits to the funded lane, not to a canary's
+    # fixed 6/9/12 slots. The strongest checked-in allocation defines a slot;
+    # price, cash, per-order and loss limits still decide each actual order.
+    peak = config["allocation"]["curve"][-1]
+    position_capacity = {}
+    for lane, share, funded in (
+        ("shortterm", float(peak["shortterm_share_ratio"]), shortterm_target_krw),
+        ("longterm", 1.0 - float(peak["shortterm_share_ratio"]), longterm_target_krw),
+    ):
+        group = "trade" if lane == "shortterm" else "portfolio"
+        maximum = int(config[lane][group]["defaults"]["maximum_positions"])
+        peak_slot = equity_krw * float(peak["target_exposure_ratio"]) * share / max(1, maximum)
+        current_share = shortterm_share if lane == "shortterm" else 1.0 - shortterm_share
+        slot = min(peak_slot, uncapped_policy_daily_hard_buy_krw * current_share)
+        position_capacity[f"{lane}_position_notional_krw"] = round(slot, 4)
+        position_capacity[f"{lane}_target_position_count"] = min(
+            maximum, max(0, int(math.ceil(funded / slot - 1e-9))) if slot > 0 else 0,
+        )
     legacy_name = _legacy_regime_name(market_strength)
     return {
         **allocation,
+        **position_capacity,
         "regime": legacy_name,
         "ramp_sessions": int(ramp_sessions),
         "recommendation_min_score": float(

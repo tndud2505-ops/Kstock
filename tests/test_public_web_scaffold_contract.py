@@ -97,7 +97,7 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertNotIn("메인", layout_content)
         nav_order = [
             '{ to: "/", label: "\\uC885\\uBAA9\\uAC80\\uC0C9"',
-            '{ to: "/rs", label: "RS"',
+            '{ to: "/rs", label: "선행·후행"',
             '{ to: "/anomaly", label: "\\uACF5\\uB9E4\\uB3C4"',
             '{ to: "/simulation", label: "\\uC2DC\\uBBAC\\uB808\\uC774\\uC158"',
             '{ to: "/longterm", label: "\\uC0B0\\uC5C5\\uAD70"',
@@ -204,6 +204,9 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("loadStaticFallback", client)
 
         static_fallback = (PUBLIC_WEB / "src" / "api" / "staticFallback.ts").read_text(encoding="utf-8")
+        detail_fallback = static_fallback.split("if (detailMatch)", 1)[1]
+        for field in ("rs_scoring_version", "lead_lag_status", "lead_lag_days", "leader_code", "leader_name"):
+            self.assertIn(f"{field}: row.{field}", detail_fallback)
         self.assertIn("canUseStaticSimulationSummary", static_fallback)
         self.assertIn('normalized === "/api/simulation/shortterm/summary"', static_fallback)
         self.assertIn('["window", "1m"]', static_fallback)
@@ -354,7 +357,8 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
         self.assertIn("KakaoAdFitChartBanner", full_chart)
         self.assertIn("종목검색", full_chart)
         self.assertNotIn("leadlag", full_chart + industry_component + industry_model)
-        for forbidden in ("실시간", "분봉", "주문하기"):
+        self.assertIn("실시간 신호나 상승확률은 아닙니다", full_chart)
+        for forbidden in ("분봉", "주문하기"):
             self.assertNotIn(forbidden, full_chart)
         self.assertIn(".stock-full-chart-view", global_css)
         self.assertIn("position: fixed", global_css)
@@ -555,7 +559,11 @@ class PublicWebScaffoldContractTest(unittest.TestCase):
             self.assertIn("PUBLIC_SCAN_SNAPSHOT_QUERY_KEY", page_content)
 
         rs_page = (PUBLIC_WEB / "src" / "pages" / "public" / "RsLeaderboardPage.tsx").read_text(encoding="utf-8")
-        self.assertIn("showSnapshotTimestamp={false}", rs_page)
+        self.assertIn("<DailyLeadLagWorkspace", rs_page)
+        self.assertNotIn("snapshot.data?.generated_at", rs_page)
+        daily_workspace = (UI_SHARED / "components" / "DailyLeadLagWorkspace.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("generated_at", daily_workspace)
+        self.assertNotIn("SnapshotTimestamp", daily_workspace)
         self.assertIn("showSnapshotTimestamp={false}", longterm_page)
 
     def test_ui_shared_read_only_contract_files_exist(self) -> None:

@@ -7,6 +7,22 @@ from pathlib import Path
 
 SUITE_NAMES = ("safety", "strategy", "contract", "ui", "ops", "tooling", "slow")
 
+# Task bundles reuse existing evidence; they are not new markers or live gates.
+FOCUSED_TEST_BUNDLES = {
+    "leadlag": (
+        "tests/test_daily_lead_lag_score.py",
+        "tests/test_daily_lead_lag_cache.py",
+        "tests/test_shortterm_simulation_service.py",
+        "tests/test_public_api_contract.py",
+        "tests/test_public_static_export_contract.py",
+        "tests/test_build_partitioned_shortterm_feature_tape.py",
+        "tests/test_partitioned_shortterm_evaluator.py",
+        "tests/test_account_ledger_replay.py",
+        "tests/test_daily_buy_budget_policy.py",
+        "tests/test_runtime_parameter_profile.py",
+    ),
+}
+
 _PRIMARY_SUITE_STEMS = {
     "safety": {
         "test_account_sellable_safety_contract",
@@ -72,6 +88,9 @@ _PRIMARY_SUITE_STEMS = {
         "test_price_features_standard_atr",
         "test_premarket_parameter_policy",
         "test_rs_recommendation_alignment",
+        "test_rs_lead_lag",
+        "test_daily_lead_lag_score",
+        "test_daily_lead_lag_cache",
         "test_scan_service_foreign_avg_bridge",
         "test_scoring_parameter_effectiveness",
         "test_shortterm_simulation_service",

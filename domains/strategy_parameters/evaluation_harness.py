@@ -697,6 +697,11 @@ def _short_component_scores(
     profile: dict[str, Any],
 ) -> tuple[float, float, float]:
     rs_score = _number(row.get("rs_score"))
+    model = profile.get("rs_scoring_version")
+    if model and row.get("rs_scoring_version") != model:
+        raise ValueError("training row and profile scoring models do not match")
+    if model and (row.get("rs_gap") is not None or row.get("similarity") is not None):
+        raise ValueError("daily lead-lag row contains legacy RS components")
     if row.get("rs_gap") is not None and row.get("similarity") is not None:
         from domains.rs.rs_logic_domain import compute_rs_follow_score
 

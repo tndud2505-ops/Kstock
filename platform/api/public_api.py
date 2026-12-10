@@ -42,6 +42,8 @@ _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH = _PUBLIC_DATA_ROOT / "shortterm-simul
 _PUBLIC_ANOMALY_SUMMARY_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_anomaly_summary.json"
 _ANOMALY_SCORING_SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "cache" / "anomaly_scoring_latest.json"
 _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH = Path(__file__).resolve().parents[2] / "cache" / "public_shortterm_simulation_base.json"
+_PUBLIC_SIMULATION_DAILY_ROOT = _PROJECT_ROOT / "cache" / "daily"
+_PUBLIC_REPLAY_INPUT_CACHE: dict[tuple[Any, ...], tuple[Any, str]] = {}
 _PUBLIC_SHORTTERM_SIMULATION_FILTER_VERSION = 5
 _PUBLIC_SIMULATION_BASE_SCHEMA_VERSION = 6
 _SUPPORTED_PUBLIC_SIMULATION_BASE_SCHEMA_VERSIONS = {5, 6}
@@ -484,6 +486,9 @@ _PUBLIC_SIGNAL_ROW_FIELDS = (
     "bearish_score",
     "breakdown_score",
     "rs_score",
+    "rs_scoring_version",
+    "lead_lag_status",
+    "lead_lag_days",
     "quality_score",
     "short_sale_risk_score",
     "loan_risk_score",
@@ -647,6 +652,34 @@ def _strip_private_public_keys(value: Any) -> Any:
             if str(key) not in _PUBLIC_PRIVATE_ROW_KEYS
         }
     return value
+
+
+def _daily_signal_payload(value: Any) -> Any:
+    """Publish the coherent daily-model subset without relabelling old scores."""
+    payload = _strip_private_public_keys(_repair_public_payload(value))
+    if not isinstance(payload, dict) or payload.get("ok") is not True:
+        return payload
+    rows = payload.get("data")
+    if not isinstance(rows, list):
+        raise ApiError(503, "invalid_signal_payload", "signal rows must be a list")
+    accepted = []
+    rejected = []
+    for row in rows:
+        if (
+            isinstance(row, dict)
+            and row.get("rs_scoring_version") == "industry-lead-lag-daily-role-max-v1"
+            and all(row.get(key) is None for key in ("rs_gap", "similarity", "rs_value", "leader_rs_value"))
+        ):
+            accepted.append(_public_signal_row(row))
+        else:
+            rejected.append(str(row.get("code") or "") if isinstance(row, dict) else "")
+    if rejected and not accepted:
+        raise ApiError(503, "daily_lead_lag_data_not_ready", "rebuild daily lead-lag scan data")
+    payload["data"] = accepted
+    payload["total"] = len(accepted)
+    if rejected:
+        payload["score_quarantine"] = {"reason": "incompatible_daily_score", "codes": rejected}
+    return payload
 
 
 def _strip_public_placeholder_copy(value: Any) -> Any:
@@ -1204,6 +1237,103 @@ def _attach_anomaly_source_identity(
     return payload
 
 
+def _file_revision(path: Path) -> tuple[Any, ...]:
+    try:
+        value = path.stat()
+        return (value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+    except OSError:
+        return ("missing",)
+
+
+def _simulation_daily_root() -> Path:
+    return Path(getattr(_load_operator_api(), "_DAILY_CACHE_DIR", _PUBLIC_SIMULATION_DAILY_ROOT)).resolve()
+
+
+def _load_simulation_daily(code, scanned_at=None):
+    frame = _load_operator_api()._load_daily_cache_df(code)
+    if frame is None or len(frame) == 0 or not scanned_at:
+        return frame
+    import pandas as pd
+    cutoff = pd.Timestamp(scanned_at)
+    if cutoff.tzinfo is not None:
+        cutoff = cutoff.tz_convert(_KST).tz_localize(None)
+    dates = pd.to_datetime(frame["date"].astype(str), errors="coerce")
+    return frame.loc[dates <= cutoff.normalize()].copy()
+
+
+def _simulation_source_token(rows) -> tuple[Any, ...]:
+    from domains.recommendation.simulation_service import simulation_calculation_identity
+    daily_root = _simulation_daily_root()
+    return (
+        simulation_calculation_identity(),
+        tuple((str(row.get("code") or ""), str(row.get("name") or ""),
+               str(row.get("group_key") or ""), str(row.get("rs_group_key") or ""),
+               float(row.get("rs_score") or 60.0),
+               _file_revision(daily_root / f"{row['code']}.pkl"))
+              for row in sorted(rows, key=lambda item: str(item.get("code") or ""))),
+    )
+
+
+def _public_simulation_inputs_match(payload, source_rows=None, *, scanned_at=None) -> bool:
+    from domains.rs.daily_lead_lag_score import DAILY_LEAD_LAG_SCORE_VERSION
+    from domains.recommendation.simulation_service import (
+        _build_symbol_meta, replay_input_fingerprint, simulation_calculation_identity,
+    )
+    if not isinstance(payload, dict):
+        return False
+    meta = payload.get("meta") or {}
+    if not isinstance(meta, dict):
+        return False
+    window = meta.get("replay_input_window")
+    recorded = meta.get("replay_input_fingerprints")
+    if (meta.get("rs_scoring_version") != DAILY_LEAD_LAG_SCORE_VERSION
+        or meta.get("simulation_calculation_identity") != simulation_calculation_identity()
+        or window not in _PUBLIC_SIMULATION_WINDOW_BARS or not isinstance(recorded, dict)):
+        return False
+    symbols = _build_symbol_meta(source_rows if source_rows is not None else payload.get("symbol_meta") or [])
+    if not symbols or set(symbols) != set(recorded):
+        return False
+    daily_root = _simulation_daily_root()
+    for code, symbol in symbols.items():
+        path = daily_root / f"{code}.pkl"
+        revision = _file_revision(path)
+        key = (str(path), window, symbol.name, symbol.group_key, symbol.rs_group_key, symbol.rs_score, scanned_at)
+        cached = _PUBLIC_REPLAY_INPUT_CACHE.get(key)
+        if cached is None or cached[0] != revision:
+            try:
+                fingerprint = replay_input_fingerprint(
+                    _load_simulation_daily(code, scanned_at), symbol,
+                    bars=_PUBLIC_SIMULATION_WINDOW_BARS[window],
+                )
+            except (OSError, ValueError, TypeError, KeyError):
+                return False
+            if _file_revision(path) != revision:
+                return False
+            if len(_PUBLIC_REPLAY_INPUT_CACHE) >= 10000:
+                _PUBLIC_REPLAY_INPUT_CACHE.clear()
+            _PUBLIC_REPLAY_INPUT_CACHE[key] = (revision, fingerprint)
+        else:
+            fingerprint = cached[1]
+        if recorded.get(code) != fingerprint:
+            return False
+    return True
+
+
+def _public_replay_input_meta(meta) -> dict[str, Any]:
+    # Only public symbol hashes, never arbitrary nested producer fields.
+    values = meta.get("replay_input_fingerprints")
+    identity = str(meta.get("simulation_calculation_identity") or "")
+    window = str(meta.get("replay_input_window") or "")
+    return {
+        "simulation_calculation_identity": identity if re.fullmatch(r"[0-9a-f]{64}", identity) else "",
+        "replay_input_window": window if window in _PUBLIC_SIMULATION_WINDOW_BARS else "",
+        "replay_input_fingerprints": {
+            code: value for code, value in (values.items() if isinstance(values, dict) else [])
+            if re.fullmatch(r"[0-9]{6}", str(code)) and re.fullmatch(r"[0-9a-f]{64}", str(value))
+        },
+    }
+
+
 def _load_static_public_shortterm_simulation_base(
     scanned_at: str,
     *,
@@ -1211,6 +1341,7 @@ def _load_static_public_shortterm_simulation_base(
     membership_identity: dict[str, Any],
     anomaly_source: dict[str, Any],
     required_window: str = "1m",
+    source_rows=None,
 ) -> dict[str, Any] | None:
     if not scanned_at or not _PUBLIC_SHORTTERM_SIMULATION_BASE_PATH.is_file():
         return None
@@ -1252,6 +1383,8 @@ def _load_static_public_shortterm_simulation_base(
         membership_identity,
         anomaly_source,
     ):
+        return None
+    if not _public_simulation_inputs_match(payload, source_rows, scanned_at=scanned_at):
         return None
     return payload
 
@@ -1558,6 +1691,7 @@ def _serialize_public_shortterm_simulation_base(
         "replays": replays,
         "anomaly_history": anomaly_history,
         "meta": {
+            **_public_replay_input_meta(dict(payload.get("meta") or {})),
             **{
                 key: value
                 for key, value in dict(payload.get("meta") or {}).items()
@@ -1607,7 +1741,10 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
     scanned_at = str(snapshot_meta.get("scanned_at") or "")
     if not scanned_at:
         raise ApiError(503, "invalid_simulation_base", "public simulation snapshot timestamp is missing")
+    source_token = _simulation_source_token(rows)
     base_cache_key = (
+        source_token,
+        _file_revision(_PUBLIC_SHORTTERM_SIMULATION_BASE_PATH),
         scanned_at,
         source_meta["raw_row_count"],
         source_meta["included_row_count"],
@@ -1626,6 +1763,7 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
             membership_identity,
             anomaly_source,
         )
+        or not _public_simulation_inputs_match(base_payload, rows, scanned_at=scanned_at)
     ):
         base_payload = None
     if base_payload is None:
@@ -1635,17 +1773,20 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
             membership_identity=membership_identity,
             anomaly_source=anomaly_source,
             required_window="1y",
+            source_rows=rows,
         )
     if base_payload is None:
         build_shortterm_simulation_base, _ = _load_public_simulation_helpers()
         operator_api = _load_operator_api()
         base_payload = build_shortterm_simulation_base(
             snapshot_rows=rows,
-            load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
+            load_daily_df=lambda code: _load_simulation_daily(code, scanned_at),
             max_window="1y",
             anomaly_history_by_code=anomaly_source["history_by_code"],
             anomaly_scoring_version=str(anomaly_source.get("scoring_version") or ""),
         )
+        if _simulation_source_token(rows) != source_token:
+            raise ApiError(503, "simulation_inputs_changed", "daily inputs changed during replay build; retry after collection")
         _attach_anomaly_source_identity(base_payload, anomaly_source)
         base_payload["meta"] = {
             **dict(base_payload.get("meta") or {}),
@@ -1666,6 +1807,8 @@ def _public_shortterm_simulation_replay_base_payload() -> dict[str, Any]:
         _write_public_shortterm_simulation_base(base_payload)
     _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.clear()
     _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE[base_cache_key] = base_payload
+    if _simulation_source_token(rows) != source_token:
+        raise ApiError(503, "simulation_inputs_changed", "daily inputs changed during replay read; retry after collection")
     return _serialize_public_shortterm_simulation_base(
         base_payload,
         scanned_at=scanned_at,
@@ -1691,6 +1834,8 @@ def _load_static_public_shortterm_simulation_summary(
     rs_score_parameters: dict[str, Any] | None = None,
     anomaly_risk_weights: dict[str, Any] | None = None,
     anomaly_score_parameters: dict[str, Any] | None = None,
+    source_rows=None,
+    expected_base_id=None,
 ) -> dict[str, Any] | None:
     if not scanned_at or not _PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH.is_file():
         return None
@@ -1741,6 +1886,10 @@ def _load_static_public_shortterm_simulation_summary(
     filters = payload.get("filters")
     if not isinstance(filters, dict) or str(filters.get("window") or "") != window:
         return None
+    if not _public_simulation_inputs_match(payload, source_rows, scanned_at=scanned_at):
+        return None
+    if expected_base_id and meta.get("base_id") != expected_base_id:
+        return None
     return payload
 
 
@@ -1773,7 +1922,11 @@ def _public_shortterm_simulation_payload(
     membership_identity = _public_simulation_membership_identity(rows)
     anomaly_source = _anomaly_history_source(set(membership_identity["codes"]))
     scanned_at = str(snapshot_meta.get("scanned_at") or "")
+    source_token = _simulation_source_token(rows)
     cache_key = (
+        source_token,
+        _file_revision(_PUBLIC_SHORTTERM_SIMULATION_BASE_PATH),
+        _file_revision(_PUBLIC_SHORTTERM_SIMULATION_SUMMARY_PATH),
         scanned_at,
         source_meta["raw_row_count"],
         source_meta["included_row_count"],
@@ -1795,9 +1948,13 @@ def _public_shortterm_simulation_payload(
     )
     cached = _PUBLIC_SHORTTERM_SIMULATION_CACHE.get(cache_key)
     if cached is not None:
+        if _simulation_source_token(rows) != source_token:
+            raise ApiError(503, "simulation_inputs_changed", "daily inputs changed during replay read; retry after collection")
         return cached
 
     base_cache_key = (
+        source_token,
+        _file_revision(_PUBLIC_SHORTTERM_SIMULATION_BASE_PATH),
         scanned_at,
         source_meta["raw_row_count"],
         source_meta["included_row_count"],
@@ -1816,6 +1973,7 @@ def _public_shortterm_simulation_payload(
             membership_identity,
             anomaly_source,
         )
+        or not _public_simulation_inputs_match(base_payload, rows, scanned_at=scanned_at)
     ):
         base_payload = None
     if base_payload is None:
@@ -1825,6 +1983,7 @@ def _public_shortterm_simulation_payload(
             membership_identity=membership_identity,
             anomaly_source=anomaly_source,
             required_window=window,
+            source_rows=rows,
         )
         if base_payload is not None:
             _PUBLIC_SHORTTERM_SIMULATION_BASE_CACHE.clear()
@@ -1832,6 +1991,8 @@ def _public_shortterm_simulation_payload(
 
     static_payload = _load_static_public_shortterm_simulation_summary(
         scanned_at,
+        source_rows=rows,
+        expected_base_id=base_payload.get("base_id") if base_payload else None,
         membership_identity=membership_identity,
         anomaly_source=anomaly_source,
         window=window,
@@ -1848,6 +2009,8 @@ def _public_shortterm_simulation_payload(
         anomaly_score_parameters=anomaly_score_parameters,
     )
     if static_payload is not None:
+        if _simulation_source_token(rows) != source_token:
+            raise ApiError(503, "simulation_inputs_changed", "daily inputs changed during replay read; retry after collection")
         _PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
         _PUBLIC_SHORTTERM_SIMULATION_CACHE[cache_key] = static_payload
         return static_payload
@@ -1874,11 +2037,13 @@ def _public_shortterm_simulation_payload(
         operator_api = _load_operator_api()
         base_payload = build_shortterm_simulation_base(
             snapshot_rows=rows,
-            load_daily_df=lambda code: operator_api._load_daily_cache_df(code),
+            load_daily_df=lambda code: _load_simulation_daily(code, scanned_at),
             max_window=window,
             anomaly_history_by_code=anomaly_source["history_by_code"],
             anomaly_scoring_version=str(anomaly_source.get("scoring_version") or ""),
         )
+        if _simulation_source_token(rows) != source_token:
+            raise ApiError(503, "simulation_inputs_changed", "daily inputs changed during replay build; retry after collection")
         _attach_anomaly_source_identity(base_payload, anomaly_source)
         base_payload["meta"] = {
             **dict(base_payload.get("meta") or {}),
@@ -1920,6 +2085,7 @@ def _public_shortterm_simulation_payload(
         "excluded_symbols": source_meta["excluded_row_count"],
     }
     payload["meta"] = {
+        **_public_replay_input_meta(dict(base_payload.get("meta") or {})),
         **{
             key: value
             for key, value in dict(base_payload.get("meta") or {}).items()
@@ -1952,6 +2118,8 @@ def _public_shortterm_simulation_payload(
     }
     _PUBLIC_SHORTTERM_SIMULATION_CACHE.clear()
     _PUBLIC_SHORTTERM_SIMULATION_CACHE[cache_key] = payload
+    if _simulation_source_token(rows) != source_token:
+        raise ApiError(503, "simulation_inputs_changed", "daily inputs changed during replay read; retry after collection")
     return payload
 
 
@@ -2071,7 +2239,7 @@ def _public_shortterm_weight_grid_payload(
             and int(shared_meta.get("universe_count") or 0) > 0
             and bool(re.fullmatch(r"[0-9a-f]{64}", str(shared_meta.get("membership_fingerprint") or "")))
             and shared_meta.get("simulation_logic_version") == "shortterm-pit-next-open-v2"
-            and shared_meta.get("rs_scoring_version") == "official-industry-laggard-follow-pit-v2"
+            and shared_meta.get("rs_scoring_version") == "industry-lead-lag-daily-role-max-v1"
             and shared_meta.get("anomaly_history_mode") == "point_in_time_scored"
         ),
     }
@@ -2418,6 +2586,8 @@ def scan_snapshot() -> Any:
     filters = _unwrap_ok(_delegate("meta_filters")) or {}
     snapshot_meta = _unwrap_ok(_delegate("meta_snapshot")) or {}
     snapshot_rows = _public_scan_rows_from_snapshot(board=board)
+    checked_scores = _daily_signal_payload({"ok": True, "data": snapshot_rows})
+    snapshot_rows = checked_scores["data"]
     effective_snapshot_meta = _effective_public_scan_snapshot_meta(snapshot_rows, snapshot_meta)
     try:
         public_release = verify_public_scan_snapshot_release(
@@ -2462,6 +2632,7 @@ def scan_snapshot() -> Any:
             },
             "filters": filters,
             "rows": rows,
+            "score_quarantine": checked_scores.get("score_quarantine"),
         },
     }
 
@@ -2471,21 +2642,21 @@ def get_bullish_signals(
     n: int = Query(50, ge=1, le=500, description="Number of items to return"),
     preset: Optional[str] = Query(None, description="Optional preset filter"),
 ) -> Any:
-    return _strip_private_public_keys(_repair_public_payload(_delegate("get_bullish_signals", n=n, preset=preset)))
+    return _daily_signal_payload(_delegate("get_bullish_signals", n=n, preset=preset))
 
 
 @app.get("/api/signals/bearish", summary="List bearish signals")
 def get_bearish_signals(
     n: int = Query(50, ge=1, le=500),
 ) -> Any:
-    return _strip_private_public_keys(_repair_public_payload(_delegate("get_bearish_signals", n=n)))
+    return _daily_signal_payload(_delegate("get_bearish_signals", n=n))
 
 
 @app.get("/api/signals/breakdown", summary="List breakdown signals")
 def get_breakdown_signals(
     n: int = Query(50, ge=1, le=500),
 ) -> Any:
-    return _strip_private_public_keys(_repair_public_payload(_delegate("get_breakdown_signals", n=n)))
+    return _daily_signal_payload(_delegate("get_breakdown_signals", n=n))
 
 
 @app.get("/api/signals/search", summary="Search signals")
@@ -2496,7 +2667,7 @@ def search_signals(
     min_score: float = Query(0.0, ge=0.0, description="Minimum total score"),
     signal_filter: str = Query("all", description="all / bullish / bearish / breakdown"),
 ) -> Any:
-    return _strip_private_public_keys(
+    return _daily_signal_payload(
         _repair_public_payload(
             _delegate(
                 "search_signals",
@@ -2516,7 +2687,7 @@ def get_scan_results(
     signal_filter: str = Query("all", description="all / bullish / bearish / breakdown"),
     preset: Optional[str] = Query(None, description="Optional preset filter"),
 ) -> Any:
-    return _strip_private_public_keys(
+    return _daily_signal_payload(
         _repair_public_payload(
             _delegate(
                 "get_scan_results",

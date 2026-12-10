@@ -240,13 +240,13 @@ consumer marker/preview, not stored profile presence, as live-application truth.
 |---:|---:|---:|---:|---:|
 | 0 | 10% / 15% | 30% | 0.5% | 1% / 2% |
 | 25 | 15% / 20% | 35% | 1% | 2% / 4% |
-| 50 | 35% / 45% | 50% | 2% | 4% / 8% |
-| 75 | 55% / 65% | 55% | 3% | 7% / 12% |
-| 100 | 70% / 75% | 60% | 4% | 10% / 16% |
+| 50 | 35% / 45% | 50% | 2% | 5% / 17.5% |
+| 75 | 60% / 65% | 55% | 3% | 7.5% / 30% |
+| 100 | 80% / 80% | 60% | 4% | 10% / 40% |
 
 Values between rows are linearly interpolated. For 20,000,000 KRW, strength 25
-targets 3,000,000 KRW and strength 100 targets 14,000,000 KRW. These are
-portfolio destinations, not mandatory spend. The checked-in default ramp is 60
+targets 3,000,000 KRW and strength 100 targets 16,000,000 KRW. These are
+portfolio destinations, not mandatory spend. The checked-in default ramp is 40
 trading sessions. The 20/40/60/80-session values are an active shared weekly
 search axis, evaluated with the target curve, BUY pace, lane split, and daily
 response on the same combined account ledger.
@@ -255,8 +255,8 @@ At the same equity, the curve's uncapped policy limits are 200,000 / 600,000 /
 800,000 KRW at strengths 25 / 75 / 100. The target/ramp amount is a soft pace,
 not another hard turnover cap. Holdings and working BUY reservations reduce
 target/ceiling room; daily and rolling budgets, actual cash and risk still cap
-execution. Neither the 60-session default ramp nor a 40-session comparison
-guarantees reaching a destination. SELL can reopen exposure room, and verified
+execution. The 40-session default ramp does not
+guarantee reaching a destination. SELL can reopen exposure room, and verified
 prior-session SELL capital can recycle rolling budget; same-day gross BUY
 amount/count is not refunded. The replay snapshot now also keeps soft pace
 separate from hard capacity.
@@ -305,6 +305,16 @@ general additions to already adequately funded positions. This is a capacity
 limit under those assumptions, not a simulator failure or proof about every
 combined short/long portfolio. Reaching30–40m needs a separately specified
 capacity/position-sizing policy, not a top-up parity fix or forced BUY.
+
+September 8 supersedes that old capacity limit: the approved default now has
+24 short-term and 16 long-term slots, 60-80% favorable-market exposure and a
+40-session soft pace. Funded lane slots scale with target and feasible daily
+ticket size; short-term exposure excludes long-term holdings. At strength100,
+the shared 20-session gross BUY cap is 40% instead of 16%, while daily and
+per-order hard limits are unchanged. The watch set is 48 and prioritizes all
+held/pending symbols. The goal remains non-mandatory, but the live capacity
+policy now supports it. Sufficient real cash, qualified signals and protective
+SELL behavior still determine the actual result.
 
 Existing holdings above a target or ceiling stop new-BUY capacity. Market
 strength, target exposure, and anomaly data never force a SELL.

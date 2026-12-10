@@ -19,6 +19,9 @@ class RSItem:
     is_leader: bool = False
     is_laggard_candidate: bool = False
     notes: list[str] = field(default_factory=list)
+    rs_scoring_version: str | None = None
+    lead_lag_status: str | None = None
+    lead_lag_days: int | None = None
 
 
 @dataclass

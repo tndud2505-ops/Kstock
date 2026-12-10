@@ -1,0 +1,39 @@
+.portfolio-funding {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-color, #dce2e8);
+}
+
+.portfolio-funding-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+}
+
+.portfolio-funding-heading span,
+.portfolio-funding small,
+.portfolio-funding p {
+  color: var(--text-secondary, #667085);
+  font-size: 12px;
+}
+
+.portfolio-funding-values {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 14px 0 8px;
+}
+
+.portfolio-funding-values dt { font-size: 12px; }
+.portfolio-funding-values dd { margin: 5px 0; font-size: 15px; font-weight: 650; }
+.portfolio-funding-values small { display: block; line-height: 1.5; }
+.portfolio-funding p { margin: 8px 0 0; }
+
+@media (max-width: 1000px) {
+  .portfolio-funding-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 520px) {
+  .portfolio-funding-values { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+}

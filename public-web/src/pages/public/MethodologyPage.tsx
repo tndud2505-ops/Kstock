@@ -259,25 +259,25 @@ const numericItems: FilterManualItem[] = [
     group: "수치 조건",
     label: "종합 비교점수",
     badge: "수치 조건",
-    headline: "차트, RS, 품질을 함께 반영한 후보 압축 점수입니다.",
-    setting: "후발연동·차트 유형·가격·거래 안정성을 합산하고 KSTOCK 연구용 위험 감점을 뺀 0~100점입니다.",
+    headline: "차트, 선행·후행, 품질을 함께 반영한 후보 압축 점수입니다.",
+    setting: "후행 연동·차트 유형·가격·거래 안정성을 합산하고 KSTOCK 연구용 위험 감점을 뺀 0~100점입니다.",
     chartExample: "종합 비교점수가 높으면 여러 기준이 함께 맞은 후보지만, 매수 점수는 아닙니다.",
     startValues: ["50점 이상: 후보를 넓게 압축합니다.", "60점 이상: 엄격하게 압축합니다.", "70점 이상: 현재 자료에서 매우 좁은 조건입니다."],
-    combine: ["차트 유형", "리더 후발연동 점수", "가격·거래 안정성 점수"],
+    combine: ["차트 유형", "리더 후행 연동 점수", "가격·거래 안정성 점수"],
     avoid: ["종합 점수는 추천 확정값이 아닙니다.", "점수가 높아도 가격 위치와 거래량을 같이 봅니다."],
     chartVariant: "score",
   },
   {
     id: "numeric-rs",
     group: "수치 조건",
-    label: "리더 후발연동 점수",
+    label: "리더 후행 연동 점수",
     badge: "수치 조건",
-    headline: "업종 리더 대비 20일 수익률 격차와 일간수익률 상관을 합친 비교값입니다.",
-    setting: "같은 산업 리더와의 20일 수익률 격차 70%, 일간수익률 상관 30%를 합친 0~100점입니다.",
-    chartExample: "높은 점수는 시장 대비 강도가 아니라 리더와 비슷하게 움직인 후발 비교 후보라는 뜻입니다.",
+    headline: "업종조정 일봉 수익률의 선행·후행 관계를 비교한 값입니다.",
+    setting: "1~5거래일 시차, 역방향 비교, 이벤트 뒤 3거래일 반응과 관계 안정성을 사용합니다.",
+    chartExample: "유효 선행 역할과 확인된 후행 대기·반응 시작 점수 중 큰 값을 한 번 반영합니다.",
     startValues: [">= 55: 추종 비교 후보를 넓게 봅니다.", ">= 60: 리더 연동 후보를 우선 봅니다.", ">= 70: 산식상 상위 후보만 좁게 봅니다."],
     combine: ["산업군", "종합 비교점수", "가격·거래 안정성 점수"],
-    avoid: ["시장 대비 상대강도나 수익 예측값이 아닙니다.", "뒤처진 폭이 큰 종목도 점수가 높아질 수 있습니다."],
+    avoid: ["시장 대비 상대강도나 수익 예측값이 아닙니다.", "가격이 뒤처졌다는 이유만으로 후행 관계가 인정되지는 않습니다."],
     chartVariant: "score",
   },
   {
@@ -304,19 +304,6 @@ const numericItems: FilterManualItem[] = [
     startValues: [">= 60: 후보를 넓게 압축합니다.", ">= 70: 더 뚜렷한 후보만 봅니다.", "< 50: 차트 유형이 애매할 수 있어 상세 화면 확인이 필요합니다."],
     combine: ["차트 유형", "최근 거래량 증가", "20일선 거리"],
     avoid: ["점수는 매수 점수가 아닙니다.", "차트 유형 점수만 단독으로 쓰지 말고 가격 위치와 거래량을 같이 봅니다."],
-    chartVariant: "score",
-  },
-  {
-    id: "numeric-similarity",
-    group: "수치 조건",
-    label: "리더 일간수익률 상관",
-    badge: "수치 조건",
-    headline: "종목과 업종 리더의 일간수익률 피어슨 상관계수입니다.",
-    setting: "사용자 화면에서는 상관계수 0.5를 50%로 입력하고 표시합니다.",
-    chartExample: "값이 높으면 같은 날 같은 방향과 크기로 움직인 경향이 강하다는 뜻입니다.",
-    startValues: [">= 50: 리더 연동 후보.", ">= 60: 일간 움직임 연동이 비교적 뚜렷한 후보.", ">= 70: 상관이 높은 후보만 봅니다."],
-    combine: ["차트 유형", "차트 유형 점수", "최근 거래량 증가"],
-    avoid: ["차트 모양 유사도나 미래 움직임 예측값이 아닙니다.", "상관이 높아도 가격 수준과 누적수익률은 다를 수 있습니다."],
     chartVariant: "score",
   },
   {
@@ -463,9 +450,9 @@ const scoreColumnItems: FilterManualItem[] = [
     badge: "표 정렬 1/4",
     headline: "검색 결과 표의 종합 점수 열입니다.",
     setting: "결과 표에서 종합 헤더를 눌러 종합 점수 높은 순으로 정렬합니다.",
-    chartExample: "종합은 차트, RS, 품질을 함께 본 압축 값입니다.",
-    startValues: ["높은 순: 여러 기준이 동시에 맞은 후보.", "낮은 순: 기준 충족이 약한 후보.", "동률이면 차트와 RS를 같이 봅니다."],
-    combine: ["차트", "RS", "품질"],
+    chartExample: "종합은 차트, 선행·후행, 품질을 함께 본 압축 값입니다.",
+    startValues: ["높은 순: 여러 기준이 동시에 맞은 후보.", "낮은 순: 기준 충족이 약한 후보.", "동률이면 차트와 선행·후행을 같이 봅니다."],
+    combine: ["차트", "선행·후행", "품질"],
     avoid: ["종합은 추천 확정값이 아닙니다.", "정렬은 후보를 앞에 두는 기능입니다."],
     chartVariant: "score",
   },
@@ -478,21 +465,21 @@ const scoreColumnItems: FilterManualItem[] = [
     setting: "결과 표에서 차트 헤더를 눌러 차트 유형 점수 높은 순으로 정렬합니다.",
     chartExample: "차트 점수가 높으면 선택된 차트 유형 근거가 더 뚜렷한 후보입니다.",
     startValues: [">= 60: 차트 유형 후보.", ">= 70: 차트 근거가 뚜렷한 후보.", "< 50: 분류가 애매할 수 있습니다."],
-    combine: ["차트 유형", "리더 일간수익률 상관", "최근 거래량 증가"],
+    combine: ["차트 유형", "선행·후행 관계 상태", "최근 거래량 증가"],
     avoid: ["차트 점수는 매수 점수가 아닙니다.", "가격 위치와 변동성을 같이 봅니다."],
     chartVariant: "score",
   },
   {
     id: "score-rs",
     group: "결과 표 정렬",
-    label: "RS",
+    label: "선행·후행",
     badge: "표 정렬 3/4",
-    headline: "검색 결과 표의 리더 후발연동 점수 열입니다.",
-    setting: "결과 표에서 리더 추종 헤더를 눌러 비교점수 높은 순으로 정렬합니다.",
-    chartExample: "점수가 높으면 리더 대비 20일 수익률 격차와 일간수익률 상관 산식상 상위 후보입니다.",
-    startValues: [">= 55: 낮은 비교점수 후보 제외.", ">= 60: 리더 추종 후보.", ">= 70: 산식상 상위 후보."],
+    headline: "검색 결과 표의 리더 후행 연동 점수 열입니다.",
+    setting: "결과 표에서 후행 연동 헤더를 눌러 비교점수 높은 순으로 정렬합니다.",
+    chartExample: "점수가 높으면 일봉 기반 선행 역할 또는 확인된 후행 반응 근거가 산식상 높은 후보입니다.",
+    startValues: [">= 55: 낮은 비교점수 후보 제외.", ">= 60: 후행 연동 후보.", ">= 70: 산식상 상위 후보."],
     combine: ["산업군", "종합", "품질"],
-    avoid: ["시장 대비 강도가 아닙니다.", "뒤처진 폭이 큰 후발 종목도 높은 점수를 받을 수 있습니다."],
+    avoid: ["시장 대비 강도가 아닙니다.", "현재 점수는 실시간 매매 신호가 아닙니다."],
     chartVariant: "score",
   },
   {
@@ -518,9 +505,9 @@ const comparisonOperatorItems: FilterManualItem[] = [
     badge: "비교 조건 1/4",
     headline: "입력한 값 이상인 후보만 남기는 조건입니다.",
     setting: "조건에서 >=를 고르고 기준값을 넣습니다.",
-    chartExample: "리더 후발연동 점수 60점 이상은 해당 점수가 60점 이상인 후보만 남깁니다.",
+    chartExample: "리더 후행 연동 점수 60점 이상은 해당 점수가 60점 이상인 후보만 남깁니다.",
     startValues: ["60점 이상: 점수 필터 시작값.", "1.2배 이상: 최근 거래량 시작값.", "0% 이상: 이동평균선 위 후보."],
-    combine: ["종합 비교점수", "리더 후발연동 점수", "최근 거래량 비율"],
+    combine: ["종합 비교점수", "리더 후행 연동 점수", "최근 거래량 비율"],
     avoid: ["기준을 높일수록 후보가 줄어듭니다.", "높은 값이 항상 좋은 방향을 뜻하지는 않습니다."],
     chartVariant: "score",
   },
@@ -572,14 +559,14 @@ const industryItems: FilterManualItem[] = [
     label: "산업군 흐름",
     badge: "산업군",
     headline: "같은 업종 묶음 안에서 강한 흐름과 약한 흐름을 나눕니다.",
-    setting: "빠른 탐색의 산업군 칩을 고르고, 결과 표에서 종합 또는 RS 헤더를 눌러 정렬합니다.",
+    setting: "빠른 탐색의 산업군 칩을 고르고, 결과 표에서 종합 또는 선행·후행 헤더를 눌러 정렬합니다.",
     chartExample: "반도체, 금융, 전력기기처럼 같은 분야 종목을 한 묶음으로 비교합니다.",
     startValues: [
       "종합 비교점수 60점 이상: 산업군 안에서 상위 후보 압축.",
-      "리더 후발연동 점수 60점 이상: 산식상 상위 후발 비교 후보.",
+      "리더 후행 연동 점수 60점 이상: 산식상 상위 후행 비교 후보.",
     ],
-    combine: ["산업군", "종합 비교점수", "리더 후발연동 점수"],
-    avoid: ["산업군 강세는 개별 종목 확정 신호가 아닙니다.", "산업군 안에서도 대장주와 후발주는 따로 봅니다."],
+    combine: ["산업군", "종합 비교점수", "리더 후행 연동 점수"],
+    avoid: ["산업군 강세는 개별 종목 확정 신호가 아닙니다.", "산업군 안에서도 대장주와 후행주는 따로 봅니다."],
     chartVariant: "industry",
   },
   {
@@ -588,14 +575,14 @@ const industryItems: FilterManualItem[] = [
     label: "대표 종목",
     badge: "산업군",
     headline: "산업군 안에서 점수와 거래 활동이 먼저 올라오는 종목입니다.",
-    setting: "산업군 칩 선택 뒤 결과 표에서 종합, RS, 품질 헤더를 눌러 비교합니다.",
-    chartExample: "같은 산업군 안에서 리더 후발연동, 가격·거래 안정성, 최근 거래량 비율이 같이 높은 종목을 앞쪽에 둡니다.",
+    setting: "산업군 칩 선택 뒤 결과 표에서 종합, 선행·후행, 품질 헤더를 눌러 비교합니다.",
+    chartExample: "같은 산업군 안에서 리더 후행 연동, 가격·거래 안정성, 최근 거래량 비율이 같이 높은 종목을 앞쪽에 둡니다.",
     startValues: [
       "종합 비교점수 65점 이상: 산업군 내 상단 후보.",
       "최근 거래량 비율 1.2배 이상: 관심 증가 후보.",
       "차트 유형 점수 >= 60: 차트 유형 근거 확인.",
     ],
-    combine: ["최근 거래량 증가", "차트 유형 점수", "리더 후발연동 점수"],
+    combine: ["최근 거래량 증가", "차트 유형 점수", "리더 후행 연동 점수"],
     avoid: ["대표 종목은 매수 대상 확정이 아닙니다.", "뉴스성 거래량 급증은 상세 차트에서 분리합니다."],
     chartVariant: "industry",
   },
@@ -622,14 +609,14 @@ const industryItems: FilterManualItem[] = [
     label: "순환매 후보",
     badge: "산업군",
     headline: "강했던 산업군에서 다음 산업군으로 관심이 이동하는지 봅니다.",
-    setting: "산업군별로 리더 후발연동 점수와 최근 거래량 비율을 비교합니다.",
-    chartExample: "한 산업군의 거래량이 줄고 다른 산업군의 거래량과 리더 후발연동 점수가 올라오는 흐름입니다.",
+    setting: "산업군별로 리더 후행 연동 점수와 최근 거래량 비율을 비교합니다.",
+    chartExample: "한 산업군의 거래량이 줄고 다른 산업군의 거래량과 리더 후행 연동 점수가 올라오는 흐름입니다.",
     startValues: [
       "최근 거래량 비율 1.5배 이상: 관심 이동 후보.",
-      "리더 후발연동 점수 55점 이상: 산식상 낮은 후보 제외.",
+      "리더 후행 연동 점수 55점 이상: 산식상 낮은 후보 제외.",
       "단기 흐름 회복 후보: 이평선 혼조 상태의 초기 회복 후보.",
     ],
-    combine: ["단기 흐름 회복 후보", "최근 거래량 증가", "리더 후발연동 점수"],
+    combine: ["단기 흐름 회복 후보", "최근 거래량 증가", "리더 후행 연동 점수"],
     avoid: ["순환매는 사후 확인이 많습니다.", "단기 급등 산업군은 이평선 거리를 같이 봅니다."],
     chartVariant: "industry",
   },
@@ -711,21 +698,21 @@ const scorePresetItems: FilterManualItem[] = [
     headline: "저장된 기본 점수 순서를 그대로 보는 기준입니다.",
     setting: "점수 기준에서 기본을 선택합니다.",
     chartExample: "종합 비교점수 기준으로 결과 순서를 유지합니다.",
-    startValues: ["RS 50%", "차트 35%", "품질 15%"],
-    combine: ["종합", "차트", "RS", "품질"],
+    startValues: ["선행·후행 50%", "차트 35%", "품질 15%"],
+    combine: ["종합", "차트", "선행·후행", "품질"],
     avoid: ["기본 점수도 추천 확정값은 아닙니다.", "상위 후보는 상세 화면에서 가격 위치를 다시 확인합니다."],
     chartVariant: "score",
   },
   {
     id: "score-rs-focus",
     group: "점수 기준",
-    label: "리더 추종 우선",
+    label: "후행 연동 우선",
     badge: "점수 기준 2/5",
-    headline: "리더 후발연동 점수 비중을 더 크게 보는 기준입니다.",
-    setting: "점수 기준에서 리더 추종 우선을 선택합니다.",
-    chartExample: "리더 대비 20일 수익률 격차와 일간수익률 상관 산식상 상위 후보를 앞쪽에 둡니다.",
-    startValues: ["RS 65%", "차트 25%", "품질 10%"],
-    combine: ["RS", "산업군", "종합"],
+    headline: "리더 후행 연동 점수 비중을 더 크게 보는 기준입니다.",
+    setting: "점수 기준에서 후행 연동 우선을 선택합니다.",
+    chartExample: "공식 업종 내 일봉 시차·이벤트 반응을 반영한 선행·후행 점수가 높은 후보를 앞쪽에 둡니다.",
+    startValues: ["선행·후행 65%", "차트 25%", "품질 10%"],
+    combine: ["선행·후행", "산업군", "종합"],
     avoid: ["시장 대비 강도로 읽지 않습니다.", "20일선 거리와 14일 평균 변동폭을 같이 봅니다."],
     chartVariant: "score",
   },
@@ -737,8 +724,8 @@ const scorePresetItems: FilterManualItem[] = [
     headline: "차트 유형 점수 비중을 더 크게 보는 기준입니다.",
     setting: "점수 기준에서 차트 우선을 선택합니다.",
     chartExample: "차트 유형 근거가 뚜렷한 후보를 앞쪽에 둡니다.",
-    startValues: ["RS 35%", "차트 50%", "품질 15%"],
-    combine: ["차트 유형", "차트 유형 점수", "리더 일간수익률 상관"],
+    startValues: ["선행·후행 35%", "차트 50%", "품질 15%"],
+    combine: ["차트 유형", "차트 유형 점수", "선행·후행 관계 상태"],
     avoid: ["차트 모양만으로 매수 판단을 확정하지 않습니다.", "거래량과 가격 위치를 같이 봅니다."],
     chartVariant: "score",
   },
@@ -750,7 +737,7 @@ const scorePresetItems: FilterManualItem[] = [
     headline: "품질과 과열 회피를 더 보는 기준입니다.",
     setting: "점수 기준에서 안정형을 선택합니다.",
     chartExample: "품질 비중을 높여 변동성과 과열 후보를 더 조심스럽게 봅니다.",
-    startValues: ["RS 40%", "차트 30%", "품질 30%"],
+    startValues: ["선행·후행 40%", "차트 30%", "품질 30%"],
     combine: ["가격·거래 안정성", "14일 평균 변동폭", "20일선 거리"],
     avoid: ["안정형은 수익 보장이 아닙니다.", "거래 부진 종목과 구분해서 봅니다."],
     chartVariant: "score",
@@ -760,11 +747,11 @@ const scorePresetItems: FilterManualItem[] = [
     group: "점수 기준",
     label: "직접 조정",
     badge: "점수 기준 5/5",
-    headline: "RS, 차트, 품질 비중을 직접 바꾸는 기준입니다.",
+    headline: "선행·후행, 차트, 품질 비중을 직접 바꾸는 기준입니다.",
     setting: "점수 기준에서 직접 조정을 선택하고 슬라이더를 조정합니다.",
     chartExample: "현재 화면 안에서만 사용자 기준 점수 순서로 다시 봅니다.",
-    startValues: ["RS 슬라이더", "차트 슬라이더", "품질 슬라이더", "품질 세부 기준"],
-    combine: ["리더 후발연동", "차트", "가격·거래 안정성", "14일 평균 변동폭"],
+    startValues: ["선행·후행 슬라이더", "차트 슬라이더", "품질 슬라이더", "품질 세부 기준"],
+    combine: ["리더 후행 연동", "차트", "가격·거래 안정성", "14일 평균 변동폭"],
     avoid: ["비중을 크게 바꾸면 기존 기본 점수와 같이 비교합니다.", "화면 안에서만 유지되는 기준입니다."],
     chartVariant: "score",
   },
@@ -833,8 +820,8 @@ const methodologyScreenGuides: Record<MethodologyScreenGuideView, MethodologyScr
   },
   rs: {
     id: "rs",
-    label: "RS",
-    summary: "같은 업종 안에서 리더와 후발 후보를 비교하는 화면입니다.",
+    label: "선행·후행",
+    summary: "같은 업종 안에서 리더와 후행 후보를 비교하는 화면입니다.",
   },
   loan: {
     id: "loan",
@@ -854,9 +841,9 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
       idSuffix: "when",
       label: "언제 보는지",
       headline: "주요 성과, 누적 곡선, 기간 선택, 거래 내역 순서로 결과를 비교합니다.",
-      setting: "RS·차트·품질 가중치는 헤더의 기준 설정에서 바뀌며 같은 조건으로 결과를 다시 계산합니다.",
+      setting: "선행·후행·차트·품질 가중치는 헤더의 기준 설정에서 바뀌며 같은 조건으로 결과를 다시 계산합니다.",
       chartExample: "각 날짜의 상승 조건 추천 후보를 점수로 정렬해 TOP N을 고르고 같은 비중으로 구성합니다.",
-      startValues: ["산업군: 후보 비교 범위", "TOP N: 같은 날 편입 수", "RS 50 · 차트 35 · 품질 15: 기본 점수 가중치"],
+      startValues: ["산업군: 후보 비교 범위", "TOP N: 같은 날 편입 수", "선행·후행 50 · 차트 35 · 품질 15: 기본 점수 가중치"],
       combine: ["누적 수익", "최대 낙폭", "최근 구간", "거래 목록"],
       avoid: ["시뮬레이션은 과거 일봉에 현재 규칙을 재적용한 결과입니다.", "실제 공개 추천 이력이나 실거래 성과가 아닙니다."],
     },
@@ -884,10 +871,10 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
       idSuffix: "next",
       label: "다음 화면",
       headline: "과거 비교를 끝낸 뒤에는 현재 화면의 후보와 근거를 별도로 확인합니다.",
-      setting: "RS, 산업군, 종목검색에서 현재 기준일의 상대 강도와 차트 위치를 다시 봅니다.",
+      setting: "선행·후행, 산업군, 종목검색에서 현재 기준일의 선행·후행 관계와 차트 위치를 다시 봅니다.",
       chartExample: "가상 재생 결과는 현재 종목 상태를 대신하지 않으며 주문 기능도 제공하지 않습니다.",
-      startValues: ["RS: 업종 안 비교 점수", "산업군: 현재 묶음의 흐름", "종목검색: 현재 후보와 차트", "상세: 가격 위치와 근거"],
-      combine: ["RS", "종목검색", "상세 차트"],
+      startValues: ["선행·후행: 업종 안 비교 점수", "산업군: 현재 묶음의 흐름", "종목검색: 현재 후보와 차트", "상세: 가격 위치와 근거"],
+      combine: ["선행·후행", "종목검색", "상세 차트"],
       avoid: ["시뮬레이션만으로 매수·매도를 결정하지 않습니다.", "이용안내와 시뮬레이션에는 주문·자동매매 기능이 없습니다."],
     },
   ],
@@ -896,41 +883,41 @@ const screenGuideStepDetails: Record<MethodologyScreenGuideView, ScreenGuideStep
       idSuffix: "when",
       label: "언제 보는지",
       headline: "같은 산업군 안에서 리더와 구성 종목의 상대 위치를 비교할 때 씁니다.",
-      setting: "산업군 요약 행을 고르면 아래 상세 표에서 리더종목과 각 종목의 후발연동 원자료를 봅니다.",
-      chartExample: "후발연동 점수는 리더 대비 20일 수익률 격차와 리더와의 일간수익률 상관을 가중 평균한 값입니다.",
-      startValues: ["리더종목: 업종 내 20일 수익률 1위", "최고 추종 종목: 리더를 제외한 후발연동 점수 1위", "격차: 리더 수익률 - 종목 수익률", "상관: 리더와의 일간수익률 피어슨 상관"],
-      combine: ["산업군", "리더종목", "최고 추종 종목", "리더 대비 20일 격차 · 리더와 일간 상관"],
-      avoid: ["후발연동 점수는 시장 대비 상대강도가 아닙니다.", "산업군 밖 종목끼리의 절대 수익 비교가 아닙니다."],
+      setting: "표에서 선행 기준주, 관계 상태, 점수와 관찰 시차를 비교합니다.",
+      chartExample: "유효 선행 역할과 확인된 후행 대기·반응 시작 점수 중 큰 값을 사용합니다.",
+      startValues: ["관찰 시차: 1~5거래일", "선행주: 검증된 관계의 기준주", "후행 대기·반응 시작: 점수 반영", "관계 미확인: 점수 0"],
+      combine: ["산업군", "선행 기준주", "관계 상태", "관찰 시차"],
+      avoid: ["후행 연동 점수는 시장 대비 상대강도가 아닙니다.", "산업군 밖 종목끼리의 절대 수익 비교가 아닙니다."],
     },
     {
       idSuffix: "first",
       label: "먼저 볼 것",
-      headline: "점수는 리더 대비 20일 수익률 격차와 일간수익률 상관 두 항목으로 계산합니다.",
-      setting: "기본 가중치는 리더 대비 20일 수익률 격차 70%, 리더 일간수익률 상관 30%이며 합계 100% 안에서 조정할 수 있습니다.",
-      chartExample: "현재 화면용 RS 비교 점수에는 trendScore 같은 별도 추세 점수가 계산에 들어가지 않습니다.",
-      startValues: ["리더 대비 20일 수익률 격차 70%", "리더와 일간수익률 상관 30%", "배포 프로필의 score_max 상한", "소수점 첫째 자리 반올림"],
-      combine: ["리더 대비 20일 수익률 격차", "리더와 일간수익률 상관", "가중치", "score_max"],
-      avoid: ["상관이 낮으면 같은 산업군이어도 일간 움직임이 다를 수 있습니다.", "높은 점수는 시장 대비 강도나 매수 확정 근거가 아닙니다."],
+      headline: "일봉 시차와 이벤트 반응을 검증한 단일 0~100점입니다.",
+      setting: "내부 산식은 고정하며, 기준 설정에서 종합점수 안의 선행·후행 비중만 조절합니다.",
+      chartExample: "선행·후행, 차트, 품질 비중을 바꾸면 추천 비교와 시뮬레이션에 같은 비중이 적용됩니다.",
+      startValues: ["1~5거래일 시차", "역방향 대비 비대칭", "이벤트 뒤 3거래일 반응", "60·120거래일 관계 안정성"],
+      combine: ["시차", "이벤트 반응", "관계 안정성", "종합점수 비중"],
+      avoid: ["관계가 확인되지 않았거나 자료가 부족하면 선행·후행 기여점수는 0입니다.", "높은 점수는 시장 대비 강도나 매수 확정 근거가 아닙니다."],
     },
     {
       idSuffix: "action",
       label: "바로 할 일",
-      headline: "리더 선정 뒤 후발 종목의 격차와 상관을 점수 순서로 비교합니다.",
-      setting: "공개 데이터의 명시 리더를 우선하며, 구형 데이터는 격차 0인 종목을 리더로 복원합니다.",
-      chartExample: "리더는 업종 내 20일 수익률이 가장 높은 종목이며, 동률이면 종목코드 문자열이 큰 종목입니다.",
-      startValues: ["리더: 20일 수익률 기준 종목", "격차: 리더 수익률 - 종목 수익률", "상관: 최대 64개 일간수익률의 피어슨 상관", "후발연동 점수: 격차·상관 가중합"],
-      combine: ["리더", "20일 격차", "일간 상관", "산업군 상세"],
+      headline: "관계 상태를 확인한 뒤 점수와 현재 차트를 함께 비교합니다.",
+      setting: "새 일봉 모델의 자료만 표시하며 구형 RS 결과로 대신 채우지 않습니다.",
+      chartExample: "반응 완료·관계 이탈은 후행 점수에 반영하지 않습니다. 별도로 유효한 선행 역할은 남을 수 있습니다.",
+      startValues: ["선행주", "후행 대기", "후행 반응 시작", "관계 미확인"],
+      combine: ["선행 기준주", "관계 상태", "관찰 시차", "상세 차트"],
       avoid: ["추종점수를 매수 우선순위나 수익 예측으로 읽지 않습니다.", "높은 점수를 강한 종목으로 읽지 않습니다."],
     },
     {
       idSuffix: "next",
       label: "다음 화면",
-      headline: "RS 비교 뒤에는 산업군 흐름과 현재 차트·거래량을 별도로 확인합니다.",
+      headline: "선행·후행 비교 뒤에는 산업군 흐름과 현재 차트·거래량을 별도로 확인합니다.",
       setting: "산업군에서 묶음의 흐름을 보고, 종목검색과 상세에서 현재 가격 위치를 다시 확인합니다.",
-      chartExample: "리더 선정·20일 격차·일간수익률 상관과 스냅샷 시점에 따라 비교 결과는 달라질 수 있습니다.",
+      chartExample: "일봉 수집 시점과 관계 검증 결과에 따라 점수는 달라질 수 있습니다.",
       startValues: ["산업군: 묶음의 흐름", "종목검색: 현재 후보", "상세 차트: 가격 위치", "거래량: 별도 확인 항목"],
       combine: ["산업군", "종목검색", "상세 차트", "거래량"],
-      avoid: ["RS만으로 수익을 기대하지 않습니다.", "RS 화면에는 주문이나 추천 확정 기능이 없습니다."],
+      avoid: ["선행·후행만으로 수익을 기대하지 않습니다.", "선행·후행 화면에는 주문이나 추천 확정 기능이 없습니다."],
     },
   ],
   loan: [
@@ -1144,7 +1131,7 @@ const guideWeightValues: Record<string, [number, number, number]> = {
   "score-stability": [40, 30, 30],
 };
 
-const screenGuideGroups = new Set(["시뮬레이션", "RS", "대차잔고", "공매도 거래"]);
+const screenGuideGroups = new Set(["시뮬레이션", "선행·후행", "대차잔고", "공매도 거래"]);
 
 function splitGuideValue(value: string) {
   const separatorIndex = value.indexOf(":");
@@ -1257,7 +1244,7 @@ function GuideWeightVisual({ item }: { item: FilterManualItem }) {
         <text x={30 + rsWidth + chartWidth / 2} y="72" textAnchor="middle">{chartWeight}</text>
         <text x={30 + rsWidth + chartWidth + qualityWidth / 2} y="72" textAnchor="middle">{qualityWeight}</text>
         <g className="guide-weight-legend">
-          <text x="48" y="118">RS</text>
+          <text x="48" y="118">선행·후행</text>
           <text x="132" y="118">차트</text>
           <text x="222" y="118">품질</text>
         </g>
@@ -1338,39 +1325,8 @@ function GuideCalloutList({ item, callouts }: { item: FilterManualItem; callouts
   );
 }
 
-function RsGuideWorkspace({ item }: { item: FilterManualItem }) {
-  return (
-    <figure className="guide-workspace-figure">
-      <div className="guide-workspace is-rs" aria-label="RS 가상 화면">
-        <div className="guide-workspace-canvas">
-          <div className="guide-workspace-toolbar"><span>가상 비교 화면</span><strong>리더·후발연동 · 업종별</strong></div>
-          <div className="guide-rs-weight-row"><span>점수 산식</span><strong>20일 수익률 격차 70% · 일간수익률 상관 30%</strong></div>
-          <div className="guide-workspace-table guide-rs-summary" role="table" aria-label="가상 산업군 요약">
-            <div className="guide-workspace-table-head" role="row"><span>산업군</span><span>리더 / 최고 추종</span><span>후발연동</span><span>리더 대비 격차</span><span>리더와 상관</span></div>
-            <div className="is-selected" role="row"><strong>반도체 장비</strong><span>리더 A / 후발 E</span><b>66.0</b><span>72.0p</span><span>52%</span></div>
-            <div role="row"><strong>전력기기</strong><span>리더 A / 후발 B</span><b>51.0</b><span>45.0p</span><span>65%</span></div>
-          </div>
-          <div className="guide-rs-detail-title"><strong>반도체 장비</strong><span>선택한 산업군 상세</span></div>
-          <div className="guide-workspace-table guide-rs-detail" role="table" aria-label="가상 산업군 RS 상세">
-            <div className="guide-workspace-table-head" role="row"><span>순위</span><span>종목</span><span>후발연동 점수</span><span>리더 대비 격차</span></div>
-            <div role="row"><span>1</span><strong>후발 E</strong><b>66.0</b><span>격차 72.0p</span></div>
-            <div role="row"><span>2</span><strong>후발 D</strong><b>55.2</b><span>격차 54.0p</span></div>
-            <div role="row"><span>3</span><strong>리더 A</strong><b>30.0</b><span>격차 0.0p</span></div>
-          </div>
-        </div>
-        <GuideCalloutList
-          item={item}
-          callouts={[
-            { title: "산업군 요약", description: "각 산업군의 실제 리더와 리더를 제외한 최고 추종 종목을 나눠 봅니다." },
-            { title: "점수 산식", description: "현재 비교 점수는 리더 대비 20일 수익률 격차와 최대 64개 일간수익률의 피어슨 상관만 반영합니다." },
-            { title: "산업군 상세", description: "산업군을 고르면 아래에서 종목별 점수와 원자료를 이어 봅니다." },
-            { title: "우선순위 · 한계", description: "점수가 높아도 시장 대비 강세나 매수 신호·수익 예측이 아닙니다." },
-          ]}
-        />
-      </div>
-      <figcaption>설명용 가상 화면입니다. 후발연동 점수는 시장 대비 상대강도나 수익 예측값이 아닙니다.</figcaption>
-    </figure>
-  );
+function RsGuideWorkspace({ item: _item }: { item: FilterManualItem }) {
+  return <RsGuidePanel />;
 }
 
 function ShortSaleGuideWorkspace({ item }: { item: FilterManualItem }) {
@@ -1459,112 +1415,18 @@ function MethodologyFlowExplanation({ step }: { step: MethodologyFlowStep }) {
   );
 }
 
-const rsGuideSteps: readonly MethodologyFlowStep[] = [
-  {
-    id: 1,
-    label: "검색·업종",
-    title: "검색과 업종 선택",
-    description: "실제 RS 화면은 업종 또는 종목명을 검색하고, 업종별 리더종목과 최고 추종 종목을 분리해 보여줍니다.",
-    note: "가상 조건: 업종 또는 종목명 검색 · 업종 6개",
-  },
-  {
-    id: 2,
-    label: "RS 산식",
-    title: "RS 산식 설정",
-    description: "리더 대비 20일 수익률 격차와 일간수익률 상관 두 항목의 비중을 조정해 화면용 비교 점수를 다시 계산합니다.",
-    note: "기본값: 20일 격차 70% · 일간수익률 상관 30% · 시장 대비 상대강도 아님",
-  },
-  {
-    id: 3,
-    label: "상단 요약",
-    title: "업종별 상단 요약",
-    description: "업종별 리더종목, 최고 추종 종목, 후발연동 점수, 리더 대비 격차, 리더와의 상관, 구성 종목 수를 한 행에서 비교합니다.",
-    note: "요약 행을 고르면 아래 상세 표가 같은 업종으로 바뀝니다.",
-  },
-  {
-    id: 4,
-    label: "하단 상세",
-    title: "선택 업종 상세",
-    description: "선택한 업종 안에서 종목·후발연동 점수·리더 대비 20일 수익률 격차·리더와 일간수익률 상관을 확인하며 실제 리더 행은 별도로 표시합니다.",
-    note: "점수가 높아도 시장 대비 강세나 매수 신호·수익 예측이 아닙니다.",
-  },
-];
-
 function RsGuidePanel() {
-  const [activeStep, setActiveStep] = useState(1);
-  const selectedStep = rsGuideSteps[activeStep - 1];
-  const sectionRefs = useRef<Record<number, HTMLElement | null>>({});
-
-  const selectStep = (step: number) => {
-    setActiveStep(step);
-    requestAnimationFrame(() => {
-      sectionRefs.current[step]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    });
-  };
-
-  return (
-    <section className="methodology-flow-workspace" aria-label="RS 가상 화면 안내">
-      <MethodologyFlowStepNav
-        steps={rsGuideSteps}
-        activeStep={activeStep}
-        onSelect={selectStep}
-        ariaLabel="RS 화면 읽는 순서"
-      />
-
-      <div className="methodology-flow-layout">
-        <div className="methodology-flow-mock" aria-label="설명용 RS 화면">
-          <div className="methodology-flow-mock-head">
-            <span>RS 업종 리더보드</span>
-            <strong>리더 대비 20일 수익률 격차 · 일간수익률 상관</strong>
-          </div>
-
-          <section ref={(element) => { sectionRefs.current[1] = element; }} className={`methodology-flow-section is-rs-search ${activeStep === 1 ? "is-active" : ""}`}>
-            <div className="methodology-flow-search-row">
-              <div className="methodology-flow-input"><small>검색</small><strong>업종 또는 종목명 검색</strong></div>
-              <div className="methodology-flow-value"><small>현재 조건</small><strong>20일 격차 70 / 일간 상관 30</strong></div>
-              <span>업종 6개</span>
-            </div>
-          </section>
-
-          <section ref={(element) => { sectionRefs.current[2] = element; }} className={`methodology-flow-section is-rs-settings ${activeStep === 2 ? "is-active" : ""}`}>
-            <details className="methodology-flow-settings-details">
-              <summary><strong>후발연동 산식</strong><span>20일 격차 70 / 일간 상관 30</span></summary>
-              <div className="methodology-flow-slider-list">
-                <div><span>갭</span><i><b className="is-70" /></i><strong>70%</strong></div>
-                <div><span>일간수익률 상관</span><i><b className="is-30" /></i><strong>30%</strong></div>
-              </div>
-              <p className="methodology-flow-muted">비교점수는 20일 수익률 격차와 일간수익률 상관만 반영합니다.</p>
-            </details>
-          </section>
-
-          <section ref={(element) => { sectionRefs.current[3] = element; }} className={`methodology-flow-section is-rs-summary ${activeStep === 3 ? "is-active" : ""}`}>
-            <div className="methodology-flow-section-head"><strong>상단 요약</strong><span>리더종목 · 최고 추종 종목</span></div>
-            <div className="methodology-flow-table is-rs-summary" role="table" aria-label="설명용 RS 업종 요약">
-              <div role="row" className="is-head"><span role="columnheader">업종</span><span role="columnheader">리더 / 최고 추종</span><span role="columnheader">후발연동</span><span role="columnheader">리더 대비 격차</span><span role="columnheader">리더와 상관</span><span role="columnheader">종목 수</span></div>
-              <div role="row" className="is-selected"><strong role="cell">반도체 장비</strong><span role="cell">가상 A / 가상 E</span><b role="cell">66.0</b><span role="cell">72.0p</span><span role="cell">52%</span><span role="cell">18</span></div>
-              <div role="row"><strong role="cell">전력기기</strong><span role="cell">가상 A / 가상 B</span><b role="cell">51.0</b><span role="cell">45.0p</span><span role="cell">65%</span><span role="cell">12</span></div>
-              <div role="row"><strong role="cell">자동차 부품</strong><span role="cell">가상 A / 가상 C</span><b role="cell">43.8</b><span role="cell">30.0p</span><span role="cell">76%</span><span role="cell">9</span></div>
-            </div>
-          </section>
-
-          <section ref={(element) => { sectionRefs.current[4] = element; }} className={`methodology-flow-section is-rs-detail ${activeStep === 4 ? "is-active" : ""}`}>
-            <div className="methodology-flow-section-head"><strong>하단 상세</strong><span>반도체 장비</span></div>
-            <div className="methodology-flow-table is-rs-detail" role="table" aria-label="설명용 RS 업종 상세">
-              <div role="row" className="is-head"><span role="columnheader">순위</span><span role="columnheader">종목</span><span role="columnheader">후발연동 점수</span><span role="columnheader">리더 대비 격차</span><span role="columnheader">리더와 상관</span></div>
-              <div role="row"><span role="cell">01</span><strong role="cell">가상 E · 035420</strong><b role="cell">66.0</b><span role="cell">72.0p</span><span role="cell">52%</span></div>
-              <div role="row"><span role="cell">02</span><strong role="cell">가상 D · 036570</strong><b role="cell">55.2</b><span role="cell">54.0p</span><span role="cell">58%</span></div>
-              <div role="row"><span role="cell">03</span><strong role="cell">가상 C · 012330</strong><b role="cell">43.8</b><span role="cell">30.0p</span><span role="cell">76%</span></div>
-              <div role="row"><span role="cell">04</span><strong role="cell">가상 A · 005930 (리더)</strong><b role="cell">30.0</b><span role="cell">0.0p</span><span role="cell">100%</span></div>
-            </div>
-          </section>
-        </div>
-
-        <MethodologyFlowExplanation step={selectedStep} />
-      </div>
-
-      <p className="methodology-flow-caption">설명용 가상 화면입니다. 후발연동 점수는 시장 대비 상대강도나 수익 예측값이 아닙니다.</p>
-    </section>
-  );
+  return <section className="methodology-flow-workspace" aria-label="선행·후행 일봉 점수 안내">
+    <h2>일봉 기반 선행·후행 점수</h2>
+    <p>업종조정 수익률에서 1~5거래일 시차, 반대 방향과의 차이, 이벤트 뒤 3거래일 반응을 비교합니다.</p>
+    <dl>
+      <dt>선행주</dt><dd>현재 강도와 과거 선행 관계를 각각 50% 반영합니다.</dd>
+      <dt>후행주</dt><dd>과거 관계 70%와 현재 반응 30%를 반영합니다. 관계가 확인된 대기·반응 시작 상태만 점수 후보입니다.</dd>
+      <dt>추천 반영</dt><dd>유효한 선행·후행 점수 중 높은 하나를 0~100점으로 반영합니다. 기존 RS나 역할 보너스를 더하지 않습니다.</dd>
+      <dt>가중치·학습</dt><dd>후보 종합점수의 선행·후행 비중을 조절합니다. 학습도 같은 항목의 비중을 비교하며 내부 시차 산식은 고정입니다.</dd>
+      <dt>시뮬레이션</dt><dd>각 날짜까지의 일봉으로 관계를 다시 계산합니다. 실시간 분석·상승확률·수익 보장이 아닙니다.</dd>
+    </dl>
+  </section>;
 }
 
 const shortSaleGuideSteps: readonly MethodologyFlowStep[] = [
@@ -1680,7 +1542,7 @@ const simulationGuideSteps = [
     label: "주요 성과",
     title: "주요 성과",
     description: "누적 수익과 최대 낙폭을 중심으로 승률과 평균 거래 수익을 함께 비교합니다.",
-    note: "RS·차트·품질 가중치는 헤더의 기준 설정에서 변경됩니다.",
+    note: "선행·후행·차트·품질 가중치는 헤더의 기준 설정에서 변경됩니다.",
   },
   {
     id: 2,
@@ -1733,7 +1595,7 @@ function SimulationGuidePanel() {
         <div className="simulation-guide-mock" aria-label="설명용 시뮬레이션 화면">
           <div className="simulation-guide-mock-head">
             <span>시뮬레이션</span>
-            <strong>기준 설정 · RS 50 / 차트 35 / 품질 15</strong>
+            <strong>기준 설정 · 선행·후행 50 / 차트 35 / 품질 15</strong>
           </div>
 
           <section className={`simulation-guide-mock-section is-summary ${activeStep === 1 ? "is-active" : ""}`}>
@@ -1791,7 +1653,7 @@ function SimulationGuidePanel() {
 }
 
 function NativeGuideVisual({ item }: { item: FilterManualItem }) {
-  if (item.group === "RS") return <RsGuideWorkspace item={item} />;
+  if (item.group === "선행·후행") return <RsGuideWorkspace item={item} />;
   if (item.group === "공매도 거래") return <ShortSaleGuideWorkspace item={item} />;
   if (screenGuideGroups.has(item.group)) {
     if (item.id.endsWith("-first")) return <GuideProcessVisual item={item} />;
@@ -1814,7 +1676,7 @@ function NativeGuideVisual({ item }: { item: FilterManualItem }) {
 
 const methodologyTabs: Array<{ view: MethodologyView; label: string; to: string }> = [
   { view: "scanner", label: "종목검색", to: "/methodology" },
-  { view: "rs", label: "RS", to: "/methodology?view=rs" },
+  { view: "rs", label: "선행·후행", to: "/methodology?view=rs" },
   { view: "short-sale", label: "공매도", to: "/methodology?view=short-sale" },
   { view: "simulation", label: "시뮬레이션", to: "/methodology?view=simulation" },
   { view: "industry", label: "산업군", to: "/methodology?view=industry" },
@@ -2005,7 +1867,7 @@ function IndustryMethodologyGuide({
             <b>2</b>
             <span>
               <strong>개별 종목 비교</strong>
-              상대 흐름 · 안정성 · 판단 · 상세/RS
+              상대 흐름 · 안정성 · 판단 · 상세/선행·후행
             </span>
           </div>
         </div>
@@ -2079,7 +1941,7 @@ const industryGuideSteps: readonly MethodologyFlowStep[] = [
     id: 4,
     label: "종목 비교",
     title: "선택 산업 종목 비교",
-    description: "선택한 산업군의 후보를 상대 흐름, 안정성, 판단 상태와 함께 확인하고 RS 화면으로 이어갑니다.",
+    description: "선택한 산업군의 후보를 상대 흐름, 안정성, 판단 상태와 함께 확인하고 선행·후행 화면으로 이어갑니다.",
     note: "산업군 흐름은 개별 종목의 매수·매도 확정 근거가 아닙니다.",
   },
 ] as const;
@@ -2143,7 +2005,7 @@ function IndustryGuidePanel() {
           </section>
 
           <section ref={(element) => { sectionRefs.current[4] = element; }} className={`methodology-flow-section is-industry-stocks ${activeStep === 4 ? "is-active" : ""}`}>
-            <div className="methodology-flow-section-head"><strong>반도체 장비 종목 비교</strong><span>18개 종목 · RS 보기</span></div>
+            <div className="methodology-flow-section-head"><strong>반도체 장비 종목 비교</strong><span>18개 종목 · 선행·후행 보기</span></div>
             <div className="methodology-flow-table is-industry-stocks" role="table" aria-label="설명용 선택 산업 종목 비교">
               <div role="row" className="is-head"><span role="columnheader">종목</span><span role="columnheader">상대 흐름</span><span role="columnheader">안정성</span><span role="columnheader">판단</span><span role="columnheader">5D</span></div>
               <div role="row" className="is-selected"><strong role="cell">가상 A · 005930</strong><span role="cell">산업보다 강함</span><span role="cell">안정</span><b role="cell">후보</b><span role="cell">+4.2%</span></div>
@@ -2238,7 +2100,7 @@ export function MethodologyPage() {
     <div className="page-grid">
       <PageMeta
         title="이용안내 | K Stock"
-        description="K Stock 종목검색, RS, 공매도, 시뮬레이션, 산업군 이용안내."
+        description="K Stock 종목검색, 선행·후행, 공매도, 시뮬레이션, 산업군 이용안내."
       />
 
       <section className="page-intro methodology-intro">

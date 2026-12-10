@@ -71,7 +71,7 @@ export const SCANNER_FILTER_HELP_TOPICS: Record<ScannerFilterHelpTopicId, Scanne
     summary: "결과를 어떤 기준으로 다시 정렬할지 고르는 자리입니다.",
     quickTips: [
       "기본 점수는 저장된 기본 가중치 순서를 그대로 씁니다.",
-      "RS, 차트, 품질 비중을 바꾸면 같은 후보도 순서가 달라질 수 있습니다.",
+      "선행·후행, 차트, 품질 비중을 바꾸면 같은 후보도 순서가 달라질 수 있습니다.",
       "점수 기준을 바꾼 뒤에는 상위 10개 정도만 먼저 비교해도 차이가 잘 보입니다.",
     ],
     watchouts: [

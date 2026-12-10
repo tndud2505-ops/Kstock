@@ -10,6 +10,88 @@ rollback policy. Trading meaning and strategy clocks belong in
 
 ## Runtime Ownership
 
+### Pending local daily-factor cache rollout
+
+`domains/rs/daily_lead_lag_cache.py` stores disposable, atomic date/official-industry
+factor results in `cache/daily_lead_lag` (the existing `/app/cache` volume on AWS).
+Daily collection still runs. A new date requires new factors; identical historical
+dates do not repeat pairwise lead/lag work for every deployment or weight candidate.
+Weight optimization still reruns ranking, BUY/SELL and portfolio/cash accounting.
+This does not require a local PC for every release, but a cold server cache still
+pays the initial calculation cost.
+
+Tape receipts include actual OHLCV prefix hashes and calculation-source identities.
+Identical inputs reuse the sealed release. Default incremental preparation repairs
+a same-session correction into a new content-keyed release after existing history
+and price checks; the old release remains intact. `reuse-only` cannot rebuild, and
+stale bootstrap output cannot silently pass as current. Cache corruption/write
+failure falls back to computation, never a readiness bypass. Roll back with a
+previous coherent code/data/profile release; never mix models or delete the shared
+cache merely to force deployment.
+
+Public API static/in-memory bases and summaries now carry per-symbol consumed
+OHLCV/metadata hashes and a replay calculation identity, including imported price,
+signal, plan and anomaly formula sources. Input checks use the actual loader's
+daily directory and memoize by file revision; unchanged requests do not refit
+daily factors. A concurrent source change rejects the read/build rather than
+publishing mixed inputs. Public API rebuilds exclude daily bars after the current
+scan's KST date. Packaged partition metadata preserves the same provenance.
+
+This implementation is not deployed. A source-only capacity probe is available at
+`scripts/benchmark_daily_lead_lag_cache.py`; run it only in a separate resource-
+limited, network-disabled container with read-only active-universe/daily inputs
+and an empty disposable output cache. It measures daily factors, not a complete
+historical replay or weight optimizer. Cache disk growth and full-bootstrap /
+retraining runtime still require evidence before rollout.
+On September 7, the isolated actual AWS probe completed 1,983 symbols / 345
+industries / two dates in 669.498s cold and 60.651s warm, with exact result parity
+and 241.95 MiB peak process RSS under 700 MiB / 0.75 CPU limits. All five original
+services remained healthy. This is a daily-factor feasibility receipt only;
+one-year initialization and candidate-portfolio optimization were not measured.
+See `C:/DeVelop/KIWOM_Data/strategy-reviews/2026-09-07-aws-leadlag-factor-capacity.json`.
+No new scheduler, order authority, private readiness relaxation or service restart
+is introduced. Source-handoff enablement and private runtime recovery stay separate.
+
+The user-approved initial historical job started at 23:54 KST on September 7:
+`kstock-leadlag-bootstrap-20260907`, external directory
+`/home/ubuntu/kstock-leadlag-bootstrap.kaXaTe`. The read-only source/input and
+private cache/output worker has 700 MiB/no swap, 0.75 CPU, 128 PIDs, no network,
+no credentials and an eight-hour timeout with no automatic restart. The current
+input cannot seal as September 7: two stocks retain only 120 bars and lag the
+modal date. Research copies restore older rows from an existing backup only
+after exact overlapping OHLCV equality, then retain every member through the
+latest common observed date, August 31. This does not repair live data or create
+a current-session deployment artifact. Full tape generation precedes the existing
+63-session research-only weight search; neither stage promotes or deploys.
+
+Inspect `docker inspect` state/exit/OOM and `docker logs --tail 20` for that exact
+job, plus `results/research-status.json`, `results/prepared.json` and
+`results/weight-validation.json` under its external directory. `work/` holds
+sealed input and original/backup/derived lineage. Partial fixed factors remain in
+the private `cache/daily_lead_lag`; an interrupted tape is not a valid release.
+The stage receipt alone cannot prove completion after a kill. Live source and
+the five existing services stay untouched; remove this one-off container only
+after collecting its terminal receipt. No follow-up automation was created.
+
+### Automatic weights versus automatic publication
+
+The existing private weekly evaluator/canary and 08:20 profile consumer use the
+canonical harness/promotion/profile artifacts. Public export reads a valid active
+profile, otherwise a reusable canonical weekly profile, otherwise the checked-in
+fallback (`scripts/export_trading_parameter_defaults.py`). The morning pipeline
+then publishes that sanitized default and matching simulation inputs through its
+existing release checks. The browser's candidate grid is research-only.
+
+The isolated partitioned report does **not** write those canonical promotion
+artifacts: `run_partitioned_internal_parameter_shadow.py` fixes promotion, live
+apply, runtime connection and orders to false. Initial research completion is
+therefore not automatic weight adoption or new-model site deployment. A valid
+evidence handoff into the existing canonical lane and a coherent source/data
+rollout remain required; do not create a direct research-to-live override.
+GitHub source handoff is a third, independent setting and remains disabled.
+
+### Scheduled owners
+
 | Owner | Responsibility | Must not do |
 |---|---|---|
 | `morning-pipeline` | 06:20 and 16:20 public collection, validation, static build, Cloudflare Pages deployment; one conditional 19:00 exact-session reconcile | Run the weight-grid research loop or submit orders |
@@ -209,6 +291,17 @@ other pause owner/reason combination remains an activation failure.
   exact file, preserve the last good public deployment, quarantine corrupt
   data, rebuild the smallest affected layer, and verify counts and timestamps.
 - A pipeline failure must not replace the last good Cloudflare Pages release.
+- A short public-chart fallback must not truncate longer verified daily history
+  or append dates after the requested cutoff. Historical public replay may reuse
+  an integrity-checked tape with its actual as-of/age when the existing partial
+  calendar-lag fallback applies; age alone is not a whole-site release gate.
+  Current-session trading readiness and profile adoption remain independent.
+  During source handoff the scheduler uses the existing transition marker to
+  defer retries without overwriting successful collection/resume evidence.
+  An in-progress public build/export/upload is not a trading-data failure:
+  the private scheduler rechecks the completed collection checkpoint using its
+  actual completion time, required stages and current sealed inputs. It never
+  changes the public run to successful or infers readiness from progress alone.
 - The active universe count is read from the current common reference. Public
   static scan, cache scan, anomaly public/private snapshots, and the execution
   allowlist must have exact code membership and fingerprint parity; no fixed
@@ -350,6 +443,21 @@ not prevent Kiwoom from revoking or expiring an App Key; an operator-provided
 replacement is still required in that case.
 
 ## Atomic Source Handoff
+
+The unhealthy trading-scheduler recovery path is state-based, not a market-clock
+exception. It requires a fresh scheduler heartbeat, an API BUY pause before and
+after fresh complete account preparation, the same resolved account and zero
+broker/local pending. It admits only the existing source transaction: durable
+fences, engine quiescence, exact pre/post receipts, source identity and rollback
+remain mandatory. Do not clear a stale gateway error by editing a status file
+or weaken normal live health checks.
+
+One primary-session account bundle reuses its freshly queried account list
+within that request, so repeated account resolution cannot reset its completed
+query set. Failed/incomplete reads still invalidate readiness. An already-active
+engine now recovers explicit account errors through existing account preparation
+with a 60-second request bound and the existing cooldown. It neither restarts
+the engine nor resubmits orders or releases an operator-owned pause.
 
 Never run a manual `git checkout` on the active AWS checkout while containers
 still execute another commit. A new Git bundle is activated only through:

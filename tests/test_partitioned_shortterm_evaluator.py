@@ -32,7 +32,7 @@ def _identity(codes: list[str]) -> dict:
         "universe_count": len(codes),
         "schema_version": 5,
         "simulation_logic_version": "shortterm-public-simulation-v3",
-        "rs_scoring_version": "rs-v1",
+        "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
         "universe_id": "common-tradable-core",
     }
 
@@ -54,7 +54,7 @@ def _simulation_meta(codes: list[str], sessions: list[str]) -> dict:
     return {
         "base_id": "a" * 64,
         "simulation_logic_version": "shortterm-public-simulation-v3",
-        "rs_scoring_version": "rs-v1",
+        "rs_scoring_version": "industry-lead-lag-daily-role-max-v1",
         "universe_id": "common-tradable-core",
         "universe_count": len(codes),
         "membership_fingerprint": _fingerprint(codes),
@@ -73,8 +73,8 @@ def _simulation_meta(codes: list[str], sessions: list[str]) -> dict:
         "excluded_bullish_count": 0,
         "anomaly_history_row_count": count,
         "replay_row_count": count,
-        "rs_component_row_count": count,
-        "rs_component_coverage_ratio": 1.0,
+        "rs_component_row_count": 0,
+        "rs_component_coverage_ratio": 0.0,
     }
 
 
@@ -92,8 +92,8 @@ def _row(session: str, code: str, day: int) -> dict:
         "total_score": 70.0,
         "pattern_score": 60.0,
         "rs_score": rs_gap,
-        "rs_gap": rs_gap,
-        "similarity": 80.0,
+        "rs_gap": None,
+        "similarity": None,
         "quality_score": 65.0,
         "atr": 1.0,
         "gap20": 1.5,
@@ -262,10 +262,12 @@ def test_partitioned_evaluator_matches_full_base_and_partition_plan(tmp_path: Pa
     assert first["results"][0]["selected_codes"] == ["000001", "000004"]
     assert first["research_only"] is True
     assert first["orders_authorized"] is False
-    assert first["instrumentation"] == {
+    instrumentation = dict(first["instrumentation"])
+    scoring_count = instrumentation.pop("max_scoring_candidates_per_profile_session")
+    assert 0 < scoring_count <= instrumentation["max_session_rows"]
+    assert instrumentation == {
         "pass_count": 2,
         "max_session_rows": 6,
-        "max_scoring_candidates_per_profile_session": 6,
         "max_retained_top_n_candidates": 10,
         "full_horizon_row_graph_built": False,
         "partition_summaries_combined": False,

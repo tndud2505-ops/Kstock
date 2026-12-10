@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { PageMeta } from "../../app/PageMeta";
 import { fetchScannerSnapshot, PUBLIC_SCAN_SNAPSHOT_QUERY_KEY } from "../../api/signalsApi";
 import { loadStaticParameterDefaults } from "../../api/staticFallback";
+import { DailyLeadLagDataError } from "@shared/utils/dailyLeadLagScore";
 import { Panel } from "@shared/components/Panel";
 import { PublicControlShell } from "@shared/components/PublicControlShell";
 import { PublicInfoHint } from "@shared/components/PublicInfoHint";
@@ -113,16 +114,16 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultOperator: ">=",
     defaultValue: 50,
     inputStep: 1,
-    detail: "후발연동·차트 유형·가격·거래 안정성을 합산하고 공매도·대차 감점을 뺀 0~100점입니다. 50점 이상은 넓게, 60점 이상은 엄격하게 찾는 시작값입니다.",
+    detail: "선행·후행·차트 유형·가격·거래 안정성을 합산하고 공매도·대차 감점을 뺀 0~100점입니다. 50점 이상은 넓게, 60점 이상은 엄격하게 찾는 시작값입니다.",
   },
   {
     value: "rs_score",
-    label: "리더 후발연동 점수",
+    label: "선행·후행 점수",
     unit: "점",
     defaultOperator: ">=",
     defaultValue: 60,
     inputStep: 1,
-    detail: "같은 산업 리더와의 20일 수익률 격차 70%, 일간수익률 상관 30%를 합친 0~100점입니다. 60점 이상부터 후보를 줄일 수 있지만 상승확률은 아닙니다.",
+    detail: "업종조정 수익률의 1~5거래일 시차와 이후 반응을 비교한 0~100점입니다. 유효한 선행·후행 역할 점수 중 높은 하나를 반영하며 상승확률은 아닙니다.",
   },
   {
     value: "quality_score",
@@ -141,16 +142,6 @@ const NUMERIC_FIELD_OPTIONS: NumericFieldOption[] = [
     defaultValue: 60,
     inputStep: 1,
     detail: "선택된 차트 유형의 근거가 얼마나 뚜렷한지 나타내는 사이트 내부 0~100점입니다. 60점 이상은 비교적 뚜렷한 후보이며 매수 점수는 아닙니다.",
-  },
-  {
-    value: "similarity",
-    label: "리더 일간수익률 상관",
-    unit: "%",
-    defaultOperator: ">=",
-    defaultValue: 0.5,
-    inputStep: 1,
-    inputScale: 100,
-    detail: "최근 일간수익률이 같은 산업 리더와 비슷하게 움직인 정도입니다. 50%는 상관계수 0.5이며, 70% 이상은 동행성이 강한 편이지만 미래 방향을 보장하지 않습니다.",
   },
   {
     value: "bullish_score",
@@ -364,7 +355,7 @@ const SORT_LABELS: Record<string, string> = {
   bullish_score: "상승 흐름 점수",
   bearish_score: "하락 부담 점수",
   breakdown_score: "하단 이탈 점수",
-  rs_score: "리더 후발연동 점수",
+  rs_score: "선행·후행 점수",
   quality_score: "가격·거래 안정성 점수",
   pattern_score: "차트 유형 점수",
   anomaly_penalty: "공매도·대차 감점",
@@ -772,6 +763,7 @@ export function ScannerPage() {
   const parameterDefaults = parameterDefaultsQuery.data ?? null;
   const parameterProfileLabel = parameterEvidenceLabel(parameterDefaults?.selection.status);
   const hasDataConnectionIssue = snapshotQuery.isError && rows.length === 0;
+  const hasModelDataIssue = hasDataConnectionIssue && snapshotQuery.error instanceof DailyLeadLagDataError;
   const baselineWeights = useMemo<PublicUserScoreWeights>(
     () => ({
       rs: parameterDefaults?.shortterm.score.outer.rs ?? snapshotMeta?.weights?.rs ?? 50,
@@ -1132,9 +1124,12 @@ export function ScannerPage() {
   );
   const scannerEmptyDescription = snapshotQuery.isLoading
     ? "데이터를 불러오는 중입니다."
+    : hasModelDataIssue
+      ? "선행·후행 일봉 분석으로 다시 계산한 자료가 필요합니다. 구형 RS 결과는 대신 표시하지 않습니다."
     : hasDataConnectionIssue
       ? "잠시 후 다시 확인해주세요."
       : "검색어나 필터를 바꿔 다시 확인해보세요.";
+  const showResultCounts = !snapshotQuery.isLoading && !hasDataConnectionIssue;
 
   const scannerTableStyle = { "--scanner-name-col": `${nameColumnWidth}rem` } as CSSProperties;
   const resolvedScannerEmptyDescription =
@@ -1200,7 +1195,7 @@ export function ScannerPage() {
   const mobileSortLabels: Partial<Record<SortKey, string>> = {
     total_score: "비교점수",
     user_score: "사용자 점수",
-    rs_score: "후발연동",
+    rs_score: "선행·후행",
     quality_score: "안정성",
     pattern_score: "차트 유형",
     anomaly_penalty: "공매도 감점",
@@ -1274,17 +1269,19 @@ export function ScannerPage() {
           meta={(
             <div className="scanner-toolbar-meta" aria-live="polite">
               <PublicInfoHint
-                label="리더 추종 기준"
-                detail="리더 대비 20일 수익률 격차와 일간수익률 상관을 함께 반영합니다. 시장 대비 상대강도나 상승확률은 아닙니다."
+                label="선행·후행 기준"
+                detail="일봉의 1~5거래일 시차와 이벤트 이후 반응으로 계산합니다. 실시간 신호나 상승확률은 아닙니다."
               >
-                <span>{`리더 격차 ${Math.round(rsSettings.gapWeight)} · 일간 상관 ${Math.round(rsSettings.similarityWeight)}`}</span>
+                <span>일봉 기반 선행·후행 점수</span>
               </PublicInfoHint>
-              <span>{`${formatInteger(filteredRows.length)}종목 검색 결과`}</span>
-              <span>{`${formatInteger(rows.length)}종목 공통 표`}</span>
+              {showResultCounts ? <>
+                <span>{`${formatInteger(filteredRows.length)}종목 검색 결과`}</span>
+                <span>{`${formatInteger(rows.length)}종목 공통 표`}</span>
+              </> : null}
               <span>{parameterProfileLabel}</span>
             </div>
           )}
-          notices={hasDataConnectionIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
+          notices={hasDataConnectionIssue && !hasModelDataIssue ? <p className="scanner-control-notice is-warning">공개 데이터를 확인 중입니다.</p> : null}
           mobileSort={mobileSortControls}
         >
 
@@ -1510,7 +1507,7 @@ export function ScannerPage() {
           summaryRows={filteredRows}
           snapshotMeta={snapshotMeta}
           showStateColumn={false}
-          showSnapshotStrip
+          showSnapshotStrip={showResultCounts}
           tableClassName="data-table scanner-data-table"
           tableShellClassName="scanner-data-table-shell"
           tableStyle={scannerTableStyle}
@@ -1546,7 +1543,7 @@ export function ScannerPage() {
                   <ScannerScoreDetail
                     title={`${currentPrimaryScoreLabel} ${formatNumber(finalScore, 1)}`}
                     rows={[
-                      { label: "RS", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
+                      { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
                       { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
                       { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                       { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
@@ -1625,7 +1622,7 @@ export function ScannerPage() {
           }
           renderMobileSecondaryMetric={(row) =>
             formatMetricParts([
-              { label: "후발연동", value: rsDisplayScoreByCode.get(row.code) },
+              { label: "선행·후행", value: rsDisplayScoreByCode.get(row.code) },
               { label: "차트", value: row.pattern_score },
               { label: "안정성", value: userScore.customActive ? computeUserQualityScore(row, activeQualityWeights) : row.quality_score },
             ])
@@ -1652,7 +1649,7 @@ export function ScannerPage() {
                 <ScannerScoreDetail
                   title={`비교점수 ${formatNumber(finalScore, 1)}`}
                   rows={[
-                    { label: "후발연동", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
+                    { label: "선행·후행", value: weightedScoreDetail(rsScore, normalizedMainWeights.rs) },
                     { label: "차트 유형 점수", value: weightedScoreDetail(row.pattern_score, normalizedMainWeights.chart) },
                     { label: "가격·거래 안정성", value: weightedScoreDetail(qualityScore, normalizedMainWeights.quality) },
                     { label: "공매도·대차", value: `-${formatNumber(appliedDeduction, 1)}점` },
@@ -1696,12 +1693,12 @@ export function ScannerPage() {
           )}
           trailingColumns={[
             {
-              header: renderSortHeader("rs_score", "후발연동"),
-              dataLabel: "후발연동",
+              header: renderSortHeader("rs_score", "선행·후행"),
+              dataLabel: "선행·후행",
               renderCell: (row) => (
                 <div className="cell-stack">
                   <strong>{formatNumber(rsDisplayScoreByCode.get(row.code), 1)}</strong>
-                  <span className="cell-subtle">20일 격차+일간 상관</span>
+                  <span className="cell-subtle">일봉 1~5일 시차</span>
                 </div>
               ),
             },
@@ -1766,7 +1763,7 @@ export function ScannerPage() {
               ),
             },
           ]}
-          emptyTitle={snapshotQuery.isLoading ? "불러오는 중" : hasDataConnectionIssue ? "연결 확인 필요" : "결과 없음"}
+          emptyTitle={snapshotQuery.isLoading ? "불러오는 중" : hasModelDataIssue ? "새 분석 자료 필요" : hasDataConnectionIssue ? "연결 확인 필요" : "결과 없음"}
           emptyDescription={resolvedScannerEmptyDescription}
         />
         {totalPages > 1 ? (
