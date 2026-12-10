@@ -3678,5 +3678,163 @@ class FailedHandoffRecoveryTests(unittest.TestCase):
 
 
 
+class GuardedSourceTransferTests(unittest.TestCase):
+    """Run the real pre-grant/recovery flow with a fake broker, Docker and SSH."""
+
+    def setUp(self):
+        import contextlib
+        from scripts import prepare_guarded_host_transfer as transfer
+        self.tool = transfer
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        if os.name == "nt":
+            for name, replacement in (("sync_dir", lambda p: None),
+                                      ("dispatch_lock", lambda p: contextlib.nullcontext())):
+                stub = patch.object(transfer, name, replacement)
+                stub.start()
+                self.addCleanup(stub.stop)
+
+        class SourceFixture(transfer.Source):
+            def __init__(self):
+                self.tmp = root
+                self.directory = root/"guarded"
+                self.directory.mkdir()
+                self.ticket = self.directory/"active.json"
+                self.pause = root/"linux_autotrade.paused"
+                self.marker = self.directory/"scheduler.owner"
+                self.durable = root/"live_new_buys.paused"
+                self.tx, self.machine, self.receiver, self.commit = "t","aws","wsl","source"
+                self.prefix = "guarded:t:"
+                self.harness = (ROOT/"scripts/run_aws_deploy_harness.sh").read_text(encoding="utf-8")
+                self.now = datetime.now(timezone.utc)
+                self.start_time = (self.now - timedelta(hours=1)).isoformat()
+                self.financial = FailedHandoffRecoveryTests._financial_receipt("recovery-before")
+                self.financial["engine_state"] = "STOPPED"
+                self.financial["session_date"] = self.now.astimezone(timezone(timedelta(hours=9))).date().isoformat()
+                self.financial["observed_at"] = self.now.isoformat()
+                self.active = self.scheduled = True
+                self.events = []
+                self.fail_at = self.refuse_at = ""
+                self.pipe_dead = False
+                self.snapshot_ready = True
+
+            def identity(self):
+                return {"trading-api":dict(id="a",started=self.start_time,status="running"),
+                        "trading-scheduler":dict(id="s",status="running" if self.scheduled else "exited")}
+
+            def proof(self, phase):
+                self.events.append(phase)
+                challenge = dict(nonce="a" * 64,transaction=self.tx,phase=phase,receiver_machine_id=self.receiver)
+                if self.pipe_dead or phase == self.fail_at:
+                    raise BrokenPipeError("controller gone")
+                reply = dict(challenge,event="fence_proof",held=True,local_v4=True,local_v6=True,
+                             docker_v4=True,docker_v6=True,authority_offered=False,decision="hold_withheld")
+                if phase == self.refuse_at:
+                    reply["nonce"] = "replayed"
+                transfer.verify_reply(challenge,reply)
+                return reply
+
+            def scheduler(self, ticket, running):
+                if running:
+                    assert self.pause.exists() and self.durable.exists()
+                self.scheduled = running
+
+            def api(self,ticket,op):
+                self.events.append(op)
+                if op == self.fail_at:
+                    self.fail_at = ""
+                    self.pipe_dead = True  # every subsequent controller challenge fails
+                    self.snapshot_ready = False
+                    raise BrokenPipeError("disconnected after STOP")
+                if op == "control":
+                    return dict(is_engine_active=self.active,engine_state="RUNNING" if self.active else "STOPPED",
+                                mode="real",new_buys_paused=True,sell_only=True,new_buys_paused_reason="public_trading_data_not_ready",
+                                new_buys_paused_updated_by="linux_autotrade_scheduler",cycle_stalled=False,last_cycle_status="OK",
+                                last_cycle_at=datetime.now(timezone.utc).isoformat(),our_stop=not self.active,
+                                live_positions_count=1,working_live_orders_count=0,pending_orders_count=0)
+                if op == "gateway":
+                    return dict(ready=self.snapshot_ready and self.durable.exists(),can_start=True,can_sell=True,
+                                account_fingerprint=self.financial["account_fingerprint"])
+                if op == "admit":
+                    return dict(account_fingerprint=self.financial["account_fingerprint"])
+                if op in {"recovery-before","recovery-after"}:
+                    assert not self.active and not self.scheduled and self.pause.exists() and self.durable.exists()
+                    self.snapshot_ready = True
+                    return dict(self.financial,phase=op,observed_at=datetime.now(timezone.utc).isoformat())
+                if op in {"stop","start"}:
+                    assert not self.scheduled and self.durable.exists()
+                    assert self.pause.exists() == (op == "stop")
+                    with (self.directory/"dispatch").open("a",encoding="ascii") as sent:
+                        sent.write(f"{self.tx} {op}\n")
+                    self.active = op == "start"
+                return {"ack":True}
+
+        self.source = SourceFixture()
+
+    def test_disconnect_after_stop_recovers_current_pair_without_controller_or_history(self):
+        self.source.fail_at = "recovery-before"
+        self.assertEqual(self.tool.prepare(self.source), "prepare_aborted_source_recovered")
+        ticket = json.loads(self.source.ticket.read_text())
+        self.assertEqual(ticket["stage"], "recovered")
+        self.assertNotIn("quiesced_source", ticket)
+        self.assertEqual(ticket["recovery_before"]["phase"], "recovery-before")
+        self.assertEqual(ticket["recovery_after"]["phase"], "recovery-after")
+        self.assertTrue(self.source.active and self.source.scheduled and self.source.durable.exists())
+        self.assertFalse(self.source.pause.exists())
+        self.assertEqual(self.source.events.count("start"), 1)
+        self.assertNotIn("source_prepared", self.source.events)
+        self.assertFalse(ticket["durable_buy_brake_original"])
+        self.assertEqual(ticket["original"]["new_buys_paused_updated_by"], "linux_autotrade_scheduler")
+        self.assertEqual(ticket["original"]["new_buys_paused_reason"], "public_trading_data_not_ready")
+        self.assertGreater(ticket["verified_cycle_at"], ticket["recovery_after"]["observed_at"])
+
+    def test_bad_receiver_challenge_never_stops_and_pending_handoff_never_restarts(self):
+        self.source.refuse_at = "arm"
+        with self.assertRaisesRegex(RuntimeError, "pre-grant proof refused"):
+            self.tool.prepare(self.source)
+        self.assertNotIn("stop",self.source.events)
+        self.assertFalse(self.source.ticket.exists())
+        self.source.refuse_at = ""
+        self.assertEqual(self.tool.prepare(self.source),"source_prepared_grant_withheld")
+        ticket = json.loads(self.source.ticket.read_text())
+        self.assertEqual(ticket["quiesced_source"]["phase"], "recovery-before")
+        self.assertTrue(self.source.pause.exists() and self.source.durable.exists())
+        writer_pre = FailedHandoffRecoveryTests._financial_receipt("pre")
+        writer_pre.update(session_date=self.source.financial["session_date"],
+                          observed_at=datetime.now(timezone.utc).isoformat())
+        # The later writer owns capture and shutdown. Only fake those external observations.
+        with patch.object(self.tool, "read_writer_pre", return_value=writer_pre), \
+                patch.object(self.source, "docker", return_value="exited"):
+            self.assertEqual(self.tool.close_pregrant(self.source,ticket,Path("private-handoff-pre.json")),
+                             "early_recovery_closed_no_grant")
+        with self.assertRaisesRegex(RuntimeError, "grant"):
+            self.tool.recover(self.source,json.loads(self.source.ticket.read_text()))
+        self.assertNotIn("start", self.source.events)
+
+    def test_interrupted_source_worker_resumes_from_disk_and_rejects_divergent_recovery_pair(self):
+        real_api = self.source.api
+        def crash(ticket, op):
+            if op == "recovery-before":
+                raise SystemExit("worker lost")
+            return real_api(ticket,op)
+        self.source.api = crash
+        with self.assertRaises(SystemExit):
+            self.tool.prepare(self.source)
+        def changed(ticket, op):
+            result = real_api(ticket,op)
+            if op == "recovery-after":
+                result["journal_count"] += 1
+            return result
+        self.source.api = changed
+        with self.assertRaisesRegex(RuntimeError,"journal_count"):
+            self.tool.recover(self.source,json.loads(self.source.ticket.read_text()))
+        self.assertFalse(self.source.active)
+        self.assertTrue(self.source.pause.exists() and self.source.durable.exists())
+        self.source.api = real_api
+        self.assertEqual(self.tool.recover(self.source,json.loads(self.source.ticket.read_text())),
+                         "source_recovered_guarded")
+
+
 if __name__ == "__main__":
     unittest.main()
