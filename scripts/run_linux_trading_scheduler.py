@@ -22,6 +22,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
+
 from domains.execution.preclose_outcome_service import collect_pending_preclose_outcomes
 from domains.execution.execution_cost_learning import build_execution_cost_report
 from domains.risk.premarket_parameter_policy import (
@@ -52,6 +54,11 @@ from domains.strategy_parameters.weekly_search_catchup import (
     WeeklySearchCatchupCoordinator,
     WeeklySearchCatchupPolicy,
 )
+from domains.recommendation.simulation_service import (
+    build_shortterm_simulation_base,
+    slice_shortterm_simulation_history,
+    validate_shortterm_simulation_base_identity,
+)
 from domains.strategy_parameters.research_journal import (
     canonical_journal_path,
     canonical_fingerprint as research_fingerprint,
@@ -64,6 +71,7 @@ from scripts.build_trading_parameter_harness_input import (
 )
 from scripts import run_linux_autotrade_scheduler as base
 from scripts.market_data_lifecycle import (
+    assess_daily_frame,
     latest_completed_session_date,
     parse_closed_dates,
 )
@@ -73,7 +81,7 @@ from scripts.run_trading_parameter_harness import run_harness
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_STATUS_PATH = ROOT / "tmp" / "linux_trading_orchestrator.last.json"
 DEFAULT_HARNESS_INPUT_NAME = "trading_parameter_harness_input.json"
-DEFAULT_SHORTTERM_BASE_NAME = "public_shortterm_simulation_base.json"
+DEFAULT_SHORTTERM_BASE_NAME = "trading_parameter_shortterm_simulation_base.json"
 DEFAULT_HARNESS_REPORT_NAME = "trading_parameter_harness_latest.json"
 DEFAULT_PROMOTION_ARTIFACT_NAME = "trading_parameter_promotion_latest.json"
 DEFAULT_ACTIVE_PROFILE_NAME = "active_trading_parameter_profile.json"
@@ -84,6 +92,8 @@ DEFAULT_WEEKLY_CACHE_RECEIPT_NAME = "weekly_parameter_cache_receipt.json"
 DEFAULT_RESEARCH_JOURNAL_DIR = "strategy_parameter_research_journal"
 DEFAULT_INTERNAL_CANARY_DIR = "strategy-parameter-internal-canary"
 DEFAULT_EXECUTION_COST_REPORT_NAME = "execution_cost_latest.json"
+TRADING_PARAMETER_SESSION_COUNT = 63
+TRADING_PARAMETER_BASE_CONTRACT = "latest-63-local-daily-v1"
 WEEKLY_PARAMETER_WORKER_ENV_KEYS = (
     "PATH",
     "PYTHONPATH",
@@ -2623,6 +2633,274 @@ class LinuxTradingScheduler:
             return None
         return report
 
+    def _trading_daily_manifest_fingerprint(
+        self,
+        codes: list[str],
+    ) -> str:
+        rows: list[dict[str, Any]] = []
+        for code in codes:
+            if not isinstance(code, str) or len(code) != 6 or not code.isdigit():
+                raise RuntimeError("trading base contains an invalid stock code")
+            path = self.root / "cache" / "daily" / f"{code}.pkl"
+            if path.is_file():
+                stat = path.stat()
+                rows.append(
+                    {
+                        "code": code,
+                        "size": int(stat.st_size),
+                        "mtime_ns": int(stat.st_mtime_ns),
+                    }
+                )
+            else:
+                rows.append({"code": code, "size": None, "mtime_ns": None})
+        return canonical_fingerprint(rows)
+
+    @staticmethod
+    def _trading_base_replay_sessions(payload: dict[str, Any]) -> list[str]:
+        return sorted(
+            {
+                str(row.get("date") or "")
+                for replay in list(payload.get("replays") or [])
+                if isinstance(replay, dict)
+                for row in list(replay.get("rows") or [])
+                if isinstance(row, dict) and str(row.get("date") or "")
+            }
+        )
+
+    def _ensure_trading_shortterm_base(
+        self,
+        now: datetime,
+    ) -> dict[str, Any]:
+        """Build or reuse the scheduler-owned, latest-63-session replay base."""
+
+        current = now.astimezone(base.KST)
+        latest_session = latest_completed_session_date(
+            current,
+            closed_dates=parse_closed_dates(),
+        )
+        codes = sorted(
+            load_runtime_tradable_core_codes(project_root=self.root)
+        )
+        if not codes:
+            raise RuntimeError("trading base membership is empty")
+
+        scan_path = self.root / "cache" / "latest_scan.json"
+        scan_payload = self._read_object(scan_path)
+        raw_rows = scan_payload.get("rows")
+        if not isinstance(raw_rows, list):
+            raise RuntimeError("latest scan rows are missing")
+        rows_by_code: dict[str, dict[str, Any]] = {}
+        for raw in raw_rows:
+            if not isinstance(raw, dict):
+                raise RuntimeError("latest scan contains a non-object row")
+            code = str(raw.get("code") or "").strip()
+            if code in rows_by_code:
+                raise RuntimeError("latest scan contains duplicate stock codes")
+            rows_by_code[code] = dict(raw)
+        missing = [code for code in codes if code not in rows_by_code]
+        if missing:
+            raise RuntimeError(
+                f"latest scan is missing trading-base members: {missing[:5]}"
+            )
+        snapshot_rows = [rows_by_code[code] for code in codes]
+        if any(
+            not str(row.get("rs_group_key") or "").strip()
+            for row in snapshot_rows
+        ):
+            raise RuntimeError(
+                "latest scan rs_group_key must be explicit for every member"
+            )
+
+        scan_fingerprint = self._file_fingerprint(scan_path)
+        if not scan_fingerprint:
+            raise RuntimeError("latest scan fingerprint is unavailable")
+        daily_manifest = self._trading_daily_manifest_fingerprint(codes)
+
+        target_sessions: list[str] | None = None
+        for code in codes:
+            path = self.root / "cache" / "daily" / f"{code}.pkl"
+            if not path.is_file():
+                continue
+            frame = pd.read_pickle(path)
+            assessment = assess_daily_frame(
+                frame,
+                target_as_of=latest_session,
+                min_rows=TRADING_PARAMETER_SESSION_COUNT,
+            )
+            if assessment.state == "reused":
+                target_sessions = [
+                    str(value)
+                    for value in frame["date"].astype(str).tolist()[
+                        -TRADING_PARAMETER_SESSION_COUNT:
+                    ]
+                ]
+                break
+        if (
+            target_sessions is None
+            or len(target_sessions) != TRADING_PARAMETER_SESSION_COUNT
+            or target_sessions[-1] != latest_session
+            or len(set(target_sessions)) != TRADING_PARAMETER_SESSION_COUNT
+        ):
+            raise RuntimeError("latest 63 completed trading sessions are unavailable")
+
+        membership_fingerprint = hashlib.sha256(
+            "\n".join(codes).encode("ascii")
+        ).hexdigest()
+        expected_meta = {
+            "trading_parameter_base_contract": TRADING_PARAMETER_BASE_CONTRACT,
+            "trading_parameter_source_scan_sha256": scan_fingerprint,
+            "trading_parameter_daily_manifest_sha256": daily_manifest,
+            "trading_parameter_session_count": TRADING_PARAMETER_SESSION_COUNT,
+            "trading_parameter_latest_session": latest_session,
+            "trading_parameter_sessions": target_sessions,
+            "membership_fingerprint": membership_fingerprint,
+        }
+
+        if self.shortterm_base_path.is_file():
+            try:
+                existing = self._read_object(self.shortterm_base_path)
+                validate_shortterm_simulation_base_identity(existing)
+                existing_meta = existing.get("meta")
+                existing_codes = [
+                    str(row.get("code") or "")
+                    for row in list(existing.get("symbol_meta") or [])
+                    if isinstance(row, dict)
+                ]
+                if (
+                    isinstance(existing_meta, dict)
+                    and existing_codes == codes
+                    and all(
+                        existing_meta.get(key) == value
+                        for key, value in expected_meta.items()
+                    )
+                    and self._trading_base_replay_sessions(existing)
+                    == target_sessions
+                ):
+                    return {
+                        "ok": True,
+                        "status": "reused",
+                        "path": str(self.shortterm_base_path),
+                        "latest_session": latest_session,
+                        "session_count": TRADING_PARAMETER_SESSION_COUNT,
+                        "universe_count": len(codes),
+                        "membership_fingerprint": membership_fingerprint,
+                        "orders_authorized": False,
+                        "market_data_requested": False,
+                        "public_base_touched": False,
+                    }
+            except (
+                OSError,
+                UnicodeError,
+                json.JSONDecodeError,
+                TypeError,
+                ValueError,
+            ):
+                pass
+
+        def load_daily(code: str) -> pd.DataFrame:
+            path = self.root / "cache" / "daily" / f"{code}.pkl"
+            if not path.is_file():
+                raise RuntimeError(f"daily cache is missing for {code}")
+            frame = pd.read_pickle(path)
+            assessment = assess_daily_frame(
+                frame,
+                target_as_of=latest_session,
+                min_rows=TRADING_PARAMETER_SESSION_COUNT,
+            )
+            if assessment.state != "reused":
+                raise RuntimeError(
+                    f"daily cache is not current for {code}: {assessment.reason}"
+                )
+            return slice_shortterm_simulation_history(
+                frame,
+                bars=TRADING_PARAMETER_SESSION_COUNT,
+            )
+
+        payload = build_shortterm_simulation_base(
+            snapshot_rows=snapshot_rows,
+            load_daily_df=load_daily,
+            max_window="1y",
+            target_sessions=set(target_sessions),
+        )
+        payload_meta = payload.get("meta")
+        if not isinstance(payload_meta, dict):
+            raise RuntimeError("trading base meta is missing")
+        payload_meta.update(expected_meta)
+        payload_meta["snapshot_scanned_at"] = str(
+            scan_payload.get("scanned_at") or scan_payload.get("generated_at") or ""
+        )
+        validate_shortterm_simulation_base_identity(payload)
+        if self._trading_base_replay_sessions(payload) != target_sessions:
+            raise RuntimeError("trading base replay sessions are incomplete")
+        if self._trading_daily_manifest_fingerprint(codes) != daily_manifest:
+            raise RuntimeError("daily cache changed while building trading base")
+        write_json_atomic(self.shortterm_base_path, payload)
+        return {
+            "ok": True,
+            "status": "built",
+            "path": str(self.shortterm_base_path),
+            "latest_session": latest_session,
+            "session_count": TRADING_PARAMETER_SESSION_COUNT,
+            "universe_count": len(codes),
+            "membership_fingerprint": membership_fingerprint,
+            "orders_authorized": False,
+            "market_data_requested": False,
+            "public_base_touched": False,
+        }
+
+    def build_weekly_parameter_input(
+        self,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        current = (now or self.now()).astimezone(base.KST)
+        try:
+            trading_base = self._ensure_trading_shortterm_base(current)
+            built_input = build_and_write_trading_parameter_harness_input(
+                output_path=self.harness_input_path,
+                shortterm_base_path=self.shortterm_base_path,
+                longterm_review_log_path=self.root
+                / "cache"
+                / "longterm_review_log.json",
+                daily_cache_dir=self.root / "cache" / "daily",
+                orders_path=self.root / "cache" / "orders.json",
+                positions_path=self.root / "cache" / "positions.json",
+                embed_shortterm_observations=False,
+            )
+            if not isinstance(built_input, dict):
+                raise RuntimeError("weekly parameter input builder returned no payload")
+            return {
+                "ok": True,
+                "status": "built",
+                "trading_base": trading_base,
+                "input_builder": built_input.get("builder_evidence", {}),
+                "orders_authorized": False,
+                "market_data_requested": False,
+            }
+        except Exception as exc:
+            detail = f"{type(exc).__name__}: {str(exc)[:400]}"
+            rejected = self._rejected_harness_report(
+                now=current,
+                reason="trading_parameter_base_or_input_failed",
+                simulation_status="failed_contract",
+                detail=detail,
+            )
+            rejected["scheduler_session_date"] = current.date().isoformat()
+            rejected["scheduler_weekly_search_date"] = current.date().isoformat()
+            rejected["scheduler_refresh_mode"] = "weekly_precomputed_rejected"
+            rejected["scheduler_inputs"] = self._current_scheduler_inputs()
+            write_json_atomic(self.harness_report_path, rejected)
+            write_json_atomic(
+                self.promotion_artifact_path,
+                rejected["promotion_artifact"],
+            )
+            return {
+                "ok": False,
+                "status": "failed",
+                "reason": detail,
+                "orders_authorized": False,
+                "market_data_requested": False,
+            }
+
     def prepare_weekly_parameter_cache(
         self,
         now: datetime | None = None,
@@ -2828,26 +3106,6 @@ class LinuxTradingScheduler:
         if existing is not None:
             return existing
 
-        internal_canary = self._reusable_internal_canary_report(now=now)
-        if internal_canary is not None:
-            refresh_mode = "weekly_internal_operator_canary"
-            profile = build_runtime_profile_from_harness(
-                internal_canary,
-                session_date=now.date(),
-                generated_at=now,
-                source_report=str(self.internal_canary_report_path),
-            )
-            profile["parameter_refresh_mode"] = refresh_mode
-            profile["weekly_search_date"] = str(internal_canary.get("generated_at") or "")[:10]
-            profile["operator_canary"] = True
-            write_runtime_profile_atomic(profile, path=self.active_profile_path)
-            return self._profile_preparation_summary(
-                report=internal_canary,
-                profile=profile,
-                reused=False,
-                refresh_mode=refresh_mode,
-            )
-
         current_report = self._reusable_weekly_report(
             now=now,
             scheduler_inputs=scheduler_inputs,
@@ -2885,43 +3143,6 @@ class LinuxTradingScheduler:
                 reused=False,
                 refresh_mode=refresh_mode,
             )
-
-        last_promoted = self._last_promoted_weekly_report(now=now)
-        if last_promoted is not None:
-            refresh_mode = "last_promoted_retained"
-            profile = build_runtime_profile_from_harness(
-                last_promoted,
-                session_date=now.date(),
-                generated_at=now,
-                source_report=str(self.last_promoted_envelope_path),
-            )
-            profile["parameter_refresh_mode"] = refresh_mode
-            profile["weekly_search_date"] = str(
-                last_promoted.get("scheduler_weekly_search_date")
-                or last_promoted.get("scheduler_session_date")
-                or ""
-            )
-            profile["last_promoted_retained"] = True
-            profile["current_harness_status"] = (
-                str(current_report.get("status") or "unknown")
-                if isinstance(current_report, dict)
-                else "missing_stale_or_changed"
-            )
-            write_runtime_profile_atomic(
-                profile,
-                path=self.active_profile_path,
-            )
-            summary = self._profile_preparation_summary(
-                report=last_promoted,
-                profile=profile,
-                reused=True,
-                refresh_mode=refresh_mode,
-            )
-            summary["last_promoted_retained"] = True
-            summary["current_harness_status"] = profile[
-                "current_harness_status"
-            ]
-            return summary
 
         if current_report is None:
             refresh_mode = "premarket_safe_fallback"
@@ -2977,36 +3198,7 @@ class LinuxTradingScheduler:
         self,
         now: datetime,
     ) -> dict[str, Any]:
-        """Retain the last promoted profile without delaying a late start."""
-
-        last_promoted = self._last_promoted_weekly_report(now=now)
-        if last_promoted is not None:
-            refresh_mode = "same_session_last_promoted_retained"
-            profile = build_runtime_profile_from_harness(
-                last_promoted,
-                session_date=now.date(),
-                generated_at=now,
-                source_report=str(self.last_promoted_envelope_path),
-            )
-            profile["parameter_refresh_mode"] = refresh_mode
-            profile["weekly_search_date"] = str(
-                last_promoted.get("scheduler_weekly_search_date")
-                or last_promoted.get("scheduler_session_date")
-                or ""
-            )
-            profile["last_promoted_retained"] = True
-            write_runtime_profile_atomic(
-                profile,
-                path=self.active_profile_path,
-            )
-            summary = self._profile_preparation_summary(
-                report=last_promoted,
-                profile=profile,
-                reused=True,
-                refresh_mode=refresh_mode,
-            )
-            summary["last_promoted_retained"] = True
-            return summary
+        """Use the checked-in fallback without delaying a late start."""
 
         config = load_premarket_parameter_config()
         refresh_mode = "same_session_safe_fallback"
@@ -3368,6 +3560,33 @@ class LinuxTradingScheduler:
         success_status: str | tuple[str, ...],
         timeout_seconds: float,
     ) -> dict[str, Any]:
+        available = self._available_memory_mib()
+        if os.name != "nt" and available is None:
+            return {
+                "ok": False,
+                "status": "resource_preflight_unavailable",
+                "subprocess": True,
+                "fallback_available": True,
+                "orders_authorized": False,
+                "broker_credentials_inherited": False,
+                "timed_out": False,
+                "exit_code": None,
+            }
+        if (
+            available is not None
+            and available < float(self.args.internal_canary_min_available_mib)
+        ):
+            return {
+                "ok": False,
+                "status": "resource_preflight_failed",
+                "available_memory_mib": round(available, 2),
+                "subprocess": True,
+                "fallback_available": True,
+                "orders_authorized": False,
+                "broker_credentials_inherited": False,
+                "timed_out": False,
+                "exit_code": None,
+            }
         command = [
             sys.executable,
             str(Path(__file__).resolve()),
@@ -3415,25 +3634,54 @@ class LinuxTradingScheduler:
                 ),
             }
 
-        try:
-            stdout, _stderr = process.communicate(
-                timeout=max(1.0, float(timeout_seconds))
-            )
-        except subprocess.TimeoutExpired:
-            process.terminate()
-            try:
-                process.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
+        deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+        peak_rss_mib = 0.0
+        stdout = ""
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                process.terminate()
                 try:
                     process.communicate(timeout=10)
                 except subprocess.TimeoutExpired:
-                    pass
-            return {
-                **failure,
-                "timed_out": True,
-                "reason": "harness subprocess timed out",
-            }
+                    process.kill()
+                    try:
+                        process.communicate(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        pass
+                return {
+                    **failure,
+                    "timed_out": True,
+                    "reason": "harness subprocess timed out",
+                    "peak_rss_mib": round(peak_rss_mib, 2),
+                }
+            try:
+                stdout, _stderr = process.communicate(
+                    timeout=min(1.0, remaining)
+                )
+                break
+            except subprocess.TimeoutExpired:
+                rss = self._process_rss_mib(process.pid)
+                if rss is None:
+                    continue
+                peak_rss_mib = max(peak_rss_mib, rss)
+                if rss <= float(self.args.internal_canary_max_rss_mib):
+                    continue
+                process.terminate()
+                try:
+                    process.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    try:
+                        process.communicate(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        pass
+                return {
+                    **failure,
+                    "status": "memory_limit_exceeded",
+                    "reason": "harness subprocess exceeded memory ceiling",
+                    "peak_rss_mib": round(peak_rss_mib, 2),
+                }
 
         return_code = process.returncode
         if return_code != 0:
@@ -3478,6 +3726,7 @@ class LinuxTradingScheduler:
             "broker_credentials_inherited": False,
             "timed_out": False,
             "exit_code": return_code,
+            "peak_rss_mib": round(peak_rss_mib, 2),
         }
 
     def _run_weekly_parameter_cache_subprocess(
@@ -4372,26 +4621,16 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("research journal close capture window is invalid")
     scheduler = LinuxTradingScheduler(args)
     if args.build_weekly_parameter_input:
-        built_input = build_and_write_trading_parameter_harness_input(
-            output_path=scheduler.harness_input_path,
-            shortterm_base_path=scheduler.shortterm_base_path,
-            longterm_review_log_path=scheduler.root
-            / "cache"
-            / "longterm_review_log.json",
-            daily_cache_dir=scheduler.root / "cache" / "daily",
-            orders_path=scheduler.root / "cache" / "orders.json",
-            positions_path=scheduler.root / "cache" / "positions.json",
-            embed_shortterm_observations=False,
-        )
-        result = {
-            "ok": isinstance(built_input, dict),
-            "status": "built" if isinstance(built_input, dict) else "failed",
-            "orders_authorized": False,
-        }
+        result = scheduler.build_weekly_parameter_input()
         print(json.dumps(result, ensure_ascii=False))
         return 0 if result["ok"] else 2
     if args.prepare_weekly_parameter_cache:
-        result = scheduler.prepare_weekly_parameter_cache(force=False)
+        input_result = scheduler.build_weekly_parameter_input()
+        if input_result.get("ok") is not True:
+            result = input_result
+        else:
+            result = scheduler.prepare_weekly_parameter_cache(force=False)
+            result["trading_base"] = input_result.get("trading_base")
         print(
             json.dumps(
                 result,

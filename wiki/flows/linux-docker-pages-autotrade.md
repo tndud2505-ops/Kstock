@@ -12,12 +12,35 @@ Ubuntu boot
   -> freshness check
   -> Kiwoom REST read-only collection
   -> public JSON -> React dist -> Cloudflare Pages
+  -> Sunday 07:00 private latest-63 parameter base + exact-37 comparison
+  -> trading day 08:20 current result apply or checked-in fallback
   -> 08:40 fresh-data and execution-gate check
 ```
 
 정상 운영 시 기준 시각은 KST 06:20(수집), 08:40(자동매매 준비),
-16:20(장 마감 후 갱신)이다. 데이터가 없거나 오래되면 수집을 재시도하고,
+  16:20(장 마감 후 갱신)이다. 데이터가 없거나 오래되면 수집을 재시도하고,
 수집·검증·dist 생성·배포 중 하나라도 실패하면 기존 Pages 배포본을 유지한다.
+
+## Parameter harness: one owner
+
+별도 서비스나 타이머는 없다. 기존
+`scripts/run_linux_trading_scheduler.py`가 다음 순서를 한 번에 소유한다.
+
+1. 로컬 `cache/daily/*.pkl`과 현재 스캔·활성 종목 identity를 검증한다.
+2. 전용 `cache/trading_parameter_shortterm_simulation_base.json`을 정확히 최근
+   완료 63세션으로 생성하거나 같은 identity면 재사용한다.
+3. RS·패턴·품질 10단위 양수 조합 36개와 exact 45/40/15를 합친 37개를 전부
+   비교한다.
+4. 후보 목적값이 같은 증거의 기준 목적값보다 엄격히 높을 때만 outer
+   가중치 3개를 포장한다. 양쪽 결과가 음수여도 이 상대 비교는 유효하다.
+5. 동점·열세·불완전·identity 불일치·메모리 초과·생성 실패는 checked-in
+   fallback으로 끝난다.
+
+이 경로는 원격 스캔, 공개 1년 시뮬레이션 베이스, 브로커 로그인, 주문 제출을
+건드리지 않는다. 내부 카나리와 last-promoted 파일은 검토용 기록이며 08:20
+자동 적용 우선순위가 없다. buy-activity 27개 연구도 authority harness에서는
+실행하지 않는다. 기존 주간 worker의 512MiB 가용 메모리 사전검사와 700MiB RSS
+상한을 그대로 사용한다.
 
 ## Source of truth
 
@@ -25,7 +48,7 @@ Ubuntu boot
 | --- | --- |
 | AWS 부팅 서비스 | `deployment/kstock-public-pipeline.service` |
 | AWS 서비스 설치 | `deployment/install_kstock_service.sh` |
-| 스케줄러 | `scripts/run_linux_autotrade_scheduler.py` |
+| 스케줄러·파라미터 하네스 | `scripts/run_linux_trading_scheduler.py` |
 | REST → JSON → dist pipeline | `scripts/run_linux_morning_pipeline.py` |
 | Docker stack smoke check | `scripts/verify_docker_stack.py` |
 | 실제 read-only harness | `scripts/run_real_kstock_harness.ps1`, `.sh` |

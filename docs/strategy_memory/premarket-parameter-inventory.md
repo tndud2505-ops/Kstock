@@ -60,6 +60,22 @@ scheduler packages the winning candidate only after that comparison; otherwise
 it packages the checked-in fallback with the checked-in long-term/shared
 defaults. Parameter application itself never grants broker or order authority.
 
+There is one automatic owner: `scripts/run_linux_trading_scheduler.py`. Before
+the weekly comparison it builds or reuses the private
+`cache/trading_parameter_shortterm_simulation_base.json` from validated local
+daily cache files. This is not a market-data scan, and it does not touch the
+separate public simulation base. Reuse requires exact latest-session,
+63-session, membership, scan, daily-manifest, and explicit `rs_group_key`
+identity. The same existing worker enforces the 512 MiB host preflight and 700
+MiB RSS ceiling. Failure preserves the prior base but rejects the current
+report, so 08:20 uses the complete fallback rather than stale evidence.
+
+Only the current exact-37 weekly report may supply learned outer weights at
+08:20. Internal-canary and last-promoted artifacts are review/audit evidence
+only. The 27-way buy-activity grid is not run inside this authority harness and
+cannot affect minimum score, minimum RR, BUY counts, allocation, risk, or order
+settings.
+
 Candidate ranking and candidate-level entry thresholds consume the profile.
 WebShell calls `ExecutionService.apply_runtime_parameters`, which forwards the
 same short-term/allocation values to RiskService without authorizing or
@@ -163,9 +179,9 @@ historical fit, not proof of future profit.
 
 ### Weekly recent-window profile
 
-The bounded weight search runs automatically on Sunday at 07:00 KST and can
-also be invoked with `--prepare-weekly-parameter-cache`. It never calls the
-trading API or starts an engine. At 08:20 on each trading day the scheduler only
+The bounded weight search runs automatically on Sunday at 07:00 KST. It never
+calls the trading API, starts an engine, or requests a remote scan. At 08:20 on
+each trading day the scheduler only
 applies a reusable weekly result. A missing, seven-day-old, or evidence-mismatched
 cache causes an immediate complete checked-in fallback; it never starts the
 search in the market-start critical path. A Sunday cache remains

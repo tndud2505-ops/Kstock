@@ -70,32 +70,23 @@ Code and explicit user-approved decisions win when a document disagrees.
   morning-pipeline stage. This adds no service, timer, environment authority,
   manual date, broker access, or order authority.
 - The checked-in short-term fallback is RS/pattern/quality `45/40/15`.
-  The latest-63-session outer search remains automatic research but cannot
-  promote itself. A separate, explicitly user-approved internal-weight canary
-  runs Sunday at 21:00 on one sealed replay of at most 1,000 symbols, after the
-  public pipelines. The current sample contains 946 symbols; that observed
-  count is not a separate configured requirement. It searches outer, RS
-  gap/similarity, and quality component
-  weights, then opens the sealed OOS receipt. Non-positive development
-  evidence may still open the OOS under the recorded operator approval, but
-  live packaging now requires the candidate to have strictly higher net return
-  and objective than the exact checked-in baseline, with no worse drawdown, on
-  the same sealed evidence. The external grid is the complete positive
-  10-point simplex: 36 combinations from 10 through 80, plus the checked-in
-  45/40/15 baseline for 37 exact evaluations. Absolute drawdown above
-  20%, stale/tampered evidence, low host memory, worker RSS above 700 MiB, or
-  any runtime-profile mismatch rejects the candidate. A valid
-  candidate is prepared at 08:20 with base canary limits of four total
-  positions, one new BUY per day, and one per cycle. The existing daily market
-  overlay maps weak/neutral/strong markets to zero/one/two effective short-term
-  BUYs per day. The checked-in strong threshold is 80; the per-cycle limit
-  remains one. A weekly activity-only replay compares exactly 27 combinations
-  of strong threshold 70/80/90, minimum score 53/55/57, and minimum
-  risk/reward 1.5/1.8/2.0 without adding a scheduler. Historical market
-  strength uses the sealed session gap20 breadth proxy because intraday cycle
-  timing is not present in the replay base. Parameter application
-  never grants broker or order authority; the normal account, brake, readiness,
-  allowlist, price, risk, and activation gates still own every order.
+  The existing trading scheduler owns one automatic authority path: it builds
+  or reuses a private base from the local daily cache for exactly the latest 63
+  completed sessions, then evaluates the complete positive 10-point simplex
+  (36 combinations from 10 through 80) plus exact 45/40/15, for 37 profiles.
+  No remote scan is started. The public one-year simulation base remains a
+  separate artifact. A complete candidate is packaged only when its objective
+  is strictly greater than the baseline objective on the same sealed evidence;
+  both objectives, returns, or final selected weights may be negative. Ties,
+  worse/incomplete ledgers, missing explicit `rs_group_key`, identity drift,
+  base/input failure, low host memory, worker RSS above 700 MiB, or profile
+  mismatch use the complete checked-in fallback. Only outer RS/pattern/quality
+  weights can change. The 27-way buy-activity grid and the older internal
+  canary remain research-only and are not run or auto-applied by the authority
+  harness; last-promoted envelopes are audit evidence only. Parameter
+  application never grants broker or order authority; the normal account,
+  brake, readiness, allowlist, price, risk, and activation gates own every
+  order.
 - Filled-order cost learning runs after close. It records adverse fill and fee
   basis points, keeps 40 bps as a non-decreasing evaluation floor, and never
   changes a live order price. With no fills, the report remains `no_evidence`.

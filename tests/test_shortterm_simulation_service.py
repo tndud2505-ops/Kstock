@@ -19,6 +19,7 @@ from domains.recommendation.simulation_service import (
     build_shortterm_simulation_base,
     build_shortterm_simulation_summary,
     summarize_shortterm_simulation_base,
+    validate_shortterm_simulation_base_identity,
 )
 from domains.rs.rs_logic_domain import compute_rs_groups
 from shared.models import SymbolMeta
@@ -405,6 +406,46 @@ class ShorttermSimulationServiceTests(unittest.TestCase):
         self.assertEqual(summary["trade_rows"][0]["signal_date"], "20250102")
         self.assertEqual(summary["trade_rows"][0]["entry_date"], "20250103")
         self.assertEqual(summary["trade_rows"][0]["exit_date"], "20250104")
+
+    def test_v2_rs_base_requires_explicit_rs_group_key_for_every_symbol(self) -> None:
+        replay = ReplayResult(
+            code="000001",
+            name="Simulation One",
+            rows=[
+                _row(
+                    "20250101",
+                    100.0,
+                    signal_state="NEUTRAL",
+                    setup="none",
+                    total_score=40.0,
+                    group_key="semiconductor",
+                ),
+            ],
+        )
+        with patch(
+            "domains.recommendation.simulation_service.replay_dataframe",
+            return_value=replay,
+        ):
+            base_payload = build_shortterm_simulation_base(
+                snapshot_rows=[
+                    {
+                        "code": "000001",
+                        "name": "Simulation One",
+                        "group_key": "legacy-theme",
+                        "rs_group_key": "semiconductor",
+                        "signal_state": "NEUTRAL",
+                        "rs_score": 50.0,
+                    }
+                ],
+                load_daily_df=lambda _code: _df(),
+                max_window="1y",
+            )
+
+        validate_shortterm_simulation_base_identity(base_payload)
+        del base_payload["symbol_meta"][0]["rs_group_key"]
+
+        with self.assertRaisesRegex(ValueError, "rs_group_key"):
+            validate_shortterm_simulation_base_identity(base_payload)
 
     def test_equity_curve_uses_next_open_entry_and_exit_prices(self) -> None:
         replay = ReplayResult(

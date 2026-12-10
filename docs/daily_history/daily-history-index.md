@@ -10,7 +10,11 @@ Use this index before reading individual daily files.
   partitioned simulation stream, kept TOP 5 fixed, and verified the sealed
   1,984-symbol browser Worker without a public Simulation API call. Reused the
   completed post-close data instead of scanning again; no broker, order, risk,
-  or live runtime authority changed.
+  or live runtime authority changed. Consolidated weekly parameter selection
+  under the existing trading scheduler with a private latest-63 local base,
+  exact 37-profile outer-weight comparison, shared 700 MiB worker ceiling, and
+  current-report-only fallback; local verification passed and deployment is
+  still pending.
 
 - [2026-08-24](2026-08-24.md): Restored candle detail selection and the shared
   red-up/blue-down chart style, made the central criteria panel the only editor

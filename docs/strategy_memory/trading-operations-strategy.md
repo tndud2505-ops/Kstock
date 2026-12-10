@@ -53,6 +53,12 @@ The runtime audit separates current obligation from the next scheduled event.
   63 completed sessions: all 36 positive 10-point combinations plus the exact
   checked-in 45/40/15 baseline. There is no later fold, validation window, or
   holdout gate in this active rule.
+- `scripts/run_linux_trading_scheduler.py` is the single owner. Its existing
+  weekly worker builds or reuses
+  `cache/trading_parameter_shortterm_simulation_base.json` from validated local
+  daily cache files, without a scanner or market-data request, and runs under
+  the existing 512 MiB preflight and 700 MiB RSS ceiling. The public simulation
+  base is separate and is never overwritten by this path.
 - The 2026-07-31 decision retires the manual 3-month parameter approval lane.
   The scheduler applies an automatically validated all-lane profile or the
   complete checked-in fallback. This removes the parameter switch, not broker,
@@ -67,6 +73,10 @@ The runtime audit separates current obligation from the next scheduled event.
   negative. Ties, worse objectives, incomplete evidence, or identity mismatch
   use the complete fallback. This is relative historical fit, not proof of
   future profit.
+- Only the current exact weekly report can supply the 08:20 weight profile.
+  Internal-canary reports and last-promoted envelopes remain review/audit
+  evidence; neither has automatic live priority. The buy-activity grid is also
+  research-only and is not executed inside the authority harness.
 - The 16:20 public refresh is always reported separately and never satisfies a
   trading-clock requirement.
 - Long-term scheduling and long-term live-order authority are separate fields.

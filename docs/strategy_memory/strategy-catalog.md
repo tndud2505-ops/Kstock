@@ -314,7 +314,7 @@ need post-market review evidence.
 
 ## Strategy: Weekly Parameter Research And Continuous Daily Allocation
 
-- Status: `recent_63_weight_rule_implemented_local_not_deployed`
+- Status: `recent_63_exact_37_single_scheduler_authority_pending_deploy`
 - Purpose: Select short outer weights from the latest 63 completed sessions,
   then use checked-in continuous market strength and account net equity each
   morning to choose gradual short/long exposure without manufacturing a daily
@@ -357,6 +357,16 @@ need post-market review evidence.
     Catch-up builds the semantic input in a child before the parent claims its
     exact fingerprint. Child failure retains the checked-in fallback and does
     not authorize orders.
+  - The same trading scheduler owns the private
+    `trading_parameter_shortterm_simulation_base.json`. It builds or reuses
+    exactly the latest 63 completed sessions from validated local daily cache,
+    requires explicit official-industry `rs_group_key`, and never overwrites
+    the public simulation base or starts a remote scan. Reuse requires matching
+    scan, daily manifest, membership, and session identities.
+  - The weekly base/input/search worker reuses the existing 512 MiB host
+    preflight and 700 MiB RSS ceiling. Base/input failure preserves the prior
+    base but seals the current report as rejected so stale evidence cannot be
+    applied.
   - At 08:20, a weekly result younger than seven days is reused only when its
     evidence fingerprint is unchanged. If it is stale or a midweek evidence
     fingerprint changes, daily preparation immediately applies the complete
@@ -1006,12 +1016,14 @@ need post-market review evidence.
 
 ## Strategy: Operator-Approved Internal-Weight Canary
 
-- Status: `strict relative-winner canary`, using one sealed sample of at most
-  1,000 symbols; the current sample contains 946. The learned profile can be
-  consumed by the separately sealed runtime universe only after the existing
-  promotion, account, risk, allowlist, and activation gates pass.
-- Purpose: Apply the internally searched short-term score weights automatically
-  while keeping exposure small enough to collect real execution evidence.
+- Status: `research_only_not_live_source`, using one sealed sample of at most
+  1,000 symbols; the historical sample contained 946. Its profile is not an
+  automatic runtime source. Current live selection comes only from the current
+  exact-37 weekly report; all account, risk, allowlist, and activation gates
+  remain separate.
+- Purpose: Retain historical internal-weight research and comparison evidence.
+  This report is not an automatic 08:20 profile source; the exact-37 weekly
+  outer-weight report is the only learned live source.
 - Inputs:
   - sealed one-year public replay and exact 63-session walk-forward geometry
   - outer 37 (36 complete 10-point combinations plus fallback), RS 10,
@@ -1032,7 +1044,7 @@ need post-market review evidence.
   - the 2026-08-10 55/15/30 candidate fails that new relative gate and its v1
     canary artifact is rejected by contract version
   - the default shadow lane remains fail-closed and no artifact authorizes orders
-- Runtime bounds:
+- Historical canary bounds:
   - maximum positions `4`
   - maximum new BUYs per day `1`
   - maximum new BUYs per cycle `1`
@@ -1040,7 +1052,7 @@ need post-market review evidence.
   - these are learned base-profile bounds; `seed_15m_fast` may override only
     effective position/cycle capacity up to `12/3`, while the dated daily
     overlay and all safety/broker gates remain separate
-- Automatic rejection and rollback:
+- Historical rejection contract:
   - absolute MDD over 20%
   - net return or objective not strictly better than baseline, or drawdown worse
   - consensus below two of three folds
@@ -1059,6 +1071,8 @@ need post-market review evidence.
   - anomaly internal weights remain unlearned until point-in-time evidence exists
   - 2,000 symbols remain blocked on the current 2 GiB server
   - parameter application does not authorize an order
+  - internal-canary and last-promoted artifacts do not override a missing,
+    stale, or rejected current weekly exact-37 report
 - Main code paths:
   - `domains/strategy_parameters/operator_canary.py`
   - `domains/execution/execution_cost_learning.py`

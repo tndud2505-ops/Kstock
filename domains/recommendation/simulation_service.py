@@ -446,6 +446,15 @@ def _slice_daily_history(
     return df.iloc[-needed:].copy()
 
 
+def slice_shortterm_simulation_history(
+    df: pd.DataFrame,
+    *,
+    bars: int,
+) -> pd.DataFrame:
+    """Use the canonical replay warm-up and buffer for a bounded base."""
+    return _slice_daily_history(df, bars=bars)
+
+
 def _load_replays(
     *,
     snapshot_rows: list[dict[str, Any]],
@@ -1191,6 +1200,14 @@ def validate_shortterm_simulation_base_identity(
         or any(not re.fullmatch(r"[0-9]{6}", code) for code in codes)
     ):
         raise ValueError("shortterm simulation symbol identity is invalid")
+    if any(
+        not str(row.get("rs_group_key") or "").strip()
+        for row in symbols
+        if isinstance(row, dict)
+    ):
+        raise ValueError(
+            "shortterm simulation rs_group_key must be explicit for every symbol"
+        )
     replay_codes = [
         str(row.get("code") or "")
         for row in replays

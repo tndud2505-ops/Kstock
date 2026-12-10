@@ -418,6 +418,13 @@ def test_recent_63_day_weight_winner_applies_even_when_absolute_result_is_negati
         "evaluate_shortterm_profile",
         evaluate_recent,
     )
+    monkeypatch.setattr(
+        harness_module,
+        "evaluate_shortterm_buy_activity_profile",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("buy-activity research must not run in authority harness")
+        ),
+    )
     observations = [
         {"session": f"2026-session-{index:03d}"}
         for index in range(1, 64)
@@ -438,12 +445,13 @@ def test_recent_63_day_weight_winner_applies_even_when_absolute_result_is_negati
     assert report["shortterm"]["promotion_eligible"] is True
     assert report["shortterm"]["objective_improvement"] == 5.0
     assert report["profile_counts"]["shortterm"] == 37
-    assert report["profile_counts"]["buy_activity"] == 27
+    assert report["profile_counts"]["buy_activity"] == 0
     assert report["search_strategy"]["buy_activity"] == {
-        "profile_count": 27,
-        "contract": "session_gap20_positive_breadth_proxy_v1",
+        "profile_count": 0,
+        "contract": "research_only_not_run_in_authority_harness",
     }
-    assert report["buy_activity"]["evaluated_candidate_count"] == 27
+    assert report["buy_activity"]["status"] == "research_only_not_run"
+    assert report["buy_activity"]["evaluated_candidate_count"] == 0
     assert report["shortterm"]["evaluated_candidate_count"] == 37
     assert len(report["shortterm"]["evaluated_results"]) == 37
     assert report["shortterm"]["evaluated_results"][0][
