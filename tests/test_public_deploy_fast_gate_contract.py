@@ -467,7 +467,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
     def test_browser_smoke_waits_for_simulation_surface_not_optional_meta(self) -> None:
         browser_smoke = self._read("scripts/verify_kstock_public_site_browser.py")
 
-        self.assertIn('name="종목검색 시뮬레이션", exact=True', browser_smoke)
+        self.assertIn('name="시뮬레이션", exact=True', browser_smoke)
         self.assertNotIn(
             "title_meta.wait_for",
             browser_smoke,
@@ -476,6 +476,7 @@ class PublicDeployFastGateContractTest(unittest.TestCase):
             'detail="initial simulation Worker response",\n                timeout_seconds=120,',
             browser_smoke,
         )
+        self.assertIn('detail="selected-symbol Worker request"', browser_smoke)
         self.assertNotIn('detail="changed TOP N Worker response"', browser_smoke)
 
     def test_cross_platform_browser_smoke_uses_isolated_port_cleans_up_and_strips_secrets(self) -> None:

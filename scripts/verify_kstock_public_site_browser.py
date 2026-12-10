@@ -845,7 +845,7 @@ def verify_site(
             requests.clear()
             page.goto(urljoin(base_url.rstrip("/") + "/", "simulation"), wait_until="domcontentloaded")
             title_meta = page.locator(".simulation-v2-title-meta.workspace-context-stamp")
-            page.get_by_role("heading", name="종목검색 시뮬레이션", exact=True).wait_for(
+            page.get_by_role("heading", name="시뮬레이션", exact=True).wait_for(
                 state="visible"
             )
             initial_request = _wait_for(
@@ -906,12 +906,21 @@ def verify_site(
             if f"시뮬레이션 대상 {universe_count:,}종목" not in title_meta.inner_text():
                 raise RuntimeError("simulation screen does not disclose the full-universe count")
 
-            top_n_input = page.locator(".simulation-v2-inline-fields label", has_text="TOP N").locator("input")
+            if page.locator(".simulation-v2-inline-fields label", has_text="TOP N").count():
+                raise RuntimeError("simulation screen exposes a variable TOP N control")
             initial_summary_request_count = len(
                 [row for row in _trace(page) if row.get("direction") == "to" and row.get("type") == summarize_type]
             )
-            top_n_input.fill("1")
-            top_n_input.press("Enter")
+            selected_code = str(search_row["code"])
+            page.locator(".simulation-v2-symbol-filter summary").click()
+            symbol_search = page.get_by_placeholder("종목명 또는 코드 검색", exact=True)
+            symbol_search.fill(selected_code)
+            symbol_option = page.locator(
+                ".simulation-v2-symbol-options label", has_text=selected_code
+            ).first
+            symbol_option.wait_for(state="visible")
+            symbol_option.locator('input[type="checkbox"]').check()
+            page.get_by_role("button", name="실행", exact=True).click()
             changed_request = _wait_for(
                 lambda: (
                     latest
@@ -923,10 +932,11 @@ def verify_site(
                         ]
                     ) > initial_summary_request_count
                     and (latest := _latest_trace(page, direction="to", message_type=summarize_type))
-                    and int((latest.get("query") or {}).get("top_n") or 0) == 1
+                    and int((latest.get("query") or {}).get("top_n") or 0) == 5
+                    and (latest.get("query") or {}).get("symbol_codes") == [selected_code]
                     else None
                 ),
-                detail="changed TOP N Worker request",
+                detail="selected-symbol Worker request",
                 timeout_seconds=30,
             )
             checks["simulation_worker_recompute"] = {
@@ -935,7 +945,8 @@ def verify_site(
                 "initial_request_id": initial_request.get("id"),
                 "changed_request_id": changed_request.get("id"),
                 "initial_trade_count": initial_response.get("tradeCount"),
-                "changed_top_n": (changed_request.get("query") or {}).get("top_n"),
+                "fixed_top_n": (changed_request.get("query") or {}).get("top_n"),
+                "selected_symbol": selected_code,
             }
 
             page.get_by_role("button", name="기준 설정").click()
